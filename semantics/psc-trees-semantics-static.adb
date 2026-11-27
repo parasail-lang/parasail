@@ -11721,6 +11721,7 @@ package body PSC.Trees.Semantics.Static is
 
    begin  --  Substitute_Actuals
 
+
       if Param_Type = null or else Param_Type.Associated_Module = null then
          --  Nothing to be substituted
          return Param_Type;
@@ -17274,8 +17275,15 @@ package body PSC.Trees.Semantics.Static is
         and then Module_Sem.Cur_Inst_Sem.Enclosing_Type /= null
         and then Module_Sem.Cur_Inst_Sem.Enclosing_Type.Associated_Module /=
           Type_Sem.Enclosing_Type.Associated_Module
+        and then Is_Ancestor
+          (Ancestor =>
+             Module_Sem.Cur_Inst_Sem.Enclosing_Type.Associated_Module,
+           Descendant => Type_Sem.Enclosing_Type.Associated_Module)
       then
-         --  Change enclosing type so it comes from enclosing module
+         --  Change enclosing type so it comes from enclosing module.
+         --  Only do this when the cur-inst's enclosing module is an ancestor
+         --  of the type's enclosing module; otherwise the substitution is
+         --  meaningless (e.g. Array_Types<> vs Countable_Ranges<>).
          Type_Sem.Enclosing_Type :=
            Substitute_Actuals
              (Type_Sem.Associated_Module.Cur_Inst_Sem.Enclosing_Type,
