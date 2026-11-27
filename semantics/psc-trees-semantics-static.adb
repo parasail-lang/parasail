@@ -11721,7 +11721,6 @@ package body PSC.Trees.Semantics.Static is
 
    begin  --  Substitute_Actuals
 
-
       if Param_Type = null or else Param_Type.Associated_Module = null then
          --  Nothing to be substituted
          return Param_Type;
@@ -18124,9 +18123,33 @@ package body PSC.Trees.Semantics.Static is
                Param2_Is_Var : constant Boolean :=
                  Sym_Is_Variable (Param_Sem2.Associated_Symbol);
                Param1_Is_By_Ref : constant Boolean :=
-                 Sym_Is_By_Ref (Param_Sem1.Associated_Symbol);
+                 --  Ref_* params (aliased in/out/const) are explicitly
+                 --  by-reference; don't let Known_To_Be_Assignable on a
+                 --  generic cur-inst cause a false mismatch with an
+                 --  otherwise-matching concrete override.
+                 Param_Decl.Tree (Param1).Kind in
+                   Param_Decl.Ref_Param | Param_Decl.Ref_Const_Param |
+                   Param_Decl.Ref_Out_Param | Param_Decl.Ref_Var_Param
+                 or else
+                 (if Param_Sem1.all in Param_Semantic_Info'Class then
+                    Param_Is_Passed_By_Ref
+                      (Param_Sem_Ptr (Param_Sem1),
+                       Param_Decl.Tree (Param1).Kind,
+                       Param_Decl.Tree (Param1).Locking)
+                  else
+                    Sym_Is_By_Ref (Param_Sem1.Associated_Symbol));
                Param2_Is_By_Ref : constant Boolean :=
-                 Sym_Is_By_Ref (Param_Sem2.Associated_Symbol);
+                 Param_Decl.Tree (Param2).Kind in
+                   Param_Decl.Ref_Param | Param_Decl.Ref_Const_Param |
+                   Param_Decl.Ref_Out_Param | Param_Decl.Ref_Var_Param
+                 or else
+                 (if Param_Sem2.all in Param_Semantic_Info'Class then
+                    Param_Is_Passed_By_Ref
+                      (Param_Sem_Ptr (Param_Sem2),
+                       Param_Decl.Tree (Param2).Kind,
+                       Param_Decl.Tree (Param2).Locking)
+                  else
+                    Sym_Is_By_Ref (Param_Sem2.Associated_Symbol));
                use type Param_Decl.Param_Locking;
             begin
                if Param_Type1 = null or else Param_Type2 = null then
@@ -18564,9 +18587,27 @@ package body PSC.Trees.Semantics.Static is
       Parent_Type_Region : Type_Region_Ptr := null;
    begin
       if Parent_Module /= null and then New_Module /= null then
-         --  Set up a mapping
-         Parent_Type_Region :=
-           U_Base_Type_Region (New_Module.Cur_Inst_Sem.Parent_Type);
+         --  Set up a mapping.
+         --  If the parent type was selected from a parameterized package
+         --  instantiation (e.g. Pkg(A, B).T), use the enclosing package type
+         --  as the region so that Substitute_Actuals can find the actual
+         --  mappings for the package's formal type parameters via
+         --  Actual_Sem_Infos.  The Extra_Subst check fires first for
+         --  the cur-inst type itself, so e.g. Indexable<> -> Array_Type<>
+         --  is still handled correctly.
+         declare
+            Parent_Type : constant Type_Sem_Ptr :=
+              New_Module.Cur_Inst_Sem.Parent_Type;
+         begin
+            if Parent_Type /= null
+              and then Parent_Type.Enclosing_Type /= null
+            then
+               Parent_Type_Region :=
+                 Type_Region_Ptr (Parent_Type.Enclosing_Type);
+            else
+               Parent_Type_Region := U_Base_Type_Region (Parent_Type);
+            end if;
+         end;
          Extra_Subst :=
            new Param_Mapping'
              (From => Sem_Ptr (Parent_Module.Cur_Inst_Sem),
