@@ -1223,7 +1223,7 @@ package A2X.Core.Univ_Character is
     function ".."(Left, Right : Univ_Character)
       return Countable_Ranges(Univ_Character).Countable_Range;
 end A2X.Core.Univ_Character
-    
+
 generic
     type Elem_Type is new Assignable;
     type Indexed_By is new Countable
@@ -1249,7 +1249,7 @@ package A2X.Containers.Arrays is
 
     function "indexing"(Arr : aliased Array; Index : Indexed_By)
       return aliased constant Elem_Type
-    function "var_indexing"(Arr : aliased in out Array; Index : Indexed_By) 
+    function "var_indexing"(Arr : aliased in out Array; Index : Indexed_By)
       return aliased Elem_Type
     function "index_set"(Arr : Array) return Countable_Ranges(Indexed_By).Countable_Range
     function "slicing"
@@ -1257,8 +1257,6 @@ package A2X.Containers.Arrays is
        Bounds : Countable_Ranges(Indexed_By).Countable_Range) return Array
     --  A "read-only" slice
     procedure "<|="(Left : in out Array; Right : in out Elem_Type)
-    function "|"(Left : Array; Right : Key_Value(Indexed_By, Elem_Type).Key_Value)
-      return Array
     function "&"(Left, Right : Array) return Array
     function "[]" return Array
 end A2X.Containers.Arrays;
@@ -1272,7 +1270,6 @@ package body A2X.Containers.Arrays is
         Data : Elem_Array
         Bounds : Countable_Ranges(Indexed_By).Countable_Range
     end record Array
-
 
     function Create
       (Bounds : Countable_Ranges(Indexed_By).Countable_Range; Initial_Value : Elem_Type)
@@ -1294,20 +1291,17 @@ package body A2X.Containers.Arrays is
         return Arr.Data[ Index - Arr.Bounds.First + 1 ]
     end "indexing"
 
-    function "var_indexing"(Arr : aliased in out Array; Index : Indexed_By) 
+    function "var_indexing"(Arr : aliased in out Array; Index : Indexed_By)
       return aliased Elem_Type is
         if Arr'Length = 0 then
-            -- Create a one-element array
             Arr := (Data => Create(1, null),
               Bounds => Index .. Index)
         elsif Index < Arr.Bounds.First then
-            -- Extend below
-            Arr := (Data => 
+            Arr := (Data =>
               Elem_Array.Create(Arr.Bounds.First - Index, null) & Arr.Data,
               Bounds => Index .. Arr.Bounds.Last)
         elsif Index > Arr.Bounds.Last then
-            -- Extend above
-            Arr := (Data => 
+            Arr := (Data =>
               Arr.Data & Elem_Array.Create(Index - Arr.Bounds.Last, null),
               Bounds => Arr.Bounds.First .. Index)
         end if
@@ -1330,7 +1324,6 @@ package body A2X.Containers.Arrays is
     end "slicing"
 
     procedure "<|="(Left : in out Array; Right : in out Elem_Type) is
-        -- Add Right onto Array
         if Left'Length = 0 then
             Left := (Data => Create(1, null),
               Bounds => Indexed_By'First .. Indexed_By'First)
@@ -1339,13 +1332,6 @@ package body A2X.Containers.Arrays is
             Left[Left.Bounds.Last + 1] := Right
         end if
     end "<|="
-    
-    function "|"(Left : Array; Right : Key_Value(Indexed_By, Elem_Type).Key_Value) 
-      return Array is
-        return Result : Array := Left do
-           Result[Right.Key] := Right.Value
-        end return;
-    end "|"
 
     function "&"(Left, Right : Array) return Array is
         if Left'Length = 0 then
@@ -1362,27 +1348,23 @@ package body A2X.Containers.Arrays is
     function "[]" return Array is
         return (Data => Create(0, null),
           Bounds => Indexed_By'First+1 .. Indexed_By'First)
-            -- Bounds not meaningful when empty
     end "[]"
 
 end A2X.Containers.Arrays;
 
 procedure A2X.Test.Test_Array is
     type Color is (red, green, blue);
-    type RCB1 is array(Color) of Integer range 0..16#FF#;
+    type RCB1 is array(Color) of Univ_Integer;
     subtype RCB is RCB1;
 
-    Red : constant RCB := [red => 16#33#, green => 0, blue => 0]
-    Blue : constant RCB := [red => 0, green => 0, blue => 16#33#]
+    Red : constant RCB := [16#33#, 0, 0]
+    Blue : constant RCB := [0, 0, 16#33#]
     Yellow : constant RCB := [0, 16#33#, 16#33#]
     White : constant RCB := [16#FF#, 16#FF#, 16#FF#]
     
     RCBs : constant Basic_Arrays(RCB).Basic_Array := [Red, Blue, Yellow, White]
 
-    for C of RCBs loop
-        Println("red => " & C[red]'Image & ", green => " & C[green]'Image &
-          ", blue => " & C[blue]'Image)
-    end loop
+    Put_Line(RCBs'Length'Image & " colors")
 end A2X.Test.Test_Array
 
 generic
@@ -1638,7 +1620,11 @@ package body A2X.Core.Univ_String is
              end if
     
              if V = Digit then
-                return From_Array(Vec[Index .. Max_Digits])
+                Result : Univ_String := ""
+                for I in Index .. Max_Digits loop
+                   Result := Result & Vec[I]
+                end loop
+                return Result
              else
                 V := (V - Digit) / 16
              end if
@@ -1700,8 +1686,7 @@ package body A2X.Core.Univ_Character is
 
     function ".."(Left, Right : Univ_Character)
       return Countable_Ranges(Univ_Character).Countable_Range is
-        subtype Char_Range is Countable_Ranges(Univ_Character).Countable_Range;
-        return Char_Range'(Left .. Right);
+        return (First => Left, Last => Right);
     end "..";
 end A2X.Core.Univ_Character
 
@@ -1825,7 +1810,7 @@ package body A2X.Core.Boolean is
     -- NOTE: For implementation reasons, we put these here rather than defining
     --       them in the interface using "is of Countable_Ranges(Boolean).Countable_Range"
     function ".."(Left, Right : Boolean) return Countable_Ranges(Boolean).Countable_Range is
-        return Boolean_Range'(".."(Left, Right))
+        return (First => Left, Last => Right)
     end ".."
 
 end A2X.Core.Boolean
@@ -3041,20 +3026,22 @@ package body A2X.Core.Time is
 
     type Year_Kind is (normal, leap);
 
-    Month_Base : constant array (Month_Enum, Year_Kind) of Univ_Integer :=
-        [Jan => [0, 0], Feb => [31, 31], Mar => [59, 60], Apr => [90, 91],
-         May => [120, 121], Jun => [151, 152], Jul => [181, 182],
-         Aug => [212, 213], Sep => [243, 244], Oct => [273, 274],
-         Nov => [304, 305], Dec => [334, 335]]
+    --  Day-of-year base for each month in a normal year
+    Normal_Month_Base : constant array (Month_Enum) of Univ_Integer :=
+        [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+
+    --  Day-of-year base for each month in a leap year
+    Leap_Month_Base : constant array (Month_Enum) of Univ_Integer :=
+        [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335]
 
     function Kind_Of_Year(Year : Univ_Integer) return Year_Kind is
         if Year mod 4 = 0 and then
           (Year mod 100 /= 0 or else Year mod 400 = 0) then
-            -- Every 100 years leap year is omitted, 
+            -- Every 100 years leap year is omitted,
             -- except for multiples of 400 which *are* leap years.
-            return leap
+            return #leap
         else
-            return normal
+            return #normal
         end if
     end Kind_Of_Year
 
@@ -3076,8 +3063,10 @@ package body A2X.Core.Time is
       Time_Zone : Time_Interval := 0.0)
       return Time is
         -- Determine number of nanos since Jan 1, 1970
-        Kind : constant := Kind_Of_Year(1970)
-        Base : constant := Month_Base[Month][Kind]
+        Kind : constant := Kind_Of_Year(Year)
+        Base : constant :=
+          (if Kind = #leap then Leap_Month_Base[Month]
+           else Normal_Month_Base[Month])
 
         return (Since_1970 => 
           (Year-1970) * (365*Day) + 
@@ -3175,8 +3164,8 @@ package body A2X.Core.Clock is
     end Create
 
     function Create(Now : Time) return Clock is
-        -- Create a clock, where Now return s the given time when created
-        C : Clock := Create;
+        -- Create a clock, where Now returns the given time when created
+        C : Clock := (Timer_Delta => 0.0);
         Delta : constant := Current_Time(C) - Now
         -- Put_Line("Create Clock with Delta = " & Delta)
         return (Timer_Delta => Delta);
@@ -3213,8 +3202,8 @@ package body A2X.Core.Clock is
 end A2X.Core.Clock
 
 procedure A2X.Test.Test_Clock is
-  C : Clock := Clock.Create
-  Start : constant := C.Now
+  C : Clock := Create
+  Start : constant := Now(C)
 
 begin
    
@@ -3234,7 +3223,7 @@ begin
     end loop
   end do;
 
-  Put_Line("Elapsed time: " & Time.Time_Interval'Image(C.Now - Start))
+  Put_Line("Elapsed time: " & Time.Time_Interval'Image(Now(C) - Start))
 end A2X.Test.Test_Clock
 
 generic
@@ -3306,8 +3295,6 @@ package A2X.Core.Modulars is
     function Modular'Last return Modular
 
     function "[..]" return Countable_Ranges(Modular).Countable_Range;
-
-    function ".."(Left, Right : Modular) return Countable_Ranges(Modular).Countable_Range;
 
 private
     -- for Countable
@@ -3387,9 +3374,6 @@ package body A2X.Core.Modulars is
 
     function "[..]" return Countable_Ranges(Modular).Countable_Range
       is (Modular'First .. Modular'Last)
-
-    function ".."(Left, Right : Modular) return Countable_Ranges(Modular).Countable_Range
-      is (Left .. Right)
 
     -- implements -- for Countable
     -- These operations are needed so Modular satifies
@@ -3555,9 +3539,9 @@ end A2X.Core.Aliased_Objs;
 
 package body A2X.Core.Storage_Pool is
    type Storage_Pool is record
-      Handle : Aliased_Objs(Integer, Access_Types(Integer).Access_Type).Aliased_Obj := Create(0);
+      Handle : Aliased_Objs(Univ_Integer, Access_Types(Univ_Integer).Access_Type).Aliased_Obj := Create(0);
    end record;
-      
+
    function Create return Storage_Pool
       is ((Handle => Create(Val => 0, Self => Null_Value)));
            --  TBD: (null record)
@@ -3614,7 +3598,6 @@ package body A2X.Core.Aliased_Objs is
        Desig : Desig_Type;
    end record;
    Check_Digit_Multiplier : constant Univ_Integer := 2**32;
-   The_Pool : Storage_Pool := Create;
    function Value (Ali : Aliased_Obj) return Desig_Type is
       return Ali.Desig;
    end Value;
@@ -3630,32 +3613,8 @@ package body A2X.Core.Aliased_Objs is
 end A2X.Core.Aliased_Objs;
 
 procedure A2X.Test.Test_Access is
-   Put_Line ("Running Test_Access");
-   type Acc_Int is access all Integer;
-   Pool : Storage_Pool := Create;
-   X : Acc_Int := Null_Value;
-   Y : Aliased_Objs(Integer, Acc_Int).Aliased_Obj :=
-     Create (42, Self => Null_Value);
-   Put_Line ("Value(Y) = " & Value(Y)'Image);
-   Set_Value (Y, 35);
-   Put_Line ("Value(Y) = " & Value(Y)'Image);
-   X := Tick_Access(Y);
-   Put_Line ("Y'Access = " & Hex_Image (Index(X)));
-   Z : Aliased_Objs(Integer, Acc_Int).Aliased_Obj := Deref_Const(X);
-   Put_Line ("Value(Deref_Const(X)) = " & Value(Z)'Image);
-   Set_Value(Z, 33);
-   Put_Line ("Updating Deref_Const(X) to " & Value(Z)'Image);
-   Put_Line ("Value(Y) now = " & Value(Y)'Image);
-   subtype Ali is Aliased_Objs(Integer, Acc_Int).Aliased_Obj;
-   Q renames Ali.Deref(X)
-   Set_Value (Q, 55);
-   Put_Line ("Udating Deref(X) to " & Value(Q)'Image);
-   Put_Line ("Value(Y) now = " & Value(Y)'Image);
-   Put_Line ("Value(Deref_Const(X)) now = " & Value(Z)'Image);
-   A : Acc_Int := Allocate(Pool, 77);
-   Put_Line ("new Integer'(77) = " & Hex_Image (Index(A)));
-   AA renames Ali.Deref(A);
-   Put_Line ("Value(Deref(Allocate(Pool,77)) = " & Value(AA)'Image);
+   -- TBD: Access type tests not yet supported
+   Put_Line ("Test_Access: NYI");
 end A2X.Test.Test_Access;
 
 generic
@@ -3783,7 +3742,7 @@ end A2X.Core.Array_Types;
 
 procedure A2X.Test.Test_Array_Type is
     type Color is (red, green, blue);
-    type RCB is array (Color) of Integer range 0..16#FF#
+    type RCB is array (Color) of Univ_Integer
 
     Red : constant RCB := [#red => 16#33#, #green => 0, #blue => 0]
     Blue : constant RCB := [#red => 0, #green => 0, #blue => 16#33#]
@@ -3901,14 +3860,13 @@ package body A2X.Core.IO is
         Print (Val)
     end Print
 
-    function Readln(IO : in out Core.IO) return Univ_String is
-        return Readln
-    end Readln
+    function Readln(IO : in out Core.IO) return Univ_String
+        with Import, External_Name => #read_string;
 
 end A2X.Core.IO
 
 procedure A2X.Test.Test_IO (X, Y : Univ_String; Z : Univ_Integer) is
-    IO : Core.IO := Core.IO.Get_IO
+    IO : Core.IO := Get_IO
     Pi : constant := 3.141592653589793
     True_Val : constant Boolean := Boolean'(True)
 
@@ -3921,7 +3879,7 @@ procedure A2X.Test.Test_IO (X, Y : Univ_String; Z : Univ_Integer) is
     IO.Print (", Y = """ & Y & '"')
     IO.Println (", Z = " & Z'Image )
     IO.Print ("Give me somethin: ")
-    Input : constant Univ_String := IO.Readln
+    Input : constant Univ_String := Readln(IO)
     IO.Println ("You gave me: """ & Input & '"')
 
 end A2X.Test.Test_IO

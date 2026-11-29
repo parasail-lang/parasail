@@ -6077,10 +6077,30 @@ package body PSC.Trees.Semantics.Static is
                     Output_Types => Output_Types)
                then
                   if Result_Op_Sem /= null then
-                     Sem_Error
-                       (Operand_Type.Definition,
-                        "Operation " & Strings.To_String (Op_Name) &
-                        " is ambiguous");
+                     --  Prefer op from the operand type's own module
+                     --  over an inherited or interface op.
+                     declare
+                        Result_Is_Direct : constant Boolean :=
+                          Result_Op_Sem.Originating_Module =
+                            Operand_Type.Associated_Module;
+                        New_Is_Direct : constant Boolean :=
+                          Op_Sem.Originating_Module =
+                            Operand_Type.Associated_Module;
+                     begin
+                        if New_Is_Direct and then not Result_Is_Direct then
+                           --  New op is a direct match, old is not; prefer new
+                           Result_Op_Sem := Op_Sem;
+                        elsif not New_Is_Direct and then Result_Is_Direct then
+                           --  Old op is a direct match, new is not; keep old
+                           null;
+                        else
+                           --  Both direct or both indirect: genuinely ambiguous
+                           Sem_Error
+                             (Operand_Type.Definition,
+                              "Operation " & Strings.To_String (Op_Name) &
+                              " is ambiguous");
+                        end if;
+                     end;
                   else
                      Result_Op_Sem := Op_Sem;
                   end if;
@@ -10091,10 +10111,32 @@ package body PSC.Trees.Semantics.Static is
             Orig_Opnd_Param_Map := Opnd_Call_Sem.Generic_Param_Map;
             Result_Param_Map := Orig_Opnd_Param_Map;
 
-            --  Remember whether interp is call on a generic op
+            --  Remember whether interp is call on a generic op,
+            --  either directly (Implicit_Enclosing_Module /= null, for
+            --  generic operations with their own formal type params) or
+            --  because the operation originated in a generic module
+            --  (Originating_Module has module parameters, e.g. an op
+            --  from Countable_Ranges(T) vs a direct def in T itself).
+            --  This allows preferring a direct definition over one inherited
+            --  from a generic package.
             Opnd_Is_Call_On_Generic :=
               Opnd_Call_Sem.Op_Sem /= null
-              and then Opnd_Call_Sem.Op_Sem.Implicit_Enclosing_Module /= null;
+              and then
+              (Opnd_Call_Sem.Op_Sem.Implicit_Enclosing_Module /= null
+               or else
+               (Opnd_Call_Sem.Op_Sem.Originating_Module /= null
+                and then Num_Module_Parameters
+                           (Opnd_Call_Sem.Op_Sem.Originating_Module) > 0)
+               or else
+               (Opnd_Call_Sem.Op_Sem.Originating_Module /= null
+                and then Opnd_Call_Sem.Op_Sem.Originating_Module
+                           .Cur_Inst_Sem /= null
+                and then Opnd_Call_Sem.Op_Sem.Originating_Module
+                           .Cur_Inst_Sem.Enclosing_Type /= null
+                and then Num_Module_Parameters
+                           (Opnd_Call_Sem.Op_Sem.Originating_Module
+                              .Cur_Inst_Sem.Enclosing_Type
+                              .Associated_Module) > 0));
 
             if Opnd_Type /= null then
                --  Initialize flag indicating that operand is generic
@@ -15946,9 +15988,19 @@ package body PSC.Trees.Semantics.Static is
 
             procedure Add_Param_Less_Invocation (Id_Interp : Optional_Tree) is
                --  Turn identifier into a parameterless call on the id
+               --  Guard: some interps may not be plain identifiers
+               --  (e.g. Qualified_Name from a prefix.name expression).
+               Id_Ptr : constant Trees.Tree_Ptr := Tree_Ptr_Of (Id_Interp);
+            begin
+               if Id_Ptr = null
+                 or else Id_Ptr.all not in Identifier.Tree'Class
+               then
+                  return;  --  Not an identifier, cannot build a param-less call
+               end if;
+            declare
                Id_Tree :
                  Identifier.Tree renames
-                 Identifier.Tree (Tree_Ptr_Of (Id_Interp).all);
+                 Identifier.Tree (Id_Ptr.all);
                Param_Less_Invocation : constant Optional_Tree :=
                  Invocation.Make
                    (Kind => Invocation.Operation_Call,
@@ -15985,7 +16037,8 @@ package body PSC.Trees.Semantics.Static is
                         Interp_Added => Interp_Added);
                   end if;
                end if;
-            exception
+            end;  --  inner declare block
+exception
                when E : others =>
                   Put_Line
                     ("Exception in Ada_Param_Less_Invocation: " &
