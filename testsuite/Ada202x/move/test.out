@@ -1,3 +1,3 @@
-Length(Z) = 10
-After V <== Z, Z is null = #True
-Length(V) = 10
+Z'Length = 10
+After V := Z; Z := null, Z is null = True
+V'Length = 10

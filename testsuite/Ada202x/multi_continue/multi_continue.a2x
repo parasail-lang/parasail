@@ -1,26 +1,46 @@
-proc Multi_Continue(X, Y : Univ_Integer) is
+procedure Multi_Continue (X, Y : Univ_Integer) is
+   --  Ada has no loops with multiple iteration variables,
+   --  nor "continue loop with ...", so the loop variables are
+   --  declared explicitly and updated at the end of each iteration.
+begin
+   Put_Line ("Loop with ""while"" on each variable");
+   declare
+      I : Univ_Integer := X;
+      J : Univ_Integer := Y;
+   begin
+      while I > 0 and then J > 0 loop
+         Put_Line ("I, J = " & I'Image & ", " & J'Image);
+         I := I - 1;
+         J := J - 1;
+      end loop;
+   end;
 
-   Println("Loop with ""while"" in each iterator");
-   for (I := X while I > 0; J := Y while J > 0) loop
-       Println ("I, J = " | I | ", " | J);
-       continue loop with (I => I-1, J => J-1);
-   end loop;
+   Put_Line ("Loop with conditional update");
+   declare
+      I : Univ_Integer := X;
+      J : Univ_Integer := Y;
+   begin
+      loop
+         Put_Line ("I, J = " & I'Image & ", " & J'Image);
+         if I > 0 and then J > 0 then
+            I := I - 1;
+            J := J - 1;
+         else
+            exit;
+         end if;
+      end loop;
+   end;
 
-   Println("Loop with conditional ""continue""");
-   for (I := X; J := Y) loop
-       Println ("I, J = " | I | ", " | J);
-       if I > 0 and then J > 0 then
-           continue loop with (I => I-1, J => J-1);
-       end if;
-   end loop;
-
-   Println("Loop with conditional ""exit""");
-   for (I := X; J := Y) loop
-       Println ("I, J = " | I | ", " | J);
-       exit loop
-         when I <= 0 or else J <= 0
-       continue loop with (I => I-1, J => J-1);
-   end loop;
-
-end proc Multi_Continue;
-
+   Put_Line ("Loop with conditional ""exit""");
+   declare
+      I : Univ_Integer := X;
+      J : Univ_Integer := Y;
+   begin
+      loop
+         Put_Line ("I, J = " & I'Image & ", " & J'Image);
+         exit when I <= 0 or else J <= 0;
+         I := I - 1;
+         J := J - 1;
+      end loop;
+   end;
+end Multi_Continue;

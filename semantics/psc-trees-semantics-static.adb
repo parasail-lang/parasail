@@ -18848,7 +18848,16 @@ package body PSC.Trees.Semantics.Static is
    begin  --  Signatures_And_Modes_Match
 
       if Complain_If_Different then
-         if Op_Tree1.Is_Queued /= Op_Tree2.Is_Queued then
+         if Op_Tree1.Is_Queued /= Op_Tree2.Is_Queued
+           and then Languages.Language in Languages.Ada_Ish
+           and then Op_Tree1.Is_Queued
+           and then not Op_Tree2.Is_Queued
+         then
+            --  In Ada, "Synchronization => By_Entry" is given only on
+            --  the declaration; the body inherits it.
+            Op_Tree2.Is_Queued := True;
+            Op_Sem2.Uses_Queuing := True;
+         elsif Op_Tree1.Is_Queued /= Op_Tree2.Is_Queued then
             Sem_Error
               (Op_Tree2,
                "Operation body must be marked ""queued"" " &
@@ -24081,6 +24090,18 @@ package body PSC.Trees.Semantics.Static is
             --  Reset the sem info for the prefix, as we are now
             --  going to interpret it as an array object.
             Set_Sem_Info (T.Prefix, null);
+
+            --  Also reset the sem info of the selector of a selection
+            --  or qualified name, since that will be re-resolved too.
+            if Tree_Ptr_Of (T.Prefix).all in Selection.Tree then
+               Set_Sem_Info
+                 (Selection.Tree (Tree_Ptr_Of (T.Prefix).all).Selector,
+                  null);
+            elsif Tree_Ptr_Of (T.Prefix).all in Qualified_Name.Tree then
+               Set_Sem_Info
+                 (Qualified_Name.Tree (Tree_Ptr_Of (T.Prefix).all).Id,
+                  null);
+            end if;
 
             Handle_Indexing;
 

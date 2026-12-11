@@ -1830,9 +1830,7 @@ package body A2X.Core.Boolean is
 
 end A2X.Core.Boolean
 
-procedure A2X.Test.Test_Boolean(UX, UY : Univ_Enumeration) is
-    X : constant Boolean := UX
-    Y : constant Boolean := UY
+procedure A2X.Test.Test_Boolean(X, Y : Boolean) is
 
     And_XY : constant := X and Y
     Or_XY : constant := X or Y
@@ -2519,6 +2517,12 @@ package A2X.Core.Enums is
       with Import, External_Name => #min;
     function Enum'Max(Left, Right : Enum) return Enum
       with Import, External_Name => #max;
+
+    -- Ada attributes for discrete types
+    function Enum'Pos(Val : Enum) return Univ_Integer;
+    function Enum'Val(Pos : Univ_Integer) return Enum;
+    function Enum'Succ(Val : Enum) return Enum;
+    function Enum'Pred(Val : Enum) return Enum;
 end A2X.Core.Enums
 
 package body A2X.Core.Enums is
@@ -2546,11 +2550,22 @@ package body A2X.Core.Enums is
 
     -- Functions for Imageable
     function Enum'Image(Val : Enum) return Univ_String is
-        return Univ_Enumeration'Image([[Val]])
+        --  Omit the leading '#' of the enumeration literal, as in Ada
+        Img : constant Univ_String := Univ_Enumeration'Image([[Val]])
+        if Img'Length > 1 and then Img[1] = '#' then
+            return Img[2 .. Img'Length]
+        else
+            return Img
+        end if
     end Enum'Image
 
     function Enum'Value(Str : Univ_String) return Enum is
-        return Univ_Enumeration'Value(Str)
+        --  Accept the name with or without a leading '#'
+        if Str'Length > 0 and then Str[1] = '#' then
+            return Univ_Enumeration'Value(Str)
+        else
+            return Univ_Enumeration'Value("#" & Str)
+        end if
     end Enum'Value
 
     function Enum'First return Enum is
@@ -2569,6 +2584,23 @@ package body A2X.Core.Enums is
 
     function ".."(Left, Right : Enum) return Countable_Ranges(Enum).Countable_Range is
        ((Left, Right));
+
+    function Enum'Pos(Val : Enum) return Univ_Integer is (Val.Value);
+
+    function Enum'Val(Pos : Univ_Integer) return Enum is
+        pragma Assert (Pos in 0 .. |Literals| - 1);
+        return (Value => Pos)
+    end Enum'Val
+
+    function Enum'Succ(Val : Enum) return Enum is
+        pragma Assert (Val.Value < |Literals| - 1);
+        return (Value => Val.Value + 1)
+    end Enum'Succ
+
+    function Enum'Pred(Val : Enum) return Enum is
+        pragma Assert (Val.Value > 0);
+        return (Value => Val.Value - 1)
+    end Enum'Pred
 
 end A2X.Core.Enums;
 
@@ -3170,7 +3202,8 @@ package body A2X.Core.Clock is
         -- NOTE: Clock parameter is ignored; return s wall clock
 
     procedure Wait_For_Delay(C : Clock; Until : Time)
-      with Import, External_Name => #clock_delay;
+      with Import, External_Name => #clock_delay,
+           Synchronization => By_Entry;
         -- Wait until the wall clock reads >= Until
         -- NOTE: Clock parameter is ignored
 
@@ -3196,8 +3229,7 @@ package body A2X.Core.Clock is
 
     procedure Delay(C : Clock; Until : Time) is
         -- Wait until the given clock reads >= Until
-        --  NYI: Wait_For_Delay(C, Until + C.Timer_Delta)
-        Put_Line ("Delay NYI");
+        Wait_For_Delay(C, Until + C.Timer_Delta)
     end Delay
 
     procedure Delay(C : Clock; For : Time.Time_Interval) is
@@ -3207,8 +3239,7 @@ package body A2X.Core.Clock is
         Time_Now : constant := Current_Time(C)
         Until : constant := Time_Now + For
         -- Put_Line("Time_Now + " & For & " - Time_Now = " & Until - Time_Now)
-        --  NYI: Wait_For_Delay(C, Until)
-        Put_Line ("Delay NYI");
+        Wait_For_Delay(C, Until)
     end Delay
 
     procedure Set(C : in out Clock; To : Time) is

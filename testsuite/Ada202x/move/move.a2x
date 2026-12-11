@@ -1,7 +1,15 @@
-proc Test_Move() is
-    var Z : Basic_Array<Univ_Integer> := Create(10, 0);
-    Println("Length(Z) = " | Length(Z));
-    var V <== Z;
-    Println("After V <== Z, Z is null = " | [[Z is null]]);
-    Println("Length(V) = " | Length(V));
-end proc Test_Move;
+procedure Test_Move is
+   --  Ada has no "move" operation ("<==" in ParaSail), so this
+   --  copies Z into V and then sets Z to null.
+   Z : Basic_Arrays(Univ_Integer).Basic_Array := Create (10, 0);
+begin
+   Put_Line ("Z'Length = " & Z'Length'Image);
+   declare
+      V : Basic_Arrays(Univ_Integer).Basic_Array := Z;
+   begin
+      Z := null;
+      Put_Line ("After V := Z; Z := null, Z is null = " &
+        Boolean'Image (Z = null));
+      Put_Line ("V'Length = " & V'Length'Image);
+   end;
+end Test_Move;

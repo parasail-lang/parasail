@@ -1,21 +1,24 @@
-proc Para_Block() is
-    var XYZ : Univ_Integer := 0;
+function First_Delay_Expired (C : Clock) return Univ_Integer is
+   --  In Ada 2022, a transfer of control out of a parallel construct
+   --  (here a "return") cancels the other logical threads of control.
+begin
+   parallel do
+      C.Delay (5.0);
+      Put_Line ("delay of 5.0 expired");
+      return 5;
+   and
+      C.Delay (2.0);
+      Put_Line ("delay of 2.0 expired");
+      return 2;
+   end do;
+   Put_Line ("Should not get here because of returns");
+   return 0;
+end First_Delay_Expired;
 
-    block
-        var My_Clock := Clock.Create();
-        
-      then
-        Delay(My_Clock, 5.0);
-        Println("delay of 5.0 expired");
-        exit block with XYZ => 5;
-      ||
-        Delay(My_Clock, 2.0);
-        Println("delay of 2.0 expired");
-        exit block with XYZ => 2;
-      then
-        Println("Should not get here because of exits");
-    end block;
-
-    Println("XYZ now = " | XYZ);
-
-end proc Para_Block;
+procedure Para_Block is
+   My_Clock : Clock := Clock.Create;
+   XYZ : Univ_Integer := 0;
+begin
+   XYZ := First_Delay_Expired (My_Clock);
+   Put_Line ("XYZ now = " & XYZ'Image);
+end Para_Block;

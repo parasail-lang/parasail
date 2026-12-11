@@ -1403,10 +1403,12 @@ operation_declaration :
     basic_operation_declaration opt_aspect_spec {
 	$$ := $1;
 	Annotation.Add_Annotation ($$.Tree, $2.List);
+	Check_Synchronization_Aspect ($$.Tree, $2.List);
     }
   | ABSTRACT_kw basic_operation_declaration opt_aspect_spec {
 	$$ := $2;
 	Annotation.Add_Annotation ($$.Tree, $3.List);
+	Check_Synchronization_Aspect ($$.Tree, $3.List);
 	declare
 	    Func_Tree : Operation.Tree renames 
 	      Operation.Tree(Tree_Ptr_Of($$.Tree).all);
@@ -4596,6 +4598,11 @@ case_expr_alt_list :
 	$$ := $1;
 	Lists.Append($$.List, $3.Tree);
     }
+  | case_expr_alt_list ',' case_expr_alt {
+	--  Ada-style separator
+	$$ := $1;
+	Lists.Append($$.List, $3.Tree);
+    }
   ;
 
 case_expr_alt : 
@@ -5008,6 +5015,67 @@ package body Ada202x_Parser is
        end loop;        
        return Result;
     end Make_Enum_Literals;
+
+    procedure Check_Synchronization_Aspect
+      (Op : Optional_Tree; Aspects : Lists.List) is
+    --  Handle "Synchronization => By_Entry" on an operation declaration.
+    --  This makes the operation "queued" (it might have to wait).
+    --  If the operation is also imported ("Import"), then its first
+    --  parameter is marked as the "queued" parameter, which the
+    --  builtin uses to determine on what object to wait.
+       function Id_Is (OT : Optional_Tree; Name : String) return Boolean is
+       begin
+          return Not_Null (OT)
+            and then Tree_Ptr_Of (OT).all in PSC.Trees.Identifier.Tree
+            and then PSC.Strings.To_String
+              (PSC.Trees.Identifier.Tree (Tree_Ptr_Of (OT).all).Str) = Name;
+       end Id_Is;
+
+       Is_By_Entry : Boolean := False;
+       Is_Imported : Boolean := False;
+    begin
+       if Is_Null (Op)
+         or else Tree_Ptr_Of (Op).all not in Operation.Tree
+       then
+          return;
+       end if;
+
+       for I in 1 .. Lists.Length (Aspects) loop
+          declare
+             Aspect : PSC.Trees.Tree'Class renames
+               Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all;
+          begin
+             if Aspect in Reference.Tree then
+                if Id_Is (Reference.Tree (Aspect).Key, "Synchronization")
+                  and then Id_Is (Reference.Tree (Aspect).Referent, "By_Entry")
+                then
+                   Is_By_Entry := True;
+                elsif Id_Is (Reference.Tree (Aspect).Key, "Import") then
+                   Is_Imported := True;
+                end if;
+             end if;
+          end;
+       end loop;
+
+       if Is_By_Entry then
+          declare
+             Op_Tree : Operation.Tree renames
+               Operation.Tree (Tree_Ptr_Of (Op).all);
+          begin
+             Op_Tree.Is_Queued := True;
+             if Is_Imported
+               and then not Lists.Is_Empty (Op_Tree.Operation_Inputs)
+               and then Tree_Ptr_Of
+                 (Lists.Nth_Element (Op_Tree.Operation_Inputs, 1)).all
+                   in Param_Decl.Tree
+             then
+                Param_Decl.Tree (Tree_Ptr_Of
+                  (Lists.Nth_Element (Op_Tree.Operation_Inputs, 1)).all)
+                    .Locking := Param_Decl.Queued_Param;
+             end if;
+          end;
+       end if;
+    end Check_Synchronization_Aspect;
 
     use Qualifier; -- For Qualifier_Enum literals
 

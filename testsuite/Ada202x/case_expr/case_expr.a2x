@@ -1,28 +1,28 @@
-proc Case_Expr(X, Y, Z : Univ_Integer) is
+procedure Case_Expr (X, Y, Z : Univ_Integer) is
 
-   subtype Color is Enum<[#red, #green, #blue]>;
-   --  type Color is (red, green, blue);                            -- FAIL
-   --  ??? these two enumeration type declarations fail
-   --      (but this is the syntax described in the RM (Section 3.1.2,
-   --       page 17)
+   type Color is (Red, Green, Blue);
 
-   var C : Color := #green;
+   C : Color := Green;
+begin
 
-   if X in 0..2 then
-      C := #red + X;
+   if X in 0 .. 2 then
+      C := Color'Val (X);
    end if;
 
-   Println("C = " | C);
+   Put_Line ("C = " & C'Image);
 
-   const Result :=
-     (case C is when #red => X; when #green => Y; when #blue => Z);
+   declare
+      Result : constant Univ_Integer :=
+        (case C is when Red => X, when Green => Y, when Blue => Z);
 
-   const Result2 :=
-     (case C is when #red => X; when #green => Y; when #blue => Z);
+      Result2 : constant Univ_Integer :=
+        (case C is when Red => X, when Green => Y, when Blue => Z);
+   begin
+      pragma Assert (Result = Result2);
 
-   {Result = Result2}
+      Put_Line ("(case C is when Red => " & X'Image &
+        ", when Green => " & Y'Image &
+        ", when Blue => " & Z'Image & ") = " & Result'Image);
+   end;
 
-   Println("(case C is when #red => " | X | "; when #green => " | Y |
-      "; when #blue => " | Z | ") = " | Result);
-
-end proc Case_Expr;
+end Case_Expr;

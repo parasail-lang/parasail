@@ -1,10 +1,8 @@
-proc Hello_World () is
+procedure Hello_World is
+begin
+   Put_Line ("Hello world!");
 
-    Println("Hello world!");
-
-    for I in 1..10 reverse loop
-	 Println(I | " ** 3 = " | I**3);
-    end loop
-
-end proc Hello_World;
-
+   for I in reverse 1 .. 10 loop
+      Put_Line (I'Image & " ** 3 = " & Univ_Integer'Image (I ** 3));
+   end loop;
+end Hello_World;

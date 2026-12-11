@@ -165,7 +165,7 @@ package body N_Queens is
 
        function Create return Prot_Solution_Vec is
        begin
-          return (Num_Solutions => 0, Solutions => Create(1 .. 20, null));
+          return (null record);
        end Create;
 
        procedure Append_Solution

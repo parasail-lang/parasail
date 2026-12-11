@@ -1,18 +1,17 @@
-proc Test_String_Case(S : Univ_String) is
-    case S is
-       when "abc" =>
-          Println("Found \"abc\"");
-       when "def" =>
-          Println("Found \"def\"");
-       when "xx"  =>
-          Println("Found \"xx\"");
-       when "yy"|"zz" =>
-          Println("Found \"yy\" or \"zz\"");
-       when "f"..<"h" =>
-          Println("Found word starting with \"f\" or \"g\"");
-       when "abc" =>
-          Println("Found \"abc\" again");  -- TBD: Should be illegal
-       when others =>
-          Println("No special string");
-    end case;
-end proc Test_String_Case;
+procedure Test_String_Case (S : Univ_String) is
+begin
+   case S is
+      when "abc" =>
+         Put_Line ("Found ""abc""");
+      when "def" =>
+         Put_Line ("Found ""def""");
+      when "xx" =>
+         Put_Line ("Found ""xx""");
+      when "yy" | "zz" =>
+         Put_Line ("Found ""yy"" or ""zz""");
+      when "f" .. "gzzz" =>
+         Put_Line ("Found word starting with ""f"" or ""g""");
+      when others =>
+         Put_Line ("No special string");
+   end case;
+end Test_String_Case;

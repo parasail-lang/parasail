@@ -1,20 +1,24 @@
-proc Power2_Cycles(Max : Univ_Integer) is
-    -- Look for primes P <= Max such that 
-    --   for all N in 1..P-2 => 2**N mod P != 1
-    -- NOTE: for all primes P => 2**(P-1) mod P == 1
-    --    (according to Fermat's little theorem)
-    var Mod := 3;
-    while Mod <= Max loop
-	var I := 1;
-	var Pow := 2**1;
-	while Pow mod Mod != 1 loop
-	    I += 1;
-	    Pow := (Pow * 2) mod Mod;
-	end loop;
-	if I = Mod-1 then
-	    Print(">>>");
-	end if;
-	Println("  2**" | I | " mod " | Mod | " == 1");
-        Mod += 2;
-    end loop;
-end proc Power2_Cycles;
+procedure Power2_Cycles (Max : Univ_Integer) is
+   --  Look for primes P <= Max such that
+   --    for all N in 1 .. P-2 => 2**N mod P /= 1
+   --  NOTE: for all primes P => 2**(P-1) mod P = 1
+   --     (according to Fermat's little theorem)
+   Modulus : Univ_Integer := 3;
+begin
+   while Modulus <= Max loop
+      declare
+         I   : Univ_Integer := 1;
+         Pow : Univ_Integer := 2 ** 1;
+      begin
+         while Pow mod Modulus /= 1 loop
+            I := I + 1;
+            Pow := (Pow * 2) mod Modulus;
+         end loop;
+         if I = Modulus - 1 then
+            Put (">>>");
+         end if;
+         Put_Line ("  2**" & I'Image & " mod " & Modulus'Image & " = 1");
+      end;
+      Modulus := Modulus + 2;
+   end loop;
+end Power2_Cycles;
