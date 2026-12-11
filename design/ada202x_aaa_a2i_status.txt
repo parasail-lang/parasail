@@ -3,6 +3,9 @@ Ada 202x standard library (lib/aaa.a2i): status and lessons learned
 
 Written December 2026, after the work that got the original lib/aaa.a2i
 (as of commit 352acab) accepted again and all ada202x_examples running.
+Updated after commits 38fca82 .. 7ed95cc, which converted the small
+Ada202x tests to Ada syntax and fixed the ParaSail, Sparkel and
+Javallel standard libraries.
 
 1. Goal
 -------
@@ -41,6 +44,15 @@ lib/aaa.a2i
         * Univ_Real.Sqrt never returned its result.
         * Time.Create used Kind_Of_Year(1970) instead of
           Kind_Of_Year(Year).
+    - Enumeration types (A2X.Core.Enums):
+        * Added the Ada attributes 'Pos, 'Val, 'Succ and 'Pred.
+        * 'Image omits ParaSail's leading '#' ("Green", not "#Green"),
+          as Boolean'Image already did.  'Value accepts either form.
+    - Clock.Delay really waits.  It was a "Delay NYI" stub from the
+      first commit; it now calls Wait_For_Delay, which is declared with
+      "Synchronization => By_Entry" (see item m below).
+    - A2X.Test.Test_Boolean takes Boolean parameters rather than
+      Univ_Enumeration, so it can be called as Test_Boolean (True, False).
   It compiles with 0 semantic and 0 code-generation errors.
   All the built-in -command tests pass:
     Test_Basic_Array, Test_Vector, Test_Array, Test_Atomic, Test_Str,
@@ -64,31 +76,76 @@ ada202x_examples
     X.Value(), C.Now()             => X.Value, C.Now
     "with P.*;"                    => "with P; use P;"
     "Create()"                     => "Create"
-    "return ();"                   => an explicit record aggregate
+    "return ();"                   => "return (null record);"
   Expected "failures":
     - properties.a2x deliberately violates its Natural property with -3,
       so it ends with an assertion failure.
     - sum_odds_a.a2x and sum_odds_b.a2x have an unsynchronized "parallel"
       loop on purpose (a race), so their sum varies from run to run.
 
+Standard libraries of the other languages
+  All five libraries now load with no semantic errors:
+    lib/aaa.psi, lib/aaa.a2i, sparkel_examples/aaa.ski,
+    javallel_examples/aaa.jli, parython_examples/aaa.pri.
+  aaa.psi was broken on this branch only (see item l).  aaa.ski and
+  aaa.jli were already broken on main, and had been for a long time:
+  Sparkel since April 2025 (commit 89e1571, which added the
+  Interface_Params pass), Javallel since at least November 2024.  See
+  items n and o.
+
 Testsuites (testsuite/support/runalltests.sh)
-  No test in any language newly fails compared with commit 5c454b8.
-  Ada202x has 46 failures, down from 54.
-  But note:
-    - At 5c454b8, lib/aaa.psi already has 4 semantic errors:
-        * "|=" not resolved (line 7752)
-        * "index_set" not resolved (line 7764)
-        * two ambiguities (lines 8046, 8065)
-      So nearly every ParaSail, Javallel and Sparkel test already fails
-      there.  This predates this work and still needs fixing.  It is
-      most likely due to the Find_Op_For / override changes in 08bfa48
-      and 5c454b8, but that has not been checked.
-    - The remaining Ada202x testsuite failures are almost all syntax
-      errors: those tests use the older ParaSail-flavoured Ada202x
-      syntax ("{...}" annotations, etc.) that the current grammar no
-      longer accepts.
-    - Parython for_loop is flaky ("Seen = 3" vs "Seen = 4"), with or
-      without these changes.
+  Language   Passed  Failed   Notes
+  ParaSail     152     10     was 162 failures (aaa.psi errors)
+  Sparkel       49      3     was 0 passed (aaa.ski errors)
+  Javallel      29      0     was 0 passed (aaa.jli errors)
+  Parython      45      2     unchanged
+  Ada202x       23     29     most failures are old-syntax tests
+  Still failing:
+    ParaSail: cond_exprs core_file core_io fifo_queue fifo_queue_con
+              functional_list htmlize memoizing tictactoe units
+    Sparkel:  core_real hippo_game parse_tree2
+    Parython: for_loop (flaky: "Seen = 3" vs "Seen = 4"), parse_tree
+  These have not been investigated.
+
+testsuite/Ada202x
+  19 small tests have been converted from the old ParaSail-flavoured
+  syntax to Ada syntax: annotation, case_expr, case_stmt, contin,
+  for_loop, func_result, membership, move, multi_continue, para_block,
+  prime_cycles, simp_loop, simple_fib, simple_hello_world, string_case,
+  table, core_boolean (its driver), show_cond_val_nesting, plus
+  core_clock (library change only).  Conversions used:
+    proc/func ... end proc X        => procedure/function ... begin ... end X
+    var X := E / const X := E       => X : T := E / X : constant T := E
+    Println("a" | X)                => Put_Line ("a" & X'Image)
+    {assertion}                     => pragma Assert (...)
+    \"  inside strings              => ""
+    for I in A..B reverse loop      => for I in reverse A .. B loop
+    for ... parallel loop           => parallel for ... loop
+    X += 1, !=                      => X := X + 1, /=
+  Constructs with no Ada equivalent were rewritten:
+    - "continue loop with (I => ...)" and multi-variable "for (I := X;
+      J := Y) loop" become explicit variables updated at the end of a
+      plain loop or while loop.
+    - "V <== Z" (move) becomes "V := Z; Z := null;".
+    - "exit block with XYZ => 5" from a parallel block becomes a
+      "return" out of a "parallel do ... and ... end do" in a function.
+      Ada 2022 (RM 5.1) says a transfer of control out of a parallel
+      construct cancels the other logical threads, and the
+      implementation does that: para_block finishes in 2 s, not 5 s.
+    - for_loop's "then/while" loop over a Countable_Set (not in the Ada
+      library) became nested while loops producing the same values.
+  Expected outputs (test.out) were regenerated only where the
+  difference was reworded messages, the dropped '#', or "True" for
+  "#True"; each was checked by hand.
+  Not converted yet (large programs): drinking_phils, hippo_game,
+  invert_params, invert_result, make_patch_file, n_queens, parse_tree2,
+  qsort, sort_regr_tests.  ada202x_examples/n_queens_sync3.a2x and
+  qsort.a2x are good starting points (n_queens.a2x appends from a
+  parallel loop without synchronization, so its count can be wrong).
+  show_cond_val_nesting and core_file need file streams, and several
+  core_* tests (aa_tree, basic_map, countable_set, enum_with_rep, map,
+  ordered_set, set, zstring, zvector) need containers that lib/aaa.a2i
+  does not have yet.
 
 3. Compiler changes and why each was needed
 -------------------------------------------
@@ -202,6 +259,60 @@ Grammar (ada202x_parser/ada202x.y)
   k. Nested multi-dimensional array type definitions, and access types
      mapped to Access_All_Types(T).Access_All_Type etc.
 
+Changes made while converting the tests and fixing the other libraries
+
+  l. Inherited-operation substitution region (fixes lib/aaa.psi).
+     Commit 08bfa48 made Inherit_Decl use Parent_Type.Enclosing_Type as
+     the region for substituting the parent's formals whenever it was
+     non-null.  That is right for an Ada parent selected from a package
+     instance (Pkg(A, B).T), where the enclosing instance holds the
+     actuals.  But in ParaSail, "Two_Way_Map extends Map<Key_Type,
+     Value_Type>" has Enclosing_Type = Containers<>, an unparameterized
+     namespace module, so Map's own actuals were lost.  The inherited
+     renames ("+=" is "|=", Keys is "index_set") did not resolve, and
+     Two_Way_Map's "|=" and "<|=" no longer overrode Map's, giving
+     ambiguous calls (the 4 aaa.psi errors).  The enclosing type is now
+     used only if Type_Is_Parameterized (Enclosing_Type).
+
+  m. "Synchronization => By_Entry" (grammar and front end).
+     On an operation declaration it marks the operation "queued"; on an
+     imported one it also marks the first parameter as the queued
+     parameter.  In Ada-ish languages the body inherits "queued" (and
+     Uses_Queuing) from its declaration instead of having to repeat it.
+
+  n. Formals that are the nested type of a package instance (fixes
+     sparkel_examples/aaa.ski, 52 errors).
+     For "generic type Array_Type is new Indexable" (Indexable being a
+     generic package whose primary nested type is Indexable), the type
+     is the formal nested type inside a package instance that has no
+     actual for some of the package's formals.  Substitute_Actuals
+     switched to that nested formal type ("Outermost_Formal_Type") only
+     if the package's whole Actual_Sem_Infos was null.  Now it does so
+     when the actual for the formal in question is null.  Without this,
+     Array_Type'Index_Type gave "Internal: Expected to be a formal type"
+     and everything after it cascaded.
+
+  o. Java-style casts (fixes javallel_examples/aaa.jli, 21 errors).
+     "(T)X" is parsed as a qualified name whose prefix is the untyped
+     aggregate "(T)".  T was therefore analyzed as an operand: for a
+     type with a "[..]" operator (e.g. a Modular type) it became the
+     range of values T::"[..]"(), not the type.  The Javallel grammar now
+     uses T itself as the prefix (Cast_Prefix), so "(T)X" means
+     ParaSail's "T::X".  Separately, Set_Identifier_Sem_Info replaced a
+     type name's sem info with the "[..]" call before checking whether
+     that call had any interpretation; it now does so only on success,
+     so a type without "[..]" (e.g. Boolean) stays usable as a type.
+
+  p. Indexing retry after a failed call.
+     When "Pk.P (X)" does not resolve as a call, Ada-ish languages retry
+     it as indexing and reset the prefix's sem info.  The selector of a
+     Selection or Qualified_Name prefix kept its old sem info, so it was
+     analyzed twice (assertion failure in Set_Identifier_Sem_Info).  The
+     selector is now reset too, giving a normal "not resolved" message.
+
+  q. Case expressions accept "," between alternatives, as in Ada, as
+     well as the old ";".
+
 4. Lessons learned
 ------------------
 
@@ -241,12 +352,51 @@ Grammar (ada202x_parser/ada202x.y)
         lldb on these binaries is slow and can hang, leaving processes
         that block later links.
 
+  - "Ada_Ish" includes Sparkel.  Languages.Ada_Ish is the range Sparkel
+    .. Ada202x, so a change gated on Ada_Ish also changes Sparkel.  Check
+    sparkel_main sparkel_examples/aaa.ski as well as aaa.psi.
+
+  - Check all five libraries after any front-end change:
+      build/bin/parasail_main lib/aaa.psi
+      build/bin/ada202x_main  lib/aaa.a2i
+      build/bin/sparkel_main  sparkel_examples/aaa.ski
+      build/bin/javallel_main javallel_examples/aaa.jli
+      build/bin/parython_main parython_examples/aaa.pri
+    (with "echo quit |" in front).  A library with semantic errors
+    makes nearly every test of that language fail, which hides
+    everything else.
+
+  - git bisect works well here.  In a separate worktree, "make config"
+    then "gprbuild -P build/<lang>" takes about 30 s per step, and a
+    script that greps the library output for one specific error message
+    finds the commit that introduced it.  Bisect for the specific
+    message, not just "errors found": the first bisect of aaa.psi
+    pointed at an older commit whose (different) errors were later
+    fixed.  Commit 6f8467f also changed how internal errors are printed
+    (Exception_Name to Exception_Information), which can make a bisect
+    on message text misleading.
+
+  - A temporary Put_Line just before an internal error, printing the
+    types involved (here, the chain of Enclosing_Types with their
+    Is_Formal_Type and Actual_Sem_Infos), found the Sparkel bug faster
+    than reading the -debug 2 trace.
+
+  - runtests.sh asks "Remove runtests.out (y/n)?" if that file exists,
+    and waits for an answer.  Delete it first, or run with < /dev/null.
+
 5. Known remaining issues
 -------------------------
 
-  - lib/aaa.psi has 4 errors at this branch (see section 2), so most
-    ParaSail, Javallel and Sparkel tests fail.  This is the next thing
-    to fix.
+  - The remaining testsuite failures listed in section 2 have not been
+    investigated.
+
+  - The large Ada202x tests and the core_* expected outputs still need
+    converting/updating (section 2).  Suspicious core_* differences to
+    check: core_array row order, core_vector values from V[4] on, and
+    the missing "Error:" line for Sqrt(-2.0) in core_real.
+
+  - lib/aaa.a2i lacks file streams and several containers that the
+    ParaSail library has (section 2).
 
   - Time.Create gives a time one day late (it should use
     Day_Of_Month - 1).  Every language's core_time/test.out expects the
@@ -257,12 +407,14 @@ Grammar (ada202x_parser/ada202x.y)
     test_excep.a2x prints thread traces.
 
   - Ada syntax not yet supported:
-      * "(others => <>)" aggregates
+      * "(others => <>)" aggregates; use "(null record)" for now
       * "with P.*" (the ParaSail-style import; use "with P; use P;")
+      * Ada has no "continue", "<==" or "exit block with"; tests that
+        used them were rewritten (section 2)
 
   - Generic formal operations of ParaSail modules (as opposed to formal
     objects of a function type) are still "NYI" in code generation.
 
   - Several of the front-end changes are gated on Languages.Ada_Ish
     (items a, d, e, f).  They may be right for ParaSail too, but
-    enabling them there needs the ParaSail regression understood first.
+    enabling them there needs checking against lib/aaa.psi first.
