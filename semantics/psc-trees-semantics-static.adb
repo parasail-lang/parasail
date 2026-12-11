@@ -12320,7 +12320,10 @@ package body PSC.Trees.Semantics.Static is
                end if;
             end loop;
 
-            if Assoc_Type.Actual_Sem_Infos = null
+            if (Assoc_Type.Actual_Sem_Infos = null
+                or else Formal_Index not in Assoc_Type.Actual_Sem_Infos'Range
+                or else Assoc_Type.Actual_Sem_Infos (Formal_Index) = null)
+              --  Enclosing package has no actual for this formal
               and then Outermost_Formal_Type /= null
               and then Assoc_Type = Outermost_Formal_Type.Enclosing_Type
               and then Outermost_Formal_Type.Actual_Sem_Infos /= null
@@ -16769,12 +16772,15 @@ package body PSC.Trees.Semantics.Static is
                   --  Pass the buck to a visit of equiv invocation
                   Second_Pass
                     (Decl_Region, Equiv_Invocation, Context => Context);
-                  T.Sem_Info := Sem_Info (Equiv_Invocation);
 
                   if Interpretations.Has_Interp
-                      (Call_Sem_Ptr (T.Sem_Info).Interps)
+                      (Call_Sem_Ptr (Sem_Info (Equiv_Invocation)).Interps)
                   then
-                     --  Found some interpretation for the operator
+                     --  Found some interpretation for the operator.
+                     --  Otherwise, leave T.Sem_Info referring to the
+                     --  type, so it can still be used as a type
+                     --  (e.g. in a Javallel/Sparkel cast "(T)X").
+                     T.Sem_Info := Sem_Info (Equiv_Invocation);
                      if Debug_Second_Pass then
                         Put_Line
                           (" found [..] operation for type " &

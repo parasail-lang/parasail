@@ -3659,12 +3659,12 @@ primary :
 	-- Use "(type)" to specify type of literal and
 	-- to disambiguate operator specified as a string.
 	$$ := (One_Tree, Qualified_Name.Make(
-	  Prefix => $1.Tree,
+	  Prefix => Cast_Prefix ($1.Tree),
 	  Id => $2.Tree));
     }
   | type_cast id_or_string_literal {
 	$$ := (One_Tree, Qualified_Name.Make(
-	  Prefix => $1.Tree,
+	  Prefix => Cast_Prefix ($1.Tree),
 	  Id => $2.Tree));
     }
   | aggregate { $$ := $1; }
@@ -4630,6 +4630,34 @@ package body Javallel_Parser is
     end Check_Stmt_Label;
 	
     use Qualifier; -- For Qualifier_Enum literals
+
+    function Cast_Prefix (Cast : Optional_Tree) return Optional_Tree is
+    --  Given the "(T)" of a cast "(T)X", return the tree for T itself,
+    --  so that "(T)X" is equivalent to ParaSail's "T::X".
+    --  Otherwise T, when used as an operand, might be interpreted
+    --  as the range of values of T (i.e. T::"[..]"()) rather than
+    --  as the type.
+    begin
+       if Not_Null (Cast)
+         and then Tree_Ptr_Of (Cast).all in Invocation.Tree
+       then
+          declare
+             Agg : Invocation.Tree renames
+               Invocation.Tree (Tree_Ptr_Of (Cast).all);
+             use type Invocation.Invocation_Kind_Enum;
+          begin
+             if Agg.Kind = Invocation.Class_Aggregate
+               and then Is_Null (Agg.Prefix)
+               and then Lists.Length (Agg.Operands) = 1
+               and then Tree_Ptr_Of (Lists.Nth_Element (Agg.Operands, 1)).all
+                 not in Reference.Tree
+             then
+                return Lists.Nth_Element (Agg.Operands, 1);
+             end if;
+          end;
+       end if;
+       return Cast;
+    end Cast_Prefix;
 
 ##%procedure_parse
 

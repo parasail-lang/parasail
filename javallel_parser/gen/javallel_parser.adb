@@ -224,6 +224,34 @@ package body Javallel_Parser is
 	
     use Qualifier; -- For Qualifier_Enum literals
 
+    function Cast_Prefix (Cast : Optional_Tree) return Optional_Tree is
+    --  Given the "(T)" of a cast "(T)X", return the tree for T itself,
+    --  so that "(T)X" is equivalent to ParaSail's "T::X".
+    --  Otherwise T, when used as an operand, might be interpreted
+    --  as the range of values of T (i.e. T::"[..]"()) rather than
+    --  as the type.
+    begin
+       if Not_Null (Cast)
+         and then Tree_Ptr_Of (Cast).all in Invocation.Tree
+       then
+          declare
+             Agg : Invocation.Tree renames
+               Invocation.Tree (Tree_Ptr_Of (Cast).all);
+             use type Invocation.Invocation_Kind_Enum;
+          begin
+             if Agg.Kind = Invocation.Class_Aggregate
+               and then Is_Null (Agg.Prefix)
+               and then Lists.Length (Agg.Operands) = 1
+               and then Tree_Ptr_Of (Lists.Nth_Element (Agg.Operands, 1)).all
+                 not in Reference.Tree
+             then
+                return Lists.Nth_Element (Agg.Operands, 1);
+             end if;
+          end;
+       end if;
+       return Cast;
+    end Cast_Prefix;
+
 pragma Style_Checks (Off);
 procedure YYParse is
 
@@ -6037,8 +6065,8 @@ when  556 =>
 	-- to disambiguate operator specified as a string.
 	
 yyval := (One_Tree, Qualified_Name.Make(
-	  Prefix => 
-yy.value_stack(yy.tos-1).Tree,
+	  Prefix => Cast_Prefix (
+yy.value_stack(yy.tos-1).Tree),
 	  Id => 
 yy.value_stack(yy.tos).Tree));
     
@@ -6048,8 +6076,8 @@ when  557 =>
 
 	
 yyval := (One_Tree, Qualified_Name.Make(
-	  Prefix => 
-yy.value_stack(yy.tos-1).Tree,
+	  Prefix => Cast_Prefix (
+yy.value_stack(yy.tos-1).Tree),
 	  Id => 
 yy.value_stack(yy.tos).Tree));
     
