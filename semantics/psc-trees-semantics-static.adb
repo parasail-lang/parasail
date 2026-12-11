@@ -19004,6 +19004,12 @@ package body PSC.Trees.Semantics.Static is
          begin
             if Parent_Type /= null
               and then Parent_Type.Enclosing_Type /= null
+              and then Type_Is_Parameterized (Parent_Type.Enclosing_Type)
+              --  Only use the enclosing type if it is a parameterized
+              --  instance; otherwise (e.g. a ParaSail module nested in an
+              --  unparameterized namespace module, as in
+              --  Containers::Map<K, V>) the parent type's own actuals
+              --  would be lost.
             then
                Parent_Type_Region :=
                  Type_Region_Ptr (Parent_Type.Enclosing_Type);
