@@ -24,7 +24,7 @@ end package A2X.Core.Character;
 
 package body A2X.Core.Character is
    type Character is record
-      Pos : Integer<0..2**8-1>;
+      Pos : Integers(0..2**8-1).Integer;
    end record Character;
 
    function "from_univ" (Lit : Univ_Character) return Character is
@@ -52,7 +52,7 @@ end package A2X.Core.Wide_Character;
 
 package body A2X.Core.Wide_Character is
    type Wide_Character is record
-      Pos : Integer<0..2**16-1>;
+      Pos : Integers(0..2**16-1).Integer;
    end record Wide_Character;
 
    function "from_univ" (Lit : Univ_Character) return Wide_Character is
@@ -65,7 +65,7 @@ end package A2X.Core.Wide_Character;
 
 package A2X.Core.String is
    subtype Positive is Integer;
-   type String is new Array<Character, Indexed_By => Positive>;
+   type String is new Arrays(Character, Positive).Array;
 
    function "from_univ" (Lit : Univ_String)
      return String
@@ -95,10 +95,10 @@ package Standard is
    -- subtype Character is A2X.Core.Character;
    -- subtype Wide_Character is A2X.Core.Wide_Character;
 
-   -- type Integer is new A2X.Core.Integer<>;
+   -- type Integer is new A2X.Core.Integers.Integer;
    subtype Positive is Integer;
    subtype Natural is Integer;
 
-   type Long_Integer is new A2X.Core.Integer<>;
-   type Long_Float is new A2X.Core.Float<>;
+   type Long_Integer is new A2X.Core.Integers.Integer;
+   type Long_Float is new A2X.Core.Floats.Float;
 end package Standard;

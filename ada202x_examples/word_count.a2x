@@ -55,7 +55,7 @@ begin
      Word_Count (Str, Debug => Debug)'Image & " words.");
 end Test_Word_Count;
 
-procedure main (Args : Basic_Array<Univ_String>) is
+procedure main (Args : Basic_Arrays(Univ_String).Basic_Array) is
 begin
    if Args'Length = 0 then
       Test_Word_Count ("This is a test of the amazing compiled word counter");

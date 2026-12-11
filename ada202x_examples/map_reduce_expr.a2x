@@ -9,7 +9,7 @@ procedure Test_MR_Expr is
        Sum : Univ_Integer;
     end record;
 
-    subtype Positive is Integer<1 .. Univ_Integer'Last>;
+    subtype Positive is Integers(1 .. Univ_Integer'Last).Integer;
     type Pair_Array is array (Positive range <>) of Pair;
 
     Sum_Of_Sqs : constant Univ_Integer :=
@@ -18,7 +18,7 @@ procedure Test_MR_Expr is
     First_10_Are_Even : constant Boolean :=
       [for I in 1..10 => I mod 2 = 0]'Reduce("and", True);
 
-    -- Vec_Of_Squares : Array<Pair, Indexed_By => Positive> :=
+    -- Vec_Of_Squares : Arrays(Pair, Positive).Array :=
     Vec_Of_Squares : Pair_Array :=
       [for I in 1..10 => 
         Pair'(Sq => I**2,

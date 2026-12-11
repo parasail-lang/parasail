@@ -2,9 +2,9 @@ procedure Sum_Odds_D (Max : Univ_Integer; Num_Chunks : Univ_Integer) is
    N : constant := abs Max;
    Debug : constant Boolean := Max < 0;
    Sum : Univ_Integer := 0;
-   Partial_Sum : Basic_Array<Univ_Integer> := Create (Num_Chunks, 0);
+   Partial_Sum : Basic_Arrays(Univ_Integer).Basic_Array := Create (Num_Chunks, 0);
    C : Clock := Create;
-   Start : constant Time := C.Now();
+   Start : constant Time := C.Now;
    Finish : Time;
 begin
    parallel (Chunk in 1 .. Partial_Sum'Length)
@@ -15,7 +15,7 @@ begin
       end if;
    end loop;
    Sum := Partial_Sum'Reduce ("+", 0);
-   Finish := C.Now();
+   Finish := C.Now;
    Put_Line ("Sum of odds up to " & N'Image & " = " & Sum'Image);
    Put_Line ("Elapsed time: " & Time.Time_Interval'Image (Finish - Start));
    pragma Assert (Sum = ((N + 1)/2)**2);

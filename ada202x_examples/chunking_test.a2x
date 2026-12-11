@@ -1,6 +1,6 @@
 procedure Chunking_Test (Num : Univ_Integer) is
-   subtype Positive is Integer<1 .. Univ_Integer'Last>;
-   Sums : Array<Integer, Indexed_By => Positive> :=
+   subtype Positive is Integers(1 .. Univ_Integer'Last).Integer;
+   Sums : Arrays(Integer, Positive).Array :=
      Create (1 .. Num, 0);
    Sum : Integer := 0;
 begin
@@ -17,11 +17,11 @@ begin
 
    Put_Line ("Total Sum = " & Sum'Image);
 
-   Count : Atomic<Integer> := Create(0);
+   Count : Atomic(Integer).Atomic := Create(0);
 
    parallel (Num)
    for I in 1 .. 1_000_000 when I mod 2 = 1 loop
       Ignore : constant Integer := Count.Fetch_And_Add (I);
    end loop;
-   Put_Line ("Sum using atomic counter = " & Count.Value()'Image);
+   Put_Line ("Sum using atomic counter = " & Count.Value'Image);
 end Chunking_Test;

@@ -3720,11 +3720,18 @@ package body PSC.Trees.Semantics.Dynamic is
 
       Result_Type : constant Type_Sem_Ptr :=
         Result_Type_To_Use (Operand_Sem);
+      Is_Func_Type : constant Boolean :=
+        Result_Type.Func_Type_Op_Sem /= null;
+      --  True if computing an operation descriptor
+      Result_Type_Sym : constant Symbols.Sym_Ptr :=
+        (if Is_Func_Type then Result_Type.Associated_Symbol
+         else Result_Type.Associated_Module.Associated_Symbol);
       Result_Type_Ref : constant Optional_Tree := Identifier.Make
-        (Str => Result_Type.Associated_Module.Associated_Symbol.Str);
+        (Str => (if Result_Type_Sym /= null then Result_Type_Sym.Str
+                 else Strings.String_Lookup ("func")));
       Result_Type_Ref_Sem : constant Sym_Ref_Ptr := new Sym_Reference_Info'
         (Root_Semantic_Info with
-         Associated_Symbol => Result_Type.Associated_Module.Associated_Symbol,
+         Associated_Symbol => Result_Type_Sym,
          Nested_Region => null,
          Context => No_Context,
          Interps => null,
@@ -3966,11 +3973,19 @@ package body PSC.Trees.Semantics.Dynamic is
       use Interpreter;
 
       Operand_Sem : constant Operand_Sem_Ptr :=
-        Operand_Sem_Ptr (Underlying_Sem_Info (OT));
+        (if Underlying_Sem_Info (OT).all in Operand_Semantic_Info'Class
+         then Operand_Sem_Ptr (Underlying_Sem_Info (OT))
+         else Operand_Sem_Ptr (Sem_Info (OT)));
+      --  NOTE: Underlying sem info is an operation when an operation
+      --        is passed as the actual for a formal object of a
+      --        function type (e.g. "with function Image ...").
 
-      Compute_Out_Of_Line : Boolean := True;
+      Compute_Out_Of_Line
+ : Boolean := True;
       Expr_Tree    : Trees.Tree'Class renames
-                       Tree_Ptr_Of (Operand_Sem.Definition).all;
+                       Tree_Ptr_Of
+                         (if Not_Null (Operand_Sem.Definition)
+                          then Operand_Sem.Definition else OT).all;
       Expr_To_Eval : Optional_Tree := OT;
 
       use type PSC.Languages.Language_Enum;
@@ -4063,7 +4078,12 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
 
       --  Initialize Type_Desc
-      if Operand_Sem.Target_Result_Type /= null then
+      if Operand_Sem.Resolved_Type /= null
+        and then Operand_Sem.Resolved_Type.Func_Type_Op_Sem /= null
+      then
+         --  Value is an operation descriptor; no type descriptor
+         Type_Desc := null;
+      elsif Operand_Sem.Target_Result_Type /= null then
          Type_Desc :=
             Get_Known_Type_Descriptor (Operand_Sem.Target_Result_Type);
       else
@@ -4095,6 +4115,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Store_Word (Addr, Value);
       end if;
    end Evaluate_Tree_Or_Create_Routine;
+
 
    procedure Evaluate_Tree
      (OT : Optional_Tree;
@@ -5639,6 +5660,62 @@ package body PSC.Trees.Semantics.Dynamic is
                end;
             end loop;
 
+            --  An inherited operation that renames an abstract operation
+            --  of the ancestor (e.g. "Bounds renames "index_set"" in an
+            --  abstract interface) should use whatever is in the slot of
+            --  the renamed operation, which will have been filled in
+            --  by the overriding operation.
+            for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region)
+            loop
+               declare
+                  Local_Sym : constant Symbols.Sym_Ptr :=
+                    Symbols.Nth_Symbol_In_Region (Module_Region, I);
+               begin
+                  if Local_Sym.Sem_Info /= null
+                    and then Local_Sym.Sem_Info.all in Operation_Semantic_Info
+                  then
+                     declare
+                        Local_Op_Sem : constant Operation_Sem_Ptr :=
+                          Operation_Sem_Ptr (Local_Sym.Sem_Info);
+                        Orig_Op : constant Operation_Sem_Ptr :=
+                          Local_Op_Sem.Originating_Operation;
+                        Renamed_Op : Operation_Sem_Ptr := null;
+                     begin
+                        if Orig_Op /= null then
+                           Renamed_Op := Orig_Op.Equiv_To;
+                        end if;
+                        if Local_Op_Sem.Index > 0
+                          and then Local_Op_Sem.Overridden_By = null
+                          and then Local_Op_Sem.Context in
+                            Ancestor_Item_Contexts
+                          and then Renamed_Op /= null
+                          and then Renamed_Op.Is_Abstract
+                          and then Renamed_Op.Index > 0
+                          and then Renamed_Op.Index /= Local_Op_Sem.Index
+                          and then Renamed_Op.Index <=
+                            Type_Desc.Num_Operations
+                          and then Type_Desc.Operations
+                            (Renamed_Op.Index).Index /= 0
+                        then
+                           if Debug_Code_Gen then
+                              Put_Line
+                                (" Inherited rename of abstract op " &
+                                 Sym_Name (Local_Op_Sem.Associated_Symbol) &
+                                 " (op #" &
+                                 Operation_Index'Image (Local_Op_Sem.Index) &
+                                 ") uses routine of op #" &
+                                 Operation_Index'Image (Renamed_Op.Index));
+                           end if;
+                           Type_Desc.Operations (Local_Op_Sem.Index) :=
+                             Type_Desc.Operations (Renamed_Op.Index);
+                           Type_Desc.Operations (Local_Op_Sem.Index)
+                             .Op_Index := Local_Op_Sem.Index;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+
             if True or else (not Assoc_Module.Is_Abstract
               and then not Assoc_Module.Is_Partially_Abstract)
             then
@@ -6179,7 +6256,13 @@ package body PSC.Trees.Semantics.Dynamic is
 
                      --  Evaluate actual parameter
                      Evaluate_Tree
-                       (Resolved_Tree (Actual_Tree),
+                       ((if Underlying_Sem_Info (Actual_Tree).all in
+                              Operation_Semantic_Info'Class
+                         then Actual_Tree
+                           --  Operation passed as actual for a formal
+                           --  object of a function type; Actual_Tree's
+                           --  sem-info has the function type.
+                         else Resolved_Tree (Actual_Tree)),
                         Enclosing_Type => Type_Desc.Enclosing_Type,
                      --  TBD: or Type_Desc itself?
                         Value => Result_Value,
@@ -8046,6 +8129,10 @@ package body PSC.Trees.Semantics.Dynamic is
             (Op_Sem.Routine = null and then
              Body_Routine (Op_Sem) = null)
           or else Op_Sem.Context in Ancestor_Item_Contexts
+          or else (Op_Sem.Equiv_To /= null
+                    and then Op_Sem.Equiv_To.Is_Abstract)
+            --  A rename of an abstract operation; must use the
+            --  overriding of the renamed operation
           or else not Module_Is_Known (Assoc_Type));
    end Should_Call_Through_Type_Desc;
 
@@ -8080,6 +8167,19 @@ package body PSC.Trees.Semantics.Dynamic is
       end Tree_To_Use_For_Srcpos;
 
    begin  --  Routine_Locator
+      if Op_Sem.Overridden_By /= null
+        and then Op_Sem.Overridden_By /= Op_Sem
+      then
+         --  Operation has been overridden (e.g. an inherited operation
+         --  overridden by an operation declared only in the body),
+         --  so use the overriding operation.
+         return Routine_Locator
+           (Op_Sem.Overridden_By, Assoc_Type,
+            Current_Level => Current_Level,
+            Tree_For_Srcpos => Tree_For_Srcpos,
+            Abstract_Allowed => Abstract_Allowed,
+            Use_Type_Relative_Locator => Use_Type_Relative_Locator);
+      end if;
 
       if Op_Sem.Is_Abstract and then not Abstract_Allowed
         and then Module_Is_Known (Assoc_Type)
@@ -15197,22 +15297,36 @@ package body PSC.Trees.Semantics.Dynamic is
                      --       be a simple Copy_Word.
                      --       Otherwise we should use Store_Operation_Desc_Op.
                      declare
-                        Resolved_Op : constant Resolved_Op_Ptr :=
-                          Resolved_Op_Ptr (Id_Sem);
+                        Is_Resolved_Op : constant Boolean :=
+                          Id_Sem.all in Resolved_Operation_Info'Class;
+                        --  If not a Resolved_Operation_Info, then this
+                        --  is a simple reference to an operation, e.g.
+                        --  the actual for a formal object of a function
+                        --  type of a module (Ada "with function ...").
+                        Op_Sem_To_Use : constant Operation_Sem_Ptr :=
+                          (if Is_Resolved_Op
+                           then Resolved_Op_Ptr (Id_Sem).Op_Sem
+                           else Operation_Sem_Ptr
+                                  (Underlying_Op_Sem_Info (Sem_Ptr (Id_Sem))));
+                        Assoc_Region_To_Use : constant Type_Region_Ptr :=
+                          (if Is_Resolved_Op
+                           then Resolved_Op_Ptr (Id_Sem).Assoc_Type_Region
+                           elsif Id_Sem.all in Sym_Reference_Info'Class
+                           then Sym_Ref_Ptr (Id_Sem).Prefix_Type_Region
+                           else null);
                         Call_Target : constant Object_Locator :=
                           Routine_Locator
-                            (Resolved_Op.Op_Sem,
-                             Type_Sem_Ptr (Resolved_Op.Assoc_Type_Region),
+                            (Op_Sem_To_Use,
+                             Type_Sem_Ptr (Assoc_Region_To_Use),
                              Current_Level => Visitor.Current_Level,
-                             Tree_For_Srcpos => Resolved_Op.Definition,
+                             Tree_For_Srcpos => Id_Sem.Definition,
                              Abstract_Allowed => False,  --  TBD if polymorph.
                              Use_Type_Relative_Locator => True);
                         Static_Link : constant Object_Locator :=
                           Static_Link_For_Call
-                            (Op_Sem => Resolved_Op.Op_Sem,
+                            (Op_Sem => Op_Sem_To_Use,
                              Current_Level => Visitor.Current_Level,
-                             Assoc_Type_Region =>
-                               Resolved_Op.Assoc_Type_Region,
+                             Assoc_Type_Region => Assoc_Region_To_Use,
                              Referring_Module => Enc_Module,
                              Polymorphic_Param_Index => 0,
                              Use_Type_Relative_Locator => True);  --  TBD
@@ -15232,7 +15346,7 @@ package body PSC.Trees.Semantics.Dynamic is
                            Put_Line (" Passing operation " & Id &
                              " (type_region = " &
                              Type_Image
-                               (Type_Sem_Ptr (Resolved_Op.Assoc_Type_Region))
+                               (Type_Sem_Ptr (Assoc_Region_To_Use))
                              & ") as a parameter");
                         end if;
                      end;

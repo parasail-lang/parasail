@@ -1,0 +1,268 @@
+Ada 202x standard library (lib/aaa.a2i): status and lessons learned
+=====================================================================
+
+Written December 2026, after the work that got the original lib/aaa.a2i
+(as of commit 352acab) accepted again and all ada202x_examples running.
+
+1. Goal
+-------
+
+Get something close to the original lib/aaa.a2i accepted by the Ada202x
+front end, and get every program in ada202x_examples (except
+error_test.a2x) working.  Do it by fixing the front end and the
+interpreter, not by rewriting the library, and without backing out the
+useful compiler fixes in commits 3114be6 .. 5c454b8.
+
+Commit 5c454b8 had made many library edits to dodge compiler bugs:
+  - Hex_Image rewritten as a loop
+  - a 1-D Month_Base
+  - #leap/#normal instead of an enum
+  - Clock.Create => Create, C.Now => Now(C)
+  - removed "|" from Arrays
+  - Test_Access stubbed out
+  - Integer => Univ_Integer in places
+  - no "slicing" in A2X.Core.Array_Types
+Some conclusions drawn then (e.g. "Type.Op does not always resolve",
+"slicing must not be in Array_Types") turned out to be symptoms of
+compiler bugs, not facts about the language or library.
+
+2. Current state
+----------------
+
+lib/aaa.a2i
+  It is the 352acab version, plus:
+    - Added package A2X.Core.Integer with "subtype Integer is
+      Integers.Integer;", a library-level default Integer, as in Ada's
+      package Standard.
+    - Restored "slicing" in A2X.Core.Array_Types (spec and body).
+    - Modulars: "[..]" and ".." build their range with aggregate syntax:
+      ((Modular'First, Modular'Last)) and ((Left, Right)).
+    - Real library bugs fixed:
+        * Univ_Real.Sqrt never returned its result.
+        * Time.Create used Kind_Of_Year(1970) instead of
+          Kind_Of_Year(Year).
+  It compiles with 0 semantic and 0 code-generation errors.
+  All the built-in -command tests pass:
+    Test_Basic_Array, Test_Vector, Test_Array, Test_Atomic, Test_Str,
+    Test_String, Test_Boolean, Test_Integer, Test_Interval, Test_Enum,
+    Test_Real, Test_Float, Test_Fixed, Test_Time, Test_Clock,
+    Test_Modular, Test_Exceptions, Test_Access, Test_Array_Type,
+    Test_IO.
+  In Test_Real, the Sqrt(-2.0) assertion failure is intended.
+
+ada202x_examples
+  All of them (except error_test.a2x) compile and run correctly.  The
+  examples were converted from the old ParaSail-like "<>" syntax to
+  Ada-style forms:
+    Integer<lo .. hi>              => Integers(lo .. hi).Integer
+    Array<E, Indexed_By => I>      => Arrays(E, I).Array
+    Basic_Array<T>                 => Basic_Arrays(T).Basic_Array
+    Vector<T>                      => Vectors(T).Vector
+    Atomic<T>                      => Atomic(T).Atomic
+    Countable_Range<T>             => Countable_Ranges(T).Countable_Range
+    Indexable(E, I).Indexable      => Indexables(E, I).Indexable
+    X.Value(), C.Now()             => X.Value, C.Now
+    "with P.*;"                    => "with P; use P;"
+    "Create()"                     => "Create"
+    "return ();"                   => an explicit record aggregate
+  Expected "failures":
+    - properties.a2x deliberately violates its Natural property with -3,
+      so it ends with an assertion failure.
+    - sum_odds_a.a2x and sum_odds_b.a2x have an unsynchronized "parallel"
+      loop on purpose (a race), so their sum varies from run to run.
+
+Testsuites (testsuite/support/runalltests.sh)
+  No test in any language newly fails compared with commit 5c454b8.
+  Ada202x has 46 failures, down from 54.
+  But note:
+    - At 5c454b8, lib/aaa.psi already has 4 semantic errors:
+        * "|=" not resolved (line 7752)
+        * "index_set" not resolved (line 7764)
+        * two ambiguities (lines 8046, 8065)
+      So nearly every ParaSail, Javallel and Sparkel test already fails
+      there.  This predates this work and still needs fixing.  It is
+      most likely due to the Find_Op_For / override changes in 08bfa48
+      and 5c454b8, but that has not been checked.
+    - The remaining Ada202x testsuite failures are almost all syntax
+      errors: those tests use the older ParaSail-flavoured Ada202x
+      syntax ("{...}" annotations, etc.) that the current grammar no
+      longer accepts.
+    - Parython for_loop is flaky ("Seen = 3" vs "Seen = 4"), with or
+      without these changes.
+
+3. Compiler changes and why each was needed
+-------------------------------------------
+
+Front end (semantics/psc-trees-semantics-static.adb)
+
+  a. Deferred parent-type fixups (Ada-ish languages only).
+     A nested generic type, such as Arrays(E, I).Array, which "is new"
+     Array_Types(...).Array_Type, can be instantiated before its parent
+     package has been through the second pass.  Its parent type was then
+     the uninstantiated current instance (Indexables<>).  This caused
+     codegen errors such as:
+       "Parameters to module instantiation not all compile-time known"
+       "Nested type not compile-time known"
+     Such types, and any copies made of them (Qualify_Type and duplicate
+     types), are now recorded.  Their parent is re-substituted once the
+     parent module's second pass has set its Cur_Inst_Sem.Parent_Type
+     (Fix_Up_Deferred_Parent_Types).  The substitution must run with
+     Current_Module set back to the module that was current when the
+     fixup was recorded; otherwise Find_Enclosing_Module picks the wrong
+     module.
+
+  b. Component counts computed on demand.
+     Num_Visible_Components of a parent module may still be negative
+     (not yet computed) when an extension needs it; it is now computed
+     first.  Also, the early second pass for forward-referenced nested
+     types is no longer skipped in that case.  This fixed the missing
+     code for Arrays."|" (whose Key_Value type was a forward reference).
+
+  c. Private components vs. parameterless calls.
+     In Ada, "Count.Value" may be a call of a parameterless function
+     Value even when the type has a private component also named Value.
+     Selection_Action now treats a non-visible component as "not found"
+     (remembering that it saw one), tries the parameterless-call
+     interpretation, and only reports "not a visible component" if
+     nothing else works.  Attribute prefixes ('Image) use No_Context;
+     that context now allows the parameterless-call interpretation too.
+
+  d. Substitution into inherited operations (Ada-ish languages only for
+     the type-reference part).
+     Substitute_In_Qualified_Name now copes with a prefix that has no
+     sem info yet (it came from an earlier substitution).  It also
+     rebuilds the qualified name when the prefix was copied.
+     Substitute_In_Tree now substitutes the Resolved_Type of a reference
+     to a type.  Together these make inherited operations such as
+     "index_set" get the substituted index type
+     (Countable_Ranges<Indexed_By> instead of
+     Countable_Ranges<Index_Type>).  Before, overriding did not match
+     and calls were ambiguous.
+
+  e. Preferring an operation on the type itself over one from a generic
+     (Ada-ish only).
+     "1 .. N" was ambiguous between Integers(R).".." (operands of type
+     Integer) and Countable_Ranges(T).".." (operands of formal type
+     Bound_Type).  For Ada, an operation from a generic now counts as a
+     "call on generic" (and so loses the tie) only if one of its inputs
+     is of a formal type (Op_Has_Formal_Type_Input).
+
+  f. Formal types derived from a nested type of an instance (Ada-ish
+     only).
+       type Array_Type is new Indexables(Elem_Type, Index_Type).Indexable;
+     as a generic formal used to produce a non-formal type.  Calls on
+     its abstract operations were then bound statically ("Call on
+     abstract operation requires polymorphic operand").  Such formals
+     are now made with Instantiate_Module (..., Is_Formal_Type => True),
+     so their operations are reached through the type descriptor.
+
+Code generation (semantics/psc-trees-semantics-dynamic.adb)
+
+  g. Renames of abstract operations.
+     Indexables declares Bounds renaming the abstract "index_set".
+     A'First, which calls Bounds, called the abstract routine directly
+     ("Null routine found for call on "index_set"").  Now:
+       - Calls on such renames go through the type descriptor
+         (Should_Call_Through_Type_Desc).
+       - Routine_Locator follows Overridden_By to the overriding
+         operation.
+       - Build_Type_Descriptor fills an inherited rename's slot from
+         the override of the renamed operation.
+
+  h. Function objects as generic actuals (new feature).
+     The Ada grammar already turns
+       with function Image (Index : Index_Type) return Univ_String;
+     into a formal object of a function type, the way ParaSail models
+     operation parameters.  The front end already resolved the actual
+     against that type.  What was missing was computing the value:
+       - Finish_Type_Descriptor evaluates the actual tree itself rather
+         than its resolved tree (only the former has the function
+         type).
+       - Evaluate_Tree_Or_Create_Routine and
+         Create_Out_Of_Line_Computation accept an operation reference
+         whose result type is a function type.
+       - Identifier code generation accepts a plain reference to an
+         operation (not only a Resolved_Operation_Info), and emits
+         Store_Operation_Desc_Op.
+     Calls on Image inside the generic then work unchanged: the formal
+     lives at (Type_Area, formal_index) and is called indirectly.
+     qsort.a2x uses this.
+
+Interpreter (interpreter/psc-interpreter.adb)
+
+  i. Invoke_Parameterless_Computation accepts a null Result_Type (used
+     for operation descriptors, which have no type descriptor).
+
+Grammar (ada202x_parser/ada202x.y)
+
+  j. "X = null" and "X /= null" are rewritten into the Is_Null and
+     Not_Null unary operations.  Without this, "=" was called on a null
+     value ("Null value not allowed").
+
+  k. Nested multi-dimensional array type definitions, and access types
+     mapped to Access_All_Types(T).Access_All_Type etc.
+
+4. Lessons learned
+------------------
+
+  - Fix the first error first.  Errors cascade badly in this front end:
+    one unresolved type early in aaa.a2i produced dozens of unrelated
+    errors later.  Rewriting library code to silence a later error
+    usually hid a compiler bug, and sometimes created the next one.
+
+  - Many apparent "language limitations" were ordering problems.  The
+    front end processes modules in passes, and Ada-style nested generic
+    types (Pkg(Params).T) are often used before their enclosing package
+    has been through its second pass.  Look for stale cur-inst types
+    (Foo<>) where an instance was expected, and for counts still
+    negative (not yet computed).
+
+  - Check ParaSail whenever the shared semantics change.  The semantics
+    code is shared by all five languages.  Two changes that were
+    harmless for Ada broke lib/aaa.psi until they were gated on
+    Languages.Ada_Ish.  Build and check "parasail_main lib/aaa.psi"
+    after every front-end change.
+
+  - Establish a baseline before judging the testsuite.  Building the
+    previous commit in a separate git worktree (after "make config",
+    which creates psc-link_names.ads and psc-interpreter-locks.ads)
+    showed that most of the failures were already there.
+
+  - Debugging tips:
+      * Always pass lib/aaa.a2i as the first argument:
+          echo quit | build/bin/ada202x_main lib/aaa.a2i prog.a2x \
+            -command Proc args
+      * -debug 2 traces the second pass, -debug 4 code generation,
+        -debug 7 run-time calls.  -debug 7 is very slow while global
+        constants are evaluated.
+      * The binaries are not bound with tracebacks.  Printing
+        Ada.Exceptions.Exception_Information in a handler gives the
+        file and line of the failing check, which was usually enough.
+        lldb on these binaries is slow and can hang, leaving processes
+        that block later links.
+
+5. Known remaining issues
+-------------------------
+
+  - lib/aaa.psi has 4 errors at this branch (see section 2), so most
+    ParaSail, Javallel and Sparkel tests fail.  This is the next thing
+    to fix.
+
+  - Time.Create gives a time one day late (it should use
+    Day_Of_Month - 1).  Every language's core_time/test.out expects the
+    current value, so fixing it means updating those outputs too.
+
+  - interpreter/psc-interpreter.adb sets "Debug_Threading := True;"
+    (marked "stt:tbd") when an exception handler is set up, so
+    test_excep.a2x prints thread traces.
+
+  - Ada syntax not yet supported:
+      * "(others => <>)" aggregates
+      * "with P.*" (the ParaSail-style import; use "with P; use P;")
+
+  - Generic formal operations of ParaSail modules (as opposed to formal
+    objects of a function type) are still "NYI" in code generation.
+
+  - Several of the front-end changes are gated on Languages.Ada_Ish
+    (items a, d, e, f).  They may be right for ParaSail too, but
+    enabling them there needs the ParaSail regression understood first.

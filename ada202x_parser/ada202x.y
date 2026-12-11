@@ -2141,13 +2141,25 @@ type_id :
 
 access_type_def :
     ACCESS_kw opt_ALL_or_CONSTANT_kw type_specifier {
-        $$ := (One_Tree,
-	  Invocation.Make(
-            Kind => Invocation.Module_Instantiation,
-            Prefix => $2.Tree,
-            Operands => Lists.Make
-                          ((1 => $3.Tree)),
-            Source_Pos => $1.Source_Pos));
+        --  "access [all|constant] T" is
+        --  "Access_[All_|Const_]Types(T).Access_[All_|Const_]Type"
+        declare
+           Type_Name : constant String :=
+             PSC.Strings.To_String
+               (PSC.Trees.Identifier.Tree (Tree_Ptr_Of ($2.Tree).all).Str);
+        begin
+           $$ := (One_Tree,
+             Qualified_Name.Make(
+               Prefix =>
+                 Invocation.Make(
+                   Kind => Invocation.Module_Instantiation,
+                   Prefix => PSC.Trees.Identifier.Make
+                     (Type_Name & "s", $1.Source_Pos),
+                   Operands => Lists.Make
+                                 ((1 => $3.Tree)),
+                   Source_Pos => $1.Source_Pos),
+               Id => $2.Tree));
+        end;
     }
   | operation_type_specifier { $$ := $1; }
   ;
@@ -2155,19 +2167,28 @@ access_type_def :
 array_type_def :
     ARRAY_kw '(' index_subtype_list ')'
       OF_kw opt_aliased_type_or_access_type_specifier {
-        $$ := (One_Tree,
-	  Qualified_Name.Make(
-            Prefix =>
-             Invocation.Make(
-               Kind => Invocation.Module_Instantiation,
-               Prefix => PSC.Trees.Identifier.Make
-                 ("Array_Types", Token_Src_Pos ($1)),
-               Operands => Lists.Make
-                             (($6.Tree, Make_Array_Indexer ($3.List))),
-               Source_Pos => $1.Source_Pos),
-            Id => PSC.Trees.Identifier.Make(
-               Id => "Array_Type",
-               Source_Pos => Token_Src_Pos ($1))));
+        --  A multi-dimensional array is treated as an array of arrays,
+        --  so "array (A, B) of T" is "array (A) of array (B) of T".
+        declare
+           Comp_Type : Optional_Tree := $6.Tree;
+        begin
+           for I in reverse 1 .. Lists.Length ($3.List) loop
+              Comp_Type :=
+                Qualified_Name.Make(
+                  Prefix =>
+                   Invocation.Make(
+                     Kind => Invocation.Module_Instantiation,
+                     Prefix => PSC.Trees.Identifier.Make
+                       ("Array_Types", Token_Src_Pos ($1)),
+                     Operands => Lists.Make
+                       ((Comp_Type, Lists.Nth_Element ($3.List, I))),
+                     Source_Pos => $1.Source_Pos),
+                  Id => PSC.Trees.Identifier.Make(
+                     Id => "Array_Type",
+                     Source_Pos => Token_Src_Pos ($1)));
+           end loop;
+           $$ := (One_Tree, Comp_Type);
+        end;
     }
   ;
 
@@ -3924,11 +3945,43 @@ logical_expression :
 simple_comparison_expression :  -- comparisons are non associative
     simple_expression { $$ := $1; }
   | simple_expression comparison_operator simple_expression {
-	$$ := (One_Tree, Binary.Make(
-	  Operator => $2.Binary_Op,
-	  Left_Operand => $1.Tree,
-	  Right_Operand => $3.Tree,
-          Source_Pos => $2.Source_Pos));
+      declare
+         function Is_Null_Literal (OT : Optional_Tree) return Boolean is
+         --  Return True if OT is the literal "null"
+         begin
+            return Not_Null (OT)
+              and then Tree_Ptr_Of (OT).all in PSC.Trees.Identifier.Tree
+              and then PSC.Strings.To_String
+                (PSC.Trees.Identifier.Tree (Tree_Ptr_Of (OT).all).Str) =
+                  "null";
+         end Is_Null_Literal;
+
+         use type Binary.Binary_Operator_Enum_With_Null;
+      begin
+         if $2.Binary_Op in Binary.Equal_Op | Binary.NEQ_Op
+           and then (Is_Null_Literal ($1.Tree) or else
+                     Is_Null_Literal ($3.Tree))
+         then
+            --  In Ada, "X = null" and "X /= null" are tests for null,
+            --  so turn them into "X is null" and "X not null"
+            declare
+               Operand : constant Optional_Tree :=
+                 (if Is_Null_Literal ($1.Tree) then $3.Tree else $1.Tree);
+            begin
+               $$ := (One_Tree, Unary.Make(
+                 Operator => (if $2.Binary_Op = Binary.Equal_Op
+                              then Unary.Is_Null_Op
+                              else Unary.Not_Null_Op),
+                 Operand => Operand));
+            end;
+         else
+            $$ := (One_Tree, Binary.Make(
+              Operator => $2.Binary_Op,
+              Left_Operand => $1.Tree,
+              Right_Operand => $3.Tree,
+              Source_Pos => $2.Source_Pos));
+         end if;
+      end;
     }
   ;
 
@@ -4955,20 +5008,6 @@ package body Ada202x_Parser is
        end loop;        
        return Result;
     end Make_Enum_Literals;
-
-    function Make_Array_Indexer (Index_Subtypes : Lists.List)
-      return Optional_Tree is
-    --  If there is more than one index subtype in the list, then
-    --  create a record type out of the types.
-    --  Otherwise just return the index subtype as is.
-    begin
-       if Lists.Length (Index_Subtypes) = 1 then
-          return Lists.Nth_Element (Index_Subtypes, 1);
-       else
-          --  TBF: Construct a new record (tuple) type
-          return Lists.Nth_Element (Index_Subtypes, 1);
-       end if;
-    end Make_Array_Indexer;
 
     use Qualifier; -- For Qualifier_Enum literals
 

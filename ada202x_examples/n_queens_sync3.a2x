@@ -4,12 +4,12 @@ package N_Queens is
     -- "take" each other.
     Max_N : constant Univ_Integer := 20;
 
-    type Chess_Unit is new Integer< -Max_N*2 .. Max_N*2 >;
+    type Chess_Unit is new Integers(-Max_N*2 .. Max_N*2).Integer;
         -- An integer big enough to represent values -Max_N*2 .. +Max_N*2
 
     subtype Row is Chess_Unit; -- A subrange in 1..Max_N
     subtype Column is Chess_Unit; -- A subrange
-    type Solution is new Array<Column, Indexed_By => Row>;  
+    type Solution is new Arrays(Column, Row).Array;  
       -- A "solution" is an array of Column's, indexed by "Row."
       -- It indicates in which Column a queen of the given Row is located
       -- An example solution would be:  2 8 6 1 3 5 7 4
@@ -17,7 +17,7 @@ package N_Queens is
       --   the queen in row 2 is at column 8, the queen in
       --   row 3 is at column 6, and so on.
 
-    type Solution_Vec is new Array<Solution, Indexed_By => Univ_Integer>
+    type Solution_Vec is new Arrays(Solution, Univ_Integer).Array
 
     package Prot is
        type Prot_Solution_Vec is synchronized private;
@@ -50,10 +50,10 @@ package body N_Queens is
     subtype Diff_Range is Chess_Unit; -- {Diff_Range in (1-Max_N) .. (Max_N-1)};
         -- Diff_Range is used for diagonals where row-column is the
         -- same throughout the diagonal.
-    type Sum is new Array<Boolean, Indexed_By => Sum_Range>;
+    type Sum is new Arrays(Boolean, Sum_Range).Array;
         -- This type of set keeps track of which Sum_Range diagonals
         -- have a queen on them already.
-    type Diff is new Array<Boolean, Indexed_By => Diff_Range>;
+    type Diff is new Arrays(Boolean, Diff_Range).Array;
         -- This type of set keeps track of which Diff_Range diagonals
         -- have a queen on them already.
 
@@ -119,8 +119,8 @@ package body N_Queens is
         -- that for each solution, there are non-null column numbers
         -- specified for each row of the checkerboard.
     is
-      Rows : constant Countable_Range<Chess_Unit> := 1..N;
-      Prot_Solutions : Prot.Prot_Solution_Vec := Create();
+      Rows : constant Countable_Ranges(Chess_Unit).Countable_Range := 1..N;
+      Prot_Solutions : Prot.Prot_Solution_Vec := Create;
       
       procedure Append_Solution (Filled_Board : Solution) is
          Append_Solution (Prot_Solutions, Filled_Board);
@@ -165,7 +165,7 @@ package body N_Queens is
 
        function Create return Prot_Solution_Vec is
        begin
-          return ();
+          return (Num_Solutions => 0, Solutions => Create(1 .. 20, null));
        end Create;
 
        procedure Append_Solution

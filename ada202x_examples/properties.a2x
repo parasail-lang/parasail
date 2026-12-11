@@ -1,5 +1,5 @@
 package P is
-   type TWP is new Integer<Range => -100 .. +100>;
+   type TWP is new Integers(Range => -100 .. +100).Integer;
 
    function OK (Val : TWP) return Boolean is (#True);
 
@@ -15,7 +15,7 @@ package P is
 
 end P;
 
-with P.*;
+with P; use P;
 procedure Test_TWP is
    
    Natural : TWP'Properties := (0, TWP'Last); -- , OK);

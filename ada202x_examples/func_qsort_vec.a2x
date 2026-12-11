@@ -7,8 +7,8 @@ procedure Test_Func_Sort_Vec(Input_Len : Univ_Integer) is
 
     Debug : constant Boolean := Input_Len < 0;
 
-    subtype Positive is Integer<1 .. Univ_Integer'Last>;
-    subtype Vec_Of_Int is Vector<Integer>;
+    subtype Positive is Integers(1 .. Univ_Integer'Last).Integer;
+    subtype Vec_Of_Int is Vectors(Integer).Vector;
 
     function QSort (V : Vec_Of_Int) return Vec_Of_Int is
          if V'Length <= 1 then

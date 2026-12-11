@@ -1,6 +1,6 @@
 procedure Chunk_Like (Num : Univ_Integer) is
-   subtype Positive is Integer<1 .. Univ_Integer'Last>;
-   Sums : Array<Integer, Indexed_By => Positive> :=
+   subtype Positive is Integers(1 .. Univ_Integer'Last).Integer;
+   Sums : Arrays(Integer, Positive).Array :=
      Create (1 .. Num, 0);
    Sum : Integer := 0;
 
@@ -21,7 +21,7 @@ begin
 
    Put_Line ("Total Sum = " & Sum'Image);
 
-   Count : Atomic<Integer> := Create(0);
+   Count : Atomic(Integer).Atomic := Create(0);
 
    parallel
    for chunk_2 in Chunk_Range loop  --  1 .. Num loop
@@ -29,5 +29,5 @@ begin
          Ignore : constant Integer := Count.Fetch_And_Add (I);
       end loop;
    end loop;
-   Put_Line ("Sum using atomic counter = " & Count.Value()'Image);
+   Put_Line ("Sum using atomic counter = " & Count.Value'Image);
 end Chunk_Like;

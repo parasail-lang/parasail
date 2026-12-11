@@ -20164,12 +20164,20 @@ package body PSC.Interpreter is
 
       --  Initialize Output, indicating it should be allocated
       --  in Global_Data_Stg_Rgn
-      Store_Word
-        (Context,
-         (Param_Area, 0, No_VM_Obj_Id),
-         Null_For_Type_Or_Stg_Rgn
-            (Type_Desc => Result_Type,
-             Stg_Rgn => Global_Data_Stg_Rgn));
+      if Result_Type = null then
+         --  E.g. an operation descriptor; allocate in global region
+         Store_Word
+           (Context,
+            (Param_Area, 0, No_VM_Obj_Id),
+            Null_For_Stg_Rgn (Global_Data_Stg_Rgn));
+      else
+         Store_Word
+           (Context,
+            (Param_Area, 0, No_VM_Obj_Id),
+            Null_For_Type_Or_Stg_Rgn
+               (Type_Desc => Result_Type,
+                Stg_Rgn => Global_Data_Stg_Rgn));
+      end if;
 
       --  Execute compiled code
       Execute

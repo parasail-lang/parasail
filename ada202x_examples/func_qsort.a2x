@@ -7,8 +7,8 @@ procedure Test_Func_Sort(Input_Len : Univ_Integer) is
 
     Debug : constant Boolean := Input_Len < 0;
 
-    subtype Positive is Integer<1 .. Univ_Integer'Last>;
-    subtype Arr_Of_Int is Array<Integer, Indexed_By => Positive>;
+    subtype Positive is Integers(1 .. Univ_Integer'Last).Integer;
+    subtype Arr_Of_Int is Arrays(Integer, Positive).Array;
 
     function QSort (V : Arr_Of_Int) return Arr_Of_Int is
          if V'Length <= 1 then

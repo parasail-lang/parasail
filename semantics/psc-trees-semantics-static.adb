@@ -6840,6 +6840,11 @@ package body PSC.Trees.Semantics.Static is
    --  Update Outermost_Module_Where_Used of Type_Sem if
    --  New_Module_Where_Used is different and enclosing.
 
+   procedure Defer_Parent_Fixup_Of_Copy
+     (Original_Type, Copy : Type_Sem_Ptr);
+   --  If Original_Type is awaiting a parent-type fix up, then
+   --  arrange for Copy to get the same parent type when that happens.
+
    function Qualify_Type
      (Original_Type : Type_Sem_Ptr; Decl_Region : Symbols.Region_Ptr;
       Definition : Optional_Tree := Null_Optional_Tree;
@@ -6859,6 +6864,12 @@ package body PSC.Trees.Semantics.Static is
          end if;
          pragma Assert (Original_Type.Root_Type /= null);
          Qualified_Type := new Type_Semantic_Info'(Original_Type.all);
+         if Original_Type.Parent_Type /= null
+           and then not Original_Type.Parent_Type.All_Parameters_Known
+         then
+            --  Copy might need a parent-type fix up
+            Defer_Parent_Fixup_Of_Copy (Original_Type, Qualified_Type);
+         end if;
          if Not_Null (Definition) then
             Qualified_Type.Definition := Definition;
          else
@@ -8700,6 +8711,55 @@ package body PSC.Trees.Semantics.Static is
                end if;
             end if;
          end;
+      elsif Opnd_Sem.all in Sym_Reference_Info'Class
+        and then Languages.Language in Languages.Ada_Ish
+        and then Interpretations.Has_Interp (Operand_Sem_Ptr (Opnd_Sem).Interps)
+      then
+         --  An identifier in an Ada-ish language might be a parameterless
+         --  call (without "()").  For each unresolved parameterless
+         --  invocation among its interps, add the interps based on the
+         --  target type, and then copy them into the identifier's interps.
+         declare
+            Max_Param_Less : constant := 10;
+            Param_Less_Invocs : array (1 .. Max_Param_Less) of Optional_Tree;
+            Num_Param_Less : Natural := 0;
+
+            procedure Find_Param_Less
+              (Associated_Type_Region : Type_Region_Ptr;
+               Interp : Optional_Tree) is
+               pragma Unreferenced (Associated_Type_Region);
+               Interp_Sem : constant Root_Sem_Ptr := Sem_Info (Interp);
+            begin
+               if Interp_Sem /= null
+                 and then Interp_Sem.all in Call_Semantic_Info'Class
+                 and then Call_Sem_Ptr (Interp_Sem).Resolved_Type = null
+                 and then Not_Null (Call_Sem_Ptr (Interp_Sem).Equiv_Invocation)
+                 and then Lists.Is_Empty
+                   (Invocation.Tree
+                      (Tree_Ptr_Of
+                         (Call_Sem_Ptr (Interp_Sem).Equiv_Invocation).all)
+                      .Operands)
+                 and then Num_Param_Less < Max_Param_Less
+               then
+                  Num_Param_Less := Num_Param_Less + 1;
+                  Param_Less_Invocs (Num_Param_Less) := Interp;
+               end if;
+            end Find_Param_Less;
+
+            procedure Find_All_Param_Less is new Interpretations
+              .Iterate_Interps (Find_Param_Less);
+         begin
+            Find_All_Param_Less (Operand_Sem_Ptr (Opnd_Sem).Interps);
+            for I in 1 .. Num_Param_Less loop
+               Add_Targeted_Interps
+                 (Param_Less_Invocs (I), Target_Type, Associated_Operation);
+               Interpretations.Add_Interp_Tree
+                 (To_Interps => Operand_Sem_Ptr (Opnd_Sem).Interps,
+                  From_Interps =>
+                    Operand_Sem_Ptr (Sem_Info (Param_Less_Invocs (I)))
+                      .Interps);
+            end loop;
+         end;
       elsif Opnd_Sem.all in Class_Aggregate_Semantic_Info then
          --  We have a class aggregate, see whether this target type
          --  works.
@@ -9807,6 +9867,36 @@ package body PSC.Trees.Semantics.Static is
       --  Try to give more information about expression that does
       --  not resolve.
 
+
+   function Op_Has_Formal_Type_Input (Op_Sem : Operation_Sem_Ptr)
+     return Boolean is
+      --  Return True if some input of the given operation is of a
+      --  formal type.
+   begin
+      if Op_Sem = null or else Is_Null (Op_Sem.Definition)
+        or else Tree_Ptr_Of (Op_Sem.Definition).all not in Operation.Tree
+      then
+         return False;
+      end if;
+      declare
+         Inputs : constant Lists.List :=
+           Operation.Tree (Tree_Ptr_Of (Op_Sem.Definition).all)
+             .Operation_Inputs;
+      begin
+         for I in 1 .. Lists.Length (Inputs) loop
+            declare
+               Input_Type : constant Type_Sem_Ptr :=
+                 Resolved_Type (Lists.Nth_Element (Inputs, I));
+            begin
+               if Input_Type /= null and then Input_Type.Is_Formal_Type then
+                  return True;
+               end if;
+            end;
+         end loop;
+      end;
+      return False;
+   end Op_Has_Formal_Type_Input;
+
    procedure Find_Interp_Of_Type
      (Assoc_Type_Region : Type_Region_Ptr; Opnd : Optional_Tree;
       Param_Type : Type_Sem_Ptr; Generic_Param_Map : in out Param_Mapping_Ptr;
@@ -10119,24 +10209,33 @@ package body PSC.Trees.Semantics.Static is
             --  from Countable_Ranges(T) vs a direct def in T itself).
             --  This allows preferring a direct definition over one inherited
             --  from a generic package.
+            --  NOTE: For an operation of a generic module, we only treat
+            --  it as "generic" if some input is of a formal type of the
+            --  module (e.g. Countable_Ranges(T)."..", which takes operands
+            --  of formal type Bound_Type), as opposed to an operation on
+            --  the module's own type (e.g. Integers(R)."..", which takes
+            --  operands of type Integer).
             Opnd_Is_Call_On_Generic :=
               Opnd_Call_Sem.Op_Sem /= null
               and then
               (Opnd_Call_Sem.Op_Sem.Implicit_Enclosing_Module /= null
                or else
-               (Opnd_Call_Sem.Op_Sem.Originating_Module /= null
-                and then Num_Module_Parameters
-                           (Opnd_Call_Sem.Op_Sem.Originating_Module) > 0)
-               or else
-               (Opnd_Call_Sem.Op_Sem.Originating_Module /= null
-                and then Opnd_Call_Sem.Op_Sem.Originating_Module
-                           .Cur_Inst_Sem /= null
-                and then Opnd_Call_Sem.Op_Sem.Originating_Module
-                           .Cur_Inst_Sem.Enclosing_Type /= null
-                and then Num_Module_Parameters
-                           (Opnd_Call_Sem.Op_Sem.Originating_Module
-                              .Cur_Inst_Sem.Enclosing_Type
-                              .Associated_Module) > 0));
+               (((Opnd_Call_Sem.Op_Sem.Originating_Module /= null
+                 and then Num_Module_Parameters
+                            (Opnd_Call_Sem.Op_Sem.Originating_Module) > 0)
+                or else
+                (Opnd_Call_Sem.Op_Sem.Originating_Module /= null
+                 and then Opnd_Call_Sem.Op_Sem.Originating_Module
+                            .Cur_Inst_Sem /= null
+                 and then Opnd_Call_Sem.Op_Sem.Originating_Module
+                            .Cur_Inst_Sem.Enclosing_Type /= null
+                 and then Num_Module_Parameters
+                            (Opnd_Call_Sem.Op_Sem.Originating_Module
+                               .Cur_Inst_Sem.Enclosing_Type
+                               .Associated_Module) > 0))
+                and then
+                  (Languages.Language not in Languages.Ada_Ish
+                   or else Op_Has_Formal_Type_Input (Opnd_Call_Sem.Op_Sem))));
 
             if Opnd_Type /= null then
                --  Initialize flag indicating that operand is generic
@@ -12389,9 +12488,14 @@ package body PSC.Trees.Semantics.Static is
             is
                Prefix_Type : constant Type_Sem_Ptr :=
                  Type_Sem_Ptr (Underlying_Sem_Info (Prefix));
+               Prefix_Def : constant Optional_Tree :=
+                 (if Prefix_Type /= null then Prefix_Type.Definition
+                  else Prefix);
+               --  Prefix might not have been analyzed yet, if it
+               --  was produced by an earlier substitution.
                New_Prefix : constant Optional_Tree :=
                  Substitute_In_Tree
-                   (Prefix_Type.Definition, Assoc_Type_Region,
+                   (Prefix_Def, Assoc_Type_Region,
                     Instantiation_Info => Instantiation_Info,
                     Extra_Subst => Extra_Subst,
                     Always_Copy_One_Level => Always_Copy_One_Level,
@@ -12399,9 +12503,16 @@ package body PSC.Trees.Semantics.Static is
                New_Prefix_Type : constant Type_Sem_Ptr :=
                  Type_Sem_Ptr (Underlying_Sem_Info (New_Prefix));
             begin
-               if New_Prefix_Type /= null
-                 and then U_Base_Type_Region (New_Prefix_Type) /=
-                   Assoc_Type_Region
+               if (New_Prefix_Type /= null
+                   and then U_Base_Type_Region (New_Prefix_Type) /=
+                     Assoc_Type_Region)
+                 or else
+                   (New_Prefix_Type = null
+                    and then Not_Null (New_Prefix)
+                    and then New_Prefix /= Prefix_Def)
+                  --  Prefix was copied with its sem-info nulled out,
+                  --  so it will be re-analyzed; the qualified name
+                  --  must be rebuilt so it is re-analyzed as well.
                then
                   --  Build a new Id part
                   declare
@@ -12413,8 +12524,10 @@ package body PSC.Trees.Semantics.Static is
                          (Id_Tree, (1 .. 0 => Null_Optional_Tree));
                   begin
                      --  Remember new prefix region
-                     Prefix_Type_Region :=
-                       U_Base_Type_Region (New_Prefix_Type);
+                     if New_Prefix_Type /= null then
+                        Prefix_Type_Region :=
+                          U_Base_Type_Region (New_Prefix_Type);
+                     end if;
                      Result :=
                        Qualified_Name.Make
                          (New_Prefix, New_Id, Uses_Selection_Syntax);
@@ -12581,6 +12694,16 @@ package body PSC.Trees.Semantics.Static is
 
                         if Underlying_Sem_Info (Sem_Ptr (New_Sem_Info)).all in
                           Operand_Semantic_Info'Class
+                          or else
+                            (Languages.Language in Languages.Ada_Ish
+                             and then
+                             Underlying_Sem_Info (Sem_Ptr (New_Sem_Info)).all
+                               in Type_Semantic_Info'Class
+                             and then New_Sem_Info.all in
+                               Sym_Reference_Info'Class)
+                          --  Reference to a type; the substituted
+                          --  Resolved_Type becomes the new underlying sem
+                          --  info (see below).
                         then
                            --  Substitute into the Resolved_Type
                            Orig_Resolved_Type :=
@@ -15985,60 +16108,102 @@ package body PSC.Trees.Semantics.Static is
             Sym_Ref : Sym_Ref_Ptr;
             Interp_Added : Boolean;
             New_Type_Sem : Type_Sem_Ptr := Prefix_Type;
+            Param_Less_Added : Boolean := False;
+            --  Set True once a parameterless invocation has been added
 
             procedure Add_Param_Less_Invocation (Id_Interp : Optional_Tree) is
-               --  Turn identifier into a parameterless call on the id
-               --  Guard: some interps may not be plain identifiers
-               --  (e.g. Qualified_Name from a prefix.name expression).
+               --  Turn identifier (or qualified name, as in "Type.Op")
+               --  into a parameterless call on the id
                Id_Ptr : constant Trees.Tree_Ptr := Tree_Ptr_Of (Id_Interp);
+               New_Prefix : Optional_Tree;
             begin
-               if Id_Ptr = null
-                 or else Id_Ptr.all not in Identifier.Tree'Class
+               if Id_Ptr = null then
+                  return;
+               elsif Id_Ptr.all in Identifier.Tree'Class then
+                  --  Make copy of identifier since we will
+                  --  be resolving it in a new context.
+                  declare
+                     Id_Tree : Identifier.Tree renames
+                       Identifier.Tree (Id_Ptr.all);
+                  begin
+                     New_Prefix := Identifier.Make
+                       (Str => Id_Tree.Str, Source_Pos => Id_Tree.Source_Pos);
+                  end;
+               elsif Id_Ptr.all in Qualified_Name.Tree'Class
+                 and then Not_Null (Qualified_Name.Tree (Id_Ptr.all).Id)
+                 and then Tree_Ptr_Of (Qualified_Name.Tree (Id_Ptr.all).Id).all
+                            in Identifier.Tree'Class
                then
-                  return;  --  Not an identifier, cannot build a param-less call
+                  --  Make a copy of the qualified name, with a new
+                  --  copy of the identifier, so we can resolve it in a new
+                  --  context.
+                  declare
+                     QN_Tree : Qualified_Name.Tree renames
+                       Qualified_Name.Tree (Id_Ptr.all);
+                     Id_Tree : Identifier.Tree renames
+                       Identifier.Tree (Tree_Ptr_Of (QN_Tree.Id).all);
+                  begin
+                     New_Prefix := Qualified_Name.Make
+                       (Prefix => QN_Tree.Prefix,
+                        Id => Identifier.Make
+                          (Str => Id_Tree.Str,
+                           Source_Pos => Id_Tree.Source_Pos),
+                        Uses_Selection_Syntax =>
+                          QN_Tree.Uses_Selection_Syntax);
+                  end;
+               else
+                  --  Cannot build a param-less call
+                  return;
                end if;
-            declare
-               Id_Tree :
-                 Identifier.Tree renames
-                 Identifier.Tree (Id_Ptr.all);
-               Param_Less_Invocation : constant Optional_Tree :=
-                 Invocation.Make
-                   (Kind => Invocation.Operation_Call,
-                    Prefix =>
-                      Identifier.Make
-               --  Make copy of identifier since we will
-               --  be resolving it in a new context.
 
-                        (Str => Id_Tree.Str, Source_Pos => Id_Tree.Source_Pos),
-                    Operands => Lists.Empty_List);
-               use type Interpretations.Interp_Tree;
-            begin
-               --  Pass the buck to a visit of invocation
-               Second_Pass
-                 (Decl_Region, Param_Less_Invocation, Context => Context);
+               declare
+                  Param_Less_Invocation : constant Optional_Tree :=
+                    Invocation.Make
+                      (Kind => Invocation.Operation_Call,
+                       Prefix => New_Prefix,
+                       Operands => Lists.Empty_List);
+                  use type Interpretations.Interp_Tree;
+               begin
+                  --  Pass the buck to a visit of invocation
+                  Second_Pass
+                    (Decl_Region, Param_Less_Invocation, Context => Context);
 
-               if Sem_Info (Param_Less_Invocation) /= null then
-                  --  Only add if we end up with a non-null sem info
-                  if Debug_Second_Pass then
-                     Put_Line
-                       (" Add_Param_Less_Invocation: " &
-                        Subtree_Image (Param_Less_Invocation));
+                  if Sem_Info (Param_Less_Invocation) /= null then
+                     --  Only add if we end up with a non-null sem info
+                     if Debug_Second_Pass then
+                        Put_Line
+                          (" Add_Param_Less_Invocation: " &
+                           Subtree_Image (Param_Less_Invocation));
+                     end if;
+
+                     if Operand_Sem_Ptr (T.Sem_Info).Interps = null then
+                        --  No prior interpretations, so this becomes
+                        --  *the* interpretation.
+                        T.Sem_Info := Sem_Info (Param_Less_Invocation);
+                     elsif Sem_Info (Param_Less_Invocation).all in
+                             Operand_Semantic_Info'Class
+                       and then Interpretations.Has_Interp
+                         (Operand_Sem_Ptr
+                            (Sem_Info (Param_Less_Invocation)).Interps)
+                     then
+                        --  Add in the call interpretations of the
+                        --  parameterless invocation, since the invocation
+                        --  itself has no resolved type and so cannot be
+                        --  matched against an expected type.
+                        Interpretations.Add_Interp_Tree
+                          (To_Interps => Operand_Sem_Ptr (T.Sem_Info).Interps,
+                           From_Interps => Operand_Sem_Ptr
+                             (Sem_Info (Param_Less_Invocation)).Interps);
+                     else
+                        Interpretations.Add_Interp
+                          (Operand_Sem_Ptr (T.Sem_Info).Interps,
+                           Associated_Type_Region => Prefix_Type_Region,
+                           Interp => Param_Less_Invocation,
+                           Interp_Added => Interp_Added);
+                     end if;
                   end if;
-
-                  if Operand_Sem_Ptr (T.Sem_Info).Interps = null then
-                     --  No prior interpretations, so this becomes
-                     --  *the* interpretation.
-                     T.Sem_Info := Sem_Info (Param_Less_Invocation);
-                  else
-                     Interpretations.Add_Interp
-                       (Operand_Sem_Ptr (T.Sem_Info).Interps,
-                        Associated_Type_Region => Prefix_Type_Region,
-                        Interp => Param_Less_Invocation,
-                        Interp_Added => Interp_Added);
-                  end if;
-               end if;
-            end;  --  inner declare block
-exception
+               end;
+            exception
                when E : others =>
                   Put_Line
                     ("Exception in Ada_Param_Less_Invocation: " &
@@ -16192,6 +16357,35 @@ exception
                         exit;
                      end if;
                   end loop;
+
+                  if Underlying_Sem_Info.all in Type_Semantic_Info
+                    and then Underlying_Sem_Info.Context = No_Context
+                    and then Type_Sem_Ptr (Underlying_Sem_Info).Root_Type
+                               = null
+                    and then Not_Null (Id_Sym.Definition)
+                    and then Tree_Ptr_Of (Id_Sym.Definition).all in
+                               Type_Decl.Tree
+                    and then Id_Sym.Enclosing_Region /= null
+                  then
+                     --  This is a forward reference to a type declared in
+                     --  a module whose declarations have not yet gone
+                     --  through the second pass (e.g. a reference to
+                     --  Countable_Ranges(Countable).Countable_Range from
+                     --  within package Countable, which precedes
+                     --  Countable_Ranges).  Do the second pass on the
+                     --  type declaration now, so that its Enclosing_Type,
+                     --  Root_Type, etc. are filled in before we substitute
+                     --  actuals into it.
+                     if Debug_Second_Pass then
+                        Put_Line
+                          (" Doing early second pass for forward " &
+                           "reference to type " & Sym_Name (Id_Sym));
+                     end if;
+                     Second_Pass
+                       (Id_Sym.Enclosing_Region, Id_Sym.Definition,
+                        Context => Interface_Item_Context,
+                        Mode => Decls_Only);
+                  end if;
 
                   if Underlying_Sem_Info.all in Type_Semantic_Info then
                      --  Ensure Prefix_Type has Root_Type set up so that
@@ -16757,6 +16951,7 @@ exception
                               then
                                  --  Add a parameterless invocation
                                  Add_Param_Less_Invocation (Id_Interp);
+                                 Param_Less_Added := True;
                               end if;
                            end;
                         end if;
@@ -16772,6 +16967,22 @@ exception
                         end if;
                      end;
                   end loop;
+
+                  if not Param_Less_Added
+                    and then Languages.Language in Languages.Ada_Ish
+                    and then Prefix_Type = null
+                    and then Context in Operand_Or_Agg_Contexts
+                  then
+                     --  None of the directly visible operations is
+                     --  parameterless, but in Ada a parameterless function
+                     --  of the expected type (e.g. "Create" of a type
+                     --  declared in another package) might be called
+                     --  without "()", so add a parameterless invocation,
+                     --  which will consider the operations of the
+                     --  target type when it is resolved.
+                     Add_Param_Less_Invocation
+                       (Identifier.Make (T.Str, Identifier.Find_Source_Pos (T)));
+                  end if;
 
                when Param_Sym_Kind | Loop_Param_Sym_Kind
                  | Loop_Key_Param_Sym_Kind | Object_Sym_Kind
@@ -17311,6 +17522,152 @@ exception
         and then Module.Tree (Tree_Ptr_Of (Mod_Sem.Definition).all).Is_Limited;
    end Is_Limited_Type_Module;
 
+   type Deferred_Parent_Fixup;
+   type Deferred_Parent_Fixup_Ptr is access Deferred_Parent_Fixup;
+   type Deferred_Parent_Fixup is record
+      Type_Sem : Type_Sem_Ptr;
+      Decl_Region : Region_Ptr;
+      Saved_Module : Module_Sem_Ptr;
+      Copy_Of : Type_Sem_Ptr;
+      --  If non-null, Type_Sem is a (qualified) copy of Copy_Of,
+      --  and should get its parent type from Copy_Of once that is fixed.
+      Next : Deferred_Parent_Fixup_Ptr;
+   end record;
+
+   Deferred_Parent_Fixups : Deferred_Parent_Fixup_Ptr := null;
+   --  List of instance types whose Parent_Type was copied from the
+   --  current instance of their module before the second pass on that
+   --  module determined the real parent type (because of a forward
+   --  reference to the module).  These are fixed up by
+   --  Fix_Up_Deferred_Parent_Types once the parent type is known.
+
+   procedure Substitute_Into_Parent_Type
+     (Type_Sem : Type_Sem_Ptr; Decl_Region : Region_Ptr) is
+      --  If the parent type of Type_Sem is parameterized,
+      --  substitute from Type_Sem params.
+   begin
+      if Type_Sem.Parent_Type /= null
+        and then Type_Sem.New_Type_Counter = Anonymous_Type_Indicator
+        and then not Type_Sem.Parent_Type.All_Parameters_Known
+        and then not Type_Sem.Is_Polymorphic
+      then
+         --  Parent type is parameterized;
+         --    substitute from Type_Sem params.
+         declare
+            Parent_Module : constant Module_Sem_Ptr :=
+              Type_Sem.Parent_Type.Associated_Module;
+            Num_Parent_Formals : constant Natural :=
+              Num_Module_Parameters (Parent_Module);
+         begin
+            if Type_Sem.Parent_Type /=
+              Type_Sem.Parent_Type.Associated_Module.Cur_Inst_Sem
+            then
+               --  Parent type has parameters and is not a "cur-inst"
+               --  type, so substitute in for its parameters now.
+               Type_Sem.Parent_Type :=
+                 Substitute_Actuals
+                   (Type_Sem.Parent_Type, Type_Region_Ptr (Type_Sem));
+            elsif Type_Sem.Actual_Sem_Infos /= null
+              and then not Type_Sem.Associated_Module.Treat_As_Type
+              and then
+              (Num_Parent_Formals = 0
+               or else not Some_Nulls (Type_Sem.Actual_Sem_Infos))
+            then
+               --  Child type inherited the parameters of the
+               --  parent type, so we can use some part of the
+               --  Actual_Sem_Infos of the child type to instantiate
+               --  the parent type.
+               Type_Sem.Parent_Type :=
+                 Instantiate_Module
+                   (Mod_Sem => Parent_Module,
+                    Actual_Params =>
+                      Type_Sem.Actual_Sem_Infos.all
+                        (1 .. Num_Parent_Formals),
+                    Decl_Region => Decl_Region,
+                    Enclosing_Type =>
+                      Substitute_Actuals
+                        (Type_Sem.Parent_Type.Enclosing_Type,
+                         Type_Region_Ptr (Type_Sem.Enclosing_Type)),
+                    Source_Pos => Find_Source_Pos (Type_Sem.Definition));
+            end if;
+         end;
+      end if;  --  Parent type is parameterized
+   end Substitute_Into_Parent_Type;
+
+   procedure Defer_Parent_Fixup_Of_Copy
+     (Original_Type, Copy : Type_Sem_Ptr) is
+      --  If Original_Type is awaiting a parent-type fix up, then
+      --  arrange for Copy to get the same parent type when that happens.
+      Fixup : Deferred_Parent_Fixup_Ptr := Deferred_Parent_Fixups;
+   begin
+      if Languages.Language not in Languages.Ada_Ish then
+         return;
+      end if;
+      while Fixup /= null loop
+         if Fixup.Type_Sem = Original_Type then
+            Deferred_Parent_Fixups := new Deferred_Parent_Fixup'
+              (Type_Sem => Copy, Decl_Region => Fixup.Decl_Region,
+               Saved_Module => Fixup.Saved_Module,
+               Copy_Of => Original_Type,
+               Next => Deferred_Parent_Fixups);
+            return;
+         end if;
+         Fixup := Fixup.Next;
+      end loop;
+   end Defer_Parent_Fixup_Of_Copy;
+
+   procedure Fix_Up_Deferred_Parent_Types (Mod_Sem : Module_Sem_Ptr) is
+      --  Now that the parent type of the current instance of Mod_Sem is
+      --  known, fix up the parent type of instances that were created
+      --  earlier.  Originals are fixed first, then copies of them.
+   begin
+      for Fixing_Copies in Boolean loop
+         declare
+            Prev : Deferred_Parent_Fixup_Ptr := null;
+            Fixup : Deferred_Parent_Fixup_Ptr := Deferred_Parent_Fixups;
+         begin
+            while Fixup /= null loop
+               if Fixup.Type_Sem.Associated_Module = Mod_Sem
+                 and then (Fixup.Copy_Of /= null) = Fixing_Copies
+               then
+                  if Fixing_Copies then
+                     Fixup.Type_Sem.Parent_Type := Fixup.Copy_Of.Parent_Type;
+                  else
+                     Fixup.Type_Sem.Parent_Type :=
+                       Mod_Sem.Cur_Inst_Sem.Parent_Type;
+                     declare
+                        Saved_Current_Module : constant Module_Sem_Ptr :=
+                          Current_Module;
+                     begin
+                        --  Use module in effect when type was created, as
+                        --  the fall back for Find_Enclosing_Module.
+                        Current_Module := Fixup.Saved_Module;
+                        Substitute_Into_Parent_Type
+                          (Fixup.Type_Sem, Fixup.Decl_Region);
+                        Current_Module := Saved_Current_Module;
+                     end;
+                  end if;
+                  if Debug_Second_Pass then
+                     Put_Line
+                       (" Fixed up parent type of " &
+                        Type_Image (Fixup.Type_Sem) & "; now " &
+                        Type_Image (Fixup.Type_Sem.Parent_Type));
+                  end if;
+                  --  Remove from list
+                  if Prev = null then
+                     Deferred_Parent_Fixups := Fixup.Next;
+                  else
+                     Prev.Next := Fixup.Next;
+                  end if;
+               else
+                  Prev := Fixup;
+               end if;
+               Fixup := Fixup.Next;
+            end loop;
+         end;
+      end loop;
+   end Fix_Up_Deferred_Parent_Types;
+
    procedure Finish_Type_Sem_Info
      (Type_Sem : Type_Sem_Ptr; Decl_Region : Region_Ptr := null) is
       --  Fill in U_Base_Type and U_Type, and then add type to
@@ -17399,6 +17756,12 @@ exception
          Type_Sem.Type_Descriptor_Location :=
            Type_Sem.Root_Type.Type_Descriptor_Location;
          Type_Sem.Parent_Type := Type_Sem.Root_Type.Parent_Type;
+         if Type_Sem.Parent_Type /= null
+           and then not Type_Sem.Parent_Type.All_Parameters_Known
+         then
+            --  Root type might be awaiting a parent-type fix up
+            Defer_Parent_Fixup_Of_Copy (Type_Sem.Root_Type, Type_Sem);
+         end if;
 
       else
          --  This is a new base type.
@@ -17601,52 +17964,30 @@ exception
                Type_Sem.Known_To_Be_Assignable := True;
             end if;
 
-            if Type_Sem.Parent_Type /= null
+            if Languages.Language in Languages.Ada_Ish
+              and then Type_Sem.Parent_Type /= null
               and then Type_Sem.New_Type_Counter = Anonymous_Type_Indicator
-              and then not Type_Sem.Parent_Type.All_Parameters_Known
               and then not Type_Sem.Is_Polymorphic
+              and then Type_Sem /= Type_Sem.Associated_Module.Cur_Inst_Sem
+              and then Type_Sem.Parent_Type.Associated_Module /= null
+              and then Type_Sem.Parent_Type =
+                Type_Sem.Parent_Type.Associated_Module.Cur_Inst_Sem
+              and then not Type_Sem.Parent_Type.All_Parameters_Known
             then
-               --  Parent type is parameterized;
-               --    substitute from Type_Sem params.
-               declare
-                  Parent_Module : constant Module_Sem_Ptr :=
-                    Type_Sem.Parent_Type.Associated_Module;
-                  Num_Parent_Formals : constant Natural :=
-                    Num_Module_Parameters (Parent_Module);
-               begin
-                  if Type_Sem.Parent_Type /=
-                    Type_Sem.Parent_Type.Associated_Module.Cur_Inst_Sem
-                  then
-                     --  Parent type has parameters and is not a "cur-inst"
-                     --  type, so substitute in for its parameters now.
-                     Type_Sem.Parent_Type :=
-                       Substitute_Actuals
-                         (Type_Sem.Parent_Type, Type_Region_Ptr (Type_Sem));
-                  elsif Type_Sem.Actual_Sem_Infos /= null
-                    and then not Type_Sem.Associated_Module.Treat_As_Type
-                    and then
-                    (Num_Parent_Formals = 0
-                     or else not Some_Nulls (Type_Sem.Actual_Sem_Infos))
-                  then
-                     --  Child type inherited the parameters of the
-                     --  parent type, so we can use some part of the
-                     --  Actual_Sem_Infos of the child type to instantiate
-                     --  the parent type.
-                     Type_Sem.Parent_Type :=
-                       Instantiate_Module
-                         (Mod_Sem => Parent_Module,
-                          Actual_Params =>
-                            Type_Sem.Actual_Sem_Infos.all
-                              (1 .. Num_Parent_Formals),
-                          Decl_Region => Decl_Region,
-                          Enclosing_Type =>
-                            Substitute_Actuals
-                              (Type_Sem.Parent_Type.Enclosing_Type,
-                               Type_Region_Ptr (Type_Sem.Enclosing_Type)),
-                          Source_Pos => Find_Source_Pos (Type_Sem.Definition));
-                  end if;
-               end;
-            end if;  --  Parent type is parameterized
+               --  Parent type is an uninstantiated current instance,
+               --  probably because module hasn't been through the
+               --  second pass yet.  Remember to fix it up later.
+               if Debug_Second_Pass then
+                  Put_Line (" Deferring parent fixup of " &
+                    Type_Image (Type_Sem));
+               end if;
+               Deferred_Parent_Fixups := new Deferred_Parent_Fixup'
+                 (Type_Sem => Type_Sem, Decl_Region => Decl_Region,
+                  Saved_Module => Current_Module,
+                  Copy_Of => null,
+                  Next => Deferred_Parent_Fixups);
+            end if;
+            Substitute_Into_Parent_Type (Type_Sem, Decl_Region);
 
             if Type_Sem.Is_Formal_Type then
                --  A formal type, or an actual-of-formal
@@ -19879,6 +20220,19 @@ exception
          --       has been performed on the parent module,
          --       since before then identifiers haven't been resolved.
          --  Sum up inherited components
+         if Parent_Module.Num_Visible_Components < 0 then
+            --  Parent module components not yet counted (can happen
+            --  when this module is being analyzed early because of a
+            --  forward reference); count them now.
+            declare
+               Num_Parent_Comps : constant Natural :=
+                 Num_Components (Parent_Module);
+               pragma Unreferenced (Num_Parent_Comps);
+            begin
+               null;
+            end;
+         end if;
+
          Mod_Sem.Num_Visible_Ancestor_Components :=
            Parent_Module.Num_Visible_Components +
            Parent_Module.Num_Visible_Ancestor_Components;
@@ -20101,6 +20455,9 @@ exception
             --  Update the parent type
             Mod_Sem.Cur_Inst_Sem.Parent_Type :=
               Resolved_Type (T.Extends_Interface);
+
+            --  Fix up instances created before the parent type was known
+            Fix_Up_Deferred_Parent_Types (Mod_Sem);
 
             --  Do a second pass on the ancestor with a constructor
             if Not_Null (Ancestor_Parent_Specifier)
@@ -21797,10 +22154,36 @@ exception
       Visit (T.Type_Definition, Visitor);
 
       declare
-         Def_Sem : constant Type_Sem_Ptr :=
+         Def_Sem : Type_Sem_Ptr :=
            Get_Type (Visitor.Decl_Region, T.Type_Definition);
          use type Symbols.Sym_Ptr;
       begin
+         if Def_Sem /= null
+           and then Context = Module_Formal_Context
+           and then Languages.Language in Languages.Ada_Ish
+           and then not Def_Sem.Is_Formal_Type
+           and then Def_Sem.Enclosing_Type /= null
+           and then Def_Sem.Associated_Module /= null
+           and then Def_Sem.Associated_Module.Cur_Inst_Sem /= null
+         then
+            --  A formal type defined as a nested type of an instance
+            --  of a generic package, e.g.:
+            --     type Arr is new Indexables(Elem, Index).Indexable;
+            --  Create a formal type, so that operations on it are
+            --  invoked via its type descriptor.
+            Def_Sem :=
+              Instantiate_Module
+                (Def_Sem.Associated_Module,
+                 Actual_Params => (1 .. 0 => null),
+                 Decl_Region => Visitor.Decl_Region,
+                 Enclosing_Type => Def_Sem.Enclosing_Type,
+                 Is_Formal_Type => True,
+                 Formal_Prefix => Visitor.Formal_Prefix,
+                 Associated_Generic_Op => Associated_Generic_Op,
+                 Source_Pos => Find_Source_Pos (T.Type_Definition));
+            Set_Sem_Info (T.Type_Definition, Root_Sem_Ptr (Def_Sem));
+         end if;
+
          if Def_Sem /= null then
             --  Include info from definition
             pragma Assert
@@ -24862,6 +25245,11 @@ exception
       Non_Component_Sym_Found : Sym_Ptr := null;
       --  Set to point to non-component symbol found
 
+      Hidden_Component_Found : Boolean := False;
+      --  Set True if selector identifies a component that is not visible
+      --  (in Ada-ish languages, we then go on to look for a prefixed-view
+      --  call, and only complain about the hidden component if that fails).
+
       function Make_Selection
         (Assoc_Type_Region : Type_Region_Ptr; Prefix_Interp : Optional_Tree)
          return Optional_Tree is
@@ -24955,6 +25343,13 @@ exception
                            then
                               --  Referring to non-visible component of
                               --  non-enclosing module.
+                              if Languages.Language in Languages.Ada_Ish then
+                                 --  In Ada, a non-visible component does not
+                                 --  hide a prefixed-view call; error message
+                                 --  given later if nothing else found.
+                                 Hidden_Component_Found := True;
+                                 return Null_Optional_Tree;
+                              end if;
                               Sem_Error
                                 (T,
                                  Subtree_Image (Id_Tree) &
@@ -24990,6 +25385,44 @@ exception
 
       function Make_Selection_Interps is new Interpretations.Propagate_Interps
         (Make_Selection);
+
+      function Try_Param_Less_Prefixed_Call return Boolean is
+         --  In Ada, Obj.Op is a call on Op(Obj) even without "()",
+         --  so try treating T as a parameterless prefixed-view call.
+         --  If that has some interpretation, set T.Sem_Info and
+         --  return True.
+         Param_Less_Invocation : constant Optional_Tree :=
+           Invocation.Make
+             (Kind => Invocation.Operation_Call,
+              Prefix => Selection.Make
+                (Prefix => T.Prefix,
+                 Selector => Identifier.Make
+                   (Str => Id_Tree.Str, Source_Pos => Id_Tree.Source_Pos)),
+              Operands => Lists.Empty_List,
+              Source_Pos => Id_Tree.Source_Pos);
+         Invocation_Sem : Sem_Ptr;
+      begin
+         if Debug_Second_Pass then
+            Put_Line
+              (" Trying " & Subtree_Image (T) &
+               " as parameterless call " &
+               Subtree_Image (Param_Less_Invocation));
+         end if;
+         Second_Pass
+           (Visitor.Decl_Region, Param_Less_Invocation, Context => Context);
+         Invocation_Sem := Sem_Ptr (Sem_Info (Param_Less_Invocation));
+         if Invocation_Sem /= null
+           and then Invocation_Sem.all in Operand_Semantic_Info'Class
+           and then Interpretations.Has_Interp
+             (Operand_Sem_Ptr (Invocation_Sem).Interps)
+         then
+            --  Use the call interpretation
+            T.Sem_Info := Root_Sem_Ptr (Invocation_Sem);
+            return True;
+         else
+            return False;
+         end if;
+      end Try_Param_Less_Prefixed_Call;
 
    begin  --  Selection_Action
 
@@ -25081,6 +25514,23 @@ exception
                   Non_Component_Sym_Found := null;
                end;
 
+            elsif Languages.Language in Languages.Ada_Ish
+              and then (Context in Operand_Or_Agg_Contexts
+                        or else Context = No_Context)
+              --  No_Context is used for prefix of an attribute
+              and then Interpretations.Has_Interp
+                (Operand_Sem_Ptr (Prefix_Sem).Interps)
+              and then
+                (Prefix_Sem.Associated_Symbol = null
+                 or else Prefix_Sem.Associated_Symbol.Kind not in
+                   Module_Sym_Kind | Type_Sym_Kind)
+              --  Prefix is not a module or type name
+              and then Try_Param_Less_Prefixed_Call
+            then
+               --  Treated as a parameterless call Op(Obj)
+               Visitor.Context := Context;
+               return;  --  All done  --
+
             elsif Include_Type_Prefixes then
                --  Might be element of a package
                Try_Type_Prefix;
@@ -25094,7 +25544,13 @@ exception
                   if Interpretations.Has_Interp
                       (Operand_Sem_Ptr (Prefix_Sem).Interps)
                   then
-                     if Non_Component_Sym_Found /= null then
+                     if Hidden_Component_Found then
+                        Sem_Error
+                          (T,
+                           Subtree_Image (Id_Tree) &
+                           " is not a visible component of " &
+                           Subtree_Image (T.Prefix));
+                     elsif Non_Component_Sym_Found /= null then
                         case Non_Component_Sym_Found.Kind is
                            when Operation_Sym_Kind =>
                               Sem_Error
