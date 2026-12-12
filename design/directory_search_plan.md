@@ -212,15 +212,45 @@ added. These are the rules for what a needed unit U pulls in.
 1. **Import and `with` clauses.** `import A::B` (ParaSail) or `with A.B`
    (Ada-like) pulls in unit `A::B`. `import A::B::*` pulls in every unit whose
    name starts with `A::B::`.
-2. **Names referenced in U.** In ParaSail, a module with no import clauses
-   sees every library unit (see `Apply_Import_Filter` in `psc-symbols.adb`,
-   and `design/module_import.txt`). Its imports alone therefore do not show
-   what it uses. So walk U's tree once with `PSC.Trees.Visitor`, collect every
-   identifier and qualified-name component, and pull in each unit whose last
-   name component matches. This deliberately pulls in more than strictly
-   needed (open question 2). The cost is extra analysis time, plus possibly an
-   extra unit when a local name matches a library unit's name. Missing a
-   needed unit would cause a semantic error instead, which is worse.
+2. **Names referenced in U, filtered by what U can see.** A stand-alone
+   module or operation never has an empty import list once the first pass
+   has seen it. If it has no `import`, `Default_Import_Clauses` gives it one
+   (`psc-trees-semantics-static.adb`, around line 2966 for modules and
+   line 3665 for operations): `import *` for a top-level unit, or
+   `import A::*` for a child unit `A::B`. `*` matches every library unit at
+   any depth (`Symbol_Included_In_Import` in `psc-symbols.adb`). So a
+   top-level unit with no `import` can refer to any unit in the library, and
+   its import list says nothing about which ones it uses.
+
+   So walk U's tree once with `PSC.Trees.Visitor` and collect every
+   identifier and qualified-name component. A unit whose last name component
+   matches one of them is pulled in only if U could see it, by the same rules
+   `Apply_Import_Filter` uses:
+   * it matches one of U's import clauses, explicit or default;
+   * it matches one of the standard imports (`PSL::Core::*` and
+     `PSL::Containers::*`, plus `Standard::*` for the Ada-like languages);
+   * or it encloses U.
+
+   For a unit with explicit imports, or a child unit with the default
+   `A::*`, this filter keeps out most unrelated units. For a top-level unit
+   with the default `import *`, it lets every matching name through. That
+   still pulls in more than strictly needed (open question 2): the cost is
+   extra analysis time, plus possibly an extra unit when a local name matches
+   a library unit's name. Missing a needed unit would cause a semantic error
+   instead, which is worse.
+
+   Two implementation notes:
+   * The default import list is attached to the *symbol* during the first
+     pass. The tree's own `Import_Clauses`, set by `Add_Top_Level_Tree` at
+     parse time, is still empty when there is no `import`. The closure
+     calculation runs before the first pass, so it must supply the same
+     default itself, ideally by calling `Default_Import_Clauses` instead of
+     copying its rule.
+   * In `Apply_Import_Filter`, the `Is_Empty (Sym.Import_Clauses)` test is on
+     the symbol being looked up, not on the unit doing the lookup. Because
+     stand-alone items always get a non-empty list, an empty list there means
+     "not a stand-alone item", so the test is the stand-alone check that the
+     comment there describes, not just defensive coding.
 3. **Parents.** `A::B::C` pulls in `A::B` and `A`, whichever of them exist as
    units.
 4. **Interface and body.** A needed interface pulls in its body (the class or
@@ -281,10 +311,10 @@ defined the name.
 1. **Standard library location** when it is not given: `-stdlib`, a default
    from the install directory, or simply `-I <lib>` with `aaa.*` always
    needed? (Step 1)
-2. **How much to pull in.** Is pulling in every unit whose name appears
-   anywhere in a needed unit (Step 3, rule 2) acceptable, or do you want only
-   imports and qualified names, at the risk of missing units for modules with
-   no import clauses?
+2. **How much to pull in.** Is pulling in every visible unit whose name
+   appears anywhere in a needed unit (Step 3, rule 2) acceptable? The
+   alternative is only imports and qualified names, which would miss units
+   used by top-level units that rely on the default `import *`.
 3. ~~**Exit status:**~~ Decided: non-zero, with values 1-3 as above.
 4. **Recursive search:** is a non-recursive `-I` enough, or should
    `-I dir/...` (or similar) search subdirectories too?
