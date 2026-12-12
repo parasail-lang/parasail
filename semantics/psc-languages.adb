@@ -105,6 +105,30 @@ package body PSC.Languages is
       end case;
    end Module_Name_Separator;
 
+   function Interface_Suffix (Lang : Language_Enum) return String is
+   --  Return the file suffix used for interfaces in the given language
+   begin
+      case Lang is
+         when ParaSail => return "psi";
+         when Sparkel  => return "ski";
+         when Ada202x  => return "a2i";
+         when Parython => return "pri";
+         when Javallel => return "jli";
+      end case;
+   end Interface_Suffix;
+
+   function Body_Suffix (Lang : Language_Enum) return String is
+   --  Return the file suffix used for bodies in the given language
+   begin
+      case Lang is
+         when ParaSail => return "psl";
+         when Sparkel  => return "skl";
+         when Ada202x  => return "a2x";
+         when Parython => return "pry";
+         when Javallel => return "jll";
+      end case;
+   end Body_Suffix;
+
    function Standard_Library_Prefix return String is
    --  Return the prefix to use for the standard library
    --  (e.g. "PSL" or "SSL").

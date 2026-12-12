@@ -202,6 +202,11 @@ local-install:
 	-cp -p examples/*.ps? install/share/examples/parasail
 	-cp -p lib/*.ps? install/lib
 	-cp -p lib/aaa/*.ps?  install/lib/aaa
+# Standard library of each language, found by default as <install>/lib/aaa.<ext>
+	-cp -p lib/aaa.a2i install/lib
+	-cp -p sparkel_examples/aaa.ski install/lib
+	-cp -p javallel_examples/aaa.jli install/lib
+	-cp -p parython_examples/aaa.pri install/lib
 	-cp -p bin/pslc.csh install/bin/pslc.csh
 	-cp -p bin/interp.csh install/bin/interp.csh
 	-cp -p bin/scope.csh install/bin/scope.csh

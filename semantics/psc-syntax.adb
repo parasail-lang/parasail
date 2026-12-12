@@ -29,7 +29,10 @@ with PSC.Trees.Semantics;
 with PSC.Interpreter;
 
 with Ada.Command_Line; use Ada.Command_Line;
+with Ada.Directories;
 with Ada.Exceptions;
+with Ada.Strings.Fixed;
+with GNAT.OS_Lib;
 
 package body PSC.Syntax is
 
@@ -97,6 +100,64 @@ package body PSC.Syntax is
          end if;
       end loop;
    end Echo_Token;
+
+   function Flag_Takes_Value (Flag : String) return Boolean is
+     (Flag = "-debug" or else Flag = "-listing" or else Flag = "-servers"
+        or else Flag = "-parcalls" or else Flag = "-parloops"
+        or else Flag = "-lang" or else Flag = "-language");
+   --  Return True if Flag is followed on the command line by a value
+
+   function Is_Standard_Library_File
+     (File_Name : String; Parsers : Parser_Array) return Boolean is
+   --  Return True if the simple name of File_Name is "aaa.<suffix>",
+   --  where <suffix> is the interface suffix of one of the Parsers.
+      Simple : constant String := Ada.Directories.Simple_Name (File_Name);
+   begin
+      for P of Parsers loop
+         if Simple = "aaa." & Languages.Interface_Suffix (P.Language) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   exception
+      when Ada.Directories.Name_Error =>
+         return False;
+   end Is_Standard_Library_File;
+
+   function Install_Directory return String is
+   --  Return the installation directory, which is the parent of the
+   --  directory holding this executable (following symbolic links),
+   --  or "" if it cannot be determined.
+      use GNAT.OS_Lib;
+      Cmd : constant String := Command_Name;
+   begin
+      if Cmd = "" then
+         return "";
+      end if;
+
+      declare
+         Exe : String_Access :=
+           (if Ada.Strings.Fixed.Index (Cmd, "/") > 0
+            then new String'(Cmd)
+            else Locate_Exec_On_Path (Cmd));
+      begin
+         if Exe = null then
+            return "";
+         end if;
+
+         declare
+            Full : constant String :=
+              Normalize_Pathname (Exe.all, Resolve_Links => True);
+         begin
+            Free (Exe);
+            return Ada.Directories.Containing_Directory
+                     (Ada.Directories.Containing_Directory (Full));
+         end;
+      end;
+   exception
+      when others =>
+         return "";
+   end Install_Directory;
 
    procedure Parse_Files
      (Total_Errors : out Natural; Command_Given : out Boolean;
@@ -241,6 +302,60 @@ package body PSC.Syntax is
 
       if not Command_Given then
          PSC.Trees.Semantics.Give_Copyright (Current_Output);
+      end if;
+
+      if Arg_Count > 0 then
+         --  Parse the standard library first, from <install>/lib,
+         --  unless it is named on the command line.
+         declare
+            Stdlib_Given : Boolean := False;
+            I : Positive := 1;
+         begin
+            while I <= Arg_Count loop
+               declare
+                  Arg : String renames Argument (I);
+               begin
+                  exit when Arg = "-command";
+                  if Arg'Length > 0 and then Arg (Arg'First) = '-' then
+                     if Flag_Takes_Value (Arg) then
+                        --  Skip the flag's value
+                        I := I + 1;
+                     end if;
+                  elsif Is_Standard_Library_File (Arg, Parsers) then
+                     Stdlib_Given := True;
+                     exit;
+                  end if;
+               end;
+               I := I + 1;
+            end loop;
+
+            if not Stdlib_Given then
+               declare
+                  Install : constant String := Install_Directory;
+                  Stdlib : constant String :=
+                    (if Install = "" then ""
+                     else Install & "/lib/aaa." &
+                       Languages.Interface_Suffix
+                         (Parsers (Parsers'First).Language));
+               begin
+                  if Stdlib = ""
+                    or else not Ada.Directories.Exists (Stdlib)
+                  then
+                     Put_Line (Standard_Error,
+                       "Error: Cannot find the standard library" &
+                       (if Stdlib = "" then ""
+                        else " " & Stdlib) &
+                       "; name it on the command line");
+                     Total_Errors := Total_Errors + 1;
+                     Usage_Errors := Usage_Errors + 1;
+                     return;  --  quit now  --
+                  end if;
+
+                  --  Never produce a listing of the standard library
+                  Parse_One (Stdlib);
+               end;
+            end if;
+         end;
       end if;
 
       if Arg_Count = 0 then

@@ -74,6 +74,15 @@ package PSC.Languages is
    --  Return character sequence used to separate parts of a module name
    --  (e.g. "::" or ".").
 
+   function Interface_Suffix (Lang : Language_Enum) return String;
+   --  Return the file suffix, without the ".", used for interfaces
+   --  (specs) in the given language, e.g. "psi" or "a2i".
+   --  The standard library of a language is "aaa.<interface suffix>".
+
+   function Body_Suffix (Lang : Language_Enum) return String;
+   --  Return the file suffix, without the ".", used for bodies and
+   --  other source files in the given language, e.g. "psl" or "a2x".
+
    function Standard_Library_Prefix return String;
    --  Return the prefix to use for the standard library
    --  (e.g. "PSL" or "SSL").
