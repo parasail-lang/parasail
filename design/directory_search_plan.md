@@ -137,7 +137,7 @@ visibility on `<stdlib>::Core::*` and `<stdlib>::Containers::*`, plus
 
 ### The change
 
-For `Languages.Ada_Ish` (Ada202x and Sparkel; see open question 6), the
+For `Languages.Ada_Ish` (Ada202x and Sparkel; Decisions, item 6), the
 default import list becomes the unit's **own full name**, instead of `*` or
 `A::*`:
 
@@ -228,9 +228,9 @@ before.
 * New flags `-I <dir>` and `-I<dir>`, repeatable, order significant. They are
   recorded in a `Search_Dirs` vector in `PSC.Syntax`, or in a small new
   package, for example `PSC.Source_Search`.
-* The **main file** is the last source-file argument before `-command`, or
-  the only one. Its directory, normalized, goes at the front of
-  `Search_Dirs`. A file named on the command line counts as an **explicit
+* The directories of all files named on the command line go at the front of
+  `Search_Dirs`, in command-line order, except the directory of an
+  explicitly named standard library file (Decisions, item 5). A file named on the command line counts as an **explicit
   file**, exactly as today.
 * Directories are not searched recursively, as with GNAT's `-I`. A recursive
   form could be added later if it is wanted.
@@ -250,15 +250,8 @@ before.
   For explicit files, the parser comes from `-lang`, as today. For files found
   by search, it comes from the suffix, and `Set_Language` is called whenever
   it changes. `Analyze_Library` already restores the last parsed language.
-* **Standard library (open question 1).** Until this is decided, the standard
-  library is still given explicitly (`../aaa.a2i` and so on), so existing
-  scripts and tests keep working. Options:
-  * a `-stdlib <file>` flag;
-  * a default of `<install>/lib/aaa.<ext>`, found from the executable's
-    location the way `interp.csh` finds it;
-  * just putting the `lib` directory on the search path. This works only if
-    `aaa.*` is always treated as needed, which it effectively is, because of
-    the standard imports `PSL::Core::*` and `PSL::Containers::*`.
+* **Standard library.** Decided (Decisions, item 1): `<install>/lib/aaa.<ext>`
+  is loaded first, unless an `aaa.*` file is named on the command line.
 
 ---
 
@@ -347,7 +340,7 @@ added. These are the rules for what a needed unit U pulls in.
    For a unit with explicit imports, or a child unit with the default
    `A::*`, this filter keeps out most unrelated units. For a top-level unit
    with the default `import *`, it lets every matching name through. That
-   still pulls in more than strictly needed (open question 2): the cost is
+   still pulls in more than strictly needed (Decisions, item 2): the cost is
    extra analysis time, plus possibly an extra unit when a local name matches
    a library unit's name. Missing a needed unit would cause a semantic error
    instead, which is worse.
@@ -412,30 +405,35 @@ defined the name.
 * Run the **full suite** after each step: all languages, interpreter, and the
   `-c` compiler path.
 * **`pslc.csh` / `interp.csh`:** unchanged at first. They still pass explicit
-  file lists, which keeps working. Simplifying them to use `-I $psl_dir/lib`
-  can follow once open question 1 is settled.
+  file lists, which keeps working. They could later rely on the default
+  standard library instead of naming it.
 * **Documentation:** the usage message (if any), `CLAUDE.md` build/run notes,
   and the reference manuals' command-line sections.
 
 ---
 
-## Open questions
+## Decisions (all open questions settled)
 
-1. **Standard library location** when it is not given: `-stdlib`, a default
-   from the install directory, or simply `-I <lib>` with `aaa.*` always
-   needed? (Step 1)
-2. **How much to pull in.** Is pulling in every visible unit whose name
-   appears anywhere in a needed unit (Step 3, rule 2) acceptable? The
-   alternative is only imports and qualified names, which would miss units
-   used by top-level units that rely on the default `import *`.
-3. ~~**Exit status:**~~ Decided: non-zero, with values 1-3 as above.
-4. **Recursive search:** is a non-recursive `-I` enough, or should
-   `-I dir/...` (or similar) search subdirectories too?
-5. **Main file directory:** should it be searched even when `-I` is given?
-   The plan says yes, and searches it first.
-6. ~~**Which languages get the Ada-style default (Step 0b)?**~~ Decided:
-   `Languages.Ada_Ish`, which is Ada202x and Sparkel. ParaSail, Parython and
-   Javallel keep the `*` default.
+1. **Standard library location.** Use `<install>/lib/aaa.<ext>`, where
+   `<install>` is the parent of the directory holding the executable and
+   `<ext>` is the interface suffix of the driver's main language (`psi`,
+   `a2i`, `ski`, `jli`, `pri`). `make local-install` copies all five
+   `aaa.*` files into `install/lib`. The standard library is parsed first,
+   before any other file, and only if no file named `aaa.<ext>` (for any of
+   the driver's languages) is given on the command line. That way existing
+   scripts and tests, which name it explicitly, still load it only once.
+   Interactive mode (no arguments) is unchanged.
+2. **Pulling in units that are not imported.** Yes for ParaSail, Parython
+   and Javallel (Step 3, rule 2). No for Ada202x and Sparkel, whose context
+   clauses name every user unit they depend on (Step 0b).
+3. **Exit status.** Non-zero, with values 1-3 (see Step 0).
+4. **Recursive search.** No, not for now.
+5. **Directories searched.** Always the directories of all files named on
+   the command line, in command-line order, and then the `-I` directories in
+   order. The one exception is the directory of an explicitly named
+   standard library file. For `interp.csh` that is `lib/`, which also holds
+   the ParaSail compiler, and parsing it on every run would be slow.
+6. **Ada-style default (Step 0b).** Ada202x and Sparkel (`Languages.Ada_Ish`).
 
 ## Commits
 
