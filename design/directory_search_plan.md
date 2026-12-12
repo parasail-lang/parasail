@@ -1,0 +1,284 @@
+# Plan: one main file plus a directory search, instead of listing every source file
+
+Status: draft for review. Nothing in this plan has been implemented yet.
+
+## Goal
+
+Today every interpreter (`parasail_main`, `ada202x_main`, `sparkel_main`,
+`javallel_main`, `parython_main`, and the `_gtk` variants) must be given every
+source file on the command line, standard library first:
+
+    a2xi ../aaa.a2i helper.a2x annotation_ok.a2x -command Test_Annotations_Ok
+
+The goal is to give only the main file and let the tool find everything else:
+
+    a2xi annotation_ok.a2x -command Test_Annotations_Ok
+    a2xi -I ../common -I ~/mylib annotation_ok.a2x -command Test_Annotations_Ok
+
+That means:
+
+* a `-I <directory>` flag, which can be repeated, and an implicit
+  `-I <directory of main file>` that is always searched first;
+* parsing the files in the search directories (each language has known
+  suffixes) to learn which units each file defines;
+* analyzing only the units the main program actually needs.
+
+The work is in four steps. Step 0 (merging `Parse_All` and
+`Analyze_And_Interpret_All`) is a refactor you asked for, it changes no
+behavior, and it lands as its own commit before any search work starts.
+
+---
+
+## Step 0: merge into `PSC.Syntax.Parse_Analyze_And_Interpret_All`
+
+### How it works now
+
+* `PSC.Syntax.Parse_All (Total_Errors, Command_Given, Parsers)`
+  (`semantics/psc-syntax.adb`) reads the command line. It handles the flags,
+  parses each file, and, oddly, when it reaches `-command` it also *runs
+  semantic analysis and the command* (`PSC.Trees.Semantics.Analyze (Command)`)
+  from inside the argument loop.
+* Then `PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors,
+  Command_Given)` (`semantics/psc-trees-semantics.adb`) has to work out what
+  already happened:
+  * with no `-command`, it analyzes and enters the interactive
+    "Command to execute:" loop;
+  * with `-command`, it does nothing, because that work was already done;
+  * on errors, it starts and then shuts down the thread servers so the
+    library-level `Server_Creator` task can end.
+* Each main program calls the two in sequence and passes `Total_Errors` and
+  `Command_Given` between them. Nothing else uses those values.
+
+### The change
+
+1. Add `procedure Parse_Analyze_And_Interpret_All (Parsers : Parser_Array);`
+   to `PSC.Syntax`, replacing `Parse_All`. `Total_Errors` and `Command_Given`
+   become local variables.
+2. Restructure the body into three clear stages:
+   1. **Scan arguments and parse.** This is the existing loop with one change:
+      when it sees `-command`, it saves the command words and ends the loop,
+      without analyzing. Flags stay positional (`-lang` still picks the parser
+      for the files that follow it).
+   2. **Analyze and run**, only if there were no syntax errors:
+      `Analyze (Command)` when a command was given, otherwise print
+      "Beginning semantic analysis" and call `Analyze`.
+   3. **Shut down on errors**, using the existing
+      `Start_Up_Thread_Servers` / `Shut_Down_Thread_Servers` sequence and the
+      existing "Internal error: Unhandled exception" handler, both moved from
+      `Analyze_And_Interpret_All`.
+3. Remove `Analyze_And_Interpret_All` from `psc-trees-semantics.ads/.adb`.
+   `Analyze`, `Start_Up_Thread_Servers` and `Shut_Down_Thread_Servers` are
+   already public, so `PSC.Syntax` can call them directly.
+4. Change each main program to make one call:
+   `parser/parasail_main.adb`, `parser/parasail_main_gtk.adb`,
+   `ada202x_parser/ada202x_main.adb`, `sparkel_parser/sparkel_main.adb`,
+   `javallel_parser/javallel_main.adb`, `parython_parser/parython_main.adb`,
+   `parython_parser/parython_main_gtk.adb`.
+   Also check `parser/compiled_main_with_interp.adb` and
+   `ada202x_parser/compiled_a2x_main_with_interp.adb`; a grep shows they do not
+   call either routine today.
+5. Keep the interactive "Enter input files:" mode (used when there are no
+   arguments) working the same way.
+
+**Behavior to keep exactly:** the messages printed and their order, the error
+counts, and the fact that `-command` must come last. One small difference: a
+syntax error now always stops analysis before `-command` runs. Today the
+command runs only if `Total_Errors = 0` at that point, so in practice this is
+the same.
+
+**Optional, needs your decision:** call
+`Ada.Command_Line.Set_Exit_Status (Failure)` when there are errors. The main
+programs never set an exit status today, and the test harness compares output
+only, so this would be harmless but is a behavior change.
+
+**Verification:** `make`, then `testsuite/support/runalltests.sh` (all five
+languages), and `runtests.sh -c` for the ParaSail compiler path. Results must
+be identical to before.
+
+---
+
+## Step 1: `-I` flags and the search path
+
+* New flags `-I <dir>` and `-I<dir>`, repeatable, order significant. They are
+  recorded in a `Search_Dirs` vector in `PSC.Syntax`, or in a small new
+  package, for example `PSC.Source_Search`.
+* The **main file** is the last source-file argument before `-command`, or
+  the only one. Its directory, normalized, goes at the front of
+  `Search_Dirs`. A file named on the command line counts as an **explicit
+  file**, exactly as today.
+* Directories are not searched recursively, as with GNAT's `-I`. A recursive
+  form could be added later if it is wanted.
+* Directories are listed with `Ada.Directories.Search`, keeping only files
+  whose suffix belongs to one of the parsers in `Parsers`. The listing is
+  sorted by name so results do not depend on the file system.
+* `Parser_Operations` gets the suffixes each parser accepts:
+
+  | Language | Interface | Body/other |
+  |----------|-----------|------------|
+  | ParaSail | `.psi`    | `.psl`     |
+  | Ada202x  | `.a2i`    | `.a2x`     |
+  | Sparkel  | `.ski`    | `.skl`     |
+  | Javallel | `.jli`    | `.jll`     |
+  | Parython | `.pri`    | `.pry`     |
+
+  For explicit files, the parser comes from `-lang`, as today. For files found
+  by search, it comes from the suffix, and `Set_Language` is called whenever
+  it changes. `Analyze_Library` already restores the last parsed language.
+* **Standard library (open question 1).** Until this is decided, the standard
+  library is still given explicitly (`../aaa.a2i` and so on), so existing
+  scripts and tests keep working. Options:
+  * a `-stdlib <file>` flag;
+  * a default of `<install>/lib/aaa.<ext>`, found from the executable's
+    location the way `interp.csh` finds it;
+  * just putting the `lib` directory on the search path. This works only if
+    `aaa.*` is always treated as needed, which it effectively is, because of
+    the standard imports `PSL::Core::*` and `PSL::Containers::*`.
+
+---
+
+## Step 2: separate parsing from adding units to the library
+
+At the moment, `Add_Top_Level_Tree` (`psc-trees-semantics.adb`), called from
+the grammars, appends each tree straight to `Library` (an interface or
+standalone operation declaration) or `Library_Bodies` (everything else).
+Everything parsed gets analyzed.
+
+### The change
+
+1. Add a **unit table**. For each top-level tree it records:
+   * the tree;
+   * its full name (from `Module.Tree.Name` or the operation's name);
+   * its kind: interface, body, standalone operation declaration, or
+     standalone operation definition;
+   * the source file and directory index;
+   * whether it came from an explicit file;
+   * its language;
+   * a "needed" flag.
+
+   `Add_Top_Level_Tree` adds to this table instead of the library lists. The
+   import-clause handling (`Current_Import_Clauses`) does not change.
+2. Add a **selection step** before `Analyze_Library` (Step 3) that moves the
+   needed units, in a fixed order, into `Library` and `Library_Bodies`. With no
+   search directories and only explicit files, every unit is needed and the
+   order is today's, so this step is safe to land and test on its own.
+3. **Parsing search files quietly.** A file found by search is parsed with
+   echo and listing off and with its messages buffered. That means adding a
+   capture mode to `PSC.Messages` (begin capture, end capture, replay or
+   discard), because the parsers report errors straight through
+   `Put_Message`. Its syntax errors are reported only if
+   * one of its units turns out to be needed, or
+   * a needed name is still unresolved at the end. In that case the error
+     says "File X had syntax errors and may define Y".
+
+   That way the existing test directories, which contain files with
+   deliberate errors (for example the `errors.err` cases), do not break just
+   because they are on the search path.
+4. **Check that parsing has no other side effects.** Before relying on the
+   selection step, confirm that the parsers (ParaSail, Ada202x, Sparkel,
+   Javallel, Parython) do nothing beyond building trees, calling
+   `String_Lookup`, and calling `Add_Top_Level_Tree`. In particular: no
+   symbol-table entries, no counters that tag trees in a way that assumes they
+   will be analyzed, and no listing file opened when a search file is parsed.
+5. **Parse lazily.** Search directories are parsed only if, after the
+   explicit files, the needed set (Step 3) has names that no unit defines.
+   Existing command lines, which already list everything, then do no extra
+   work and produce exactly the same output.
+
+---
+
+## Step 3: work out which units are needed
+
+The starting set is every unit in an explicit file, including the standard
+library. Next, keep adding units to the needed set until nothing new is
+added. These are the rules for what a needed unit U pulls in.
+
+1. **Import and `with` clauses.** `import A::B` (ParaSail) or `with A.B`
+   (Ada-like) pulls in unit `A::B`. `import A::B::*` pulls in every unit whose
+   name starts with `A::B::`.
+2. **Names referenced in U.** In ParaSail, a module with no import clauses
+   sees every library unit (see `Apply_Import_Filter` in `psc-symbols.adb`,
+   and `design/module_import.txt`). Its imports alone therefore do not show
+   what it uses. So walk U's tree once with `PSC.Trees.Visitor`, collect every
+   identifier and qualified-name component, and pull in each unit whose last
+   name component matches. This deliberately pulls in more than strictly
+   needed (open question 2). The cost is extra analysis time, plus possibly an
+   extra unit when a local name matches a library unit's name. Missing a
+   needed unit would cause a semantic error instead, which is worse.
+3. **Parents.** `A::B::C` pulls in `A::B` and `A`, whichever of them exist as
+   units.
+4. **Interface and body.** A needed interface pulls in its body (the class or
+   package body with the same full name), and the reverse. A standalone
+   operation declaration pulls in its definition.
+5. **The `-command` operation.** It already lives in the main file, so it is
+   in the starting set. If it is given qualified (for example
+   `Pkg::Op`), its prefix is added as a name to resolve.
+
+**Resolving a name to a unit.**
+* Units from explicit files come first.
+* Otherwise, the first directory in `Search_Dirs` order that defines the name
+  wins.
+* If two files in the *same* directory both define a needed name, that is an
+  error that names both files.
+* A shadowed definition in a later directory produces a warning only with
+  `-debug`.
+
+**Order passed to analysis.** First the explicit files' units in command-line
+order, as today, then units found by search in the order they were found.
+Because `First_Pass_List` enters all names before `Second_Pass_List` runs,
+order should not matter. Step 4 tests that directly, with a main file that
+depends on a searched-for unit.
+
+**Unresolved names.** Most collected identifiers are local names, so a
+leftover name is not an error by itself. It is reported only if semantic
+analysis later fails on it, which it does already. The only extra message is
+the one from Step 2.3 about a file with syntax errors that might have
+defined the name.
+
+---
+
+## Step 4: tests, scripts and documentation
+
+* **New tests** in `testsuite/ParaSail` and `testsuite/Ada202x`:
+  * main file plus helper in the same directory, with no helper on the
+    command line;
+  * helper in another directory, reached with `-I`;
+  * an unneeded file with syntax errors in the directory, which must be
+    ignored;
+  * a needed file with syntax errors, which must be reported;
+  * the same unit defined in two directories, where the first wins;
+  * the same unit defined twice in one directory, which is an error;
+  * an interface in one file and its body in another, both found by search;
+  * a child unit `A::B` pulling in parent `A`.
+* Run the **full suite** after each step: all languages, interpreter, and the
+  `-c` compiler path.
+* **`pslc.csh` / `interp.csh`:** unchanged at first. They still pass explicit
+  file lists, which keeps working. Simplifying them to use `-I $psl_dir/lib`
+  can follow once open question 1 is settled.
+* **Documentation:** the usage message (if any), `CLAUDE.md` build/run notes,
+  and the reference manuals' command-line sections.
+
+---
+
+## Open questions
+
+1. **Standard library location** when it is not given: `-stdlib`, a default
+   from the install directory, or simply `-I <lib>` with `aaa.*` always
+   needed? (Step 1)
+2. **How much to pull in.** Is pulling in every unit whose name appears
+   anywhere in a needed unit (Step 3, rule 2) acceptable, or do you want only
+   imports and qualified names, at the risk of missing units for modules with
+   no import clauses?
+3. **Exit status:** should failures set a non-zero exit status? (Step 0)
+4. **Recursive search:** is a non-recursive `-I` enough, or should
+   `-I dir/...` (or similar) search subdirectories too?
+5. **Main file directory:** should it be searched even when `-I` is given?
+   The plan says yes, and searches it first.
+
+## Commits
+
+1. Step 0, the merged entry point. No behavior change.
+2. Step 2.1–2.2, the unit table and selection step, with every unit selected.
+   No behavior change.
+3. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit
+   calculation.
+4. Step 4: new tests, then the scripts and documentation.
