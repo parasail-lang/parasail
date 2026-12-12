@@ -65,6 +65,24 @@ package PSC.Syntax is
    --  2) If there were no errors, analyze all modules in the library.
    --     If "-command <op> <args>" was given, execute that command;
    --     otherwise prompt for commands and execute them.
-   --  3) Shut down the thread servers.
+   --  3) Shut down the thread servers, and set the exit status.
+
+   --  Exit status set by Parse_Analyze_And_Interpret_All.
+   --  If there is more than one kind of error, the first that applies
+   --  in the order Usage, Compile_Time, Usage (command), Run_Time is used.
+   Exit_Success             : constant := 0;
+   --  No errors.  If the program set its own exit status (e.g. via
+   --  the "Set_Exit_Status" builtin), that status is left unchanged.
+   Exit_Compile_Time_Errors : constant := 1;
+   --  Syntax or semantic errors.
+   --  This is also the status when an unhandled exception propagates
+   --  out of the interpreter itself (an internal error).
+   Exit_Usage_Errors        : constant := 2;
+   --  Command-line errors: unknown flag, bad flag argument, input file
+   --  that cannot be opened, or a "-command" whose operation is not found
+   --  or is given the wrong number of arguments.
+   Exit_Run_Time_Errors     : constant := 3;
+   --  Errors while executing the program: a failed assertion or run-time
+   --  check, an exception raised in execution, or termination by the user.
 
 end PSC.Syntax;

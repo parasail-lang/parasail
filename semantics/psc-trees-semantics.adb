@@ -101,6 +101,13 @@ package body PSC.Trees.Semantics is
       return Value;
    end Convert_Argument;
 
+   procedure Command_Error (S : String) is
+   --  Report that a command could not be executed, and count it
+   begin
+      Put_Line (S);
+      Num_Command_Errors := Num_Command_Errors + 1;
+   end Command_Error;
+
    procedure Execute_Command (Words : Strings.U_String_Array;
                               Quit_Now : out Boolean) is
       use Strings;
@@ -180,8 +187,9 @@ package body PSC.Trees.Semantics is
          --  Name not in symbol table
          --  See whether is a built-in op
          if Num_Parts_Found > 0 then
-            Put_Line (" " & To_String (Parts (Parts'First + Num_Parts_Found))
-              & " not found.");
+            Command_Error
+              (" " & To_String (Parts (Parts'First + Num_Parts_Found))
+               & " not found.");
          elsif Op_Name = "console"
            or else Op_Name = "debugger"
            or else Op_Name = "psldb"
@@ -212,7 +220,7 @@ package body PSC.Trees.Semantics is
                      Turn_Off_Debugging (-Integer'Value (Operand));
                   else
                      --  Not understood,
-                     Put_Line
+                     Command_Error
                        ("Operand """ & Operand & """ not understood;" &
                           " should be ""on,"" ""off,""" &
                           " or an optionally signed digit.");
@@ -220,7 +228,7 @@ package body PSC.Trees.Semantics is
                exception
                   when others =>
                      --  Not understood,
-                     Put_Line
+                     Command_Error
                        ("Operand """ & Operand & """ not understood.");
                end;
             end if;
@@ -239,7 +247,7 @@ package body PSC.Trees.Semantics is
                      Interpreter.Set_Run_Time_Checks (On => False);
                   else
                      --  Not understood,
-                     Put_Line
+                     Command_Error
                        ("Operand """ & Operand & """ not understood;" &
                           " should be ""on"" or ""off.""");
                   end if;
@@ -260,7 +268,7 @@ package body PSC.Trees.Semantics is
                      Interpreter.Show_Stats (Clear => False);
                   else
                      --  Not understood,
-                     Put_Line
+                     Command_Error
                        ("Operand """ & Operand & """ not understood;" &
                           " should be ""clear"" or ""keep.""");
                   end if;
@@ -291,14 +299,14 @@ package body PSC.Trees.Semantics is
                exception
                   when others =>
                      --  Not understood,
-                     Put_Line
+                     Command_Error
                        ("Operand """ & Operand & """ not understood;" &
                           " should be ""[+|-]<count>"" where number of" &
                           " servers will be set to, or bumped by <count>");
                end;
             end if;
          else
-            Put_Line ("Routine """ & Op_Name & """ not defined.");
+            Command_Error ("Routine """ & Op_Name & """ not defined.");
          end if;
          --  Try again ...
       else
@@ -307,7 +315,7 @@ package body PSC.Trees.Semantics is
             use Semantics.Info;
          begin
             if Op_Sym.Kind /= Symbols.Operation_Sym_Kind then
-               Put_Line (Op_Name & " not an operation.");
+               Command_Error (Op_Name & " not an operation.");
             else
                --  Execute operation
                declare
@@ -343,14 +351,14 @@ package body PSC.Trees.Semantics is
                      end;
                   end if;
                   if Op_Sem.Routine = null then
-                     Put_Line (Op_Name & " has not been compiled.");
+                     Command_Error (Op_Name & " has not been compiled.");
                   elsif Num_Inputs /= Words'Length - 1
                     and then (not Last_Param_Is_Array
                       or else Words'Length - 1 < Num_Inputs - 1)
                   then
                      --  Too few arguments provided, or too many and
                      --  last param is not an array.
-                     Put_Line
+                     Command_Error
                        (Op_Name &
                         " expecting" &
                         Natural'Image (Num_Inputs) &
@@ -850,6 +858,9 @@ package body PSC.Trees.Semantics is
       end if;
 
       Messages.Close_Error_File;  --  In case command wants to re-open it.
+
+      --  From now on, count error messages as run-time errors
+      Messages.Counting_Run_Time_Errors := True;
 
       --  Set back to the last language parsed
       Semantics.Set_Language (Last_Parsed_Language);

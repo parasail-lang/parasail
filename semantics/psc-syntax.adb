@@ -101,6 +101,7 @@ package body PSC.Syntax is
    procedure Parse_Files
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
+      Usage_Errors : out Natural;
       Parsers : Parser_Array);
    --  Handle command line, and/or interactive input of file names
    --  and parse them all.
@@ -110,10 +111,13 @@ package body PSC.Syntax is
    --  Command_Index is set to the index of the "-command" argument
    --  (the operation and its parameters follow it), or 0 if the
    --  argument loop never reached it.  The command is not executed here.
+   --  Usage_Errors counts the errors (included in Total_Errors) that are
+   --  due to a bad flag or flag argument, or a file that cannot be opened.
 
    procedure Parse_Files
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
+      Usage_Errors : out Natural;
       Parsers : Parser_Array) is
       Arg_Count : constant Natural := Argument_Count;
       Arg_Index : Positive := 1;
@@ -139,6 +143,7 @@ package body PSC.Syntax is
                Put_Line (Standard_Error, "Error: Cannot open " & File_Name);
                PSC.Trees.Semantics.Sem_Error ("Cannot open " & File_Name);
                Total_Errors := Total_Errors + 1;
+               Usage_Errors := Usage_Errors + 1;
                return;
          end;
 
@@ -220,6 +225,7 @@ package body PSC.Syntax is
       Total_Errors := 0;
       Command_Given := False;
       Command_Index := 0;
+      Usage_Errors := 0;
 
       --  See whether a "-command" has been given.
       --  If so, eliminate extraneous output.
@@ -304,6 +310,7 @@ package body PSC.Syntax is
                                  Debug_Arg &
                                  " not understood.");
                               Total_Errors := Total_Errors + 1;
+                              Usage_Errors := Usage_Errors + 1;
                         end case;
                      end if;
                   end;
@@ -325,6 +332,7 @@ package body PSC.Syntax is
                            Listing_Arg &
                            " not understood; must be ""on"" or ""off"".");
                         Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
                      end if;
                   end;
                elsif Command_Arg = "-servers" then
@@ -343,6 +351,7 @@ package body PSC.Syntax is
                            " not understood; must be number of " &
                            "thread servers to allow");
                         Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
                   end;
                elsif Command_Arg = "-parcalls" then
                   declare
@@ -362,6 +371,7 @@ package body PSC.Syntax is
                            Parcalls_Arg &
                            " not understood; must be ""on"" or ""off"".");
                         Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
                      end if;
                   end;
                elsif Command_Arg = "-parloops" then
@@ -382,6 +392,7 @@ package body PSC.Syntax is
                            Parloops_Arg &
                            " not understood; must be ""on"" or ""off"".");
                         Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
                      end if;
                   end;
 --             elsif Command_Arg = "-virt"
@@ -444,6 +455,7 @@ package body PSC.Syntax is
                              (Parsers (I).Language));
                         end loop;
                         Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
 
                         return;  ------  Quit now
                      end if;
@@ -460,6 +472,7 @@ package body PSC.Syntax is
                   Put_Line (Standard_Error,
                     "Fatal error: Flag " & Command_Arg & " not understood.");
                   Total_Errors := Total_Errors + 1;
+                  Usage_Errors := Usage_Errors + 1;
                   return;  --  quit now  --
                end if;
             else
@@ -495,13 +508,15 @@ package body PSC.Syntax is
    --  2) If there were no errors, analyze all modules in the library.
    --     If "-command <op> <args>" was given, execute that command;
    --     otherwise prompt for commands and execute them.
-   --  3) Shut down the thread servers.
+   --  3) Shut down the thread servers, and set the exit status.
       Total_Errors  : Natural;
       Command_Given : Boolean;
       Command_Index : Natural;
+      Usage_Errors  : Natural;
    begin
       --  1) Parse all of the files
-      Parse_Files (Total_Errors, Command_Given, Command_Index, Parsers);
+      Parse_Files
+        (Total_Errors, Command_Given, Command_Index, Usage_Errors, Parsers);
 
       --  2a) If a command was given, analyze and execute it.
       --      Analyze shuts down the thread servers when done.
@@ -559,6 +574,25 @@ package body PSC.Syntax is
             end if;
 
             raise;
+      end;
+
+      --  4) Set the exit status if there were any errors.
+      --     Otherwise leave it alone, in case the program set it.
+      declare
+         use Ada.Command_Line;
+      begin
+         if Usage_Errors > 0 then
+            Set_Exit_Status (Exit_Usage_Errors);
+         elsif Total_Errors = Natural'Last then
+            --  Execution was terminated by the user
+            Set_Exit_Status (Exit_Run_Time_Errors);
+         elsif Total_Errors > 0 then
+            Set_Exit_Status (Exit_Compile_Time_Errors);
+         elsif PSC.Trees.Semantics.Num_Command_Errors > 0 then
+            Set_Exit_Status (Exit_Usage_Errors);
+         elsif PSC.Messages.Number_Of_Run_Time_Errors > 0 then
+            Set_Exit_Status (Exit_Run_Time_Errors);
+         end if;
       end;
    end Parse_Analyze_And_Interpret_All;
 

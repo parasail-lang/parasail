@@ -129,6 +129,11 @@ package body PSC.Messages is
       end if;
    end Open_Error_File;
 
+   function Starts_With (S, Prefix : String) return Boolean is
+     (S'Length >= Prefix'Length
+        and then S (S'First .. S'First + Prefix'Length - 1) = Prefix);
+   --  Return True if S starts with Prefix
+
    ----------------  Visible Subprograms  -----------------
 
    procedure Put_Message
@@ -142,6 +147,16 @@ package body PSC.Messages is
       use Ada.Text_IO;
    begin
       Error_File_Manager.Lock_Error_File;  --  Lock during operation
+
+      if Counting_Run_Time_Errors
+        and then not Starts_With (Message_Kind, "Info")
+        and then not Starts_With (Message_Kind, "Warning")
+      then
+         --  Count run-time errors, including duplicates.
+         --  This is protected by the error-file lock.
+         Number_Of_Run_Time_Errors := Number_Of_Run_Time_Errors + 1;
+      end if;
+
       if Suppress_Duplicates
         and then Src_Pos /= Source_Positions.Null_Source_Position
       then

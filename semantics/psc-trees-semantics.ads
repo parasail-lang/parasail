@@ -269,4 +269,9 @@ package PSC.Trees.Semantics is
    --  Whether to insert implicit parallel loops automatically
    Insert_Implicit_Parallel_Loops : Boolean := False;
 
+   --  Number of commands that could not be executed, because the
+   --  operation was not found, the wrong number of arguments was given,
+   --  or the operand of a built-in command was not understood.
+   Num_Command_Errors : Natural := 0;
+
 end PSC.Trees.Semantics;

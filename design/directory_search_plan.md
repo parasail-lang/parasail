@@ -1,6 +1,8 @@
 # Plan: one main file plus a directory search, instead of listing every source file
 
-Status: draft for review. Nothing in this plan has been implemented yet.
+Status: draft for review. Step 0 is done (commit f3d32be), and the driver now
+sets the exit status (see "Exit status" under Step 0). Steps 1-4 are not
+started.
 
 ## Goal
 
@@ -86,10 +88,25 @@ syntax error now always stops analysis before `-command` runs. Today the
 command runs only if `Total_Errors = 0` at that point, so in practice this is
 the same.
 
-**Optional, needs your decision:** call
-`Ada.Command_Line.Set_Exit_Status (Failure)` when there are errors. The main
-programs never set an exit status today, and the test harness compares output
-only, so this would be harmless but is a behavior change.
+**Exit status (done, after Step 0).** Before this change, compile-time
+errors already gave status 1, through `Shut_Down_Thread_Servers`, but
+run-time errors and a `-command` naming an unknown routine gave 0. The driver
+now sets the status at the end, using constants declared in `PSC.Syntax`:
+
+| Status | Constant | Meaning |
+|--------|----------|---------|
+| 0 | `Exit_Success` | No errors. A status the program set itself (the `Set_Exit_Status` builtin) is kept. |
+| 1 | `Exit_Compile_Time_Errors` | Syntax or semantic errors. Also what GNAT gives for an unhandled internal exception. |
+| 2 | `Exit_Usage_Errors` | Bad flag or flag argument, input file that cannot be opened, or a `-command` whose routine is not found or gets the wrong number of arguments. |
+| 3 | `Exit_Run_Time_Errors` | Failed assertion or run-time check, exception raised in execution, or termination by the user. |
+
+When more than one applies, the first in this order wins: flag/file usage
+errors, compile-time errors, `-command` usage errors, run-time errors.
+Run-time errors are counted in `PSC.Messages.Put_Message` (any message kind
+other than `Info` or `Warning`) once `Analyze_Library` is about to execute
+commands. `-command` usage errors are counted in
+`PSC.Trees.Semantics.Num_Command_Errors`. The test harness ignores exit
+status, so no expected outputs change.
 
 **Verification:** `make`, then `testsuite/support/runalltests.sh` (all five
 languages), and `runtests.sh -c` for the ParaSail compiler path. Results must
@@ -268,7 +285,7 @@ defined the name.
    anywhere in a needed unit (Step 3, rule 2) acceptable, or do you want only
    imports and qualified names, at the risk of missing units for modules with
    no import clauses?
-3. **Exit status:** should failures set a non-zero exit status? (Step 0)
+3. ~~**Exit status:**~~ Decided: non-zero, with values 1-3 as above.
 4. **Recursive search:** is a non-recursive `-I` enough, or should
    `-I dir/...` (or similar) search subdirectories too?
 5. **Main file directory:** should it be searched even when `-I` is given?
@@ -276,7 +293,8 @@ defined the name.
 
 ## Commits
 
-1. Step 0, the merged entry point. No behavior change.
+1. Step 0, the merged entry point. No behavior change. (Done: f3d32be.)
+   Then the exit status.
 2. Step 2.1–2.2, the unit table and selection step, with every unit selected.
    No behavior change.
 3. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit

@@ -29,6 +29,12 @@ package PSC.Messages is
 
    Number_Of_Errors : Natural := 0;
 
+   Counting_Run_Time_Errors : Boolean := False;
+   --  Set True just before the first command is executed.
+   --  From then on, every message whose kind is not "Info" or "Warning"
+   --  is counted in Number_Of_Run_Time_Errors.
+   Number_Of_Run_Time_Errors : Natural := 0;
+
    procedure Put_Message
      (S : String;
       Src_Pos : Source_Positions.Source_Position;
