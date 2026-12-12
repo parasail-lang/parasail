@@ -661,8 +661,14 @@ package body PSC.Trees.Semantics is
       --  Add top-level tree to library, with given Imports list
       Item : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
    begin
-      if not Lists.Is_Empty (Imports) then
+      if Languages.Language in Languages.Ada_Ish then
+         --  As in Ada, a context clause applies only to the
+         --  compilation unit that follows it.
+         Current_Import_Clauses := Imports;
+      elsif not Lists.Is_Empty (Imports) then
          --  Update global list of current imports.
+         --  These carry over to later units in the same file
+         --  that have no import clauses of their own.
          Current_Import_Clauses := Imports;
       end if;
 

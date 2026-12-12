@@ -173,12 +173,12 @@ would need to carry over.
 the separate child unit `A2X.Test.Test_Boolean`. That needs
 `with A2X.Test.Test_Boolean;`, as in Ada.
 
-**Still not like Ada: context clauses carry over within a file.**
-`Add_Top_Level_Tree` keeps the most recent non-empty context clause
-(`Current_Import_Clauses`) and applies it to later units in the same file
-that have none. In Ada, a context clause applies only to the unit that
-follows it. This only ever adds visibility, so no test depends on it. It
-could be made Ada-specific later if wanted.
+**Context clauses within a file (done).** `Add_Top_Level_Tree` used to keep
+the most recent non-empty context clause (`Current_Import_Clauses`) and apply
+it to later units in the same file that had none. For the Ada-like languages,
+a context clause now applies only to the unit that follows it, as in Ada.
+The other languages keep the carry-over. No test or example needed a change
+for this.
 
 ### Impact
 
