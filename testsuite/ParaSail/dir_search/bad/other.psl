@@ -1,0 +1,3 @@
+interface Other<> is
+   func Greet( is
+end interface Other;

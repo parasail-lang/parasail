@@ -38,6 +38,9 @@ package body PSC.Trees.Identifier is
          --  Fill in the source position information
          Set_Source_Pos (Result, Source_Pos);
       end if;
+      if Make_Hook /= null then
+         Make_Hook (Str);
+      end if;
       return Result;
    end Make;
 

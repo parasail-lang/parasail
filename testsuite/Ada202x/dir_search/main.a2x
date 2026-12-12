@@ -1,0 +1,7 @@
+with Greet;
+with Greet.Child;
+procedure Main is
+begin
+   Greet.Hello;
+   Greet.Child.Hi;
+end Main;

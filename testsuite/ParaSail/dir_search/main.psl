@@ -1,0 +1,4 @@
+func main() is
+   Helper::Hello();
+   Other::Greet();
+end func main;

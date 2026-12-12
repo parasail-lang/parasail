@@ -129,6 +129,10 @@ package body PSC.Messages is
       end if;
    end Open_Error_File;
 
+   Capturing : Boolean := False;
+   Captured : Captured_Messages;
+   --  Messages saved while Capturing
+
    function Starts_With (S, Prefix : String) return Boolean is
      (S'Length >= Prefix'Length
         and then S (S'First .. S'First + Prefix'Length - 1) = Prefix);
@@ -146,6 +150,16 @@ package body PSC.Messages is
       --  Suppress duplicate messages by default.
       use Ada.Text_IO;
    begin
+      if Capturing then
+         --  Save the message to write out later, if at all
+         Captured.Messages.Append
+           ((S => Strings.String_Lookup (S),
+             Src_Pos => Src_Pos,
+             Message_Kind => Strings.String_Lookup (Message_Kind),
+             Suppress_Duplicates => Suppress_Duplicates));
+         return;
+      end if;
+
       Error_File_Manager.Lock_Error_File;  --  Lock during operation
 
       if Counting_Run_Time_Errors
@@ -239,6 +253,11 @@ package body PSC.Messages is
       Error_Col : constant Ada.Text_IO.Positive_Count := Col;
    begin
       Number_Of_Errors := Number_Of_Errors + 1;
+      if Capturing then
+         --  No listing output while capturing
+         Put_Message (S, Src_Pos => Src_Pos, Message_Kind => "Error");
+         return;
+      end if;
       Put ("<<< *** error: ");
       Put_Line (S);
       Put_Message (S, Src_Pos => Src_Pos, Message_Kind => "Error");
@@ -250,7 +269,12 @@ package body PSC.Messages is
        Source_Positions.Null_Source_Position) is
       Error_Col : constant Ada.Text_IO.Positive_Count := Col;
    begin
-      if Number_Of_Errors = 0 then  --  Only give warnings if no errors
+      if Capturing then
+         --  No listing output while capturing
+         if Number_Of_Errors = 0 then
+            Put_Message (S, Src_Pos => Src_Pos, Message_Kind => "Warning");
+         end if;
+      elsif Number_Of_Errors = 0 then  --  Only give warnings if no errors
          Put ("<<< warning: ");
          Put_Line (S);
          Put_Message (S, Src_Pos => Src_Pos, Message_Kind => "Warning");
@@ -292,5 +316,48 @@ package body PSC.Messages is
          Error_File_Manager.Unlock_Error_File;  --  Unlock on way out
          raise;
    end Close_Error_File;
+
+   -------------------
+   -- Begin_Capture --
+   -------------------
+
+   procedure Begin_Capture is
+   begin
+      Captured := (Messages => Saved_Message_Vectors.Empty_Vector);
+      Capturing := True;
+   end Begin_Capture;
+
+   -----------------
+   -- End_Capture --
+   -----------------
+
+   procedure End_Capture (Saved : out Captured_Messages) is
+   begin
+      Capturing := False;
+      Saved := Captured;
+      Captured := (Messages => Saved_Message_Vectors.Empty_Vector);
+   end End_Capture;
+
+   ------------
+   -- Replay --
+   ------------
+
+   procedure Replay (Saved : Captured_Messages) is
+   begin
+      for M of Saved.Messages loop
+         Put_Message
+           (Strings.To_String (M.S),
+            Src_Pos => M.Src_Pos,
+            Message_Kind => Strings.To_String (M.Message_Kind),
+            Suppress_Duplicates => M.Suppress_Duplicates);
+      end loop;
+   end Replay;
+
+   --------------
+   -- Is_Empty --
+   --------------
+
+   function Is_Empty (Saved : Captured_Messages) return Boolean is
+     (Saved.Messages.Is_Empty);
 
 end PSC.Messages;

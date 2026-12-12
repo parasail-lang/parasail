@@ -1,0 +1,5 @@
+with Greet.Child;
+procedure Child_Only is
+begin
+   Greet.Child.Hi;
+end Child_Only;

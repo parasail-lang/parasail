@@ -1,0 +1,3 @@
+interface Helper<> is
+   func Hello();
+end interface Helper;

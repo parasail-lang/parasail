@@ -1,0 +1,10 @@
+interface Other<> is
+   func Greet();
+end interface Other;
+
+class Other is
+  exports
+   func Greet() is
+      Println("Greetings from Other");
+   end func Greet;
+end class Other;

@@ -442,7 +442,45 @@ defined the name.
 2. Step 0b: the Ada-style default, together with the `with` clauses it
    requires in the tests and examples. (Done.)
 3. Step 2.1–2.2, the unit table and selection step, with every unit selected.
-   No behavior change.
-4. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit
-   calculation.
-5. Step 4: new tests, then the scripts and documentation.
+   No behavior change. (Done: 3f5ffe1.)
+4. The standard library from `<install>/lib` (decision 1), and
+   `local-install` copying every language's `aaa.*` there. (Done: af1af7c.)
+5. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit
+   calculation, with the new tests `ParaSail/dir_search` and
+   `Ada202x/dir_search`. (Done.)
+6. The rest of Step 4: scripts and documentation.
+
+## As built
+
+Where the implementation differs from, or settles details left open by,
+the steps above:
+
+* **Laziness.** For ParaSail, Parython and Javallel, any identifier might
+  name a unit (rule 2), so there is no way to tell that every needed name
+  has been found; every search directory is parsed. For Ada202x and
+  Sparkel, the search stops after the first directory at which every `with`
+  clause of a needed unit names a unit exactly. A command line that names
+  only the standard library has no directory to search.
+* **Hiding** is by full name and kind (interface-like or body): a unit
+  from an explicit file hides every searched unit with the same name and
+  kind, and a searched unit hides those in later directories. Names are
+  compared without regard to case, in every language.
+* **Duplicates.** A needed module (interface, or body) defined in two files
+  of one directory is an error. Operations are not checked, as they may be
+  overloaded.
+* **Syntax errors in searched files** are reported (and counted) if a unit
+  of the file is needed, or if the file's name (less its suffix, and for
+  a child unit such as `a-b.a2i` or `a.b.a2i`, the part after the last `-`
+  or `.`) is used as an identifier in a needed unit, since a syntax error
+  may have stopped the file from defining the unit it was meant to. They
+  are not reported just because some `with` clause names no unit: that
+  would block analysis, which gives the better message.
+* **Output.** Without `-command`, each needed searched file is shown as
+  "Parsing <file> (found by search)". Files found by search, and the
+  standard library found by default, get no `.lst` listing file, and the
+  code generator no longer tries to append to a missing one.
+* **Code.** `PSC.Trees.Semantics.Library_Units` holds the unit table and
+  the needed-unit calculation; identifiers are recorded through a hook in
+  `PSC.Trees.Identifier.Make` while parsing. `PSC.Messages` has a capture
+  mode for parsing quietly. The search itself is `Search_Directories` in
+  `PSC.Syntax`.

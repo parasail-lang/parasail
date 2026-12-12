@@ -24,7 +24,9 @@
 -- S. Tucker Taft.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Containers.Vectors;
 with PSC.Source_Positions;
+with PSC.Strings;
 package PSC.Messages is
 
    Number_Of_Errors : Natural := 0;
@@ -85,5 +87,39 @@ package PSC.Messages is
    procedure Close_Error_File;
       --  Close error-messages file if it is open
       --  so it can be re-opened by a separate package or by compiled code.
+
+   type Captured_Messages is private;
+   --  Messages saved while capturing, to be written out later, or never
+
+   procedure Begin_Capture;
+      --  From now on, save messages instead of writing them out.
+      --  Number_Of_Errors is still counted.  Used while parsing a file
+      --  found by a directory search, whose errors matter only if
+      --  one of its units turns out to be needed.
+
+   procedure End_Capture (Saved : out Captured_Messages);
+      --  Stop capturing, and return the messages saved since Begin_Capture
+
+   procedure Replay (Saved : Captured_Messages);
+      --  Write out the given saved messages, as they would have been
+
+   function Is_Empty (Saved : Captured_Messages) return Boolean;
+      --  Return True if no messages were saved
+
+private
+
+   type Saved_Message is record
+      S : Strings.U_String;
+      Src_Pos : Source_Positions.Source_Position;
+      Message_Kind : Strings.U_String;
+      Suppress_Duplicates : Boolean;
+   end record;
+
+   package Saved_Message_Vectors is
+     new Ada.Containers.Vectors (Positive, Saved_Message);
+
+   type Captured_Messages is record
+      Messages : Saved_Message_Vectors.Vector;
+   end record;
 
 end PSC.Messages;

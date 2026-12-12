@@ -1,0 +1,6 @@
+class Helper is
+  exports
+   func Hello() is
+      Println("Hello from Helper");
+   end func Hello;
+end class Helper;

@@ -26,6 +26,11 @@ package PSC.Trees.Identifier is
       Str : Strings.U_String;
    end record;
 
+   type Make_Hook_Type is access procedure (Str : Strings.U_String);
+   Make_Hook : Make_Hook_Type := null;
+   --  If not null, called with the string of every identifier tree made.
+   --  Set while parsing, to record which names each library unit uses.
+
    function Make
      (Str : Strings.U_String;
       Source_Pos : Source_Positions.Source_Position :=

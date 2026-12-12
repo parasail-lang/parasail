@@ -16,6 +16,7 @@
 -- of the license.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
@@ -15990,8 +15991,14 @@ package body PSC.Trees.Semantics.Dynamic is
 
             if Semantics.List_Routine_Instructions
               and then New_Op.Source_Pos.File /= Strings.Null_U_String_Index
+              and then Ada.Directories.Exists
+                (Strings.To_String (Strings.To_U_String
+                   (New_Op.Source_Pos.File)) & ".lst")
             then
                --  Dump routine to listing file.
+               --  There is no listing file for a source file that was
+               --  parsed without one, such as the standard library
+               --  found by default, or a file found by searching.
                declare
                   Listing_File : Ada.Text_IO.File_Type;
                   Listing_File_Name : constant String :=

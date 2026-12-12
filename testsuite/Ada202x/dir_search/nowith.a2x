@@ -1,0 +1,4 @@
+procedure No_With is
+begin
+   Greet.Hello;
+end No_With;

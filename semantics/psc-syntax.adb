@@ -26,9 +26,12 @@ with PSC.Languages;
 with PSC.Messages;
 with PSC.Strings;
 with PSC.Trees.Semantics;
+with PSC.Trees.Semantics.Library_Units;
 with PSC.Interpreter;
 
 with Ada.Command_Line; use Ada.Command_Line;
+with Ada.Containers.Indefinite_Vectors;
+with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
@@ -104,7 +107,8 @@ package body PSC.Syntax is
    function Flag_Takes_Value (Flag : String) return Boolean is
      (Flag = "-debug" or else Flag = "-listing" or else Flag = "-servers"
         or else Flag = "-parcalls" or else Flag = "-parloops"
-        or else Flag = "-lang" or else Flag = "-language");
+        or else Flag = "-lang" or else Flag = "-language"
+        or else Flag = "-I");
    --  Return True if Flag is followed on the command line by a value
 
    function Is_Standard_Library_File
@@ -159,6 +163,35 @@ package body PSC.Syntax is
          return "";
    end Install_Directory;
 
+   package String_Vectors is
+     new Ada.Containers.Indefinite_Vectors (Positive, String);
+   package String_Sorting is new String_Vectors.Generic_Sorting;
+
+   function Resolved_Name (Name : String) return String is
+     (GNAT.OS_Lib.Normalize_Pathname (Name, Resolve_Links => True));
+   --  Return the absolute name of the file or directory, with symbolic
+   --  links resolved, used to tell whether two names are the same
+
+   function Parser_For
+     (File_Name : String; Parsers : Parser_Array) return Natural;
+   --  Return the index of the first of the Parsers whose language uses
+   --  the suffix of File_Name, or 0 if none does
+
+   function Parser_For
+     (File_Name : String; Parsers : Parser_Array) return Natural
+   is
+      Ext : constant String := Ada.Directories.Extension (File_Name);
+   begin
+      for I in Parsers'Range loop
+         if Ext = Languages.Interface_Suffix (Parsers (I).Language)
+           or else Ext = Languages.Body_Suffix (Parsers (I).Language)
+         then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Parser_For;
+
    procedure Parse_Files
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
@@ -186,14 +219,36 @@ package body PSC.Syntax is
 
       Cur_Parser_Index : Positive := Parsers'First;
 
-      procedure Parse_One (File_Name : String; Listing_Name : String := "") is
+      --  Directories to search for files with needed units.  The name
+      --  as given is used to form the names shown in messages; the
+      --  resolved name tells whether two directories are the same.
+      Explicit_Dirs, Explicit_Dirs_Given : String_Vectors.Vector;
+      --  The directories of the files named on the command line
+      Include_Dirs, Include_Dirs_Given : String_Vectors.Vector;
+      --  The directories given by "-I" flags
+
+      Parsed_Files : String_Vectors.Vector;
+      --  Resolved names of the files parsed so far
+
+      Last_Parse_Errors : Natural := 0;
+      --  The number of syntax errors found by the last Parse_One
+
+      procedure Parse_One
+        (File_Name : String;
+         Listing_Name : String := "";
+         Quiet : Boolean := False)
+      is
+      --  Parse the file, producing a listing if Listing_Name is given.
+      --  If Quiet, output nothing, and do not count the syntax errors
+      --  in Total_Errors; the caller decides what to do with them.
          Listing_File : Ada.Text_IO.File_Type;
          Echoing_Input : constant Boolean := Echo_Input;
          Parser : Parser_Operations renames Parsers (Cur_Parser_Index);
       begin
          PSC.Messages.Number_Of_Errors := 0;
+         Last_Parse_Errors := 0;
 
-         if not Command_Given then
+         if not Command_Given and then not Quiet then
             Ada.Text_IO.Put_Line ("Parsing " & File_Name);
          end if;
 
@@ -269,17 +324,240 @@ package body PSC.Syntax is
             Ada.Text_IO.Close (Listing_File);
          end if;
 
-         if PSC.Messages.Number_Of_Errors > 0 then
-            Put (Standard_Error,
-                 Integer'Image (PSC.Messages.Number_Of_Errors));
-            Put_Line (Standard_Error, " syntax errors found in " & File_Name);
+         Last_Parse_Errors := PSC.Messages.Number_Of_Errors;
+         if not Quiet then
+            if Last_Parse_Errors > 0 then
+               Put (Standard_Error, Integer'Image (Last_Parse_Errors));
+               Put_Line
+                 (Standard_Error, " syntax errors found in " & File_Name);
+            end if;
+            Total_Errors := Total_Errors + Last_Parse_Errors;
          end if;
-         Total_Errors := Total_Errors + PSC.Messages.Number_Of_Errors;
 
          --  Restore Echo_Input to its original state
          Echo_Input := Echoing_Input;
 
       end Parse_One;
+
+      procedure Add_Directory
+        (Dirs, Dirs_Given : in out String_Vectors.Vector; Dir : String);
+      --  Add the directory to Dirs, if it is not there already
+
+      procedure Add_Directory
+        (Dirs, Dirs_Given : in out String_Vectors.Vector; Dir : String)
+      is
+         Resolved : constant String := Resolved_Name (Dir);
+      begin
+         if not Dirs.Contains (Resolved) then
+            Dirs.Append (Resolved);
+            Dirs_Given.Append (Dir);
+         end if;
+      end Add_Directory;
+
+      procedure Parse_Explicit
+        (File_Name : String; Listing_Name : String := "");
+      --  Parse a file named on the command line (or the standard library),
+      --  and remember its directory as one to search
+
+      procedure Parse_Explicit
+        (File_Name : String; Listing_Name : String := "")
+      is
+         Is_Stdlib : constant Boolean :=
+           Is_Standard_Library_File (File_Name, Parsers);
+      begin
+         PSC.Trees.Semantics.Library_Units.Set_Origin
+           (PSC.Trees.Semantics.Library_Units.Explicit_File,
+            File => File_Name,
+            Is_Standard_Library => Is_Stdlib);
+         Parse_One (File_Name, Listing_Name);
+         Parsed_Files.Append (Resolved_Name (File_Name));
+         if not Is_Stdlib then
+            declare
+               Dir : constant String :=
+                 Ada.Directories.Containing_Directory (File_Name);
+            begin
+               Add_Directory
+                 (Explicit_Dirs, Explicit_Dirs_Given,
+                  (if Dir = "" then "." else Dir));
+            end;
+         end if;
+      exception
+         when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
+            null;  --  No directory to search
+      end Parse_Explicit;
+
+      procedure Search_Directories (Num_Errors : out Natural);
+      --  Parse the files in the search directories that might hold needed
+      --  units: first the directories of the files named on the command
+      --  line, then those given by "-I" flags, stopping once no more
+      --  units could be needed.  Report the syntax errors of a searched
+      --  file only if one of its units is needed, or if its name (less
+      --  the suffix, and for a child unit, the parent's part) is used in
+      --  a needed unit, so that it might have been meant to define one.
+      --  These are counted in Total_Errors.  Num_Errors is set to the
+      --  number of other errors, namely needed units found twice in
+      --  one directory.
+
+      procedure Search_Directories (Num_Errors : out Natural) is
+         package LU renames PSC.Trees.Semantics.Library_Units;
+         use type PSC.Languages.Language_Enum;
+
+         Dirs : String_Vectors.Vector := Explicit_Dirs;
+         Dirs_Given : String_Vectors.Vector := Explicit_Dirs_Given;
+
+         type Searched_File is record
+            File : PSC.Strings.U_String;
+            Errors : Natural;
+            Saved : PSC.Messages.Captured_Messages;
+         end record;
+
+         package Searched_Vectors is
+           new Ada.Containers.Vectors (Positive, Searched_File);
+         Searched : Searched_Vectors.Vector;
+
+         Unresolved_Imports, Search_Might_Help : Boolean;
+
+         function Might_Define_Needed_Unit (File_Name : String) return Boolean;
+         --  Return True if the name of the file suggests that it was meant
+         --  to define a unit used in a needed unit
+
+         function Might_Define_Needed_Unit (File_Name : String) return Boolean
+         is
+            Base : constant String := Ada.Directories.Base_Name (File_Name);
+            Last_Part_First : Positive := Base'First;
+         begin
+            --  For a child unit "A.B" the file is often "a-b" or "a.b"
+            for I in Base'Range loop
+               if Base (I) = '-' or else Base (I) = '.' then
+                  Last_Part_First := I + 1;
+               end if;
+            end loop;
+            return Last_Part_First <= Base'Last
+              and then PSC.Trees.Semantics.Library_Units.Name_Is_Used
+                (Base (Last_Part_First .. Base'Last));
+         end Might_Define_Needed_Unit;
+
+         Saved_Parser_Index : constant Positive := Cur_Parser_Index;
+         Saved_Language : constant PSC.Languages.Language_Enum :=
+           PSC.Languages.Language;
+
+         function Files_In (Dir : String) return String_Vectors.Vector;
+         --  Return the simple names of the ordinary files in Dir, sorted
+
+         function Files_In (Dir : String) return String_Vectors.Vector is
+            use Ada.Directories;
+            Result : String_Vectors.Vector;
+            Search : Search_Type;
+            Item : Directory_Entry_Type;
+         begin
+            Start_Search
+              (Search, Dir, "",
+               (Ordinary_File => True, others => False));
+            while More_Entries (Search) loop
+               Get_Next_Entry (Search, Item);
+               Result.Append (Simple_Name (Item));
+            end loop;
+            End_Search (Search);
+            String_Sorting.Sort (Result);
+            return Result;
+         exception
+            when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
+               return Result;
+         end Files_In;
+
+      begin  --  Search_Directories
+         Num_Errors := 0;
+
+         for I in 1 .. Include_Dirs.Last_Index loop
+            if not Dirs.Contains (Include_Dirs (I)) then
+               Dirs.Append (Include_Dirs (I));
+               Dirs_Given.Append (Include_Dirs_Given (I));
+            end if;
+         end loop;
+
+         if Dirs.Is_Empty then
+            return;
+         end if;
+
+         LU.Compute_Needed_Units (Unresolved_Imports, Search_Might_Help);
+
+         for D in 1 .. Dirs.Last_Index loop
+            exit when not Search_Might_Help;
+
+            for Simple of Files_In (Dirs (D)) loop
+               declare
+                  File_Name : constant String :=
+                    (if Dirs_Given (D) = "." then Simple
+                     else Dirs_Given (D) & "/" & Simple);
+                  Resolved : constant String :=
+                    Resolved_Name (Dirs (D) & "/" & Simple);
+                  Parser_Index : constant Natural :=
+                    Parser_For (Simple, Parsers);
+                  Saved : PSC.Messages.Captured_Messages;
+               begin
+                  if Parser_Index > 0
+                    and then not Parsed_Files.Contains (Resolved)
+                    and then not Is_Standard_Library_File (Simple, Parsers)
+                  then
+                     Cur_Parser_Index := Parser_Index;
+                     if Parsers (Parser_Index).Language /=
+                       PSC.Languages.Language
+                     then
+                        PSC.Trees.Semantics.Set_Language
+                          (Parsers (Parser_Index).Language);
+                     end if;
+
+                     LU.Set_Origin
+                       (LU.Search_File, File => File_Name, Dir_Index => D);
+                     PSC.Messages.Begin_Capture;
+                     Parse_One (File_Name, Quiet => True);
+                     PSC.Messages.End_Capture (Saved);
+
+                     Parsed_Files.Append (Resolved);
+                     Searched.Append
+                       ((File => PSC.Strings.String_Lookup (File_Name),
+                         Errors => Last_Parse_Errors,
+                         Saved => Saved));
+                  end if;
+               end;
+            end loop;
+
+            LU.Compute_Needed_Units (Unresolved_Imports, Search_Might_Help);
+         end loop;
+
+         --  Back to the parser in use before the search
+         Cur_Parser_Index := Saved_Parser_Index;
+         if PSC.Languages.Language /= Saved_Language then
+            PSC.Trees.Semantics.Set_Language (Saved_Language);
+         end if;
+
+         --  Report on the searched files that matter
+         for S of Searched loop
+            declare
+               File_Name : constant String := PSC.Strings.To_String (S.File);
+            begin
+               if LU.File_Is_Needed (File_Name)
+                 or else (S.Errors > 0
+                           and then Might_Define_Needed_Unit (File_Name))
+               then
+                  if not Command_Given then
+                     Ada.Text_IO.Put_Line
+                       ("Parsing " & File_Name & " (found by search)");
+                  end if;
+                  PSC.Messages.Replay (S.Saved);
+                  if S.Errors > 0 then
+                     Put (Standard_Error, Integer'Image (S.Errors));
+                     Put_Line
+                       (Standard_Error,
+                        " syntax errors found in " & File_Name);
+                     Total_Errors := Total_Errors + S.Errors;
+                  end if;
+               end if;
+            end;
+         end loop;
+
+         LU.Report_Ambiguous_Units (Num_Errors);
+      end Search_Directories;
 
    begin  --  Parse_Files
 
@@ -352,7 +630,7 @@ package body PSC.Syntax is
                   end if;
 
                   --  Never produce a listing of the standard library
-                  Parse_One (Stdlib);
+                  Parse_Explicit (Stdlib);
                end;
             end if;
          end;
@@ -576,6 +854,37 @@ package body PSC.Syntax is
                      end if;
                   end;
 
+               elsif Command_Arg'Length >= 2
+                 and then Command_Arg
+                   (Command_Arg'First .. Command_Arg'First + 1) = "-I"
+               then
+                  --  "-I dir" or "-Idir": a directory to search
+                  declare
+                     Dir : constant String :=
+                       (if Command_Arg'Length > 2
+                        then Command_Arg
+                               (Command_Arg'First + 2 .. Command_Arg'Last)
+                        elsif Arg_Index < Arg_Count
+                        then Argument (Arg_Index + 1)
+                        else "");
+                     use Ada.Directories;
+                  begin
+                     if Command_Arg'Length = 2 then
+                        Arg_Index := Arg_Index + 1;
+                     end if;
+                     if Dir = "" or else not Exists (Dir)
+                       or else Kind (Dir) /= Directory
+                     then
+                        Put_Line (Standard_Error,
+                          "Fatal error: Directory """ & Dir &
+                          """ given with -I not found.");
+                        Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
+                        return;  --  quit now  --
+                     end if;
+                     Add_Directory (Include_Dirs, Include_Dirs_Given, Dir);
+                  end;
+
                elsif Command_Arg = "-command" then
                   --  Rest of line is a command, which is executed
                   --  by the caller after analysis.
@@ -595,11 +904,11 @@ package body PSC.Syntax is
                  or else PSC.Trees.Semantics.List_Routine_Instructions
                then
                   --  Produce a listing
-                  Parse_One
+                  Parse_Explicit
                     (Command_Arg, Listing_Name => Command_Arg & ".lst");
                else
                   --  No listing desired
-                  Parse_One (Command_Arg);
+                  Parse_Explicit (Command_Arg);
                end if;
                --  Remember if any syntax errors
                Syntax_Errors := Total_Errors;
@@ -608,6 +917,17 @@ package body PSC.Syntax is
             Arg_Index := Arg_Index + 1;
          end;
       end loop;
+
+      if Arg_Count > 0 and then Total_Errors = 0 then
+         --  Look for the other units that are needed
+         declare
+            Search_Errors : Natural;
+         begin
+            Search_Directories (Search_Errors);
+            Syntax_Errors := Total_Errors;
+            Total_Errors := Total_Errors + Search_Errors;
+         end;
+      end if;
 
       if Syntax_Errors > 0 then
          New_Line;

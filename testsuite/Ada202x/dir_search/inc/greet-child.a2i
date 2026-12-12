@@ -1,0 +1,10 @@
+package Greet.Child is
+    procedure Hi;
+end Greet.Child;
+
+package body Greet.Child is
+    procedure Hi is
+    begin
+       Println("Hi from Greet.Child");
+    end Hi;
+end Greet.Child;

@@ -41,6 +41,24 @@ Individual language builds use `gprbuild` directly against `.gpr` files in `buil
 gprbuild -p -g -O0 -gnato -gnata -gnatE -P build/parasail
 ```
 
+## Running Programs
+
+```bash
+psli main.psl -I ../lib_dir -command main
+```
+
+- The standard library `<install>/lib/aaa.<ext>` (for example `aaa.psi` or
+  `aaa.a2i`) is parsed first, unless an `aaa.<ext>` file is named on the
+  command line. `<install>` is the parent of the executable's directory.
+- Only the main file need be named. The other units it needs are found by
+  searching (not recursively) the directories of the files named on the
+  command line, then each `-I dir` (or `-Idir`) in order. Ada202x and
+  Sparkel find units through `with` clauses; ParaSail, Parython and
+  Javallel also through any identifier naming a visible unit.
+  See `design/directory_search_plan.md`.
+- Exit status: 0 success, 1 compile-time errors, 2 usage errors (bad flag,
+  missing file, unknown `-command` operation), 3 run-time errors.
+
 ## Running Tests
 
 Tests require `install/bin` on your PATH:

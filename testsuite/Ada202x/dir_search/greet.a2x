@@ -1,0 +1,6 @@
+package body Greet is
+    procedure Hello is
+    begin
+       Println("Hello from Greet");
+    end Hello;
+end Greet;

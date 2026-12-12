@@ -1,0 +1,31 @@
+*** Test 1: Units in the same directory and in a -I directory
+Hello from Greet
+Hi from Greet.Child
+*** Test 2: A child unit brings in its parent
+Hi from Greet.Child
+*** Test 3: A unit used without a with clause is not visible
+nowith.a2x:3:4: Error: Greet is not visible:
+nowith.a2x:3:4: Info:   Greet
+nowith.a2x:3:10: Error: use of Greet.Hello not resolved:
+nowith.a2x:3:10: Info:   Greet.Hello()
+nowith.a2x:3:10: Info: operation name Greet.Hello has no interpretation
+ 2 semantic errors found
+---- All done ----
+
+*** Test 4: A unit named in a with clause that is not found
+main.a2x:6:10: Error: Child is not defined in Greet<>:
+main.a2x:6:10: Info:   Child
+main.a2x:6:16: Error: use of Greet.Child.Hi not resolved:
+main.a2x:6:16: Info:   Greet.Child.Hi()
+main.a2x:6:16: Info: operation name Greet.Child.Hi has no interpretation
+ 3 semantic errors found
+---- All done ----
+
+*** Test 5: A syntax error in the file meant to define a needed unit
+badinc/greet-child.a2i:2:18: Error: Syntax Error
+badinc/greet-child.a2i:2:18: Error: Expecting one ')'
+ 2 syntax errors found in badinc/greet-child.a2i
+
+ 2 total syntax errors found
+---- All done ----
+

@@ -1,0 +1,3 @@
+package Greet is
+    procedure Hello;
+end Greet;

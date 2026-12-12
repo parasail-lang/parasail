@@ -1,0 +1,38 @@
+*** Test 1: Units in the same directory and in a -I directory
+Hello from Helper
+Greetings from Other
+*** Test 2: -Idir form; the first directory with the unit wins
+Hello from Helper
+Other from inc2
+*** Test 3: A needed unit defined twice in one directory
+dup/b.psl:1:11: Error: Interface of Other is also in dup/a.psl; rename or remove one of the files:
+dup/b.psl:1:11: Info:   interface Other<> is ...
+dup/b.psl:5:7: Error: Body of Other is also in dup/a.psl; rename or remove one of the files:
+dup/b.psl:5:7: Info:   class Other is ...
+---- All done ----
+
+*** Test 4: A syntax error in the file meant to define a needed unit
+bad/other.psl:2:17: Error: Syntax Error
+bad/other.psl:2:17: Error: Expecting one ')'
+bad/other.psl:4: Fatal syntax error: skipping to end of file
+ 3 syntax errors found in bad/other.psl
+
+ 3 total syntax errors found
+---- All done ----
+
+*** Test 5: A -I directory that does not exist
+Fatal error: Directory "no_such_dir" given with -I not found.
+---- All done ----
+
+*** Test 6: Without -I, Other is not found
+main.psl:3:4: Error: Type Other is not visible:
+main.psl:3:4: Info:   Other
+main.psl:3:4: Error: Other has no interpretation as a module or a type:
+main.psl:3:11: Error: Greet is not defined in Assignable<>:
+main.psl:3:11: Info:   Greet
+main.psl:3:11: Error: use of Other::Greet not resolved:
+main.psl:3:11: Info:   Other::Greet()
+main.psl:3:11: Info: operation name Other::Greet has no interpretation
+ 4 semantic errors found
+---- All done ----
+

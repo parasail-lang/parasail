@@ -1,0 +1,3 @@
+package Greet.Child is
+    procedure Hi(;
+end Greet.Child;
