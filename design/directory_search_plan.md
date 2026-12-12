@@ -25,9 +25,11 @@ That means:
   suffixes) to learn which units each file defines;
 * analyzing only the units the main program actually needs.
 
-The work is in four steps. Step 0 (merging `Parse_All` and
+The work is in steps 0 to 4, plus Step 0b. Step 0 (merging `Parse_All` and
 `Analyze_And_Interpret_All`) is a refactor you asked for, it changes no
 behavior, and it lands as its own commit before any search work starts.
+Step 0b (Ada-style default imports for the Ada-like languages) is a language
+change that also makes Step 3 simpler for those languages.
 
 ---
 
@@ -111,6 +113,94 @@ status, so no expected outputs change.
 **Verification:** `make`, then `testsuite/support/runalltests.sh` (all five
 languages), and `runtests.sh -c` for the ParaSail compiler path. Results must
 be identical to before.
+
+---
+
+## Step 0b: Ada-style default imports for the Ada-like languages
+
+### How it works now
+
+A stand-alone module or operation with no `import` (no `with`, in the
+Ada-like syntax) gets a default import list from `Default_Import_Clauses`
+(`psc-trees-semantics-static.adb`). The default is `import *` for a top-level
+unit, or `import A::*` for a child unit `A::B`. A bare `*` matches every
+library unit, so a top-level unit with no `import` can use any user unit
+without naming it. This is a deliberate "friendlier" rule for ParaSail.
+Standard Ada does not allow it: a unit sees only what its context clause
+names, plus `Standard` and its own ancestors.
+
+Separately, `Init_Standard_Imports` (`psc-symbols.adb`) gives every unit
+visibility on `<stdlib>::Core::*` and `<stdlib>::Containers::*`, plus
+`Standard::*` for the Ada-like languages. The standard library prefix is
+`PSL` for ParaSail and Parython, `A2X` for Ada202x, `SSL` for Sparkel, and
+`java` for Javallel. That part is not changing.
+
+### The change
+
+For `Languages.Ada_Ish` (Ada202x and Sparkel; see open question 6), the
+default import list becomes the unit's **own full name**, instead of `*` or
+`A::*`:
+
+* It must not be empty. An empty `Import_Clauses` is how the code recognizes
+  a symbol that is *not* stand-alone: see `Apply_Import_Filter` and
+  `Innermost_Import_Clauses` in `psc-symbols.adb`.
+* Import matching is by prefix (`Symbol_Included_In_Import`), so
+  `import A::B` covers `A::B` itself and its ancestors `A`, and no other
+  unit. That is exactly Ada's implicit visibility. Ancestors are also
+  visible already through the enclosing-region rule in `Apply_Import_Filter`.
+* The same prefix rule gives Ada's meaning for an explicit `with A.B`: `A`
+  becomes visible too, but sibling `A.C` does not.
+* ParaSail, Parython and Javallel keep the current `*` / `A::*` default.
+
+`Default_Import_Clauses` is called in two places, for modules (around line
+2966) and for operations (around line 3665). Both choose by language, or the
+function itself takes the language into account.
+
+**To verify: package bodies.** In Ada, the spec's context clause also
+applies to its body. If a body in its own file has no `with`, its default
+(its own name) would lose the spec's `with`s. Check whether a body gets its
+own symbol with its own `Import_Clauses` in the first pass. If it does, its
+effective imports must be the spec's plus its own. (This never came up for
+ParaSail, because the default there, `*`, already covers everything.)
+
+### Impact, measured
+
+As an experiment (not committed), I made a bare `*` match nothing for the
+Ada-like languages, which is close to the rule above, and ran the Ada202x
+and Sparkel suites.
+
+* `lib/aaa.a2i` and the Sparkel library still compile with no errors.
+* **Ada202x:** 3 tests that passed now fail: `core_boolean`, `para_block`,
+  `simple_fib`.
+* **Sparkel:** 8 tests that passed now fail: `core_boolean`, `core_clock`,
+  `drinking_phils`, `for_loop`, `n_queens`, `qsort`, `simple_fib`,
+  `sort_regr_tests`.
+
+The failures fall into two groups, and real Ada rejects both:
+
+* **Same-file references without a `with`.** One library unit uses another
+  declared in the same file (for example `Simple_Fib`, `N_Queens`,
+  `Sorting`, `First_Delay_Expired`). Ada requires a `with` even then,
+  because each compilation unit stands alone.
+* **Standard library units outside `Core` and `Containers`.** For example,
+  `SSL.Test.Test_Boolean` called with no `with SSL.Test`.
+
+The fix for both is to add `with` clauses to the tests, and to the
+`ada202x_examples`, which this experiment did not cover. The `-command`
+fallback that looks routines up in `<stdlib>::Test` does not go through the
+import filter, so it is unaffected.
+
+### Effect on Step 3
+
+For the Ada-like languages, a unit's context clause, its ancestors and its
+spec/body pairing then name every user unit it can depend on. The standard
+library is always loaded in full. So Step 3 rule 2 (collecting names from
+the tree) is not needed for Ada-like units, and their needed set can be
+worked out exactly.
+
+**Verification:** after adding the `with` clauses, the full suite for all
+five languages, plus all `ada202x_examples`, must give the same results as
+before.
 
 ---
 
@@ -231,6 +321,10 @@ added. These are the rules for what a needed unit U pulls in.
      `PSL::Containers::*`, plus `Standard::*` for the Ada-like languages);
    * or it encloses U.
 
+   This rule is needed only for ParaSail, Parython and Javallel. After
+   Step 0b, an Ada-like unit's dependencies on user units are all named in
+   its context clause, so rules 1, 3 and 4 cover them.
+
    For a unit with explicit imports, or a child unit with the default
    `A::*`, this filter keeps out most unrelated units. For a top-level unit
    with the default `import *`, it lets every matching name through. That
@@ -320,13 +414,18 @@ defined the name.
    `-I dir/...` (or similar) search subdirectories too?
 5. **Main file directory:** should it be searched even when `-I` is given?
    The plan says yes, and searches it first.
+6. **Which languages get the Ada-style default (Step 0b)?** The proposal is
+   `Languages.Ada_Ish`, which is Ada202x and Sparkel. Parython and Javallel
+   would keep the ParaSail rule.
 
 ## Commits
 
 1. Step 0, the merged entry point. No behavior change. (Done: f3d32be.)
-   Then the exit status.
-2. Step 2.1–2.2, the unit table and selection step, with every unit selected.
+   Then the exit status. (Done: d507faf.)
+2. Step 0b: the Ada-style default, together with the `with` clauses it
+   requires in the tests and examples.
+3. Step 2.1–2.2, the unit table and selection step, with every unit selected.
    No behavior change.
-3. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit
+4. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit
    calculation.
-4. Step 4: new tests, then the scripts and documentation.
+5. Step 4: new tests, then the scripts and documentation.
