@@ -1,8 +1,8 @@
 # Plan: one main file plus a directory search, instead of listing every source file
 
-Status: draft for review. Step 0 is done (commit f3d32be), and the driver now
-sets the exit status (see "Exit status" under Step 0). Steps 1-4 are not
-started.
+Status: draft for review. Step 0 is done (commit f3d32be), the driver now
+sets the exit status (see "Exit status" under Step 0), and Step 0b is done.
+Steps 1-4 are not started.
 
 ## Goal
 
@@ -156,39 +156,58 @@ default import list becomes the unit's **own full name**, instead of `*` or
 2966) and for operations (around line 3665). Both choose by language, or the
 function itself takes the language into account.
 
-**To verify: package bodies.** In Ada, the spec's context clause also
-applies to its body. If a body in its own file has no `with`, its default
-(its own name) would lose the spec's `with`s. Check whether a body gets its
-own symbol with its own `Import_Clauses` in the first pass. If it does, its
-effective imports must be the spec's plus its own. (This never came up for
-ParaSail, because the default there, `*`, already covers everything.)
+**Package bodies (done).** In Ada, the spec's context clause also applies
+to its body. A body gets its own symbol in the first pass, linked to the spec
+through `Other_Part` and `Completion_Of`, with its own `Import_Clauses` taken
+only from its own context clause. So for the Ada-like languages, the first
+pass now gives a stand-alone body the spec's import clauses followed by its
+own. It builds a new list, because `Lists.Append` of one list to another
+shares nodes. This never came up for ParaSail, because the default there,
+`*`, already covers everything.
 
-### Impact, measured
+The Ada202x grammar does not accept a stand-alone subprogram *spec* at
+library level, so subprograms have no separate spec whose context clause
+would need to carry over.
 
-As an experiment (not committed), I made a bare `*` match nothing for the
-Ada-like languages, which is close to the rule above, and ran the Ada202x
-and Sparkel suites.
+**Child units.** `with A2X.Test;` makes package `A2X.Test` visible, but not
+the separate child unit `A2X.Test.Test_Boolean`. That needs
+`with A2X.Test.Test_Boolean;`, as in Ada.
 
-* `lib/aaa.a2i` and the Sparkel library still compile with no errors.
-* **Ada202x:** 3 tests that passed now fail: `core_boolean`, `para_block`,
-  `simple_fib`.
-* **Sparkel:** 8 tests that passed now fail: `core_boolean`, `core_clock`,
-  `drinking_phils`, `for_loop`, `n_queens`, `qsort`, `simple_fib`,
-  `sort_regr_tests`.
+**Still not like Ada: context clauses carry over within a file.**
+`Add_Top_Level_Tree` keeps the most recent non-empty context clause
+(`Current_Import_Clauses`) and applies it to later units in the same file
+that have none. In Ada, a context clause applies only to the unit that
+follows it. This only ever adds visibility, so no test depends on it. It
+could be made Ada-specific later if wanted.
 
-The failures fall into two groups, and real Ada rejects both:
+### Impact
 
-* **Same-file references without a `with`.** One library unit uses another
-  declared in the same file (for example `Simple_Fib`, `N_Queens`,
-  `Sorting`, `First_Delay_Expired`). Ada requires a `with` even then,
-  because each compilation unit stands alone.
-* **Standard library units outside `Core` and `Containers`.** For example,
-  `SSL.Test.Test_Boolean` called with no `with SSL.Test`.
+Both Ada-like standard libraries compile unchanged. These needed `with`
+clauses, which is what Ada requires too:
 
-The fix for both is to add `with` clauses to the tests, and to the
-`ada202x_examples`, which this experiment did not cover. The `-command`
-fallback that looks routines up in `<stdlib>::Test` does not go through the
-import filter, so it is unaffected.
+* **Ada202x tests:** `core_boolean` (`with A2X.Test.Test_Boolean`),
+  `para_block` (`with First_Delay_Expired`), `simple_fib`
+  (`with Simple_Fib`).
+* **Sparkel tests:** `core_boolean` (`with SSL.Test.Test_Boolean`),
+  `drinking_phils`, `for_loop`, `n_queens`, `qsort`, `simple_fib`, and
+  `sort_regr_tests` (both its own file and its copy of `qsort.skl`). In
+  `for_loop`'s expected output, a warning's line number moved from 45 to 46.
+* **`ada202x_examples`:** `n_queens`, the three `n_queens_sync` variants,
+  `qsort` and `word_count`. All of them now compile with no errors and give
+  the same results as before. (The n_queens solutions come out in a
+  different order, because the search runs in parallel, but the set of
+  solutions is the same.)
+
+In nearly every case, one unit used another unit declared in the same file.
+Ada requires a `with` even then, because each compilation unit stands alone.
+The `-command` fallback that looks routines up in `<stdlib>::Test` does not go
+through the import filter, so it is unaffected.
+
+**Found along the way, already there before this change:** calling an
+unresolved name such as `A2X.Test.Test_Boolean` after `with A2X.Test;`
+causes `Error: Internal: raised CONSTRAINT_ERROR ... tag check failed` in
+`Create_Call_Interps`, while it reports the error. The run still stops with
+the right semantic errors.
 
 ### Effect on Step 3
 
@@ -414,16 +433,16 @@ defined the name.
    `-I dir/...` (or similar) search subdirectories too?
 5. **Main file directory:** should it be searched even when `-I` is given?
    The plan says yes, and searches it first.
-6. **Which languages get the Ada-style default (Step 0b)?** The proposal is
-   `Languages.Ada_Ish`, which is Ada202x and Sparkel. Parython and Javallel
-   would keep the ParaSail rule.
+6. ~~**Which languages get the Ada-style default (Step 0b)?**~~ Decided:
+   `Languages.Ada_Ish`, which is Ada202x and Sparkel. ParaSail, Parython and
+   Javallel keep the `*` default.
 
 ## Commits
 
 1. Step 0, the merged entry point. No behavior change. (Done: f3d32be.)
    Then the exit status. (Done: d507faf.)
 2. Step 0b: the Ada-style default, together with the `with` clauses it
-   requires in the tests and examples.
+   requires in the tests and examples. (Done.)
 3. Step 2.1–2.2, the unit table and selection step, with every unit selected.
    No behavior change.
 4. Steps 1, 2.3–2.5 and 3: `-I`, quiet lazy parsing, and the needed-unit

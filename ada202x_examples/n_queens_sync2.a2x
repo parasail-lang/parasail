@@ -176,6 +176,7 @@ package body N_Queens is
     --  Verify that all columns of solution is filled in
 end N_Queens;
 
+with N_Queens;
 procedure Test_N_Queens(N : Univ_Integer) is
 
     -- package Max_12_Queens is new N_Queens(Max_N => 12);

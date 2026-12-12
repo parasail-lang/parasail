@@ -152,6 +152,7 @@ package body N_Queens is
     end Place_Queens;
 end N_Queens;
 
+with N_Queens;
 procedure Test_N_Queens(N : Univ_Integer) is
 
     -- package Max_12_Queens is new N_Queens(Max_N => 12);

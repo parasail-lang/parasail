@@ -1,3 +1,4 @@
+with Sorting;
 proc Sort_Regr_Tests(In_File_Name : Univ_String) is
     --  Procedure to sort the output of a CodePeer regression-test run.
     --  This presumes that the "XFAIL" tests, if not already deleted,

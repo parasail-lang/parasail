@@ -1,3 +1,4 @@
+with A2X.Test.Test_Boolean;
 procedure Main is
 begin
    A2X.Test.Test_Boolean (True, False);

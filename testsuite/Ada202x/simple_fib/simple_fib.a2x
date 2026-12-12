@@ -17,6 +17,7 @@ package body Simple_Fib is
 
 end Simple_Fib;
 
+with Simple_Fib;
 procedure Test (N : Integer) is
 begin
    Simple_Fib.Print (Simple_Fib.Fib (N));

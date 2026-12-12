@@ -123,6 +123,7 @@ package body N_Queens is
     end func Place_Queens;
 end package N_Queens;
 
+with N_Queens;
 proc Test_N_Queens(N : Univ_Integer) is
 
     package Max_12_Queens is new N_Queens<Max_N => 12>;

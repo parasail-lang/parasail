@@ -131,6 +131,7 @@ package body Sorting is
     end Quicksort
 end package Sorting;
 
+with Sorting;
 procedure Test_Sort(Input_Len : Univ_Integer) is
     -- For Random
     Len : constant := abs Input_Len;

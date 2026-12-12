@@ -2567,14 +2567,30 @@ package body PSC.Trees.Semantics.Static is
    end Operand_Info_Image;
 
    function Default_Import_Clauses
-     (Prefix : Optional_Tree; Source_Pos : Source_Positions.Source_Position)
+     (Name : Optional_Tree;
+      Prefix : Optional_Tree;
+      Source_Pos : Source_Positions.Source_Position)
       return Lists.List is
-      --  Return list representing "import <prefix>::*",
-      --  or simply "import *" if Prefix is Null.
+      --  Return the import clauses for a stand-alone module or operation
+      --  that has none.  Name is the full name of the unit, and Prefix is
+      --  its prefix (Null if none).
+      --  For the Ada-like languages, return "import <name>", which, as in
+      --  Ada, makes visible only the unit itself and its ancestors.
+      --  The list must not be empty, because an empty list identifies
+      --  a symbol that is not a stand-alone item.
+      --  For other languages, return "import <prefix>::*", or simply
+      --  "import *" if Prefix is Null, which makes visible all other
+      --  units with the same prefix (all units if no prefix).
       Star : constant Optional_Tree :=
         Identifier.Make (Str => Star_Str, Source_Pos => Source_Pos);
    begin
-      if Not_Null (Prefix) then
+      if Languages.Language in Languages.Ada_Ish
+        and then Not_Null (Name)
+        and then (Tree_Ptr_Of (Name).all in Identifier.Tree
+                    or else Tree_Ptr_Of (Name).all in Qualified_Name.Tree)
+      then
+         return Lists.Make ((1 => Name));
+      elsif Not_Null (Prefix) then
          return
            Lists.Make
              ((1 => Qualified_Name.Make (Prefix => Prefix, Id => Star)));
@@ -2964,10 +2980,11 @@ package body PSC.Trees.Semantics.Static is
       if Is_Standalone_Module then
          Mod_Sem.Context := Standalone_Item_Context;
          if Lists.Is_Empty (T.Import_Clauses) then
-            --  Create <prefix>::"*", or simply "*" if no prefix.
+            --  Create the default imports, which depend on the language.
             New_Mod.Import_Clauses :=
               Default_Import_Clauses
-                (Module_Prefix, Source_Pos => Module.Find_Source_Pos (T));
+                (T.Name, Module_Prefix,
+                 Source_Pos => Module.Find_Source_Pos (T));
          else
             New_Mod.Import_Clauses := T.Import_Clauses;
          end if;
@@ -3053,6 +3070,30 @@ package body PSC.Trees.Semantics.Static is
          Mod_Sem.Primary_Nested_Type := Mod_Sem.Other_Part.Primary_Nested_Type;
 
          Mod_Sem.Other_Part.Other_Part := Mod_Sem;
+
+         if Languages.Language in Languages.Ada_Ish
+           and then Is_Standalone_Module
+           and then Mod_Sem.Other_Part.Associated_Symbol /= null
+         then
+            --  As in Ada, the context clause of the spec also applies
+            --  to the body, so the body's import clauses are those of
+            --  the spec followed by its own.
+            --  Build a new list, so neither original list is changed.
+            declare
+               Spec_Imports : constant Lists.List :=
+                 Mod_Sem.Other_Part.Associated_Symbol.Import_Clauses;
+               Body_Imports : constant Lists.List := New_Mod.Import_Clauses;
+               Combined : Lists.List := Lists.Empty_List;
+            begin
+               for I in 1 .. Lists.Length (Spec_Imports) loop
+                  Lists.Append (Combined, Lists.Nth_Element (Spec_Imports, I));
+               end loop;
+               for I in 1 .. Lists.Length (Body_Imports) loop
+                  Lists.Append (Combined, Lists.Nth_Element (Body_Imports, I));
+               end loop;
+               New_Mod.Import_Clauses := Combined;
+            end;
+         end if;
 
          --  Share region symbol table between interface and class
          Mod_Region.Syms := Mod_Sem.Other_Part.Nested_Region.Syms;
@@ -3663,10 +3704,11 @@ package body PSC.Trees.Semantics.Static is
          Op_Sem.Context := Standalone_Item_Context;
 
          if Lists.Is_Empty (T.Import_Clauses) then
-            --  Create <prefix>::"*", or simply "*" if no prefix.
+            --  Create the default imports, which depend on the language.
             New_Op.Import_Clauses :=
               Default_Import_Clauses
-                (Op_Prefix, Source_Pos => Operation.Find_Source_Pos (T));
+                (T.Name, Op_Prefix,
+                 Source_Pos => Operation.Find_Source_Pos (T));
          else
             New_Op.Import_Clauses := T.Import_Clauses;
          end if;

@@ -99,6 +99,7 @@ package body Sorting is
     end proc Quicksort;
 end package Sorting;
 
+with Sorting;
 proc Test_Sort(Len : Univ_Integer) is
     -- For Random
     const Mult := 7**5;

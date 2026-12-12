@@ -1,3 +1,4 @@
+with SSL.Test.Test_Boolean;
 proc main() is
    SSL.Test.Test_Boolean(#True, #False);
    SSL.Test.Test_Boolean(#True, #True);

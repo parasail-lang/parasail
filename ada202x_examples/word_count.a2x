@@ -43,6 +43,7 @@ begin
    end case;
 end Word_Count;
 
+with Word_Count;
 procedure Test_Word_Count (Input : Univ_String) is
    Debug : constant Boolean := Input /= "" and then Input[Input'Length] = '!';
 
@@ -55,6 +56,7 @@ begin
      Word_Count (Str, Debug => Debug)'Image & " words.");
 end Test_Word_Count;
 
+with Test_Word_Count;
 procedure main (Args : Basic_Arrays(Univ_String).Basic_Array) is
 begin
    if Args'Length = 0 then

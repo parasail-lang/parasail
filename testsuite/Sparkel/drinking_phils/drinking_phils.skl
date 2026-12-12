@@ -503,6 +503,7 @@ package body Drinking_Philosophers is
 
 end package Drinking_Philosophers;
 
+with Drinking_Philosophers;
 proc Test_DP(Length_Of_Party : Univ_Integer) is
     package DP is new Drinking_Philosophers<5,5>;
 

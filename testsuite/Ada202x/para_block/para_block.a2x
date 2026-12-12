@@ -15,6 +15,7 @@ begin
    return 0;
 end First_Delay_Expired;
 
+with First_Delay_Expired;
 procedure Para_Block is
    My_Clock : Clock := Clock.Create;
    XYZ : Univ_Integer := 0;
