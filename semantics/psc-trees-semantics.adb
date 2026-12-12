@@ -44,6 +44,7 @@ with PSC.Trees.Semantics.Debug;   use PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Info;
 with PSC.Trees.Semantics.Static;
 with PSC.Trees.Semantics.Dynamic;
+with PSC.Trees.Semantics.Library_Units;
 
 with PSC.Versions;
 
@@ -53,7 +54,9 @@ package body PSC.Trees.Semantics is
 
    Library : Lists.List renames Symbols.Library_Region.Stmt_List;
    Library_Bodies : Lists.List;  --  This is appended to Library after
-                                 --  parsing is complete.
+                                 --  the second pass.
+   --  The parser adds top-level trees to Library_Units; the needed ones
+   --  are moved into Library and Library_Bodies when analysis starts.
 
    Debugger_Console : Boolean := False;
       --  If True, will stop in debugger console right away.
@@ -682,16 +685,14 @@ package body PSC.Trees.Semantics is
          pragma Assert (False); null;
       end if;
 
-      if (Item in Module.Tree and then Module.Tree (Item).Is_Interface)
-        or else (Item in Operation.Tree
-                and then not Operation.Tree (Item).Is_Def)
-      then
-         --  This is an interface-like thing
-         Lists.Append (Library, OT);
-      else
-         --  This is a body-like thing
-         Lists.Append (Library_Bodies, OT);
-      end if;
+      --  Add to the table of library units.  The ones that are needed
+      --  are added to the library when analysis starts.
+      Library_Units.Add_Unit
+        (OT,
+         Is_Interface_Like =>
+           (Item in Module.Tree and then Module.Tree (Item).Is_Interface)
+             or else (Item in Operation.Tree
+                       and then not Operation.Tree (Item).Is_Def));
    end Add_Top_Level_Tree;
 
    function Analyze_Library
@@ -720,6 +721,9 @@ package body PSC.Trees.Semantics is
          --  Remember language we last parsed
 
    begin  --  Analyze_Library
+
+      --  Add the needed library units to the library
+      Library_Units.Take_Needed_Units (Library, Library_Bodies);
 
       if not Verbose_Semantics then
          --  If there is a command, only show statistics if debug-threading
