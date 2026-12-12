@@ -42,15 +42,13 @@ with Ada.Exceptions;
 
 procedure Ada202x_Main is
 --  Main procedure for Ada202x.
-   Total_Errors  : Natural := 0;
-   Command_Given : Boolean := False;
 
 begin  --  Ada202x_Main
 
    PSC.Trees.Semantics.Set_Language (PSC.Languages.Ada202x);
 
-   PSC.Syntax.Parse_All (Total_Errors, Command_Given,
-     Parsers =>
+   PSC.Syntax.Parse_Analyze_And_Interpret_All
+     (Parsers =>
        ((PSC.Languages.Ada202x,
          Ada202x_Lex.Init'Access,
          Ada202x_Lex_IO.Open_Input'Access,
@@ -63,7 +61,5 @@ begin  --  Ada202x_Main
          ParaSail_Lex_IO.Close_Input'Access,
          ParaSail_Parser.YYParse'Access,
          ParaSail_Tokens.Syntax_Error'Identity)));
-
-   PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors, Command_Given);
 
 end Ada202x_Main;

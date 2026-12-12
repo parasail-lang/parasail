@@ -56,12 +56,15 @@ package PSC.Syntax is
 
    type Parser_Array is array (Positive range <>) of Parser_Operations;
 
-   procedure Parse_All
-     (Total_Errors : out Natural; Command_Given : out Boolean;
-      Parsers : Parser_Array);
-   --  Handle command line, and/or interactive input of file names
-   --  and parse them all.
-   --  Recognize "-lang <language>" to switch language parser between
-   --  the parsers included in Parsers array.
+   procedure Parse_Analyze_And_Interpret_All (Parsers : Parser_Array);
+   --  Main driver for the ParaSail family of interpreters:
+   --  1) Handle the command line, and/or interactive input of file names,
+   --     and parse all of the source files.
+   --     Recognize "-lang <language>" to switch language parser between
+   --     the parsers included in Parsers array.
+   --  2) If there were no errors, analyze all modules in the library.
+   --     If "-command <op> <args>" was given, execute that command;
+   --     otherwise prompt for commands and execute them.
+   --  3) Shut down the thread servers.
 
 end PSC.Syntax;

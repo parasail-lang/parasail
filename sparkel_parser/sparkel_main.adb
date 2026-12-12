@@ -37,22 +37,18 @@ with Ada.Exceptions;
 
 procedure Sparkel_Main is
 --  Main procedure for Sparkel.
-   Total_Errors  : Natural := 0;
-   Command_Given : Boolean := False;
 
 begin  --  Sparkel_Main
 
    PSC.Trees.Semantics.Set_Language (PSC.Languages.Sparkel);
 
-   PSC.Syntax.Parse_All (Total_Errors, Command_Given,
-     (1 =>
+   PSC.Syntax.Parse_Analyze_And_Interpret_All
+     ((1 =>
        (PSC.Languages.Sparkel,
         Sparkel_Lex.Init'Access,
         Sparkel_Lex_IO.Open_Input'Access,
         Sparkel_Lex_IO.Close_Input'Access,
         Sparkel_Parser.YYParse'Access,
         Sparkel_Tokens.Syntax_Error'Identity)));
-
-   PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors, Command_Given);
 
 end Sparkel_Main;

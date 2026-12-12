@@ -33,22 +33,18 @@ pragma Warnings (On);
 procedure ParaSail_Main is
 --  Main procedure for ParaSail.
 --  See ParaSail_Main_GTK for version that pulls in builtins for GTK graphics.
-   Total_Errors : Natural := 0;
-   Command_Given : Boolean := False;
 
 begin  --  Parasail_Main
 
    PSC.Trees.Semantics.Set_Language (PSC.Languages.ParaSail);
 
-   PSC.Syntax.Parse_All (Total_Errors, Command_Given,
-     (1 =>
+   PSC.Syntax.Parse_Analyze_And_Interpret_All
+     ((1 =>
        (PSC.Languages.ParaSail,
         ParaSail_Lex.Init'Access,
         ParaSail_Lex_IO.Open_Input'Access,
         ParaSail_Lex_IO.Close_Input'Access,
         ParaSail_Parser.YYParse'Access,
         ParaSail_Tokens.Syntax_Error'Identity)));
-
-   PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors, Command_Given);
 
 end ParaSail_Main;

@@ -98,13 +98,23 @@ package body PSC.Syntax is
       end loop;
    end Echo_Token;
 
-   procedure Parse_All
+   procedure Parse_Files
      (Total_Errors : out Natural; Command_Given : out Boolean;
-      Parsers : Parser_Array) is
+      Command_Index : out Natural;
+      Parsers : Parser_Array);
    --  Handle command line, and/or interactive input of file names
    --  and parse them all.
    --  Recognize "-lang <language>" to switch language parser between
    --  the parsers included in Parsers array.
+   --  Command_Given is set True if "-command" appears on the command line.
+   --  Command_Index is set to the index of the "-command" argument
+   --  (the operation and its parameters follow it), or 0 if the
+   --  argument loop never reached it.  The command is not executed here.
+
+   procedure Parse_Files
+     (Total_Errors : out Natural; Command_Given : out Boolean;
+      Command_Index : out Natural;
+      Parsers : Parser_Array) is
       Arg_Count : constant Natural := Argument_Count;
       Arg_Index : Positive := 1;
       Syntax_Errors : Natural := 0;
@@ -205,10 +215,11 @@ package body PSC.Syntax is
 
       end Parse_One;
 
-   begin  --  Parse_All
+   begin  --  Parse_Files
 
       Total_Errors := 0;
       Command_Given := False;
+      Command_Index := 0;
 
       --  See whether a "-command" has been given.
       --  If so, eliminate extraneous output.
@@ -439,25 +450,12 @@ package body PSC.Syntax is
                   end;
 
                elsif Command_Arg = "-command" then
-                  --  Interpret rest of line as a command
-                  declare
-                     use PSC.Strings;
-                     Command : U_String_Array (1 .. Arg_Count - Arg_Index);
-                     use PSC.Trees.Semantics;
-                  begin
-                     for I in Command'Range loop
-                        Command (I) :=
-                          String_Lookup (Argument (I + Arg_Index));
-                     end loop;
+                  --  Rest of line is a command, which is executed
+                  --  by the caller after analysis.
+                  Command_Index := Arg_Index;
 
-                     if Total_Errors = 0 then
-                        --  Analyze and execute the command now
-                        Total_Errors := PSC.Trees.Semantics.Analyze (Command);
-                     end if;
-
-                     --  We have used up all of the arguments
-                     Arg_Index := Arg_Count;
-                  end;
+                  --  We have used up all of the arguments
+                  Arg_Index := Arg_Count;
                else
                   Put_Line (Standard_Error,
                     "Fatal error: Flag " & Command_Arg & " not understood.");
@@ -488,6 +486,80 @@ package body PSC.Syntax is
          Put (Standard_Error, Integer'Image (Syntax_Errors));
          Put_Line (Standard_Error, " total syntax errors found");
       end if;
-   end Parse_All;
+   end Parse_Files;
+
+   procedure Parse_Analyze_And_Interpret_All (Parsers : Parser_Array) is
+   --  Main driver for the ParaSail family of interpreters:
+   --  1) Handle the command line, and/or interactive input of file names,
+   --     and parse all of the source files.
+   --  2) If there were no errors, analyze all modules in the library.
+   --     If "-command <op> <args>" was given, execute that command;
+   --     otherwise prompt for commands and execute them.
+   --  3) Shut down the thread servers.
+      Total_Errors  : Natural;
+      Command_Given : Boolean;
+      Command_Index : Natural;
+   begin
+      --  1) Parse all of the files
+      Parse_Files (Total_Errors, Command_Given, Command_Index, Parsers);
+
+      --  2a) If a command was given, analyze and execute it.
+      --      Analyze shuts down the thread servers when done.
+      if Command_Index > 0 and then Total_Errors = 0 then
+         declare
+            use PSC.Strings;
+            Command : U_String_Array (1 .. Argument_Count - Command_Index);
+         begin
+            for I in Command'Range loop
+               Command (I) := String_Lookup (Argument (I + Command_Index));
+            end loop;
+
+            Total_Errors := PSC.Trees.Semantics.Analyze (Command);
+         end;
+      end if;
+
+      --  2b) If no command was given, analyze and prompt for commands.
+      --  3) In case of errors, shut down the thread servers.
+      begin
+         if Total_Errors = 0 then
+            if not Command_Given then
+               Put_Line ("---- Beginning semantic analysis ----");
+               Total_Errors := PSC.Trees.Semantics.Analyze;
+            end if;
+         else
+            --  In case of errors we need to stop the execution of the task
+            --  Server_Creator (see psc-interpreter.adb) because otherwise,
+            --  given that it is a library-level task, the interpreter cannot
+            --  terminate its execution. In order to do it we first invoke
+            --  Start_Up to allow the Server_Creator to pass to its next stage
+            --  and then we shut down all the tasks of the runtime.
+
+            PSC.Interpreter.Start_Up_Thread_Servers;
+            PSC.Interpreter.Shut_Down_Thread_Servers (Total_Errors);
+
+            Put_Line ("---- All done ----");
+            New_Line;
+         end if;
+
+      exception
+         when E : others =>
+            Put_Line
+              (Current_Error,
+               "Internal error: Unhandled exception " &
+               Ada.Exceptions.Exception_Information (E));
+            New_Line;
+
+            --  Start them if necessary
+            PSC.Interpreter.Start_Up_Thread_Servers;
+
+            --  Shut down thread servers
+            if Total_Errors < Natural'Last then
+               --  Already shut down if Total_Errors = Natural'Last.
+               PSC.Interpreter.Shut_Down_Thread_Servers (Total_Errors + 1);
+            end if;
+
+            raise;
+      end;
+   end Parse_Analyze_And_Interpret_All;
 
 end PSC.Syntax;

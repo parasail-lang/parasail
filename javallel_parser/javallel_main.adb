@@ -36,22 +36,18 @@ with Ada.Exceptions;
 
 procedure Javallel_Main is
 --  Main procedure for Javallel.
-   Total_Errors  : Natural := 0;
-   Command_Given : Boolean := False;
 
 begin  --  Javallel_Main
 
    PSC.Trees.Semantics.Set_Language (PSC.Languages.Javallel);
 
-   PSC.Syntax.Parse_All (Total_Errors, Command_Given,
-     (1 =>
+   PSC.Syntax.Parse_Analyze_And_Interpret_All
+     ((1 =>
        (PSC.Languages.Javallel,
         Javallel_Lex.Init'Access,
         Javallel_Lex_IO.Open_Input'Access,
         Javallel_Lex_IO.Close_Input'Access,
         Javallel_Parser.YYParse'Access,
         Javallel_Tokens.Syntax_Error'Identity)));
-
-   PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors, Command_Given);
 
 end Javallel_Main;

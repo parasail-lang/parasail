@@ -39,21 +39,17 @@ with Ada.Exceptions;
 procedure Parython_Main is
 --  Main procedure for Parython.
 --  See Parython_Main_GTK for version that pulls in builtins for GTK graphics.
-   Total_Errors  : Natural := 0;
-   Command_Given : Boolean := False;
 
 begin  --  Parython_Main
 
    PSC.Trees.Semantics.Set_Language (PSC.Languages.Parython);
 
-   PSC.Syntax.Parse_All (Total_Errors, Command_Given,
-     (1 =>
+   PSC.Syntax.Parse_Analyze_And_Interpret_All
+     ((1 =>
        (PSC.Languages.Parython,
         Parython_Lex.Init'Access,
         Parython_Lex_IO.Open_Input'Access,
         Parython_Lex_IO.Close_Input'Access,
         Parython_Parser.YYParse'Access,
         Parython_Tokens.Syntax_Error'Identity)));
-
-   PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors, Command_Given);
 end Parython_Main;

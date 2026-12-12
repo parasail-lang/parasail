@@ -200,17 +200,6 @@ package PSC.Trees.Semantics is
    --  thread servers.
    --  Return number of compile-time errors (0 if A-OK).
 
-   procedure Analyze_And_Interpret_All
-     (Total_Errors : in out Natural;
-      Command_Given : Boolean);
-   --  If no Command_Given, then
-   --     Analyze all modules in the library
-   --     If no errors, prompt for commands and execute them.
-   --  If there was a Command_Given, then
-   --    we will have already analyzed everything and executed the command
-   --    during the Parse_All operation.
-   --  Shut down the thread servers
-
    procedure Finish_Type_Descriptor
      (Type_Desc : Interpreter.Type_Descriptor_Ptr;
       Return_On_Recursion : Boolean := False);

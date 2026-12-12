@@ -936,58 +936,6 @@ package body PSC.Trees.Semantics is
       return Num_Errors;
    end Analyze;
 
-   procedure Analyze_And_Interpret_All
-     (Total_Errors : in out Natural;
-      Command_Given : Boolean) is
-   --  If no Command_Given, then
-   --     Analyze all modules in the library
-   --     If no errors, prompt for commands and execute them.
-   --  If there was a Command_Given, then
-   --    we will have already analyzed everything and executed the command
-   --    during the Parse_All operation.
-   --  Shut down the thread servers
-   begin
-      if Total_Errors = 0 then
-         if not Command_Given then
-            Put_Line ("---- Beginning semantic analysis ----");
-            Total_Errors := PSC.Trees.Semantics.Analyze;
-         end if;
-      else
-         --  In case of errors we need to stop the execution of the task
-         --  Server_Creator (see psc-interpreter.adb) because otherwise, given
-         --  that it is a library-level task, the interpreter cannot terminate
-         --  its execution. In order to do it we first invoke Start_Up to allow
-         --  the Server_Creator to pass to its next stage and then we shut down
-         --  all the tasks of the runtime.
-
-         Interpreter.Start_Up_Thread_Servers;
-         PSC.Interpreter.Shut_Down_Thread_Servers (Total_Errors);
-
-         Put_Line ("---- All done ----");
-         New_Line;
-      end if;
-
-   exception
-      when E : others =>
-         Put_Line
-           (Current_Error,
-            "Internal error: Unhandled exception " &
-            Ada.Exceptions.Exception_Information (E));
-         New_Line;
-
-         --  Start them if necessary
-         Interpreter.Start_Up_Thread_Servers;
-
-         --  Shut down thread servers
-         if Total_Errors < Natural'Last then
-            --  Already shut down if Total_Errors = Natural'Last.
-            PSC.Interpreter.Shut_Down_Thread_Servers (Total_Errors + 1);
-         end if;
-
-         raise;
-
-   end Analyze_And_Interpret_All;
-
    ------------------------------------
 
    procedure Turn_On_Debugging (Which : Debug_Index := 0) renames
