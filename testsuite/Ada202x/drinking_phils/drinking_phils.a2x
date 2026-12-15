@@ -8,302 +8,507 @@
 -- The algorithm used to supply the bottles avoids deadlock
 -- and "starvation" (perhaps better called "parched mouth"),
 -- and is based on the 1984 ACM TOPLAS paper by Chandy and Misra.
+--
+-- NOTE: The original ParaSail version used "protected" types with
+--       "queued" operations (with "queued while/until" dequeue conditions).
+--       Ada202x has "synchronized" types (whose operations are locked),
+--       but no way for user code to express a dequeue condition.
+--       So each queued operation is replaced by a locked "Try_..." operation
+--       that reports whether the caller must wait; the caller then
+--       polls (delaying briefly between attempts) until it may proceed.
+--       Sets of bottles are represented as arrays of Booleans.
 
-generic
-    Num_Phils : Univ_Integer := 5; 
-    Num_Bottles : Univ_Integer := 5;
+--  generic
+--      Num_Phils : Univ_Integer := 5;
+--      Num_Bottles : Univ_Integer := 5;
+--  NOTE: Instantiating a generic package having only object formals
+--        is not yet supported, so this is a non-generic package
+--        with the formals turned into constants.
 package Drinking_Philosophers is
-    subtype Philosopher_Index is Integer<1..Num_Phils>;
-    
-    subtype Bottle_Index is Integer<1..Num_Bottles>;
+    Num_Phils : constant Univ_Integer := 5;
+    Num_Bottles : constant Univ_Integer := 5;
 
-    type Bottle_Set is new Countable_Set<Bottle_Index>;
-        
-    subtype Phil_To_Bottle_Map is Array<Bottle_Set, 
-      Indexed_By => Philosopher_Index>;
+    subtype Philosopher_Index is Univ_Integer;  --  in 1 .. Num_Phils
+
+    subtype Bottle_Index is Univ_Integer;  --  in 1 .. Num_Bottles
+
+    type Bottle_Set is array (Univ_Integer range <>) of Boolean;
+      -- Set of bottles, indexed by Bottle_Index (1 .. Num_Bottles)
+
+    function Empty_Set return Bottle_Set;
+    function Range_Set (First, Last : Bottle_Index) return Bottle_Set;
+    function Pair_Set (B1, B2 : Bottle_Index) return Bottle_Set;
+    function Is_Empty (S : Bottle_Set) return Boolean;
+    function Count (S : Bottle_Set) return Univ_Integer;
+    function Union (Left, Right : Bottle_Set) return Bottle_Set;
+    function Minus (Left, Right : Bottle_Set) return Bottle_Set;
+    function Intersect (Left, Right : Bottle_Set) return Bottle_Set;
+    function Is_Subset (Left, Right : Bottle_Set) return Boolean;
+    function With_Bottle (S : Bottle_Set; B : Bottle_Index) return Bottle_Set;
+    function Without_Bottle (S : Bottle_Set; B : Bottle_Index)
+      return Bottle_Set;
+
+    type Phil_To_Bottle_Map is array (Univ_Integer range <>) of Bottle_Set;
       -- This array is used to specify which set of bottles
       -- is of interest to a particular philosopher.
 
-    queued proc Drinking_Party
-      (Length_Of_Party : Time.Time_Interval; 
-       Who_Drinks_What : Phil_To_Bottle_Map);
+    procedure Drinking_Party
+      (Length_Of_Party : Time.Time_Interval;
+       Who_Drinks_What : Phil_To_Bottle_Map)
+      with Synchronization => By_Entry;
       -- Get this party going ...
-    
+
     package Bar_Stool is
-        type Bar_Stool is protected private;
+        type Bar_Stool is synchronized private;
           -- At each bar stool there is a collection of bottles.
           -- A philosopher sits down at their bar stool when they
           -- are thirsty, and proceeds to try to ensure the
           -- desired set of bottles they need for their next drink
           -- is available.
 
-        func Bottles_To_Borrow
-          (queued var S : Bar_Stool; 
-           Desired_Bottles : Bottle_Set) return Bottle_Set;
+        type Borrow_Result is record
+            Must_Wait : Boolean;
+            To_Borrow : Bottle_Set;
+        end record;
+
+        function Try_Bottles_To_Borrow
+          (S : in out Bar_Stool;
+           Desired_Bottles : Bottle_Set) return Borrow_Result;
           -- Return set of bottles needed to satisfy overall set
           -- of desired bottles.  Returns empty set if Philosopher already
           -- has all the desired bottles at their Bar_Stool, in which
           -- case the Philosopher may start drinking.
-          -- Remains queued if in the middle of borrowing bottles,
+          -- Returns Must_Wait => True (instead of remaining queued)
+          -- if in the middle of borrowing bottles,
           -- and there are no additional ones that need to be borrowed.
 
-        proc Add_Bottle
-          (locked var S : Bar_Stool;
+        procedure Add_Bottle
+          (S : in out Bar_Stool;
            Index : Bottle_Index);
           -- Indicate that Philosopher successfully borrowed specified
           -- bottle, and it is now available for their use.
 
-        proc Remove_Bottle
-          (queued var S : Bar_Stool;
-           Index : Bottle_Index);
+        function Try_Remove_Bottle
+          (S : in out Bar_Stool;
+           Index : Bottle_Index) return Boolean;
           -- Remove bottle from collection at given bar stool.
-          -- Will be queued while philospher is drinking.
+          -- Returns False (instead of remaining queued)
+          -- while philosopher is drinking.
 
-        proc Finished_Drinking
-          (locked var S : Bar_Stool);
+        procedure Finished_Drinking
+          (S : in out Bar_Stool);
           -- Philosopher indicates they are finished drinking,
           -- meaning that all of the bottles they were using
           -- are now considered "used".
 
-        func Create(Initial_Bottles : Bottle_Set) return Bar_Stool;
+        function Create (Initial_Bottles : Bottle_Set) return Bar_Stool;
           -- Create a bar stool.
           -- Initial_Bottles is the set of bottles initially in front
           -- of the new bar stool.
 
-        proc Initialize_Bottle_Set(locked var S : Bar_Stool;
+        procedure Initialize_Bottle_Set (S : in out Bar_Stool;
           Initial_Bottles : Bottle_Set;
           Occupant : Philosopher_Index);
           -- Initialize a bar stool for given Philosopher
 
-        func Occupant(locked S : Bar_Stool) return optional Philosopher_Index;
-          -- Indicate who is occupying the bar stool
+        function Occupant (S : Bar_Stool) return Philosopher_Index;
+          -- Indicate who is occupying the bar stool (0 if none)
 
-        func Bottles_At_Stool(locked S : Bar_Stool)
+        function Bottles_At_Stool (S : Bar_Stool)
           return Bottle_Set;
           -- Indicate which bottles are currently at the given bar stool
-    end package Bar_Stool;
+    end Bar_Stool;
 
     package Bottle is
-        type Bottle is protected private;
+        type Bottle is synchronized private;
           -- Each bottle keeps track of who will get it next,
           -- and whether it can be borrowed at the current moment.
 
-        func Borrow_Bottle
-          (queued var B : Bottle; 
-           Phil : Philosopher_Index) return Who_Has_It_Now : Philosopher_Index;
-          -- Ask for a bottle from its current owner
+        function Try_Borrow_Bottle
+          (B : in out Bottle;
+           Phil : Philosopher_Index) return Philosopher_Index;
+          -- Ask for a bottle from its current owner.
+          -- Returns the philosopher who has it now, or 0 (instead of
+          -- remaining queued) if it cannot be borrowed yet.
 
-        proc Release_Bottle
-          (locked var B : Bottle);
+        procedure Release_Bottle
+          (B : in out Bottle);
           -- Indicate bottle is now available for borrowing
           -- (meaning it has been used at least once by owner).
 
-        func Create(Initial_Owner : Philosopher_Index) return Bottle;
+        function Create (Initial_Owner : Philosopher_Index) return Bottle;
           -- Create a bottle with given initial owner
 
-        proc Initialize_Bottle(locked var B : Bottle; 
+        procedure Initialize_Bottle (B : in out Bottle;
           Initial_Owner : Philosopher_Index);
           -- Initialize owner of bottle
 
-    end package Bottle;
+    end Bottle;
 
-end package Drinking_Philosophers;
+end Drinking_Philosophers;
 
 package body Drinking_Philosophers is
 
-    --  const Debug : Boolean := #True;
-    const Debug : Boolean := #False;
+    --  Debug : constant Boolean := #True;
+    Debug : constant Boolean := #False;
 
-    func Eliminate_Duplicates(Bottle_Map : Phil_To_Bottle_Map) 
-      return Result : Phil_To_Bottle_Map 
-          {>(for all P1 in Philosopher_Index =>
-             for all P2 in Philosopher_Index => 
-                P1 /= P2 ==> (Result[P1] and Result[P2]) = [])<}
-        -- Ensure that there are no duplicates in resulting mapping
-          {>(for all B in Bottle_Index => 
-	     for some P in Philosopher_Index => B in Result[P])<}
-        -- Ensure that every bottle is somewhere
-    is
-        var Earlier_Bottles : Bottle_Set := [];
-	Result := Create(1..Num_Phils, Initial_Value => []);
+    Poll_Interval : constant Time.Time_Interval := 0.01;
+      -- How long to wait before retrying a "queued" operation
 
-        for Phil in Philosopher_Index loop
+    function Empty_Set return Bottle_Set is
+    begin
+        return Create (1 .. Num_Bottles, #False);
+    end Empty_Set;
+
+    function Range_Set (First, Last : Bottle_Index) return Bottle_Set is
+        Result : Bottle_Set := Empty_Set;
+    begin
+        for B in First .. Last loop
+            Result[B] := #True;
+        end loop;
+        return Result;
+    end Range_Set;
+
+    function Pair_Set (B1, B2 : Bottle_Index) return Bottle_Set is
+        Result : Bottle_Set := Empty_Set;
+    begin
+        Result[B1] := #True;
+        Result[B2] := #True;
+        return Result;
+    end Pair_Set;
+
+    function Is_Empty (S : Bottle_Set) return Boolean is
+    begin
+        return (for all B in 1 .. Num_Bottles => not S[B]);
+    end Is_Empty;
+
+    function Count (S : Bottle_Set) return Univ_Integer is
+    begin
+        return [for B in 1 .. Num_Bottles =>
+                  (if S[B] then 1 else 0)]'Reduce("+", 0);
+    end Count;
+
+    function Union (Left, Right : Bottle_Set) return Bottle_Set is
+        Result : Bottle_Set := Empty_Set;
+    begin
+        for B in 1 .. Num_Bottles loop
+            Result[B] := Left[B] or else Right[B];
+        end loop;
+        return Result;
+    end Union;
+
+    function Minus (Left, Right : Bottle_Set) return Bottle_Set is
+        Result : Bottle_Set := Empty_Set;
+    begin
+        for B in 1 .. Num_Bottles loop
+            Result[B] := Left[B] and then not Right[B];
+        end loop;
+        return Result;
+    end Minus;
+
+    function Intersect (Left, Right : Bottle_Set) return Bottle_Set is
+        Result : Bottle_Set := Empty_Set;
+    begin
+        for B in 1 .. Num_Bottles loop
+            Result[B] := Left[B] and then Right[B];
+        end loop;
+        return Result;
+    end Intersect;
+
+    function Is_Subset (Left, Right : Bottle_Set) return Boolean is
+    begin
+        return (for all B in 1 .. Num_Bottles => not Left[B] or else Right[B]);
+    end Is_Subset;
+
+    function With_Bottle (S : Bottle_Set; B : Bottle_Index)
+      return Bottle_Set is
+        Result : Bottle_Set := S;
+    begin
+        Result[B] := #True;
+        return Result;
+    end With_Bottle;
+
+    function Without_Bottle (S : Bottle_Set; B : Bottle_Index)
+      return Bottle_Set is
+        Result : Bottle_Set := S;
+    begin
+        Result[B] := #False;
+        return Result;
+    end Without_Bottle;
+
+    function Eliminate_Duplicates (Bottle_Map : Phil_To_Bottle_Map)
+      return Phil_To_Bottle_Map
+      with Post =>
+          -- Ensure that there are no duplicates in resulting mapping
+        (for all P1 in 1 .. Num_Phils =>
+          (for all P2 in 1 .. Num_Phils =>
+             P1 = P2 or else
+               Is_Empty (Intersect (Eliminate_Duplicates'Result[P1],
+                                    Eliminate_Duplicates'Result[P2]))))
+          -- Ensure that every bottle is somewhere
+        and then
+        (for all B in 1 .. Num_Bottles =>
+          (for some P in 1 .. Num_Phils =>
+             Eliminate_Duplicates'Result[P][B]));
+
+    function Eliminate_Duplicates (Bottle_Map : Phil_To_Bottle_Map)
+      return Phil_To_Bottle_Map is
+        Earlier_Bottles : Bottle_Set := Empty_Set;
+        Result : Phil_To_Bottle_Map := Create (1 .. Num_Phils, Empty_Set);
+    begin
+        for Phil in 1 .. Num_Phils loop
             -- Remove bottles assigned to earlier philosophers
             -- NOTE: We don't actually need a "forward loop" here
             --       so long as the loop runs sequentially.
             --       "Earlier" bottles merely means earlier iterations,
             --       independent of the order in which they are performed.
-            Result[Phil] := Bottle_Map[Phil] - Earlier_Bottles;
-            Earlier_Bottles += Result[Phil];
+            Result[Phil] := Minus (Bottle_Map[Phil], Earlier_Bottles);
+            Earlier_Bottles := Union (Earlier_Bottles, Result[Phil]);
         end loop;
 
-        if Count(Earlier_Bottles) /= Num_Bottles then
+        if Count (Earlier_Bottles) /= Num_Bottles then
             -- Some bottles not assigned to anyone
             -- Give them to Philosopher 1
-            Result[1] += (1..Num_Bottles) - Earlier_Bottles;
+            Result[1] := Union (Result[1],
+              Minus (Range_Set (1, Num_Bottles), Earlier_Bottles));
         end if;
 
-    end func Eliminate_Duplicates;
+        return Result;
+    end Eliminate_Duplicates;
 
-    type Bottle_To_Phil_Mapping is new Array<Philosopher_Index,
-      Indexed_By => Bottle_Index>;
+    type Bottle_To_Phil_Mapping is array (Univ_Integer range <>)
+      of Philosopher_Index;
         -- Mapping that indicates where bottles start out
 
-    func Invert_Bottle_Map(Initial_Bottles : Phil_To_Bottle_Map) 
-          {>(for all P1 in Philosopher_Index =>
-             for all P2 in Philosopher_Index => 
-                P1 /= P2 ==>
-                  (Initial_Bottles[P1] and Initial_Bottles[P2]) = [])<}
-      return Result : Bottle_To_Phil_Mapping is
+    function Invert_Bottle_Map (Initial_Bottles : Phil_To_Bottle_Map)
+      return Bottle_To_Phil_Mapping
+      with Pre =>
+        (for all P1 in 1 .. Num_Phils =>
+          (for all P2 in 1 .. Num_Phils =>
+             P1 = P2 or else
+               Is_Empty (Intersect (Initial_Bottles[P1],
+                                    Initial_Bottles[P2]))));
+
+    function Invert_Bottle_Map (Initial_Bottles : Phil_To_Bottle_Map)
+      return Bottle_To_Phil_Mapping is
         -- Invert the mapping from Philospher to Bottles
-        Result := Create(1..Num_Bottles, 1);
-        for Phil in Philosopher_Index parallel loop
-            for B in Initial_Bottles[Phil] parallel loop
-                Result[B] := Phil;
+        Result : Bottle_To_Phil_Mapping := Create (1 .. Num_Bottles, 1);
+    begin
+        for Phil in 1 .. Num_Phils loop
+            for B in 1 .. Num_Bottles loop
+                if Initial_Bottles[Phil][B] then
+                    Result[B] := Phil;
+                end if;
             end loop;
         end loop;
-    end func Invert_Bottle_Map;
+        return Result;
+    end Invert_Bottle_Map;
 
-    func Initial_Bottle_Array(Where_Bottles_Start : Bottle_To_Phil_Mapping) 
-      return Result : Array<Bottle, Indexed_By => Bottle_Index> is
-	Result := Create(Bounds => [..], Initial_Value => Create(1));
-	for BB in Bottle_Index loop
-	    Initialize_Bottle(Result[BB], Where_Bottles_Start[BB]);
-	end loop;
-    end func Initial_Bottle_Array;
+    type Bottle_Array is array (Univ_Integer range <>) of Bottle.Bottle;
 
-    func Initial_Bar_Stool_Array(Initial_Bottles : Phil_To_Bottle_Map)
-      return Result : Array<Bar_Stool, Indexed_By => Philosopher_Index> is
-	Result := Create(Philosopher_Index, Initial_Value => Create([]));
-	for PhilX in Philosopher_Index loop
-	    Initialize_Bottle_Set(Result[PhilX], Initial_Bottles[PhilX],
-	      PhilX);
-	end loop;
-    end func Initial_Bar_Stool_Array;
+    --  NOTE: The arrays of synchronized objects are initialized in place,
+    --        rather than being returned by a function, because copying
+    --        an array of synchronized records (at least those that have
+    --        an array component) loses their locks.
 
-  exports
+    procedure Initialize_Bottle_Array
+      (Result : in out Bottle_Array;
+       Where_Bottles_Start : Bottle_To_Phil_Mapping) is
+    begin
+        for BB in 1 .. Num_Bottles loop
+            Bottle.Initialize_Bottle (Result[BB], Where_Bottles_Start[BB]);
+        end loop;
+    end Initialize_Bottle_Array;
 
-    queued proc Drinking_Party
-      (Length_Of_Party : Time.Time_Interval; 
+    type Bar_Stool_Array is array (Univ_Integer range <>)
+      of Bar_Stool.Bar_Stool;
+
+    procedure Initialize_Bar_Stool_Array
+      (Result : in out Bar_Stool_Array;
+       Initial_Bottles : Phil_To_Bottle_Map) is
+    begin
+        for PhilX in 1 .. Num_Phils loop
+            Bar_Stool.Initialize_Bottle_Set
+              (Result[PhilX], Initial_Bottles[PhilX], PhilX);
+        end loop;
+    end Initialize_Bar_Stool_Array;
+
+ -- exports
+
+    procedure Drinking_Party
+      (Length_Of_Party : Time.Time_Interval;
        Who_Drinks_What : Phil_To_Bottle_Map) is
 
-	var Timer := Clock.Create();
+        Timer : Clock := Clock.Create;
 
-      then
+    begin
+        parallel do
 
-	Put_Line("Party will go for " & Length_Of_Party & " seconds.");
+            Put_Line ("Party will go for " &
+              Time.Time_Interval'Image (Length_Of_Party) & " seconds.");
 
-        -- Put an overall timer on the party
-        Delay(Timer, Length_Of_Party);
-        -- Time to go home!
-        Put_Line("Drinking Party is over");
+            -- Put an overall timer on the party
+            Timer.Delay (Length_Of_Party);
+            -- Time to go home!
+            Put_Line ("Drinking Party is over");
 
-        return;  -- We are out of here -- this will kill off the other threads
-        
-      ||
-        -- Get the party going
+            return;  -- We are out of here -- this will kill off the other threads
 
-        const Initial_Bottles := Eliminate_Duplicates(Who_Drinks_What);
-          -- Which bottles a philosopher should start with
+        and
+            -- Get the party going
+            declare
+                Initial_Bottles : constant Phil_To_Bottle_Map :=
+                  Eliminate_Duplicates (Who_Drinks_What);
+                  -- Which bottles a philosopher should start with
 
-        const Where_Bottles_Start := Invert_Bottle_Map(Initial_Bottles);
-          -- Where each bottle starts
+                Where_Bottles_Start : constant Bottle_To_Phil_Mapping :=
+                  Invert_Bottle_Map (Initial_Bottles);
+                  -- Where each bottle starts
 
-        var Bottles : Array<Bottle, Indexed_By => Bottle_Index> :=
-	  Initial_Bottle_Array(Where_Bottles_Start);
+                Bottles : Bottle_Array :=
+                  Create (1 .. Num_Bottles, Bottle.Create (1));
 
-        var Bar_Stools : Array<Bar_Stool, Indexed_By => Philosopher_Index> :=
-	  Initial_Bar_Stool_Array(Initial_Bottles);
-        
-        -- Now start the philosophers drinking
-        for Phil in Philosopher_Index parallel loop
-	    var Ran := Random.Start(Seed => [[Phil]]*101);
-        
-            ref My_Bar_Stool => Bar_Stools[Phil];
+                Bar_Stools : Bar_Stool_Array :=
+                  Create (1 .. Num_Phils, Bar_Stool.Create (Empty_Set));
+            begin
+                Initialize_Bottle_Array (Bottles, Where_Bottles_Start);
+                Initialize_Bar_Stool_Array (Bar_Stools, Initial_Bottles);
 
-            ref My_Bottles => Who_Drinks_What[Phil];
-           
-	    var Likes_Bots := "";
-	    for B in My_Bottles loop
-		Likes_Bots &= (" " & B);
-	    end loop;
+                -- Now start the philosophers drinking
+                parallel for Phil in 1 .. Num_Phils loop
+                    declare
+                        Ran : Random := Random.Start (Seed => Phil * 101);
 
-	    var Has_Bots := "";
-	    for B in Bottles_At_Stool(My_Bar_Stool) loop
-		Has_Bots &= (" " & B);
-	    end loop;
+                        My_Bottles : constant Bottle_Set :=
+                          Who_Drinks_What[Phil];
+                        My_Clock : Clock := Clock.Create;
 
---	    Put("Philosopher " & Phil & 
---	      " arrives, with a taste for" & Likes_Bots);
---	    if Has_Bots /= "" then
---	        Put_Line(", and sits in front of" & Has_Bots & ".");
---	    else
---		Put_Line(", but sits where there are none.");
---	    end if;
+                        Likes_Bots : Univ_String := "";
+                        Has_Bots : Univ_String := "";
+                        At_Stool : constant Bottle_Set :=
+                          Bar_Stool.Bottles_At_Stool (Bar_Stools[Phil]);
+                    begin
+                        for B in 1 .. Num_Bottles loop
+                            if My_Bottles[B] then
+                                Likes_Bots := Likes_Bots & " " & B'Image;
+                            end if;
+                        end loop;
 
-            loop
-	      -- Until overall timer exits
+                        for B in 1 .. Num_Bottles loop
+                            if At_Stool[B] then
+                                Has_Bots := Has_Bots & " " & B'Image;
+                            end if;
+                        end loop;
 
-		const Time_To_Think := Next(Ran) mod 10;
+--                      Put ("Philosopher " & Phil'Image &
+--                        " arrives, with a taste for" & Likes_Bots);
+--                      if Has_Bots /= "" then
+--                          Put_Line (", and sits in front of" & Has_Bots & ".");
+--                      else
+--                          Put_Line (", but sits where there are none.");
+--                      end if;
 
---                Put_Line("Philosopher " & Phil & " is thinking for " &
---		  Time_To_Think & " seconds");
-                Delay(Timer, Time_To_Think * 1.0);  -- Think
+                        loop
+                            -- Until overall timer exits
+                            declare
+                                Time_To_Think : constant Univ_Integer :=
+                                  Next (Ran) mod 10;
+                            begin
+--                              Put_Line ("Philosopher " & Phil'Image &
+--                                " is thinking for " & Time_To_Think'Image &
+--                                " seconds");
+                                My_Clock.Delay (Time_To_Think * 1.0);  -- Think
+                            end;
 
-                -- Philosopher is thirsty.
-                -- Find out which, if any, bottles they need.
+                            -- Philosopher is thirsty.
+                            -- Find out which, if any, bottles they need.
 
-                Gather_Bottles:
-                loop
-		  -- until we have all the bottles we need or end of party
-                    const Needed_Bottles := 
-                      Bottles_To_Borrow(My_Bar_Stool, My_Bottles);
+                            Gather_Bottles :
+                            loop
+                                -- until we have all the bottles we need
+                                -- or end of party
+                                declare
+                                    Needed : constant Bar_Stool.Borrow_Result :=
+                                      Bar_Stool.Try_Bottles_To_Borrow
+                                        (Bar_Stools[Phil], My_Bottles);
+                                begin
+                                    if Needed.Must_Wait then
+                                        -- "Queued": try again shortly
+                                        My_Clock.Delay (Poll_Interval);
+                                    else
+                                        -- Exit when we have all the bottles
+                                        -- we need
+                                        exit Gather_Bottles
+                                          when Is_Empty (Needed.To_Borrow);
 
-                    -- Exit when we have all the bottles we need
-                    exit loop Gather_Bottles when Needed_Bottles = [];
+                                        -- Go get the bottles we need
+                                        parallel for B in 1 .. Num_Bottles loop
+                                            if Needed.To_Borrow[B] then
+                                                declare
+                                                    Who_Has_It_Now : Philosopher_Index := 0;
+                                                    B_Clock : Clock := Clock.Create;
+                                                begin
+                                                    -- Borrow it from its current owner
+                                                    loop
+                                                        Who_Has_It_Now := Bottle.Try_Borrow_Bottle
+                                                          (Bottles[B], Phil);
+                                                        exit when Who_Has_It_Now /= 0;
+                                                        B_Clock.Delay (Poll_Interval);
+                                                    end loop;
 
-                    -- Go get the bottles we need
-                    for B in Needed_Bottles parallel loop
+                                                    -- Take it from current owner
+                                                    while not Bar_Stool.Try_Remove_Bottle
+                                                      (Bar_Stools[Who_Has_It_Now], B)
+                                                    loop
+                                                        B_Clock.Delay (Poll_Interval);
+                                                    end loop;
 
-                        -- Borrow it from its current owner 
-                        const Who_Has_It_Now := Borrow_Bottle(Bottles[B], Phil);
+                                                    -- Add it to the collection at our bar stool
+                                                    Bar_Stool.Add_Bottle (Bar_Stools[Phil], B);
+                                                end;
+                                            end if;
+                                        end loop;
+                                    end if;
+                                end;
 
-                        -- Take it from current owner
-                        Remove_Bottle(Bar_Stools[Who_Has_It_Now], B);
+                                -- Go back for the next batch of bottles,
+                                -- if any (in case one of the bottles we had
+                                -- left over from our prior drinking session
+                                -- got borrowed).
+                            end loop Gather_Bottles;
 
-                        -- Add it to the collection at our bar stool
-                        Add_Bottle(My_Bar_Stool, B);
+                            -- OK, we have all the bottles we need
+                            -- for our drinking session
 
-                    end loop;
+                            declare
+                                Time_To_Drink : constant Univ_Integer :=
+                                  Next (Ran) mod 10;
+                            begin
+--                              Put_Line ("Philosopher " & Phil'Image &
+--                                " is drinking for " & Time_To_Drink'Image &
+--                                " seconds");
+                                My_Clock.Delay (Time_To_Drink * 1.0);  -- Drink
+                            end;
 
-                    -- Go back for the next batch of bottles, if any
-                    -- (in case one of the bottles we had left over
-                    --  from our prior drinking session got borrowed).
-                end loop Gather_Bottles;
+                            -- Indicate that the Philosopher is done drinking
+                            Bar_Stool.Finished_Drinking (Bar_Stools[Phil]);
 
-                -- OK, we have all the bottles we need 
-                --for our drinking session
+                            -- Allow the bottles to be borrowed
+                            parallel for B in 1 .. Num_Bottles loop
+                                if My_Bottles[B] then
+                                    Bottle.Release_Bottle (Bottles[B]);
+                                end if;
+                            end loop;
 
-                const Time_To_Drink := Next(Ran) mod 10;
-
---                Put_Line("Philosopher " & Phil & " is drinking for " &
---                  Time_To_Drink & " seconds");
-                Delay(Timer, Time_To_Drink * 1.0);  -- Drink
-
-                -- Indicate that the Philosopher is done drinking
-                Finished_Drinking(My_Bar_Stool);
-
-                -- Allow the bottles to be borrowed
-                for B in My_Bottles parallel loop
-                    Release_Bottle(Bottles[B]);
+                        end loop;
+                    end;
                 end loop;
+            end;
+        end do;
+    end Drinking_Party;
 
-            end loop;
-        end loop;
-    end proc Drinking_Party;
-    
     package body Bar_Stool is
-        type Bar_Stool is protected record
+        type Bar_Stool is synchronized record
           -- At each bar stool there is a collection of bottles.
           -- A philosopher sits down at their bar stool when they
           -- are thirsty, and proceeds to try to ensure the
@@ -319,16 +524,16 @@ package body Drinking_Philosophers is
             Being_Borrowed : Bottle_Set;
               -- Bottles in the process of being borrowed.
 
-            Occupant : optional Philosopher_Index;
-              -- Current occupant
+            Occupant : Philosopher_Index;
+              -- Current occupant (0 if none)
 
         end record Bar_Stool;
 
-      exports
+     -- exports
 
-        func Bottles_To_Borrow
-          (queued var S : Bar_Stool; 
-           Desired_Bottles : Bottle_Set) return Bottle_Set is
+        function Try_Bottles_To_Borrow
+          (S : in out Bar_Stool;
+           Desired_Bottles : Bottle_Set) return Borrow_Result is
           -- Return set of bottles needed to satisfy overall set
           -- of desired bottles.  First return the set of bottles
           -- not held by the Philosopher.  Then return the set of
@@ -337,127 +542,152 @@ package body Drinking_Philosophers is
           -- Returns empty set if Philosopher has reserved
           -- all the desired bottles for this round, in which
           -- case the Philosopher may start drinking.
-
-          queued while S.Being_Borrowed /= [] and then
-            Desired_Bottles <=
-              S.Used_Bottles + S.Clean_Bottles + S.Being_Borrowed
-              -- Remain queued while we are in the middle of borrowing 
-              -- bottles, and there are no other bottles needed
-
+        begin
+          if not Is_Empty (S.Being_Borrowed) and then
+            Is_Subset (Desired_Bottles,
+              Union (Union (S.Used_Bottles, S.Clean_Bottles),
+                     S.Being_Borrowed))
           then
+              -- Remain "queued" while we are in the middle of borrowing
+              -- bottles, and there are no other bottles needed
+              return (Must_Wait => #True, To_Borrow => Empty_Set);
+          end if;
 
-            if Desired_Bottles <= S.Used_Bottles + S.Clean_Bottles then
-                -- We have all the bottles we need.
-                -- Mark them all clean so they won't get removed
-                -- before we are done.
+          if Is_Subset (Desired_Bottles,
+            Union (S.Used_Bottles, S.Clean_Bottles))
+          then
+              -- We have all the bottles we need.
+              -- Mark them all clean so they won't get removed
+              -- before we are done.
+              declare
+                  To_Be_Cleaned : constant Bottle_Set :=
+                    Minus (Desired_Bottles, S.Clean_Bottles);
+              begin
+                  if Debug then
+                      Put_Line (" About to remove " &
+                        Count (To_Be_Cleaned)'Image &
+                        " bottles from Used_Bottles (" &
+                        Count (S.Used_Bottles)'Image &
+                        ") of Phil " & S.Occupant'Image);
+                  end if;
+                  S.Used_Bottles := Minus (S.Used_Bottles, To_Be_Cleaned);
+                  S.Clean_Bottles := Union (S.Clean_Bottles, To_Be_Cleaned);
+              end;
 
-                const To_Be_Cleaned := Desired_Bottles - S.Clean_Bottles;
+              -- Return an empty set to indicate no more bottles to get.
+              -- Time to start drinking...
+              return (Must_Wait => #False, To_Borrow => Empty_Set);
+          else
+              -- There are some bottles we don't already have
+              declare
+                  To_Be_Borrowed : constant Bottle_Set :=
+                    Minus (Desired_Bottles,
+                      Union (Union (S.Used_Bottles, S.Clean_Bottles),
+                             S.Being_Borrowed));
+              begin
+                  -- Our queuing condition ensures this:
+                  pragma Assert (not Is_Empty (To_Be_Borrowed));
 
-                if Debug then
-                    Put_Line(" About to remove " & Count(To_Be_Cleaned) &
-                      " bottles from Used_Bottles (" & Count(S.Used_Bottles) &
-                      ") of Phil " & S.Occupant);
-                end if;
-                S.Used_Bottles -= To_Be_Cleaned;
-                S.Clean_Bottles += To_Be_Cleaned;
+                  S.Being_Borrowed := Union (S.Being_Borrowed, To_Be_Borrowed);
 
-                -- Return an empty set to indicate no more bottles to get.
-                -- Time to start drinking...
-                return [];
-            else
-                -- There are some bottles we don't already have
-                const To_Be_Borrowed := Desired_Bottles - 
-                  (S.Used_Bottles + S.Clean_Bottles + S.Being_Borrowed);
+                  return (Must_Wait => #False, To_Borrow => To_Be_Borrowed);
+              end;
+          end if;
 
-                -- Our queuing condition ensures this:
-                assert To_Be_Borrowed /= [];  
+        end Try_Bottles_To_Borrow;
 
-                S.Being_Borrowed += To_Be_Borrowed;
-
-                return To_Be_Borrowed;
-            end if;
-
-        end func Bottles_To_Borrow;
-
-        proc Add_Bottle
-          (locked var S : Bar_Stool;
+        procedure Add_Bottle
+          (S : in out Bar_Stool;
            Index : Bottle_Index) is
           -- Indicate that Philosopher successfully borrowed specified
           -- bottle, and it is now available for their use.
---            Put_Line(" Bottle " & Index & " now available to Philosopher " &
---              S.Occupant);
-            S.Being_Borrowed -= [Index];
-            S.Clean_Bottles += [Index];
-        end proc Add_Bottle;
+        begin
+--          Put_Line (" Bottle " & Index'Image &
+--            " now available to Philosopher " & S.Occupant'Image);
+            S.Being_Borrowed := Without_Bottle (S.Being_Borrowed, Index);
+            S.Clean_Bottles := With_Bottle (S.Clean_Bottles, Index);
+        end Add_Bottle;
 
-        proc Remove_Bottle
-          (queued var S : Bar_Stool;
-           Index : Bottle_Index) is
+        function Try_Remove_Bottle
+          (S : in out Bar_Stool;
+           Index : Bottle_Index) return Boolean is
           -- Remove bottle from collection at given bar stool.
-          -- Will be queued while philospher is drinking.
-          queued until Index in S.Used_Bottles
-          then
-            if Debug then
-                Put_Line(" Bottle " & Index & 
-                  " about to be removed from Used_Bottles (" &
-                  Count(S.Used_Bottles) & ") of Phil " & 
-                  S.Occupant);
+          -- Will be "queued" while philospher is drinking.
+        begin
+            if not S.Used_Bottles[Index] then
+                -- "queued until Index in S.Used_Bottles"
+                return #False;
             end if;
-            S.Used_Bottles -= [Index];
---            Put_Line(" Bottle " & Index & " borrowed from Philosopher " &
---              S.Occupant);
-        end proc Remove_Bottle;
 
-        proc Finished_Drinking
-          (locked var S : Bar_Stool) is
+            if Debug then
+                Put_Line (" Bottle " & Index'Image &
+                  " about to be removed from Used_Bottles (" &
+                  Count (S.Used_Bottles)'Image & ") of Phil " &
+                  S.Occupant'Image);
+            end if;
+            S.Used_Bottles := Without_Bottle (S.Used_Bottles, Index);
+--          Put_Line (" Bottle " & Index'Image &
+--            " borrowed from Philosopher " & S.Occupant'Image);
+            return #True;
+        end Try_Remove_Bottle;
+
+        procedure Finished_Drinking
+          (S : in out Bar_Stool) is
           -- Philosopher indicates they are finished drinking,
           -- meaning that all of the bottles they were using
           -- are now considered "used".
+        begin
             if Debug then
-                Put_Line(" Adding " & Count(S.Clean_Bottles) & 
-                  " Clean bottles to " & Count(S.Used_Bottles) &
+                Put_Line (" Adding " & Count (S.Clean_Bottles)'Image &
+                  " Clean bottles to " & Count (S.Used_Bottles)'Image &
                   " Used_Bottles of Phil " &
-                  S.Occupant);
+                  S.Occupant'Image);
             end if;
-            S.Used_Bottles <|= S.Clean_Bottles;
-        end proc Finished_Drinking;
+            S.Used_Bottles := Union (S.Used_Bottles, S.Clean_Bottles);
+            S.Clean_Bottles := Empty_Set;
+        end Finished_Drinking;
 
-        func Create(Initial_Bottles : Bottle_Set) return Bar_Stool is
+        function Create (Initial_Bottles : Bottle_Set) return Bar_Stool is
           -- Create a bar stool for given Philosopher
+        begin
             return (Used_Bottles => Initial_Bottles,
-              Clean_Bottles => [], Being_Borrowed => [],
-              Occupant => null);
-        end func Create;
+              Clean_Bottles => Empty_Set, Being_Borrowed => Empty_Set,
+              Occupant => 0);
+        end Create;
 
-        proc Initialize_Bottle_Set(locked var S : Bar_Stool;
+        procedure Initialize_Bottle_Set (S : in out Bar_Stool;
           Initial_Bottles : Bottle_Set;
           Occupant : Philosopher_Index) is
           -- Initialize a bar stool for given Philosopher
+        begin
             if Debug then
-                Put_Line(" Initializing Used_Bottles for Phil " & S.Occupant &
-                  " with " & Count(Initial_Bottles));
+                Put_Line (" Initializing Used_Bottles for Phil " &
+                  Occupant'Image & " with " &
+                  Count (Initial_Bottles)'Image);
             end if;
             S.Used_Bottles := Initial_Bottles;
             S.Occupant := Occupant;
-        end proc Initialize_Bottle_Set;
+        end Initialize_Bottle_Set;
 
-        func Occupant(locked S : Bar_Stool) 
-          return optional Philosopher_Index is
+        function Occupant (S : Bar_Stool)
+          return Philosopher_Index is
           -- Indicate who is occupying the bar stool
+        begin
             return S.Occupant;
-        end func Occupant;
+        end Occupant;
 
-        func Bottles_At_Stool(locked S : Bar_Stool)
+        function Bottles_At_Stool (S : Bar_Stool)
           return Bottle_Set is
           -- Indicate which bottles are currently at the given bar stool
-            return S.Used_Bottles | S.Clean_Bottles;
-        end func Bottles_At_Stool;
+        begin
+            return Union (S.Used_Bottles, S.Clean_Bottles);
+        end Bottles_At_Stool;
 
-    end package Bar_Stool;
+    end Bar_Stool;
 
     package body Bottle is
 
-        type Bottle is protected record
+        type Bottle is synchronized record
           -- Each bottle keeps track of who will get it next,
           -- and whether it can be borrowed at the current moment.
 
@@ -465,52 +695,64 @@ package body Drinking_Philosophers is
             Can_Be_Borrowed : Boolean;
         end record Bottle;
 
-      exports
+     -- exports
 
-        func Borrow_Bottle
-          (queued var B : Bottle; 
-           Phil : Philosopher_Index)
-           return Who_Has_It_Now : Philosopher_Index is
+        function Try_Borrow_Bottle
+          (B : in out Bottle;
+           Phil : Philosopher_Index) return Philosopher_Index is
           -- Ask for a bottle from its current owner
-          queued until B.Can_Be_Borrowed then
+          -- ("queued until B.Can_Be_Borrowed")
+        begin
+            if not B.Can_Be_Borrowed then
+                return 0;
+            end if;
 
-            Who_Has_It_Now := B.Who_Gets_It;
+            declare
+                Who_Has_It_Now : constant Philosopher_Index := B.Who_Gets_It;
+            begin
+                B.Can_Be_Borrowed := #False;
+                  -- Can't be borrowed again until used
+                B.Who_Gets_It := Phil;  -- This philosopher will have it next
+                return Who_Has_It_Now;
+            end;
+        end Try_Borrow_Bottle;
 
-            B.Can_Be_Borrowed := #False;  -- Can't be borrowed again until used
-            B.Who_Gets_It := Phil;  -- This philosopher will have it next
-
-        end func Borrow_Bottle;
-
-        proc Release_Bottle
-          (locked var B : Bottle) is
+        procedure Release_Bottle
+          (B : in out Bottle) is
           -- Indicate bottle is now available for borrowing
           -- (meaning it has been used at least once by owner).
+        begin
             B.Can_Be_Borrowed := #True;
-        end proc Release_Bottle;
-            
-        func Create(Initial_Owner : Philosopher_Index) return Bottle is
-          -- Create a bottle with given initial owner
-            return (Can_Be_Borrowed => #True, Who_Gets_It => Initial_Owner);
-        end func Create;
+        end Release_Bottle;
 
-        proc Initialize_Bottle(locked var B : Bottle; 
+        function Create (Initial_Owner : Philosopher_Index) return Bottle is
+          -- Create a bottle with given initial owner
+        begin
+            return (Can_Be_Borrowed => #True, Who_Gets_It => Initial_Owner);
+        end Create;
+
+        procedure Initialize_Bottle (B : in out Bottle;
           Initial_Owner : Philosopher_Index) is
           -- Initialize owner of bottle
+        begin
             B.Who_Gets_It := Initial_Owner;
-        end proc Initialize_Bottle;
+        end Initialize_Bottle;
 
-    end package Bottle;
+    end Bottle;
 
-end package Drinking_Philosophers;
+end Drinking_Philosophers;
 
-proc Test_DP(Length_Of_Party : Univ_Integer) is
-    package DP is new Drinking_Philosophers<5,5>;
+with Drinking_Philosophers;
+procedure Test_DP (Length_Of_Party : Univ_Integer) is
+    --  package DP is new Drinking_Philosophers (5, 5);
+    subtype DP is Drinking_Philosophers;
 
-    const Who_Drinks_What : DP.Phil_To_Bottle_Map :=
-      [1=>1..2, 2=>2..3, 3=>3..4, 4=>4..5, 5=>1|5];
-
-    DP.Drinking_Party(
-      Length_Of_Party => Length_Of_Party * 1.0, 
-	Who_Drinks_What => Who_Drinks_What);
-    
-end proc Test_DP;
+    Who_Drinks_What : constant DP.Phil_To_Bottle_Map :=
+      [1 => DP.Range_Set (1, 2), 2 => DP.Range_Set (2, 3),
+       3 => DP.Range_Set (3, 4), 4 => DP.Range_Set (4, 5),
+       5 => DP.Pair_Set (1, 5)];
+begin
+    DP.Drinking_Party
+      (Length_Of_Party => Length_Of_Party * 1.0,
+       Who_Drinks_What => Who_Drinks_What);
+end Test_DP;

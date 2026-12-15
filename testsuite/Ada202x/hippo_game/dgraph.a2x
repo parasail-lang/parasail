@@ -1,4 +1,4 @@
--- Example Sparkel program -- Directed Graph module
+-- Example Ada202x program -- Directed Graph module
 
 -- Copyright (C) 2011-2013, AdaCore, New York, NY
 -- To be used only for Personal, Academic, or Evaluation Purposes;
@@ -6,72 +6,76 @@
 -- Report errors at forum linked from http://www.sparkel.org
 
 generic
-    type Element is new Assignable<>
-package DGraph is
+    type Element is new Assignable;
+package DGraphs is
   -- Interface to a Directed-Graph module
     type DGraph is private;
 
-    type Node_Id is new Integer<1..10**6>
+    type Node_Id is new Integers(1 .. 10**6).Integer;
       -- A unique id for each node in the graph
 
-    type Node_Set is new Countable_Set<Node_Id>;
-      -- A set of nodes
+    type Node_Set is new Vectors(Node_Id).Vector;
+      -- A set of nodes (represented as a vector without duplicates)
 
-    func Create() return DGraph;
+    function Create return DGraph;
       -- Create an empty graph
 
-    func "[]"() return DGraph is Create;
+    function "[]" return DGraph;
+      -- Create an empty graph
 
-    func Add_Node(var DGraph; Element) return Node_Id;
+    function Add_Node(G : in out DGraph; Elem : Element) return Node_Id;
       -- Add a node to a graph, and return its node id
 
-    func "in"(Node_Id; DGraph) return Boolean;
-      -- Return #True if Node_Id is in DGraph
+    function Contains(G : DGraph; N : Node_Id) return Boolean;
+      -- Return #True if N is in G
 
-    func "indexing"(ref DGraph; Node_Id) 
-      {Node_Id in DGraph}
-      return ref Element;
+    function Contains(S : Node_Set; N : Node_Id) return Boolean;
+      -- Return #True if N is in S
+
+    function "indexing"(G : aliased DGraph; N : Node_Id)
+      return aliased constant Element
+      with Pre => Contains(G, N);
       -- Return a reference to an element of the graph
 
-    proc Add_Edge(var DGraph; From, To : Node_Id)
-      {From in DGraph; To in DGraph};
+    procedure Add_Edge(G : in out DGraph; From, To : Node_Id)
+      with Pre => Contains(G, From) and then Contains(G, To);
       -- Add an edge in the graph
 
-    func Has_Edge(DGraph; From, To : Node_Id) return Boolean;
+    function Has_Edge(G : DGraph; From, To : Node_Id) return Boolean;
       -- Returns #True if Edge exists in graph going From to To
 
-    func Successors(ref const DGraph; Node_Id)
-      {Node_Id in DGraph}
-      return ref const Node_Set;
+    function Successors(G : DGraph; N : Node_Id) return Node_Set
+      with Pre => Contains(G, N);
       -- The set of successors of a given node
 
-    func Predecessors(ref const DGraph; Node_Id)
-      {Node_Id in DGraph}
-      return ref const Node_Set;
+    function Predecessors(G : DGraph; N : Node_Id) return Node_Set
+      with Pre => Contains(G, N);
       -- The set of predecessors of a given node
 
-    func All_Nodes(DGraph) return Node_Set;
+    function All_Nodes(G : DGraph) return Node_Set;
       -- The set of all nodes
 
-    func Node_Range(DGraph) return Countable_Range<Node_Id>;
-      -- The range of node-ids in use in graph
+    function Num_Nodes(G : DGraph) return Univ_Integer;
+      -- The number of nodes in the graph (node ids are 1 .. Num_Nodes)
 
-    func Roots(DGraph) return Node_Set;
+    function Roots(G : DGraph) return Node_Set;
       -- The set of all nodes with no predecessor
 
-    func Leaves(DGraph) return Node_Set;
+    function Leaves(G : DGraph) return Node_Set;
       -- The set of all nodes with no successor
 
-    func BFS(DGraph; Start : Node_Set;
-      Is_Target : func (DGraph; Node_Id) return Boolean)
-      return optional Node_Id;
-      -- Do a breadth-first search on graph for node that satisfies Is_Target.
+    function BFS(G : DGraph; Start : Node_Set;
+      Is_Target : Vectors(Boolean).Vector) return Node_Id;
+      -- Do a breadth-first search on graph for node N with Is_Target[N].
+      -- (The old version took a lambda (DGraph, Node_Id) -> Boolean;
+      --  passing subprograms as parameters is not usable here, so the
+      --  caller supplies the predicate's value for each node instead.)
       -- Start is set of nodes to start from.
-      -- Return Node_Id for first node that satisfies Is_Target.  
+      -- Return Node_Id for first node that satisfies Is_Target.
       -- Return null if no such node.
-end package DGraph;
+end DGraphs;
 
-package body DGraph is
+package body DGraphs is
   -- package defining the Directed-Graph module
 
     type Node is record
@@ -79,210 +83,252 @@ package body DGraph is
         Elem : Element;
         Succs : Node_Set;
         Preds : Node_Set;
-    end record Node;
+    end record;
 
     type DGraph is record
-       G : Vector<Node>;
+       G : Vectors(Node).Vector;
          -- The vector of nodes, indexed by Node_Id
-    end record DGraph;
+    end record;
 
-    const Debug : Boolean := #True;
+    Debug : constant Boolean := #False;
 
-    func Boundary_Set(DGraph; Nodes : Countable_Range<Node_Id>;
+    function Boundary_Set(G : DGraph; First, Last : Univ_Integer;
       Want_Roots : Boolean) return Node_Set is
       -- Recursive helper for exported Roots and Leaves functions
-        Println("in Boundary_Set")
+        Len : constant Univ_Integer := Last - First + 1;
+    begin
         if Debug then
-            Println("Boundary_Set for " | Nodes.First | ".." | Nodes.Last);
+            Put_Line("Boundary_Set for " & First'Image & ".." & Last'Image);
         end if;
-        const Len := Length(Nodes);
         case Len is
           when 0 =>
             return [];
           when 1 =>
             if Want_Roots then
-                if Is_Empty (Predecessors(DGraph, Nodes.First)) then
+                if Predecessors(G, First)'Length = 0 then
                     -- This is on the desired boundary
-                    return [Nodes.First];
+                    return Node_Set'([]) & First;
                 end if;
             else
-                if Is_Empty (Successors(DGraph, Nodes.First)) then
+                if Successors(G, First)'Length = 0 then
                     -- This is on the desired boundary
-                    return [Nodes.First];
+                    return Node_Set'([]) & First;
                 end if;
             end if;
             -- This is not on the desired boundary
             return [];
           when others =>
             -- Divide and conquer
-            const Half_Way := Nodes.First + Len / 2;
-            return 
-              Boundary_Set(DGraph, 
-                Nodes.First ..< Half_Way, Want_Roots) |
-              Boundary_Set(DGraph,
-                Half_Way .. Nodes.Last, Want_Roots);
+            Half_Way : constant Univ_Integer := First + Len / 2;
+            return
+              Boundary_Set(G, First, Half_Way - 1, Want_Roots) &
+              Boundary_Set(G, Half_Way, Last, Want_Roots);
         end case;
-    end func Boundary_Set;
+    end Boundary_Set;
 
-  exports
+ -- exports
 
-    func Create() return DGraph is
+    function Create return DGraph is
       -- Create an empty graph
+    begin
         return (G => []);
-    end func Create;
+    end Create;
 
-    func Add_Node(var DGraph; Element) return Node_Id is
+    function "[]" return DGraph is
+      -- Create an empty graph
+    begin
+        return (G => []);
+    end "[]";
+
+    function Add_Node(G : in out DGraph; Elem : Element) return Node_Id is
       -- Add a node to a graph, and return its node id
-        DGraph.G |= (Elem => Element, Succs => [], Preds => []);
-        return Length(DGraph.G);
-    end func Add_Node;
+    begin
+        Append(G.G, (Elem => Elem, Succs => [], Preds => []));
+        return G.G'Length;
+    end Add_Node;
 
-    func "in"(Node_Id; DGraph) return Boolean is
-      -- Return #True if Node_Id is in DGraph
-        return Node_Id <= Length(DGraph.G);
-    end func "in";
+    function Contains(G : DGraph; N : Node_Id) return Boolean is
+      -- Return #True if N is in G
+    begin
+        return N <= G.G'Length;
+    end Contains;
 
-    func "indexing"(ref DGraph; Node_Id) return ref Element is
+    function Contains(S : Node_Set; N : Node_Id) return Boolean is
+      -- Return #True if N is in S
+    begin
+        return (for some M of S => M = N);
+    end Contains;
+
+    function "indexing"(G : aliased DGraph; N : Node_Id)
+      return aliased constant Element is
       -- Return a reference to an element of the graph
-        return DGraph.G[ Node_Id ].Elem; 
-    end func "indexing";
+    begin
+        return G.G[N].Elem;
+    end "indexing";
 
-    proc Add_Edge(var DGraph; From, To : Node_Id) is
+    procedure Add_Edge(G : in out DGraph; From, To : Node_Id) is
       -- Add an edge in the graph
-        DGraph.G[ From ].Succs |= To;
-        DGraph.G[ To ].Preds |= From;
-    end proc Add_Edge;
+    begin
+        --  NOTE: G.G[From].Succs := ... is rejected ("LHS not a variable"),
+        --        so copy the node out, update it, and store it back.
+        From_Node : Node := G.G[From];
+        if not Contains(From_Node.Succs, To) then
+            From_Node.Succs := From_Node.Succs & To;
+            G.G[From] := From_Node;
+        end if;
+        To_Node : Node := G.G[To];
+        if not Contains(To_Node.Preds, From) then
+            To_Node.Preds := To_Node.Preds & From;
+            G.G[To] := To_Node;
+        end if;
+    end Add_Edge;
 
-    func Has_Edge(DGraph; From, To : Node_Id) return Boolean is
+    function Has_Edge(G : DGraph; From, To : Node_Id) return Boolean is
       -- Returns #True if Edge exists in graph going From to To
-        return From <= Length(DGraph.G) and then To in DGraph.G[From].Succs;
-    end func Has_Edge;
+    begin
+        return From <= G.G'Length and then Contains(G.G[From].Succs, To);
+    end Has_Edge;
 
-    func Successors(ref const DGraph; Node_Id) return ref const Node_Set is
+    function Successors(G : DGraph; N : Node_Id) return Node_Set is
       -- The set of successors of a given node
-        return DGraph.G[ Node_Id ].Succs;
-    end func Successors;
+    begin
+        return G.G[N].Succs;
+    end Successors;
 
-    func Predecessors(ref const DGraph; Node_Id) return ref const Node_Set is
+    function Predecessors(G : DGraph; N : Node_Id) return Node_Set is
       -- The set of predecessors of a given node
-        return DGraph.G[ Node_Id ].Preds;
-    end func Predecessors;
+    begin
+        return G.G[N].Preds;
+    end Predecessors;
 
-    func All_Nodes(DGraph) return Node_Set is
+    function All_Nodes(G : DGraph) return Node_Set is
       -- The set of all nodes
-        return 1 .. Length(DGraph.G);
-    end func All_Nodes;
+        Result : Node_Set := [];
+    begin
+        for I in 1 .. G.G'Length loop
+            Append(Result, I);
+        end loop;
+        return Result;
+    end All_Nodes;
 
-    func Node_Range(DGraph) return Countable_Range<Node_Id> is
-      -- The range of node-ids in use in graph
-        return 1 .. Length(DGraph.G);
-    end func Node_Range;
+    function Num_Nodes(G : DGraph) return Univ_Integer is
+      -- The number of nodes in the graph
+    begin
+        return G.G'Length;
+    end Num_Nodes;
 
-    func Roots(DGraph) return Node_Set is
+    function Roots(G : DGraph) return Node_Set is
       -- The set of all nodes with no predecessor
-        Println("In Roots")
-        return Boundary_Set
-          (DGraph, 1 .. Length(DGraph.G), Want_Roots => #True);
-    end func Roots;
+    begin
+        return Boundary_Set(G, 1, G.G'Length, Want_Roots => #True);
+    end Roots;
 
-    func Leaves(DGraph) return Node_Set is
+    function Leaves(G : DGraph) return Node_Set is
       -- The set of all nodes with no successor
-        return Boundary_Set
-          (DGraph, 1 .. Length(DGraph.G), Want_Roots => #False);
-    end func Leaves;
+    begin
+        return Boundary_Set(G, 1, G.G'Length, Want_Roots => #False);
+    end Leaves;
 
-    func BFS(DGraph; Start : Node_Set;
-      Is_Target : func (DGraph; Node_Id) return Boolean)
-      return optional Node_Id is
-      -- Do a breadth-first search on graph for node that satisfies Is_Target.
+
+    function BFS(G : DGraph; Start : Node_Set;
+      Is_Target : Vectors(Boolean).Vector) return Node_Id is
+      -- Do a breadth-first search on graph for node N with Is_Target[N].
       -- Start is set of nodes to start from.
-      -- Return Node_Id for first node that satisfies Is_Target.  
+      -- Return Node_Id for first node that satisfies Is_Target.
       -- Return null if no such node.
-        -- var Seen : Array<Atomic<Boolean>, Indexed_By => Node_Id> :=
-        var Seen : Vector<Atomic<Boolean>> :=
-          Create(Length(DGraph.G), Initial_Value => Create(#False));
-
-        -- NOTE: This is only an approximate breadth-first search.
-        --       It is possible for some parts of the search to get "ahead"
-        --       of other parts in terms of depth.  A barrier would need
-        --       to be created if it was important that the result returned
-        --       represented the shallowest node that satisfied Is_Target.
-        Outer:
-         for Next_Set => Start loop  -- Start with the initial set of roots
-            for N in Next_Set parallel loop  -- Look at each node in set
-                if not Value(Seen[N]) then
+        Seen : Vectors(Boolean).Vector := Create(Num_Nodes(G), #False);
+        Next_Set : Node_Set := Start;
+    begin
+        -- Process one "level" of the search at a time
+        while Next_Set'Length > 0 loop
+            Following : Node_Set := [];
+            for N of Next_Set loop  -- Look at each node in set
+                if not Seen[N] then
                     -- Not yet seen; mark it to prevent re-checking this node.
-                    -- NOTE: Race condition here, but we want to avoid overhead
-                    --       of comp-and-swap, and race condition is "benign"
-                    Set_Value(Seen[N], #True);
-                    if Is_Target(DGraph, N) then
+                    Seen[N] := #True;
+                    if Is_Target[N] then
                         -- Found a node that satisfies Is_Target
-                        -- This "return" will cancel other concurrent threads
                         return N;
                     end if;
                     -- Continue with successors of this node
-                    continue loop Outer with Next_Set => DGraph.G[N].Succs;
+                    Following := Following & Successors(G, N);
                 end if;
             end loop;
-        end loop Outer;
+            Next_Set := Following;
+        end loop;
         -- No node found
         return null;
-    end func BFS;
-end package DGraph;
+    end BFS;
+end DGraphs;
 
-proc Test_Graph() is
+with DGraphs;
+procedure Test_Graph is
   -- A test program that manipulates a directed graph of univ-enums
 
-    subtype DGE is DGraph<Univ_Enumeration>;
+    subtype DGE is DGraphs(Univ_Enumeration).DGraph;
+    subtype DGE_Node_Id is DGraphs(Univ_Enumeration).Node_Id;
+    subtype DGE_Node_Set is DGraphs(Univ_Enumeration).Node_Set;
 
-    func Build_Graph() return New_G : DGE is
+    function Build_Graph return DGE is
       -- A function that builds up a graph of Univ_Enumerations
-        New_G := Create();  -- Create the empty graph
+        New_G : DGE := [];  -- Create the empty graph
+    begin
+        Hello : constant DGE_Node_Id := Add_Node(New_G, #hello);
+        There : constant DGE_Node_Id := Add_Node(New_G, #there);
+        Stranger : constant DGE_Node_Id := Add_Node(New_G, #stranger);
 
-        const Hello := New_G.Add_Node(#hello);
-        const There := New_G.Add_Node(#there);
-        const Stranger := New_G.Add_Node(#stranger);
+        Add_Edge(New_G, Hello, There);
+        Add_Edge(New_G, There, Stranger);
+        Add_Edge(New_G, Hello, Stranger);
 
-        New_G.Add_Edge(Hello, There);
-        New_G.Add_Edge(There, Stranger);
-        New_G.Add_Edge(Hello, Stranger);
+        return New_G;
+    end Build_Graph;
 
-    end func Build_Graph;
-       
-    proc Print_Nodes(DGE; Nodes : DGE.Node_Set; Indent : Univ_String := " ")
+    procedure Print_Nodes(G : DGE; Nodes : DGE_Node_Set;
+      Indent : Univ_String := " ")
       -- Display the elements of a node set, with the given indent
-      is
-        Println ("in Print_Nodes")
-        for S in Nodes loop
-            Println(Indent | DGE[S]);
+    is
+    begin
+        for S of Nodes loop
+            Put_Line(Indent & G[S]'Image);
         end loop;
-    end proc Print_Nodes;
+    end Print_Nodes;
 
-    proc Print_Succs(DGE; N : DGE.Node_Id) is
+    procedure Print_Succs(G : DGE; N : DGE_Node_Id) is
       -- Display the successors of a given node
-        Println("Successors of " | DGE[N] | " (node " | N | ")");
-        -- Print_Nodes(DGE, DGE.Successors(N));
-        Print_Nodes(DGE, Successors (DGE, N));
-    end proc Print_Succs;
+    begin
+        Put_Line("Successors of " & G[N]'Image & " (node " & N'Image & ")");
+        Print_Nodes(G, Successors (G, N));
+    end Print_Succs;
+
+    function Is_Stranger(G : DGE) return Vectors(Boolean).Vector is
+      -- For each node N, whether G[N] = #stranger
+        Result : Vectors(Boolean).Vector := [];
+    begin
+        for N of All_Nodes(G) loop
+            Append(Result, G[N] = #stranger);
+        end loop;
+        return Result;
+    end Is_Stranger;
 
     -- Now build the graph and display some info on the graph
 
-    var Gr : DGE := Build_Graph();
+    Gr : DGE := Build_Graph;
+begin
 
-    Println("Roots of graph:");
-    Gr.Print_Nodes(Gr.Roots());
+    Put_Line("Roots of graph:");
+    Print_Nodes(Gr, Roots(Gr));
 
-    Println("Leaves of graph:");
-    Gr.Print_Nodes(Gr.Leaves());
-    
-    Println("All nodes, and their successors:");
-    for N in All_Nodes(Gr) forward loop
-        Gr.Print_Succs(N);
+    Put_Line("Leaves of graph:");
+    Print_Nodes(Gr, Leaves(Gr));
+
+    Put_Line("All nodes, and their successors:");
+    for N of All_Nodes(Gr) loop
+        Print_Succs(Gr, N);
     end loop;
 
-    const Strange_Id := BFS(Gr, [1], lambda (G, N) is (G[N] = #stranger));
+    Strange_Id : constant DGE_Node_Id :=
+      BFS(Gr, DGE_Node_Set'([]) & 1, Is_Stranger(Gr));
 
-    Println("BFS(Gr, [1], lambda (G, N) is (G[N] = #stranger)) = "
-      | Strange_Id);
-end proc Test_Graph;
-
+    Put_Line("BFS(Gr, [1], Is_Stranger) = " & Strange_Id'Image);
+end Test_Graph;

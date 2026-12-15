@@ -1,98 +1,95 @@
-proc Sort_Regr_Tests(In_File_Name : Univ_String) is
+package Bug_Entries is
+    type Bug_Entry is record
+        --  Info kept on each "====... Bug" entry
+        Key : Univ_String;  -- string following "Bug"
+        Lines : Vectors(Univ_String).Vector;  -- all of the lines
+    end record;
+
+    function "=?" (Left, Right : Bug_Entry) return Ordering
+      is ("=?" (Left.Key, Right.Key));
+end Bug_Entries;
+
+with Sorting;
+with Bug_Entries; use Bug_Entries;
+procedure Sort_Regr_Tests is
     --  Procedure to sort the output of a CodePeer regression-test run.
     --  This presumes that the "XFAIL" tests, if not already deleted,
     --  come after a line with "----" at the beginning of the line.
     --  It sorts the "====... Bug" entries that precede the "----" line
-    --  by the test-name string that follows "Bug"
+    --  by the test-name string that follows "Bug".
+    --  NOTE: The current library has no File_Input_Stream or
+    --  File_Output_Stream, so this reads the regression-test output
+    --  from standard input and writes the sorted result to standard output.
 
-    package Bug_Entry is
-        type Bug_Entry is record
-            --  Info kept on each "====... Bug" entry
-            Key : Univ_String  -- string following "Bug"
-            Lines : Vector<Univ_String>  -- all of the lines
-        end record Bug_Entry
+    IO : A2X.Core.IO.IO := A2X.Core.IO.Get_IO;
+    Line : Univ_String;
 
-        func "=?" (Left, Right : Bug_Entry) return Ordering
-          is (Left.Key =? Right.Key)
-    end package Bug_Entry
+    function Starts_With (Str, Prefix : Univ_String) return Boolean is
+      (Str'Length > 4 and then Str[1 .. Prefix'Length] = Prefix);
 
-    var IO := A2X.Core.IO.Get_IO()
-    var In_File := File_Input_Stream.Open(IO, In_File_Name);
-    if In_File is null then
-        Put_Line(In_File_Name & " not found")
-        return
-    end if
-    var Out_File := File_Output_Stream.Create(IO, In_File_Name & ".sorted")
-    var Line : Univ_String
+    --  Vector of bug entries
+    Bugs : Vectors(Bug_Entry).Vector := [];
 
-    Put_Line ("Sorting '" & In_File_Name & "' to produce '" &
-      In_File_Name & ".sorted'");
-
+    package Sort_Bugs is new Sorting
+      (Elem_Type => Bug_Entry,
+       Index_Type => Univ_Integer,
+       Array_Type => Vectors(Bug_Entry).Vector,
+       Image => Univ_Integer'Image);
+begin
     --  Read up to first bug
     loop
-        Line := In_File.Get_Line()
-        if Line is null then
-            Put_Line("No bug entries found in " & In_File_Name)
-            return
-        end if
-        exit loop
-          when |Line| > 4 and then Line[1..4] = "===="
-        Out_File.Put_Line (Line)
-    end loop
+        Line := IO.Get_Line;
+        if Line = null then
+            Put_Line("No bug entries found in input");
+            return;
+        end if;
+        exit when Starts_With (Line, "====");
+        IO.Put_Line (Line);
+    end loop;
 
     --  Read in each entry
-    var Bugs : Vector<Bug_Entry> := []
-
     loop
-        var Line_Vec : Vector<Univ_String> := [Line]
-        var Key : Univ_String := Line
+        Line_Vec : Vectors(Univ_String).Vector := [];
+        Key : Univ_String := Line;
+
+        Append (Line_Vec, Line);
 
         --  Extract key from first line of bug entry
-        for I in 1 .. |Line|-3 forward loop
-            if Line[I .. I+2] = "Bug" then
-                Key := Line[I+3 .. |Line|]
-                exit loop
-            end if
-        end loop
+        for I in 1 .. Line'Length - 3 loop
+            if Line[I .. I + 2] = "Bug" then
+                Key := Line[I + 3 .. Line'Length];
+                exit;
+            end if;
+        end loop;
 
         --  Read rest of lines in bug entry
         loop
-            Line := In_File.Get_Line()
-            exit loop
-              when Line is null or else
-                (|Line| > 4
-                  and then (Line[1..4] = "====" or else Line[1..4] = "----"))
-            Line_Vec &= Line
-        end loop
+            Line := IO.Get_Line;
+            exit when Line = null or else
+              Starts_With (Line, "====") or else Starts_With (Line, "----");
+            Append (Line_Vec, Line);
+        end loop;
 
         --  Add to vector of bug entries
-        Bugs &= Bug_Entry'(Key => Key, Lines => Line_Vec)
+        Append (Bugs, Bug_Entry'(Key => Key, Lines => Line_Vec));
 
-        exit loop
-          when Line is null or else (|Line| > 4 and then Line[1..4] = "----")
+        exit when Line = null or else Starts_With (Line, "----");
             -- Reached the end of the bug entries to be sorted
-    end loop
+    end loop;
 
     --  Now we can sort the bug entries
+    Sort_Bugs.Quicksort (Bugs);
 
-    Put_Line ("About to sort " & |Bugs| & " bug entries.")
+    --  Print out sorted list
+    for Bug of Bugs loop
+        for Bug_Line of Bug.Lines loop
+            IO.Put_Line (Bug_Line);
+        end loop;
+    end loop;
 
-    package Sort_Bugs is new Sorting<Array_Type => Vector<Bug_Entry>>
-    
-    Sort_Bugs.Quicksort(Bugs)
-
-    Put_Line ("Printing out sorted list.")
-    for each Bug of Bugs forward loop
-        for each Bug_Line of Bug.Lines forward loop
-            Out_File.Put_Line (Bug_Line)
-        end loop
-    end loop
-
-    while Line not null loop
+    while Line /= null loop
         --  Print out rest of lines as is
-        Out_File.Put_Line (Line)
-        Line := In_File.Get_Line()
-    end loop
-
-    Put_Line ("All done.")
-end proc Sort_Regr_Tests
+        IO.Put_Line (Line);
+        Line := IO.Get_Line;
+    end loop;
+end Sort_Regr_Tests;

@@ -1,72 +1,91 @@
 -- Example ParaSail program -- QuickSort
 
--- Copyright (C) 2011-2012, AdaCore, New York, NY
+-- Copyright (C) 2011-2021, AdaCore, New York, NY
 -- To be used only for Personal, Academic, or Evaluation Purposes;
 -- Not for Commercial Production Use.
 -- Report errors at http://groups.google.com/group/parasail-programming-language
 
 generic
-    type Array_Type is new Indexable<Comparable<>, Countable<>>;
+    type Elem_Type is new Comparable;
+    type Index_Type is new Countable;
+    type Array_Type is new Indexables(Elem_Type, Index_Type).Indexable;
+    with function Image(Index : Index_Type) return Univ_String;
 package Sorting is
-    proc Quicksort(var A : Array_Type);
+    procedure Quicksort(Arr : in out Array_Type; Debug : Boolean := #False);
           -- Sort Arr according to the sorting op "<" which returns
           -- True if Left must appear before Right in the sorted order.
           -- "<" returns False if Left need not appear before Right.
-end package Sorting;
+end Sorting;
 
 package body Sorting is
-  exports
-    proc Quicksort(var A : Array_Type) is
-        -- Handle short arrays directly.  Partition longer arrays.
-        for Arr : Slice<Array_Type> => A[..] while Length(Arr) > 1 loop
-            if Length(Arr) = 2 then
-               if Arr[Arr.Last] < Arr[Arr.First] then
+    procedure Quicksort(Arr : in out Array_Type; Debug : Boolean := #False) is
+       -- Handle short slices directly.  Partition longer slices.
+       procedure Sort_Slice (Slc_First, Slc_Last : Index_Type) is
+          Slc_Length : constant := Slc_Last - Slc_First + 1;
+       begin
+
+          case Slc_Length is
+            when 0 .. 1 =>
+               null;
+
+            when 2 =>
+               if Arr[Slc_Last] < Arr[Slc_First] then
                    -- Swap elements
-                   Arr[Arr.First] <=> Arr[Arr.Last];
+                   Tmp : constant := Arr[Slc_First];
+
+                   Arr[Slc_First] := Arr[Slc_Last];
+                   Arr[Slc_Last] := Tmp;
                end if;
-            else
+
+            when others =>
                -- Partition array
-               const Mid := Arr[Arr.First + Length(Arr)/2];
-               var Left := Arr.First;
-               var Right := Arr.Last;
-               until Left > Right loop
-                   var New_Left := Right+1;
-                   var New_Right := Left-1;
+               Mid : constant := Arr[Slc_First + Slc_Length/2];
+               Left : Index_Type := Slc_First;
+               Right : Index_Type := Slc_Last;
+               while Left <= Right loop
+                   New_Left : Index_Type := Right+1;
+                   New_Right : Index_Type := Left-1;
 
-                 then 
+                   parallel do
 
-                   -- Find item in left half to swap
-                   for I in Left .. Right forward loop
-                       if not (Arr[I] < Mid) then
-                           -- Found an item that can go into right partitition
-                           New_Left := I;
-                           exit loop when Mid < Arr[I]
-                               -- Found an item that *must* go into right part
-                       end if;
-                   end loop;
-                 ||  
-                   -- Find item in right half to swap
-                   for J in Left .. Right reverse loop
-                       if not (Mid < Arr[J]) then
-                           -- Found an item that can go into left partitition
-                           New_Right := J;
-                           exit loop when Arr[J] < Mid
-                               -- Found an item that *must* go into left part
-                       end if;
-                   end loop;
+                      -- Find item in left half to swap
+                      for I in Left .. Right loop
+                          if not (Arr[I] < Mid) then
+                              -- Found an item that can go
+                              -- into right partitition
+                              New_Left := I;
+                              exit when Mid < Arr[I]
+                                  -- Found an item that *must* go
+                                  -- into right part
+                          end if;
+                      end loop;
+                   and
+                      -- Find item in right half to swap
+                      for J in reverse Left .. Right loop
+                          if not (Mid < Arr[J]) then
+                              -- Found an item that can go into
+                              -- left partitition
+                              New_Right := J;
+                              exit when Arr[J] < Mid
+                                  -- Found an item that *must* go
+                                  -- into left part
+                          end if;
+                      end loop;
 
-                 then 
+                   end do
                  
                    if New_Left > New_Right then
                        -- Nothing more to swap
                        -- Exit loop and recurse on two partitions
                        Left := New_Left;
                        Right := New_Right;
-                       exit loop;
+                       exit;
                    end if;
                  
                    -- Swap items
-                   Arr[New_Left] <=> Arr[New_Right];
+                   Tmp : constant := Arr[New_Left];
+                   Arr[New_Left] := Arr[New_Right];
+                   Arr[New_Right] := Tmp;
                  
                    -- continue looking for items to swap
                    Left := New_Left + 1;
@@ -80,82 +99,103 @@ package body Sorting is
                -- and everything in the left partition can precede Mid
                -- and everything in the right partition can follow Mid
                -- and everything between the partitions is equal to Mid.
-               {Left > Right;
-                Right < Arr.Last;
-                Left > Arr.First}
+               pragma Assert
+                 (Left > Right and then
+                  Right < Slc_Last and then
+                  Left > Slc_First);
 
-                {(for all I in Arr.First .. Right => not (Mid < Arr[I]));
-                (for all J in Left .. Arr.Last => not (Arr[J] < Mid));
-                (for all K in Right+1 .. Left-1 => 
-                  not (Mid < Arr[K]) and not (Arr[K] < Mid))}
+               pragma Assert
+                 ((for all I in Slc_First .. Right => not (Mid < Arr[I]))
+                    and then
+                  (for all J in Left .. Slc_Last => not (Arr[J] < Mid))
+                    and then
+                  (for all K in Right+1 .. Left-1 => 
+                     not (Mid < Arr[K]) and not (Arr[K] < Mid)));
                
-             then
+               if Debug then
+                  Put_Line ("Divide and Conquer: Sort Arr(" &
+                    Image(Left) & " .. " & Image(Slc_Last) & ") & Arr(" &
+                    Image(Slc_First) & " .. " & Image(Right) & ")");
+               end if;
                -- continue with two halves in parallel
-               continue loop with Arr => Arr[Arr.First .. Right];
-             ||
-               continue loop with Arr => Arr[Left .. Arr.Last];
-            end if;
-        end loop;
-    end proc Quicksort;
+               parallel do
+                  Sort_Slice (Slc_First, Right);
+               and
+                  Sort_Slice (Left, Slc_Last);
+               end do
+          end case;
+       end Sort_Slice;
+    begin
+
+       Sort_Slice (Arr'First, Arr'Last);
+    end Quicksort
 end package Sorting;
 
-proc Test_Sort(Len : Univ_Integer) is
+with Sorting;
+procedure Test_Sort(Input_Len : Univ_Integer) is
     -- For Random
-    const Mult := 7**5;
-    const Mod := 2**31 - 1;
-    var Ran := Random.Start(Len, Mult, Mod);
+    Len : constant := abs Input_Len;
+    Debug : constant Boolean := Input_Len < 0;
+    Mult : constant := 7**5;
+    Mod : constant := 2**31 - 1;
+    Ran : Random := Random.Start(Len, Mult, Mod);
 
-    Put_Line("Seed = " & Len & ", Mult = " & Mult & ", Mod = " & Mod);
+    type Arr_Of_Int is array(Univ_Integer range <>) of Univ_Integer;
 
-    package My_Sorter is new Sorting<Vector<Univ_Integer>>;
-    var Vec : Vector<Univ_Integer> := [];
+    package My_Sorter is
+      new Sorting(Univ_Integer, Univ_Integer, Arr_Of_Int, Univ_Integer'Image);
+    Vec : Arr_Of_Int := Create(1 .. Len, 0);
+begin
+
+    Put_Line("Seed = " & Len'Image &
+      ", Mult = " & Mult'Image & ", Mod = " & Mod'Image);
 
     for I in 1..Len loop
-        Vec &= Next(Ran) mod 100;
+        Vec[I] := Next(Ran) mod 100;
     end loop;
 
-    var Vec2 := Vec;
+    Vec2 : Arr_Of_Int := Vec;
 
     Put_Line("Before sort, Vec = ");
-    for I in 1 .. Length(Vec) forward loop
-        Put(" " & Vec[I]);
-        if I < Length(Vec) then
+    for I in 1 .. Vec'Length loop
+        Put(" " & Vec[I]'Image);
+        if I < Vec'Length then
             Put(",");
             if I mod 10 = 0 then
-                Put('\n');
+                Put_Line("");
             end if;
         end if;
     end loop;
-    Put("\n");
+    Put_Line("");
 
-    My_Sorter.Quicksort(Vec);
-    {(for all I in 1 ..< Length(Vec) => Vec[I] <= Vec[I+1])}
+    My_Sorter.Quicksort(Vec, Debug);
+    pragma Assert((for all I in 1 .. Vec'Length - 1 => Vec[I] <= Vec[I+1]));
 
     Put_Line("After sort, Vec = ");
-    for I in 1 .. Length(Vec) forward loop
-        Put(" " & Vec[I]);
-        if I < Length(Vec) then
+    for I in 1 .. Vec'Length loop
+        Put(" " & Vec[I]'Image);
+        if I < Vec'Length then
             Put(",");
             if I mod 10 = 0 then
-                Put('\n');
+                Put_Line("");
             end if;
         end if;
     end loop;
-    Put("\n");
+    Put_Line("");
 
-    My_Sorter.Quicksort(Vec2);
+    My_Sorter.Quicksort(Vec2, Debug => #False);
 
     Put_Line("After 2nd sort, Vec2 = ");
-    for I in 1 .. Length(Vec2) forward loop
-        Put(" " & Vec2[I]);
-        if I < Length(Vec2) then
+    for I in 1 .. Vec2'Length loop
+        Put(" " & Vec2[I]'Image);
+        if I < Vec2'Length then
             Put(",");
             if I mod 10 = 0 then
-                Put('\n');
+                Put_Line("");
             end if;
         end if;
     end loop;
-    Put("\n");
+    Put_Line("");
 
-end proc Test_Sort;
+end Test_Sort;
 
