@@ -1510,7 +1510,7 @@ package body PSC.Trees.Semantics.Dynamic is
          --  Ok, we jumped through all of the hoops -- consider this
          --  parameter as "locked"
          T.Locking := Locked_Param;
-         if True or else Debug_Pre_Cg then
+         if Debug_Pre_Cg then
             Put_Line
               ("  Marking as ""locked"" parameter " &
                Sym_Name (New_Param) &
