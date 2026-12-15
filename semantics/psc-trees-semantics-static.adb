@@ -22858,7 +22858,14 @@ package body PSC.Trees.Semantics.Static is
          Set_Identifier_Sem_Info
            (Visitor.Decl_Region, Visitor.Context, T,
             Prefix => Null_Optional_Tree, Prefix_Type => null);
-         T.Sem_Info.Definition := Optional (T'Access);
+         if T.Sem_Info.all in Sym_Reference_Info'Class then
+            --  Only update Definition if Sem_Info was created for T.
+            --  Set_Identifier_Sem_Info might instead have given T the
+            --  Sem_Info of an equivalent invocation (e.g. a parameterless
+            --  call in an Ada-ish language), whose Definition must
+            --  continue to refer to that invocation.
+            T.Sem_Info.Definition := Optional (T'Access);
+         end if;
       end if;
 
    end Identifier_Action;
@@ -23038,7 +23045,11 @@ package body PSC.Trees.Semantics.Static is
                Prefix_Type => Prefix_Type);
 
             T.Sem_Info := Id_Tree.Sem_Info;
-            T.Sem_Info.Definition := Optional (T'Access);
+            if T.Sem_Info.all in Sym_Reference_Info'Class then
+               --  Only update Definition if Sem_Info was created for
+               --  Id_Tree, not taken from an equivalent invocation.
+               T.Sem_Info.Definition := Optional (T'Access);
+            end if;
          end;
 
          --  Restore context
