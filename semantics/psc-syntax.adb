@@ -33,6 +33,7 @@ with Ada.Command_Line; use Ada.Command_Line;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with GNAT.OS_Lib;
@@ -128,6 +129,58 @@ package body PSC.Syntax is
          return False;
    end Is_Standard_Library_File;
 
+   function Expand_Tilde (Dir : String) return String is
+   --  Replace a leading "~" (alone or followed by "/") with $HOME.
+   --  The shell leaves a "~" unexpanded in a PATH set with quotes, yet
+   --  still expands it when searching PATH itself.
+      use Ada.Environment_Variables;
+   begin
+      if Dir'Length > 0
+        and then Dir (Dir'First) = '~'
+        and then (Dir'Length = 1 or else Dir (Dir'First + 1) = '/')
+        and then Exists ("HOME")
+      then
+         return Value ("HOME") & Dir (Dir'First + 1 .. Dir'Last);
+      else
+         return Dir;
+      end if;
+   end Expand_Tilde;
+
+   function Locate_On_Path (Cmd : String) return String is
+   --  Return the name of the executable file Cmd found by searching
+   --  the directories of $PATH in order, or "" if none has it.
+   --  Unlike GNAT.OS_Lib.Locate_Exec_On_Path, expand a leading "~".
+      use Ada.Environment_Variables;
+      use GNAT.OS_Lib;
+      Path  : constant String := (if Exists ("PATH") then Value ("PATH")
+                                  else "");
+      First : Positive := Path'First;
+      Last  : Natural;
+   begin
+      while First <= Path'Last + 1 loop
+         Last := First;
+         while Last <= Path'Last and then Path (Last) /= Path_Separator loop
+            Last := Last + 1;
+         end loop;
+
+         declare
+            Dir : constant String := Expand_Tilde (Path (First .. Last - 1));
+            --  An empty entry means the current directory
+            Candidate : constant String :=
+              (if Dir = "" then "." else Dir) & Directory_Separator & Cmd;
+         begin
+            if Is_Regular_File (Candidate)
+              and then Is_Executable_File (Candidate)
+            then
+               return Candidate;
+            end if;
+         end;
+
+         First := Last + 1;
+      end loop;
+      return "";
+   end Locate_On_Path;
+
    function Install_Directory return String is
    --  Return the installation directory, which is the parent of the
    --  directory holding this executable (following symbolic links),
@@ -140,20 +193,19 @@ package body PSC.Syntax is
       end if;
 
       declare
-         Exe : String_Access :=
+         Exe : constant String :=
            (if Ada.Strings.Fixed.Index (Cmd, "/") > 0
-            then new String'(Cmd)
-            else Locate_Exec_On_Path (Cmd));
+            then Cmd
+            else Locate_On_Path (Cmd));
       begin
-         if Exe = null then
+         if Exe = "" then
             return "";
          end if;
 
          declare
             Full : constant String :=
-              Normalize_Pathname (Exe.all, Resolve_Links => True);
+              Normalize_Pathname (Exe, Resolve_Links => True);
          begin
-            Free (Exe);
             return Ada.Directories.Containing_Directory
                      (Ada.Directories.Containing_Directory (Full));
          end;
@@ -620,9 +672,10 @@ package body PSC.Syntax is
                     or else not Ada.Directories.Exists (Stdlib)
                   then
                      Put_Line (Standard_Error,
-                       "Error: Cannot find the standard library" &
-                       (if Stdlib = "" then ""
-                        else " " & Stdlib) &
+                       "Error: Cannot find the standard library " &
+                       (if Stdlib /= "" then Stdlib
+                        else "(cannot locate the executable """ &
+                          Command_Name & """ on PATH)") &
                        "; name it on the command line");
                      Total_Errors := Total_Errors + 1;
                      Usage_Errors := Usage_Errors + 1;
