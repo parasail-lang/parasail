@@ -572,6 +572,33 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
    end Refer_To_Object;
 
+   function Is_Call_By_Copy (Sem : Operand_Sem_Ptr) return Boolean is
+      --  Return True if this is a call of a function in an Ada-like language
+      --  whose result is not a reference, so that it needs a temp if it
+      --  is passed by reference.
+   begin
+      if PSC.Languages.Language not in PSC.Languages.Ada_Ish
+        or else Sem = null
+        or else Sem.all not in Call_Semantic_Info'Class
+        or else Call_Sem_Ptr (Sem).Op_Sem = null
+        or else Tree_Ptr_Of (Call_Sem_Ptr (Sem).Op_Sem.Definition).all
+          not in Operation.Tree
+      then
+         return False;
+      end if;
+      declare
+         Outputs : Lists.List renames Operation.Tree
+           (Tree_Ptr_Of (Call_Sem_Ptr (Sem).Op_Sem.Definition).all)
+             .Operation_Outputs;
+      begin
+         return Lists.Length (Outputs) = 1
+           and then Sem_Info (Lists.Nth_Element (Outputs, 1)) /= null
+           and then not Static.Sym_Is_By_Ref
+             (Sem_Ptr (Sem_Info (Lists.Nth_Element (Outputs, 1)))
+                .Associated_Symbol);
+      end;
+   end Is_Call_By_Copy;
+
    function Num_Finalizable_Temps (T : Optional_Tree) return Natural is
    --  Return num-finalizable-temp info from given operand
    begin
@@ -1551,6 +1578,8 @@ package body PSC.Trees.Semantics.Dynamic is
       declare
          Is_Slow_Call : constant Boolean := Call_Is_Slow (Comp_Sem);
       begin
+         Comp_Sem.Num_Finalizable_Temps := Comp_Sem.Num_Finalizable_Temps +
+           Num_Finalizable_Temps (T.Operand);
          Comp_Sem.Slow_Calls :=
             Combine_Operands_With_Op
               (Is_Slow_Call => Is_Slow_Call,
@@ -1619,6 +1648,13 @@ package body PSC.Trees.Semantics.Dynamic is
       --  from the op and operands
       Comp_Sem.Num_Nested_Blocks := Num_Nested_Blocks (T.Left_Operand) +
                                     Num_Nested_Blocks (T.Right_Operand);
+
+      if T.Operator not in Stmt_Ops then
+         --  Each statement allocates its own finalizable temps
+         Comp_Sem.Num_Finalizable_Temps := Comp_Sem.Num_Finalizable_Temps +
+                                    Num_Finalizable_Temps (T.Left_Operand) +
+                                    Num_Finalizable_Temps (T.Right_Operand);
+      end if;
 
       Comp_Sem.Uses_Queuing := Uses_Queuing (T.Left_Operand)
                               or else Uses_Queuing (T.Right_Operand);
@@ -2151,15 +2187,17 @@ package body PSC.Trees.Semantics.Dynamic is
                            end if;
                         end if;
 
-                        if Actual_Sem.all in
-                            Container_Aggregate_Semantic_Info
+                        if (Actual_Sem.all in
+                              Container_Aggregate_Semantic_Info
+                            or else Is_Call_By_Copy (Actual_Sem))
                           and then
                             Static.Param_Is_Passed_By_Ref
                               (Formal_Sem,
                                Formal_Param.Kind,
                                Formal_Param.Locking)
                         then
-                           --  We have a container aggregate passed by ref.
+                           --  We have a container aggregate passed by ref,
+                           --  or a function result that is not a reference.
                            --  Give it a finalizable temp slot.
                            Computation_Sem_Ptr
                              (Actual_Sem).Num_Finalizable_Temps :=
@@ -4519,6 +4557,43 @@ package body PSC.Trees.Semantics.Dynamic is
       Check_High_Water (Visitor);
    end Emit_Code_For_Resolved_Tree;
 
+   procedure Emit_Code_For_Condition
+     (OT : Optional_Tree; Visitor : in out Code_Gen_Visitor) is
+   --  Emit code for the condition of an "if" or "while", or for the selector
+   --  of a "case", allocating the finalizable temps it needs unless there is
+   --  an enclosing expression that has allocated them.
+      use Interpreter;
+      Orig_Offset : constant Offset_Within_Area :=
+        Visitor.Target_Local_Offset;
+      Orig_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
+   begin
+      if Visitor.Finalizable_Temp_Offset /= 0
+        or else Num_Finalizable_Temps (OT) = 0
+        or else Visitor.Gen_Parallel_Invocations_Only
+      then
+         Emit_Code_For_Resolved_Tree (OT, Visitor);
+      else
+         Allocate_Finalizable_Temps (Visitor, Num_Finalizable_Temps (OT));
+         Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Emit_Code_For_Resolved_Tree (OT, Visitor);
+
+         --  Copy the result to where the caller expects it
+         Emit
+           (Visitor,
+            (Copy_Word_Op,
+             Source_Pos => Find_Source_Pos (OT),
+             Destination => (Local_Area, Orig_Offset, Orig_VM_Info),
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => (Local_Area, Visitor.Target_Local_Offset - 1,
+                        Visitor.Target_VM_Info),
+             Might_Be_Null => False));
+         Visitor.Target_VM_Info := Orig_VM_Info;
+         --  Protect the result, as Emit_Code_For_Resolved_Tree does
+         Visitor.Target_Local_Offset := Orig_Offset + 1;
+         Visitor.Finalizable_Temp_Offset := 0;
+      end if;
+   end Emit_Code_For_Condition;
+
    procedure Emit_Code_And_Finalize_Resolved_Tree
      (T : Optional_Tree;
       Visitor : in out Code_Gen_Visitor) is
@@ -4612,10 +4687,20 @@ package body PSC.Trees.Semantics.Dynamic is
             declare
                Info    : Routine_Info renames Type_Desc.Operations (I);
                Routine : constant Routine_Ptr := Nth_Routine (Info.Index);
-               pragma Assert (Routine.Parameters /= null);
+               pragma Assert
+                 (Routine.Parameters /= null
+                   or else (not Routine.Is_PSVM_Routine
+                     and then PSC.Languages.Language in
+                       PSC.Languages.Ada_Ish));
+               --  The "=?" of a record declared in a subprogram is imported,
+               --  and no code is generated for the module of the record, so
+               --  the parameters are not known.
+               Num_Params : constant Natural :=
+                 (if Routine.Parameters = null then 0
+                  else Routine.Parameters'Length);
             begin
                --  Build up cur-inst param info
-               for J in Routine.Parameters'Range loop
+               for J in 1 .. Num_Params loop
                   if Routine.Parameters (J).Is_Of_Current_Inst_Type then
                      Add_Cur_Inst_Param (Info.Cur_Inst_Param_Info,
                        Param_Offset => Offset_Within_Area (J - 1),
@@ -7432,7 +7517,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Sem_Error
                  (Type_Desc.Type_Sem.Definition,
                   "Internal: " &
-                  Ada.Exceptions.Exception_Name (E) &
+                  Ada.Exceptions.Exception_Information (E) &
                   " raised in");
          end;
 
@@ -8972,6 +9057,15 @@ package body PSC.Trees.Semantics.Dynamic is
          Instr_Opcode => Start_Parallel_Op,
          Num_Outputs => Num_Outputs);
 
+      if Num_Outputs > 0 and then Call_Sem.Num_Finalizable_Temps > 0
+        and then PSC.Languages.Language in PSC.Languages.Ada_Ish
+      then
+         --  The temps allocated by the enclosing block are for its own use.
+         --  TBD: Should this be done for all languages?
+         Allocate_Finalizable_Temps
+           (Block_Visitor, Call_Sem.Num_Finalizable_Temps);
+      end if;
+
       declare
          Output_Location : constant Offset_Within_Area :=
            Block_Visitor.Target_Local_Offset;
@@ -9932,7 +10026,20 @@ package body PSC.Trees.Semantics.Dynamic is
             --  waiting for the parallel call to complete.
             null;
          elsif Visitor.Is_Lvalue_Context then
-            if not Output_Is_By_Ref then
+            if not Output_Is_By_Ref
+              and then PSC.Languages.Language in PSC.Languages.Ada_Ish
+              and then Num_Outputs = 1
+            then
+               --  Copy the result into a temp, and refer to that.
+               --  This happens for F (X) (I), where "indexing" has a
+               --  by-reference parameter.  See Is_Call_By_Copy.
+               Initialize_Lvalue_Location_From_Temp
+                 (New_Visitor, Operand_Sem_Ptr (Call_Sem),
+                  (Local_Area, Final_Target_Offset - 1, Dest_VM_Info));
+               Visitor.Lvalue_Location := New_Visitor.Lvalue_Location;
+               Visitor.Finalizable_Temp_Offset :=
+                 New_Visitor.Finalizable_Temp_Offset;
+            elsif not Output_Is_By_Ref then
                Sem_Error
                  (Call_Sem.Definition,
                   "Function used as lvalue does not return by ref");
@@ -13178,7 +13285,7 @@ package body PSC.Trees.Semantics.Dynamic is
                      Iter_Sem.Info.Obj_Level := Loop_Visitor.Current_Level;
 
                      Loop_Visitor.Target_VM_Info := If_Test_VM_Info;
-                     Emit_Code_For_Resolved_Tree (T.While_Cond, Loop_Visitor);
+                     Emit_Code_For_Condition (T.While_Cond, Loop_Visitor);
 
                      --  Emit an "if" op
                      Emit
@@ -16012,7 +16119,7 @@ package body PSC.Trees.Semantics.Dynamic is
                         Put_Line
                           (Current_Error,
                            "Error: Exception " &
-                           Ada.Exceptions.Exception_Name (E) &
+                           Ada.Exceptions.Exception_Information (E) &
                            " when trying to open " &
                            Listing_File_Name &
                            " for append.");
@@ -16044,7 +16151,7 @@ package body PSC.Trees.Semantics.Dynamic is
                      Put_Line
                        (Current_Error,
                         "Error: Exception " &
-                        Ada.Exceptions.Exception_Name (E) &
+                        Ada.Exceptions.Exception_Information (E) &
                         " raised while dumping operation #" &
                         Operation_Index'Image (Op_Sem.Index) &
                         " of module " &
@@ -17419,7 +17526,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Target_Object := Null_Object_Locator;
       Visitor.Target_VM_Info := Case_Selector_Loc.VM_Obj_Id;
       if Not_Null (T.Case_Selector) then
-         Emit_Code_For_Resolved_Tree (T.Case_Selector, Visitor);
+         Emit_Code_For_Condition (T.Case_Selector, Visitor);
       else
          --  Load parameter which contains current exception occurrence
          Emit
@@ -18061,7 +18168,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Visitor.Target_Local_Offset := Cond_Offset;
       end if;
       Visitor.Target_VM_Info := Cond_VM_Info;
-      Emit_Code_For_Resolved_Tree (T.Cond, Visitor);  --  Evaluate condition
+      Emit_Code_For_Condition (T.Cond, Visitor);  --  Evaluate condition
 
       --  Reestablish target for then/else part.
       Visitor.Target_Object := Orig_Target;
@@ -19448,7 +19555,7 @@ package body PSC.Trees.Semantics.Dynamic is
                     Assign_VM_Obj_Id (Visitor);
                begin
                   Visitor.Target_VM_Info := Cond_VM_Info;
-                  Emit_Code_For_Resolved_Tree (T.While_Cond, Visitor);
+                  Emit_Code_For_Condition (T.While_Cond, Visitor);
 
                   --  Emit an "if" op
                   Emit
@@ -19506,7 +19613,7 @@ package body PSC.Trees.Semantics.Dynamic is
       if Not_Null (T.While_Cond) then
          --  Evaluate condition
          Visitor.Target_VM_Info := Cond_VM_Info;
-         Emit_Code_For_Resolved_Tree (T.While_Cond, Visitor);
+         Emit_Code_For_Condition (T.While_Cond, Visitor);
       end if;
 
       if Visitor.Gen_Parallel_Invocations_Only then
@@ -19909,7 +20016,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Sem_Error
                  (Lists.Nth_Element (Decl_List, I),
                   "Internal: " &
-                  Ada.Exceptions.Exception_Name (E) &
+                  Ada.Exceptions.Exception_Information (E) &
                   " raised in");
          end;
       end loop;
@@ -19981,7 +20088,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Sem_Error
                  (Lists.Nth_Element (Decl_List, I),
                   "Internal: " &
-                  Ada.Exceptions.Exception_Name (E) &
+                  Ada.Exceptions.Exception_Information (E) &
                   " raised in");
          end;
       end loop;
@@ -20002,7 +20109,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Sem_Error
                  (Lists.Nth_Element (Decl_List, I),
                   "Internal: " &
-                  Ada.Exceptions.Exception_Name (E) &
+                  Ada.Exceptions.Exception_Information (E) &
                   " raised in");
          end;
       end loop;

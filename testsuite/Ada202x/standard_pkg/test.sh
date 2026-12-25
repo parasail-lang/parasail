@@ -1,0 +1,13 @@
+RUN="a2xi ../aaa.a2i -I ../../../lib/acats"
+
+#  The types and operations of package Standard, in strict Ada
+
+echo "*** Test 1: Types, subtypes, arrays, slices and strings"
+$RUN types.adb -run
+
+echo "*** Test 2: Literals, derived types, hiding and null arrays"
+$RUN literals.adb -run
+
+echo "*** Test 3: Things that must be rejected"
+$RUN errors.adb -run
+echo "Exit status $?"

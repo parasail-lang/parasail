@@ -678,6 +678,8 @@ package A2X.Containers.Basic_Arrays is
       return Basic_Array  -- a "read-only" slice
     function "index_set"(A : Basic_Array) return Countable_Ranges(Univ_Integer).Countable_Range
     procedure "<|=" (Left : in out Basic_Array; Right : in out Element_Type)
+    function "=?" (Left, Right : Basic_Array) return Ordering
+      with Import, External_Name => #structural_compare;
 end A2X.Containers.Basic_Arrays;
 
 package body A2X.Containers.Basic_Arrays is
@@ -1781,6 +1783,11 @@ package A2X.Core.Boolean is
     function Boolean'First return Boolean is (#False)
     function Boolean'Last return Boolean is (#True)
 
+    function Boolean'Pos(Val : Boolean) return Univ_Integer
+    function Boolean'Val(Pos : Univ_Integer) return Boolean
+    function Boolean'Succ(Val : Boolean) return Boolean
+    function Boolean'Pred(Val : Boolean) return Boolean
+
     function Boolean'Min(Left, Right : Boolean) return Boolean
       with Import, External_Name => #min;
     function Boolean'Max(Left, Right : Boolean) return Boolean
@@ -1813,14 +1820,41 @@ package body A2X.Core.Boolean is
     end Boolean'Image
 
     function Boolean'Value(Str : Univ_String) return Boolean is
-      if Str = "#True" or else Str = "True" then
+      Name : constant Univ_String := Attributes.To_Upper(Str)
+      if Name = "#TRUE" or else Name = "TRUE" then
           return #True
-      elsif Str = "#False" or else Str = "False" then
+      elsif Name = "#FALSE" or else Name = "FALSE" then
           return #False
       else
           return null
       end if
     end Boolean'Value
+
+    function Boolean'Pos(Val : Boolean) return Univ_Integer is
+      if Val then
+          return 1
+      else
+          return 0
+      end if
+    end Boolean'Pos
+
+    function Boolean'Val(Pos : Univ_Integer) return Boolean is
+      if Pos = 0 then
+          return #False
+      elsif Pos = 1 then
+          return #True
+      else
+          return null
+      end if
+    end Boolean'Val
+
+    function Boolean'Succ(Val : Boolean) return Boolean is
+      return Boolean'Val(Boolean'Pos(Val) + 1)
+    end Boolean'Succ
+
+    function Boolean'Pred(Val : Boolean) return Boolean is
+      return Boolean'Val(Boolean'Pos(Val) - 1)
+    end Boolean'Pred
 
     -- NOTE: For implementation reasons, we put these here rather than defining
     --       them in the interface using "is of Countable_Ranges(Boolean).Countable_Range"
@@ -2057,6 +2091,16 @@ package A2X.Core.Integers is
 
     function Integer'Last return Integer
 
+    function Integer'Pos(Val : Integer) return Univ_Integer
+      with Import, External_Name => #integer_to_univ;
+
+    function Integer'Val(Pos : Univ_Integer) return Integer
+      with Import, External_Name => #integer_from_univ;
+
+    function Integer'Succ(Val : Integer) return Integer
+
+    function Integer'Pred(Val : Integer) return Integer
+
     function "[..]" return Countable_Ranges(Integer).Countable_Range;
 
     function ".."(Left, Right : Integer) return Countable_Ranges(Integer).Countable_Range;
@@ -2095,6 +2139,14 @@ package body A2X.Core.Integers is
     function Integer'Last return Integer is
         return Range.Last
     end Integer'Last
+
+    function Integer'Succ(Val : Integer) return Integer is
+        return Val + 1
+    end Integer'Succ
+
+    function Integer'Pred(Val : Integer) return Integer is
+        return Val - 1
+    end Integer'Pred
 
     function "[..]" return Countable_Ranges(Integer).Countable_Range is
       ((Range.First, Range.Last));
@@ -2560,12 +2612,18 @@ package body A2X.Core.Enums is
     end Enum'Image
 
     function Enum'Value(Str : Univ_String) return Enum is
-        --  Accept the name with or without a leading '#'
-        if Str'Length > 0 and then Str[1] = '#' then
-            return Univ_Enumeration'Value(Str)
-        else
-            return Univ_Enumeration'Value("#" & Str)
+        --  Accept the name with or without a leading '#', in any case
+        Name : Univ_String := Attributes.To_Upper(Str)
+        if Name'Length > 0 and then Name[1] /= '#' and then Name[1] /= ''' then
+            Name := "#" & Name
         end if
+        for I in 1 .. |Literals| loop
+            if Attributes.To_Upper(Univ_Enumeration'Image(Literals[I])) = Name
+            then
+                return (Value => I-1)
+            end if
+        end loop
+        return null
     end Enum'Value
 
     function Enum'First return Enum is
@@ -3342,6 +3400,12 @@ package A2X.Core.Modulars is
 
     function Modular'Last return Modular
 
+    -- Ada attributes for discrete types.  'Succ and 'Pred wrap around.
+    function Modular'Pos(Val : Modular) return Univ_Integer
+    function Modular'Val(Pos : Univ_Integer) return Modular
+    function Modular'Succ(Val : Modular) return Modular
+    function Modular'Pred(Val : Modular) return Modular
+
     function "[..]" return Countable_Ranges(Modular).Countable_Range;
 
     function ".."(Left, Right : Modular) return Countable_Ranges(Modular).Countable_Range;
@@ -3449,6 +3513,22 @@ package body A2X.Core.Modulars is
     function "-"(Left, Right : Modular) return Univ_Integer is
         return (Left.Content - Right.Content) mod Modulus
     end "-"
+
+    function Modular'Pos(Val : Modular) return Univ_Integer is
+        return "to_univ"(Val)
+    end Modular'Pos
+
+    function Modular'Val(Pos : Univ_Integer) return Modular is
+        return "from_univ"(Pos)
+    end Modular'Val
+
+    function Modular'Succ(Val : Modular) return Modular is
+        return Val + "from_univ"(1)
+    end Modular'Succ
+
+    function Modular'Pred(Val : Modular) return Modular is
+        return Val - "from_univ"(1)
+    end Modular'Pred
 end A2X.Core.Modulars;
     
 procedure A2X.Test.Test_Modular is
@@ -3493,6 +3573,7 @@ package A2X.Core.Exceptions is
    Constraint_Error : exception;
    Program_Error : exception;
    Tasking_Error : exception;
+   Storage_Error : exception;
 end A2X.Core.Exceptions;
 
 procedure A2X.Test.Test_Exceptions is
@@ -3733,7 +3814,35 @@ package A2X.Core.Array_Types is
 
     procedure "<|="(Left : in out Array_Type; Right : in out Component_Type)
     function "&"(Left, Right : Array_Type) return Array_Type
+    function "&"(Left : Array_Type; Right : Component_Type) return Array_Type
+    function "&"(Left : Component_Type; Right : Array_Type) return Array_Type
     function "[]" return Array_Type
+    function "=?"(Left, Right : Array_Type) return Ordering
+      --  Ignores the bounds, as in Ada
+
+    --  The remaining operations are used by the front end for strict Ada
+
+    function Put_Range(A : Array_Type; First, Last : Indexed_By;
+      Value : Component_Type) return Array_Type
+      --  Return A with components First .. Last replaced by Value.
+      --  A is extended if needed.
+    function Put_One(A : Array_Type; Index : Indexed_By;
+      Value : Component_Type) return Array_Type
+      --  Return A with component Index replaced by Value.
+    function Put_Nth(A : Array_Type; First : Indexed_By; N : Univ_Integer;
+      Value : Component_Type) return Array_Type
+      --  Return A with component First + N - 1 replaced by Value.
+    function Slide_To(A, Target : Array_Type) return Array_Type
+      --  Return A with the lower bound of Target
+    function Slide(A : Array_Type; First, Last : Indexed_By) return Array_Type
+      --  Return A with First as its lower bound.
+      --  TBD: Check the length
+    procedure Set_Slice(A : in out Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
+      Value : Array_Type)
+      --  Implements A (First .. Last) := Value
+      --  TBD: Check the length
+    function Range_Length(First, Last : Indexed_By) return Univ_Integer
 end A2X.Core.Array_Types;
 
 package body A2X.Core.Array_Types is
@@ -3770,8 +3879,8 @@ package body A2X.Core.Array_Types is
     end "var_indexing"
 
     function Array_Type'Length(A : Array_Type) return Univ_Integer is
-        --  TBD: Should be first dim len
-        return |A.Bounds|
+        --  Not |A.Bounds|, which can be negative for a null range
+        return |A.Data|
     end Array_Type'Length
 
     function Array_Type'Length
@@ -3789,6 +3898,10 @@ package body A2X.Core.Array_Types is
       (A : Array_Type;
        Index_Set : Countable_Ranges(Indexed_By).Countable_Range) return Array_Type
     is
+        if Index_Set.Last < Index_Set.First then
+            --  A null slice may have any bounds
+            return (Bounds => Index_Set, Data => Create(0, null))
+        end if
         return (Bounds => Index_Set,
           Data => A.Data[(Index_Set.First - A.Bounds.First) + 1 ..
                          (Index_Set.Last - A.Bounds.First) + 1])
@@ -3796,6 +3909,10 @@ package body A2X.Core.Array_Types is
 
     function Create(Bounds : Countable_Ranges(Indexed_By).Countable_Range; Initial_Value : Component_Type)
       return Array_Type is
+        if Bounds.Last < Bounds.First then
+            --  A null range, whose length must not be negative
+            return (Data => Create(0, Initial_Value), Bounds => Bounds)
+        end if
         return (Data => Create(Bounds'Length, Initial_Value),
           Bounds => Bounds)
     end Create
@@ -3823,12 +3940,91 @@ package body A2X.Core.Array_Types is
         end if; 
     end "&"
 
+    function "&"(Left : Array_Type; Right : Component_Type)
+      return Array_Type is
+        One : constant Elem_Array := Elem_Array.Create(1, Right)
+        if |Left.Bounds| = 0 then
+            return (Bounds => Left.Bounds.First .. Left.Bounds.First,
+              Data => One)
+        else
+            return (Bounds => Left.Bounds.First .. Left.Bounds.Last + 1,
+              Data => Left.Data & One)
+        end if
+    end "&"
+
+    function "&"(Left : Component_Type; Right : Array_Type)
+      return Array_Type is
+        --  TBD: The lower bound should be that of the index subtype
+        One : constant Elem_Array := Elem_Array.Create(1, Left)
+        return (Bounds => Right.Bounds.First ..
+            Right.Bounds.First + |Right.Bounds|,
+          Data => One & Right.Data)
+    end "&"
+
     function "[]" return Array_Type is
         return (Data => [],
           Bounds => Indexed_By'First+1 .. Indexed_By'First)
             -- Bounds not meaningful when empty
     end "[]";
 
+    function "=?"(Left, Right : Array_Type) return Ordering is
+        return "=?"(Left.Data, Right.Data)
+    end "=?"
+
+
+    function Put_Range(A : Array_Type; First, Last : Indexed_By;
+      Value : Component_Type) return Array_Type is
+        return Result : Array_Type := A do
+            for I in First .. Last loop
+                Result[I] := Value
+            end loop
+        end return
+    end Put_Range
+
+    function Put_One(A : Array_Type; Index : Indexed_By;
+      Value : Component_Type) return Array_Type is
+        return Result : Array_Type := A do
+            Result[Index] := Value
+        end return
+    end Put_One
+
+    function Put_Nth(A : Array_Type; First : Indexed_By; N : Univ_Integer;
+      Value : Component_Type) return Array_Type is
+        return Put_One(A, First + (N - 1), Value)
+    end Put_Nth
+
+    function Slide(A : Array_Type; First, Last : Indexed_By)
+      return Array_Type is
+        if |A.Data| = 0 then
+            return (Bounds => First .. Last, Data => A.Data)
+        elsif A.Bounds.First = First then
+            return A
+        else
+            return (Bounds => First .. First + (|A.Bounds| - 1),
+              Data => A.Data)
+        end if
+    end Slide
+
+    function Slide_To(A, Target : Array_Type) return Array_Type is
+        return Slide(A, Target.Bounds.First, Target.Bounds.Last)
+    end Slide_To
+
+    procedure Set_Slice(A : in out Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
+      Value : Array_Type) is
+        Slid : Array_Type := Slide(Value, Index_Set.First, Index_Set.Last)
+        for I in Index_Set loop
+            A[I] := Slid[I]
+        end loop
+    end Set_Slice
+
+    function Range_Length(First, Last : Indexed_By) return Univ_Integer is
+        if Last < First then
+            return 0
+        else
+            return Last - First + 1
+        end if
+    end Range_Length
 end A2X.Core.Array_Types;
 
 procedure A2X.Test.Test_Array_Type is
@@ -3976,3 +4172,340 @@ procedure A2X.Test.Test_IO (X, Y : Univ_String; Z : Univ_Integer) is
 
 end A2X.Test.Test_IO
 
+generic
+    Last_Pos : Univ_Integer
+package A2X.Core.Characters is
+    -- Character types, with positions 0 .. Last_Pos.  They are represented
+    -- in the same way as Univ_Character.
+    type Character is private;
+
+    function "from_univ"(Lit : Univ_Character) return Character
+      with Import, External_Name => #identity;
+
+    function "to_univ"(Val : Character) return Univ_Character
+      with Import, External_Name => #identity;
+
+    function "=?"(Left, Right : Character) return Ordering
+      with Import, External_Name => #compare_optional;
+
+    function Character'Min(Left, Right : Character) return Character
+      with Import, External_Name => #min;
+    function Character'Max(Left, Right : Character) return Character
+      with Import, External_Name => #max;
+
+    function Character'Pos(Val : Character) return Univ_Integer
+      with Import, External_Name => #identity;
+    function Character'Val(Pos : Univ_Integer) return Character
+    function Character'Succ(Val : Character) return Character
+    function Character'Pred(Val : Character) return Character
+
+    function Hash(Val : Character) return Univ_Integer
+      with Import, External_Name => #identity;
+
+    function Character'Image(Val : Character) return Univ_String
+      -- With quotes, as in Ada
+    function Character'Value(Str : Univ_String) return Character
+
+    function Character'First return Character
+    function Character'Last return Character
+
+    function "[..]" return Countable_Ranges(Character).Countable_Range;
+
+    function ".."(Left, Right : Character)
+      return Countable_Ranges(Character).Countable_Range;
+
+private
+    -- for Countable
+    function "+"(Left : Character; Right : Univ_Integer) return Character
+      with Import, External_Name => "+";
+    function "+"(Left : Univ_Integer; Right : Character) return Character
+      with Import, External_Name => "+";
+    function "-"(Left : Character; Right : Univ_Integer) return Character
+      with Import, External_Name => "-";
+    function "-"(Left, Right : Character) return Univ_Integer
+      with Import, External_Name => "-";
+end A2X.Core.Characters;
+
+package body A2X.Core.Characters is
+    type Character is record
+        Content : Univ_Integer;  -- So this ends up as a wrapper
+    end record Character
+
+    function Character'Val(Pos : Univ_Integer) return Character is
+        pragma Assert (Pos in 0 .. Last_Pos);
+        return (Content => Pos)
+    end Character'Val
+
+    function Character'Succ(Val : Character) return Character is
+        pragma Assert (Val.Content < Last_Pos);
+        return (Content => Val.Content + 1)
+    end Character'Succ
+
+    function Character'Pred(Val : Character) return Character is
+        pragma Assert (Val.Content > 0);
+        return (Content => Val.Content - 1)
+    end Character'Pred
+
+    function Character'Image(Val : Character) return Univ_String is
+        Univ : constant Univ_Character := [[Val]]
+        return "'" & Univ_Character'Image(Univ) & "'"
+    end Character'Image
+
+    function Character'Value(Str : Univ_String) return Character is
+        pragma Assert (Str'Length = 3);
+        return Str[2]
+    end Character'Value
+
+    function Character'First return Character is
+        return (Content => 0)
+    end Character'First
+
+    function Character'Last return Character is
+        return (Content => Last_Pos)
+    end Character'Last
+
+    function "[..]" return Countable_Ranges(Character).Countable_Range is
+      ((Character'First, Character'Last));
+
+    function ".."(Left, Right : Character)
+      return Countable_Ranges(Character).Countable_Range is
+      ((Left, Right));
+end A2X.Core.Characters;
+
+package A2X.Core.Attributes is
+    -- Used by the front end for attributes in strict Ada
+    function Ada_Image(Img : Univ_String) return Univ_String
+      -- Adjust an image to follow the Ada rules: a number that is not
+      -- negative starts with a blank, and an identifier is in upper case.
+    function To_Upper(Str : Univ_String) return Univ_String
+      -- Return Str with 'a' .. 'z' replaced by 'A' .. 'Z'
+    function Value_Arg(Str : Univ_String) return Univ_String
+      -- Return the parameter of 'Value without leading and trailing blanks
+end A2X.Core.Attributes
+
+package body A2X.Core.Attributes is
+    function To_Upper(Str : Univ_String) return Univ_String is
+        Result : Univ_String := ""
+        for C of Str loop
+            if C >= 'a' and then C <= 'z' then
+                Result := Result & ('A' + (C - 'a'))
+            else
+                Result := Result & C
+            end if
+        end loop
+        return Result
+    end To_Upper
+
+    function Ada_Image(Img : Univ_String) return Univ_String is
+        First : Univ_Character := Img[1]
+        if First >= '0' and then First <= '9' then
+            return " " & Img
+        elsif First = '-' or else First = ''' then
+            return Img
+        elsif First = '#' then
+            return To_Upper(Img[2 .. |Img|])
+        else
+            return To_Upper(Img)
+        end if
+    end Ada_Image
+
+    function Value_Arg(Str : Univ_String) return Univ_String is
+        First : Univ_Integer := 1
+        Last : Univ_Integer := |Str|
+        while First <= Last and then Str[First] = ' ' loop
+            First := First + 1
+        end loop
+        while First <= Last and then Str[Last] = ' ' loop
+            Last := Last - 1
+        end loop
+        return Str[First .. Last]
+    end Value_Arg
+end A2X.Core.Attributes
+
+package Standard is
+    -- RM A.1.  Directly visible in units written in strict Ada (.ads and
+    -- .adb files).  Other units see the names in A2X.Core first.
+    subtype Boolean is A2X.Core.Boolean.Boolean;
+    subtype Integer is A2X.Core.Integer.Integer;
+    subtype Natural is Integer;
+    subtype Positive is Integer;
+    type Long_Integer is new A2X.Core.Integers.Integer;
+    type Float is new A2X.Core.Floats.Float;
+    type Long_Float is new A2X.Core.Floats.Float;
+    type Character is new A2X.Core.Characters(2**8-1).Character;
+    type Wide_Character is new A2X.Core.Characters(2**16-1).Character;
+    type Wide_Wide_Character is new A2X.Core.Characters(2**31-1).Character;
+    type Duration is new A2X.Core.Fixeds(1.0E-9).Fixed;
+
+    type String is array (Positive range <>) of Character;
+    function "from_univ"(Lit : Univ_String) return String;
+    function "to_univ"(Val : String) return Univ_String;
+    function "&"(Left, Right : Character) return String;
+    function "value_arg"(Val : String) return Univ_String;
+      -- Used by the parser for T'Value (X).  Not overloaded, so that X can
+      -- be a literal.
+
+    function "string_image"(Img : Univ_String) return String;
+      -- Used by the parser for T'Image (X).  Img is what the A2X attribute
+      -- returns; the result follows the rules of Ada.
+
+    type Wide_String is array (Positive range <>) of Wide_Character;
+    function "from_univ"(Lit : Univ_String) return Wide_String;
+    function "to_univ"(Val : Wide_String) return Univ_String;
+    function "&"(Left, Right : Wide_Character) return Wide_String;
+
+    type Wide_Wide_String is
+      array (Positive range <>) of Wide_Wide_Character;
+    function "from_univ"(Lit : Univ_String) return Wide_Wide_String;
+    function "to_univ"(Val : Wide_Wide_String) return Univ_String;
+    function "&"(Left, Right : Wide_Wide_Character) return Wide_Wide_String;
+
+    subtype Constraint_Error is A2X.Core.Exceptions.Constraint_Error;
+    subtype Program_Error is A2X.Core.Exceptions.Program_Error;
+    subtype Tasking_Error is A2X.Core.Exceptions.Tasking_Error;
+    subtype Storage_Error is A2X.Core.Exceptions.Storage_Error;
+
+    package ASCII is
+        -- RM J.5 (obsolescent)
+        NUL : constant Character := Character'Val(0);
+        SOH : constant Character := Character'Val(1);
+        STX : constant Character := Character'Val(2);
+        ETX : constant Character := Character'Val(3);
+        EOT : constant Character := Character'Val(4);
+        ENQ : constant Character := Character'Val(5);
+        ACK : constant Character := Character'Val(6);
+        BEL : constant Character := Character'Val(7);
+        BS : constant Character := Character'Val(8);
+        HT : constant Character := Character'Val(9);
+        LF : constant Character := Character'Val(10);
+        VT : constant Character := Character'Val(11);
+        FF : constant Character := Character'Val(12);
+        CR : constant Character := Character'Val(13);
+        SO : constant Character := Character'Val(14);
+        SI : constant Character := Character'Val(15);
+        DLE : constant Character := Character'Val(16);
+        DC1 : constant Character := Character'Val(17);
+        DC2 : constant Character := Character'Val(18);
+        DC3 : constant Character := Character'Val(19);
+        DC4 : constant Character := Character'Val(20);
+        NAK : constant Character := Character'Val(21);
+        SYN : constant Character := Character'Val(22);
+        ETB : constant Character := Character'Val(23);
+        CAN : constant Character := Character'Val(24);
+        EM : constant Character := Character'Val(25);
+        SUB : constant Character := Character'Val(26);
+        ESC : constant Character := Character'Val(27);
+        FS : constant Character := Character'Val(28);
+        GS : constant Character := Character'Val(29);
+        RS : constant Character := Character'Val(30);
+        US : constant Character := Character'Val(31);
+        DEL : constant Character := Character'Val(127);
+        Exclam : constant Character := Character'Val(33);
+        Quotation : constant Character := Character'Val(34);
+        Sharp : constant Character := Character'Val(35);
+        Dollar : constant Character := Character'Val(36);
+        Percent : constant Character := Character'Val(37);
+        Ampersand : constant Character := Character'Val(38);
+        Colon : constant Character := Character'Val(58);
+        Semicolon : constant Character := Character'Val(59);
+        Query : constant Character := Character'Val(63);
+        At_Sign : constant Character := Character'Val(64);
+        L_Bracket : constant Character := Character'Val(91);
+        Back_Slash : constant Character := Character'Val(92);
+        R_Bracket : constant Character := Character'Val(93);
+        Circumflex : constant Character := Character'Val(94);
+        Underline : constant Character := Character'Val(95);
+        Grave : constant Character := Character'Val(96);
+        L_Brace : constant Character := Character'Val(123);
+        Bar : constant Character := Character'Val(124);
+        R_Brace : constant Character := Character'Val(125);
+        Tilde : constant Character := Character'Val(126);
+        LC_A : constant Character := Character'Val(97);
+        LC_B : constant Character := Character'Val(98);
+        LC_C : constant Character := Character'Val(99);
+        LC_D : constant Character := Character'Val(100);
+        LC_E : constant Character := Character'Val(101);
+        LC_F : constant Character := Character'Val(102);
+        LC_G : constant Character := Character'Val(103);
+        LC_H : constant Character := Character'Val(104);
+        LC_I : constant Character := Character'Val(105);
+        LC_J : constant Character := Character'Val(106);
+        LC_K : constant Character := Character'Val(107);
+        LC_L : constant Character := Character'Val(108);
+        LC_M : constant Character := Character'Val(109);
+        LC_N : constant Character := Character'Val(110);
+        LC_O : constant Character := Character'Val(111);
+        LC_P : constant Character := Character'Val(112);
+        LC_Q : constant Character := Character'Val(113);
+        LC_R : constant Character := Character'Val(114);
+        LC_S : constant Character := Character'Val(115);
+        LC_T : constant Character := Character'Val(116);
+        LC_U : constant Character := Character'Val(117);
+        LC_V : constant Character := Character'Val(118);
+        LC_W : constant Character := Character'Val(119);
+        LC_X : constant Character := Character'Val(120);
+        LC_Y : constant Character := Character'Val(121);
+        LC_Z : constant Character := Character'Val(122);
+    end ASCII;
+end Standard;
+
+package body Standard is
+    function "from_univ"(Lit : Univ_String) return String is
+        return Slide([for I in 1 .. |Lit| => Lit[I]], 1, "from_univ"(|Lit|))
+    end "from_univ"
+
+    function "to_univ"(Val : String) return Univ_String is
+        return Result : Univ_String := "" do
+           for C of Val loop
+              Result := Result & Univ_Character'([[C]])
+           end loop;
+        end return;
+    end "to_univ"
+
+    function "value_arg"(Val : String) return Univ_String is
+        return A2X.Core.Attributes.Value_Arg("to_univ"(Val))
+    end "value_arg"
+
+    function "string_image"(Img : Univ_String) return String is
+        return A2X.Core.Attributes.Ada_Image(Img)
+    end "string_image"
+
+    function "from_univ"(Lit : Univ_String) return Wide_String is
+        return Slide([for I in 1 .. |Lit| => Lit[I]], 1, "from_univ"(|Lit|))
+    end "from_univ"
+
+    function "to_univ"(Val : Wide_String) return Univ_String is
+        return Result : Univ_String := "" do
+           for C of Val loop
+              Result := Result & Univ_Character'([[C]])
+           end loop;
+        end return;
+    end "to_univ"
+
+    function "from_univ"(Lit : Univ_String) return Wide_Wide_String is
+        return Slide([for I in 1 .. |Lit| => Lit[I]], 1, "from_univ"(|Lit|))
+    end "from_univ"
+
+    function "to_univ"(Val : Wide_Wide_String) return Univ_String is
+        return Result : Univ_String := "" do
+           for C of Val loop
+              Result := Result & Univ_Character'([[C]])
+           end loop;
+        end return;
+    end "to_univ"
+
+    function "&"(Left, Right : Character) return String is
+        Empty : constant String := ""
+        return Left & (Right & Empty)
+    end "&"
+
+    function "&"(Left, Right : Wide_Character) return Wide_String is
+        Empty : constant Wide_String := ""
+        return Left & (Right & Empty)
+    end "&"
+
+    function "&"(Left, Right : Wide_Wide_Character) return Wide_Wide_String is
+        Empty : constant Wide_Wide_String := ""
+        return Left & (Right & Empty)
+    end "&"
+end Standard;

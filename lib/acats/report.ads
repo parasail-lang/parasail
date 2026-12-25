@@ -1,33 +1,40 @@
 --  Report, for running the ACATS with the Ada202x interpreter.
 --
---  This is version 0.  It uses Univ_String and Univ_Character where the
---  official Report has String and Character, because there is no package
---  Standard yet.  Ident_Wide_Char, Ident_Wide_Str, Legal_File_Name and
---  Time_Stamp are missing for the same reason.  Once there is a String,
---  replace this with the official specification.
+--  This has the specification required by the ACATS.  The body differs from
+--  the official one, since there is no Ada.Text_IO or Ada.Calendar yet.
 
 package Report is
 
-   procedure Test (Name : Univ_String; Descr : Univ_String);
+   subtype File_Num is Integer range 1 .. 5;
+
+   procedure Test (Name : String; Descr : String);
    --  Must be called first.  Gives the name and purpose of the test.
 
-   procedure Failed (Descr : Univ_String);
-   procedure Not_Applicable (Descr : Univ_String);
-   procedure Special_Action (Descr : Univ_String);
-   procedure Comment (Descr : Univ_String);
+   procedure Failed (Descr : String);
+   procedure Not_Applicable (Descr : String);
+   procedure Special_Action (Descr : String);
+   procedure Comment (Descr : String);
 
    procedure Result;
    --  Must be called last.  Says whether the test passed.
 
-   --  The rest return their parameter, in a way that a compiler is not
+   --  The next six return their parameter, in a way that a compiler is not
    --  expected to work out.
 
    function Ident_Int (X : Integer) return Integer;
-   function Ident_Char (X : Univ_Character) return Univ_Character;
+   function Ident_Char (X : Character) return Character;
+   function Ident_Wide_Char (X : Wide_Character) return Wide_Character;
    function Ident_Bool (X : Boolean) return Boolean;
-   function Ident_Str (X : Univ_String) return Univ_String;
+   function Ident_Str (X : String) return String;
+   function Ident_Wide_Str (X : Wide_String) return Wide_String;
 
    function Equal (X, Y : Integer) return Boolean;
    --  A recursive "="
+
+   function Legal_File_Name (X : File_Num := 1; Nam : String := "")
+     return String;
+   --  A file name made from the name of the test, or from Nam
+
+   function Time_Stamp return String;
 
 end Report;

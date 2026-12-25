@@ -39,6 +39,7 @@ with PSC.Symbols; use PSC.Symbols;
 with PSC.Trees.Lists;
 with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
+with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
 
 with PSC.Trees.Annotation;
@@ -2080,6 +2081,13 @@ package body PSC.Trees.Semantics.Static is
                   pragma Assert (False);
                   null;
             end case;
+
+            if Illegal_Hiding and then not Hom_And_Sym_In_Same_Region
+              and then Symbols.Is_Strict_Ada_Region (Sym.Enclosing_Region)
+            then
+               --  In Ada, a declaration may hide any outer declaration
+               Illegal_Hiding := False;
+            end if;
 
             if Illegal_Hiding then
                Sem_Error
@@ -10121,6 +10129,59 @@ package body PSC.Trees.Semantics.Static is
         (Op_Predicate => Is_Univ_Conversion);
       --  Count number of (implicit) conversions to/from a univ type.
 
+      function Enumeration_Literal
+        (Interp : Optional_Tree) return Optional_Tree is
+      --  If Interp is a call of the function that stands for an enumeration
+      --  literal X in strict Ada (see Make_Enumeration in ada_strict.y) then
+      --  return the #X in its body.  Otherwise return a null tree.
+         Interp_Sem : constant Root_Sem_Ptr := Sem_Info (Interp);
+      begin
+         if Interp_Sem = null
+           or else Interp_Sem.all not in Call_Semantic_Info'Class
+           or else Call_Sem_Ptr (Interp_Sem).Op_Sem = null
+           or else Tree_Ptr_Of
+             (Call_Sem_Ptr (Interp_Sem).Op_Sem.Definition).all
+               not in Operation.Tree
+         then
+            return Null_Optional_Tree;
+         end if;
+         declare
+            Op : Operation.Tree renames Operation.Tree
+              (Tree_Ptr_Of
+                 (Call_Sem_Ptr (Interp_Sem).Op_Sem.Definition).all);
+            Literal : Optional_Tree := Op.Statements;
+         begin
+            if not Op.Is_Expression_Function
+              or else not Lists.Is_Empty (Op.Operation_Inputs)
+              or else Is_Null (Literal)
+              or else Tree_Ptr_Of (Literal).all not in Invocation.Tree
+            then
+               return Null_Optional_Tree;
+            end if;
+            Literal := Invocation.Remove_Parentheses (Literal);
+            return
+              (if Tree_Ptr_Of (Literal).all in Identifier.Tree
+                 and then Strings.To_String
+                   (Identifier.Tree (Tree_Ptr_Of (Literal).all).Str) (1) = '#'
+               then Literal
+               else Null_Optional_Tree);
+         end;
+      end Enumeration_Literal;
+
+      function Is_Inherited_Literal
+        (Interp : Optional_Tree; Interp_Type : Type_Sem_Ptr) return Boolean is
+      --  Return True if Param_Type is derived, in strict Ada, from the type
+      --  of the enumeration literal Interp, and so has a literal of its own
+      --  with that name
+        (Param_Type /= null and then Interp_Type /= null
+         and then Param_Type.Associated_Symbol /= null
+         and then Param_Type.Parent_Type /= null
+         and then Param_Type.U_Base_Type /= Interp_Type.U_Base_Type
+         and then Param_Type.U_Base_Structure = Interp_Type.U_Base_Structure
+         and then Symbols.Is_Strict_Ada_Region
+           (Param_Type.Associated_Symbol.Enclosing_Region)
+         and then Not_Null (Enumeration_Literal (Interp)));
+
       procedure Diagnose_One
         (Opnd_Interp : Optional_Tree; Param_Type : Type_Sem_Ptr);
       --  Produce diagnostics for tree with no interpretations
@@ -10574,7 +10635,8 @@ package body PSC.Trees.Semantics.Static is
                elsif Opnd_Type = null then
                   --  Nothing more to do
                   null;
-               elsif Opnd_Type.Is_Universal
+               elsif (Opnd_Type.Is_Universal
+                      or else Is_Inherited_Literal (Opnd_Interp, Opnd_Type))
                  and then not Param_Type.Is_Universal
                then
                   --  We will try inserting "from_univ" call, unless there
@@ -10742,7 +10804,28 @@ package body PSC.Trees.Semantics.Static is
          --  with a "from_univ" operation to Param_Type.
          Opnd_Type : constant Type_Sem_Ptr := Resolved_Type (Opnd_Interp);
       begin
-         if Opnd_Type = null or else not Opnd_Type.Is_Universal then
+         if Opnd_Type /= null
+           and then Is_Inherited_Literal (Opnd_Interp, Opnd_Type)
+         then
+            declare
+               Literal : Optional_Tree := Identifier.Make
+                 (Identifier.Tree
+                    (Tree_Ptr_Of
+                       (Enumeration_Literal (Opnd_Interp)).all).Str,
+                  Source_Pos => Find_Source_Pos (Opnd_Interp));
+               From_Univ_Call : Optional_Tree;
+            begin
+               Second_Pass
+                 (Param_Type.Associated_Symbol.Enclosing_Region, Literal,
+                  Context => Operand_Context);
+               From_Univ_Call := Create_From_Univ_Call
+                 (Operand => Literal, To_Type => Param_Type);
+               if Not_Null (From_Univ_Call) then
+                  Check_All_Interps
+                    (Operand_Sem_Ptr (Sem_Info (From_Univ_Call)).Interps);
+               end if;
+            end;
+         elsif Opnd_Type = null or else not Opnd_Type.Is_Universal then
             --  Ignore this one
             null;
          elsif Param_Type.U_Base_Structure = Opnd_Type.U_Base_Structure then
@@ -14528,6 +14611,49 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Create_Call_Interps;
 
+   procedure Create_Array_Agg_Interp
+     (Agg_Sem : Class_Agg_Sem_Ptr; Target_Type : Type_Sem_Ptr) is
+      --  Create interp for an array aggregate in strict Ada.
+      Agg_Tree : Invocation.Tree renames
+        Invocation.Tree (Tree_Ptr_Of (Agg_Sem.Definition).all);
+      Bounds_Sym : constant Sym_Ptr :=
+        Strict_Ada.Type_Symbol (Agg_Tree.Prefix, Agg_Sem.Decl_Region);
+      Equiv : Optional_Tree;
+      Chosen : Optional_Tree;
+      Interp_Added : Boolean;
+      Generic_Param_Map : Param_Mapping_Ptr := null;
+      Ambiguity : Ambiguity_List := null;
+   begin
+      --  Add an empty interp so we know we have tried this one
+      Interpretations.Add_Interp
+        (Agg_Sem.Interps,
+         Associated_Type_Region => U_Base_Type_Region (Target_Type),
+         Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
+
+      Equiv := Strict_Ada.Array_Aggregate
+        (Target_Type.Associated_Symbol, Agg_Tree.Operands,
+         Agg_Sem.Decl_Region, Find_Source_Pos (Agg_Sem.Definition),
+         Bounds_Sym => Bounds_Sym);
+
+      if Is_Null (Equiv) then
+         Sem_Error
+           (Agg_Sem.Definition,
+            """others"" is not permitted without array bounds");
+         return;
+      end if;
+
+      Second_Pass (Agg_Sem.Decl_Region, Equiv, Context => Operand_Context);
+      Find_Interp_Of_Type
+        (U_Base_Type_Region (Target_Type), Equiv, Target_Type,
+         Generic_Param_Map, Chosen, Ambiguity);
+      if Not_Null (Chosen) then
+         Interpretations.Add_Interp
+           (Agg_Sem.Interps,
+            Associated_Type_Region => U_Base_Type_Region (Target_Type),
+            Interp => Chosen, Interp_Added => Interp_Added);
+      end if;
+   end Create_Array_Agg_Interp;
+
    procedure Create_Class_Agg_Interp
      (Agg_Sem : Class_Agg_Sem_Ptr; Target_Type : Type_Sem_Ptr;
       Diagnose : Boolean := False) is
@@ -14655,6 +14781,21 @@ package body PSC.Trees.Semantics.Static is
             end if;
             return;
          end;
+      end if;
+
+      if Target_Type /= null
+        and then Agg_Sem.Decl_Region /= null
+        and then Symbols.Is_Strict_Ada_Region (Agg_Sem.Decl_Region)
+        and then Target_Type.Associated_Symbol /= null
+        and then Strict_Ada.Is_Array (Target_Type.Associated_Symbol)
+      then
+         --  An array aggregate in strict Ada
+         if not Interpretations.Has_Type_Region
+           (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
+         then
+            Create_Array_Agg_Interp (Agg_Sem, Target_Type);
+         end if;
+         return;
       end if;
 
       if Target_Type /= null
@@ -15309,7 +15450,107 @@ package body PSC.Trees.Semantics.Static is
       From_Univ_Interps : Interpretations.Interp_Tree := null;
       use type Interpretations.Interp_Tree;
 
+      function Create_Strict_Literal
+        (Literal : String; Sym : Sym_Ptr) return Optional_Tree is
+      --  Literal is a character or string literal, and Sym is a type
+      --  declared in strict Ada.  If Sym is an enumeration type with that
+      --  character literal, then return a call of the corresponding function.
+      --  If Sym is an array type, then return the equivalent of the
+      --  aggregate ('a', 'b', 'c') for "abc".  Otherwise return null.
+         Pos : constant Source_Positions.Source_Position :=
+           Find_Source_Pos (Operand);
+         Region : constant Region_Ptr := Sym.Enclosing_Region;
+         Func_Name : constant String :=
+           '@' & Literal (Literal'First + 1 .. Literal'Last);
+         --  The first quote in the name of an operation is replaced by '@'
+         Result : Optional_Tree := Null_Optional_Tree;
+      begin
+         if Literal (Literal'First) = ''' then
+            if Lookup_In_Region (Region, Strings.String_Lookup (Func_Name))
+              = null
+            then
+               return Null_Optional_Tree;
+            elsif To_Type.Parent_Type /= null
+              and then To_Type.Parent_Type.Associated_Symbol /= null
+              and then Symbols.Is_Strict_Ada_Region
+                (To_Type.Parent_Type.Associated_Symbol.Enclosing_Region)
+            then
+               --  An inherited literal.  The function returns the parent
+               --  type, so convert from the universal literal instead.
+               declare
+                  Univ_Literal : Optional_Tree := Identifier.Make
+                    ('#' & Literal, Source_Pos => Pos);
+               begin
+                  Second_Pass
+                    (Region, Univ_Literal, Context => Operand_Context);
+                  return Create_From_Univ_Call (Univ_Literal, To_Type);
+               end;
+            else
+               Result := Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Identifier.Make (Func_Name, Source_Pos => Pos),
+                  Operands => Lists.Empty_List, Source_Pos => Pos);
+               Second_Pass (Region, Result, Context => Operand_Context);
+            end if;
+         elsif Strict_Ada.Is_Array (Sym) then
+            declare
+               Chars : Lists.List;
+               I : Positive := Literal'First + 1;
+            begin
+               while I < Literal'Last loop
+                  --  Skip the first of a pair of quotes
+                  if Literal (I) = '"' then
+                     I := I + 1;
+                  end if;
+                  --  A backslash starts an escape sequence in A2X
+                  Lists.Append (Chars, Identifier.Make
+                    (''' & Literal (I) &
+                     (if Literal (I) = '\' and then I + 1 < Literal'Last
+                      then Literal (I + 1 .. I + 1) else "") & ''',
+                     Source_Pos => Pos));
+                  I := I + (if Literal (I) = '\' then 2 else 1);
+               end loop;
+               Result := Strict_Ada.Array_Aggregate
+                 (Sym, Chars, Region, Pos);
+               if Not_Null (Result) then
+                  Second_Pass (Region, Result, Context => Operand_Context);
+                  if Sem_Info (Result) = null
+                    or else Sem_Info (Result).all not in
+                      Operand_Semantic_Info'Class
+                  then
+                     return Null_Optional_Tree;
+                  end if;
+               end if;
+            end;
+         end if;
+         return Result;
+      end Create_Strict_Literal;
+
    begin  --  Create_From_Univ_Call
+
+      if Tree_Ptr_Of (Operand).all in Identifier.Tree
+        and then To_Type.Associated_Symbol /= null
+        and then To_Type.Associated_Symbol.Kind = Type_Sym_Kind
+        and then Symbols.Is_Strict_Ada_Region
+          (To_Type.Associated_Symbol.Enclosing_Region)
+      then
+         declare
+            Literal : constant String := Strings.To_String
+              (Identifier.Tree (Tree_Ptr_Of (Operand).all).Str);
+            Result : Optional_Tree;
+         begin
+            if Literal'Length >= 2
+              and then Literal (Literal'First) in ''' | '"'
+              and then Literal (Literal'Last) = Literal (Literal'First)
+            then
+               Result := Create_Strict_Literal
+                 (Literal, To_Type.Associated_Symbol);
+               if Not_Null (Result) then
+                  return Result;
+               end if;
+            end if;
+         end;
+      end if;
 
       --  Check whether this is a variable/ref-param of a universal type.
       --  We don't allow declared variables or by-ref parameters
@@ -15660,6 +15901,38 @@ package body PSC.Trees.Semantics.Static is
          return Name_Of_Operation (Invocation.Remove_Parentheses (Expr));
       end Unresolved_Operation;
 
+      function Is_Param_Less_Call (Interp : Optional_Tree) return Boolean is
+        (Not_Null (Interp)
+         and then Tree_Ptr_Of (Interp).all in Invocation.Tree
+         and then Lists.Is_Empty
+           (Invocation.Tree (Tree_Ptr_Of (Interp).all).Operands));
+
+      procedure Prefer_Param_Less_Call
+        (Interp : in out Optional_Tree; Ambiguity : in out Ambiguity_List) is
+      --  If exactly one of Interp and those in Ambiguity is a call without
+      --  parameters, then make that the only interpretation
+         Call : Optional_Tree :=
+           (if Is_Param_Less_Call (Interp) then Interp
+            else Null_Optional_Tree);
+         Next : Ambiguity_List := Ambiguity;
+      begin
+         while Next /= null loop
+            if Is_Param_Less_Call (Next.This_Interp)
+              and then Next.This_Interp /= Call
+            then
+               if Not_Null (Call) then
+                  return;  --  More than one
+               end if;
+               Call := Next.This_Interp;
+            end if;
+            Next := Next.Next_Ambig_Interp;
+         end loop;
+         if Not_Null (Call) then
+            Interp := Call;
+            Ambiguity := null;
+         end if;
+      end Prefer_Param_Less_Call;
+
    begin  --  Resolve_Expression
 
       if Expr_Sem /= null and then Expr_Sem.all in Operand_Semantic_Info'Class
@@ -15706,6 +15979,14 @@ package body PSC.Trees.Semantics.Static is
 
                      --  No "generic" type matches allowed here
                      pragma Assert (Generic_Param_Map = null);
+
+                     if Resolved_Type = null and then Ambiguity /= null
+                       and then Languages.Language in Languages.Ada_Ish
+                     then
+                        --  "F" could be the function or a call of it.
+                        --  Without a target type, it is a call.
+                        Prefer_Param_Less_Call (Resolved_Interp, Ambiguity);
+                     end if;
 
                      Expr_Opnd_Sem.Resolved_Interp := Resolved_Interp;
                      Expr_Opnd_Sem.Ambiguity := Ambiguity;
@@ -21867,6 +22148,92 @@ package body PSC.Trees.Semantics.Static is
 
    end Operation_Action;
 
+   function Is_Strict (Visitor : Sem_Second_Pass_Visitor) return Boolean is
+     (Languages.Language in Languages.Ada_Ish
+      and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region));
+   --  True if in a unit written in strict Ada
+
+   function Property_Name (OT : Optional_Tree) return String is
+     (if Not_Null (OT) and then Tree_Ptr_Of (OT).all in Property.Tree
+      then Strings.To_String
+        (Identifier.Tree
+           (Tree_Ptr_Of
+              (Property.Tree (Tree_Ptr_Of (OT).all).Property_Id).all).Str)
+      else "");
+   --  Return the name of an attribute, with an '@' in front, or ""
+
+   function Type_Of_Interval
+     (Visitor : Sem_Second_Pass_Visitor; Low, High : Optional_Tree)
+      return Optional_Tree is
+   --  Return the name of the type of the bounds of a range in strict Ada.
+   --  This is Integer if both are universal.
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Low);
+      Result : Optional_Tree;
+
+      procedure Try (Bound : Optional_Tree) is
+         Bound_Copy : Optional_Tree := Copy_Tree (Bound);
+         Bound_Type : Type_Sem_Ptr := null;
+         New_Visitor : Sem_Second_Pass_Visitor := Visitor;
+      begin
+         if Not_Null (Result) then
+            return;
+         end if;
+         New_Visitor.Context := Operand_Context;
+         Visit (Bound_Copy, New_Visitor);
+         Resolve_Expression (New_Visitor, Bound_Copy, Bound_Type);
+         if Bound_Type /= null and then not Bound_Type.Is_Universal
+           and then Bound_Type.Associated_Symbol /= null
+         then
+            Result := Strict_Ada.Reference_To
+              (Bound_Type.Associated_Symbol, Visitor.Decl_Region, Pos);
+         end if;
+      end Try;
+   begin
+      Try (Low);
+      Try (High);
+      if Is_Null (Result) then
+         Result := Selection.Make
+           (Prefix => Identifier.Make ("Standard", Pos),
+            Selector => Identifier.Make ("Integer", Pos));
+      end if;
+      return Result;
+   end Type_Of_Interval;
+
+   procedure Set_Array_Bounds
+     (Visitor : in out Sem_Second_Pass_Visitor; Sym : Sym_Ptr;
+      Value : in out Optional_Tree) is
+   --  Value is the initial value of an object of the array subtype Sym.
+   --  Make its bounds match those of Sym.
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+      Low : Optional_Tree;
+   begin
+      if Sym = null or else not Strict_Ada.Is_Array (Sym) then
+         return;
+      end if;
+      Low := Strict_Ada.Bound (Sym, "First", 1, Visitor.Decl_Region, Pos);
+      if Is_Null (Low) then
+         return;
+      end if;
+      if Strict_Ada.Is_Aggregate (Value) then
+         if Is_Null
+           (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+         then
+            Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix :=
+              Strict_Ada.Reference_To (Sym, Visitor.Decl_Region, Pos);
+         end if;
+      else
+         Value := Strict_Ada.Call
+           (Strict_Ada.Member (Sym, "Slide", Visitor.Decl_Region, Pos),
+            Lists.Make
+              ((Value, Low,
+                Strict_Ada.Bound
+                  (Sym, "Last", 1, Visitor.Decl_Region, Pos))),
+            Pos);
+      end if;
+   end Set_Array_Bounds;
+
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
    begin
@@ -21919,6 +22286,24 @@ package body PSC.Trees.Semantics.Static is
                      Type_Image (Obj_Sem.Resolved_Type));
                end if;
 
+               if Not_Null (T.Obj_Type) and then not T.Is_Ref
+                 and then Obj_Sem.Originating_Module = null
+                 and then Is_Strict (Visitor)
+               then
+                  declare
+                     Sym : constant Sym_Ptr :=
+                       Strict_Ada.Type_Symbol
+                         (T.Obj_Type, Visitor.Decl_Region);
+                  begin
+                     if Not_Null (T.Obj_Value) then
+                        Set_Array_Bounds (Visitor, Sym, T.Obj_Value);
+                     elsif not T.Is_Const then
+                        T.Obj_Value := Strict_Ada.Default_Value
+                          (Sym, Visitor.Decl_Region,
+                           Find_Source_Pos (T.Obj_Type));
+                     end if;
+                  end;
+               end if;
             end if;
 
             if Visitor.Mode not in Analyze_Exprs and then T.Is_Const
@@ -22212,6 +22597,50 @@ package body PSC.Trees.Semantics.Static is
              (Kind => Invocation.Module_Instantiation,
               Prefix => T.Type_Definition, Operands => Lists.Empty_List,
               Source_Pos => Find_Source_Pos (T.Type_Definition));
+      end if;
+
+      if Context = No_Context or else Visitor.Context = Type_Context then
+         if Strict_Ada.Is_Interval (T.Type_Definition)
+           and then Is_Strict (Visitor)
+         then
+            --  "subtype T@Index_1 is Low .. High", from the strict parser
+            T.Type_Definition := Type_Of_Interval
+              (Visitor,
+               Binary.Tree
+                 (Tree_Ptr_Of (T.Type_Definition).all).Left_Operand,
+               Binary.Tree
+                 (Tree_Ptr_Of (T.Type_Definition).all).Right_Operand);
+         elsif Property_Name (T.Type_Definition)'Length > 7
+           and then Property_Name (T.Type_Definition) (1 .. 7) = "@Index_"
+         then
+            --  Likewise, for T'@Index_N, the Nth index subtype of an array
+            declare
+               Prop : Property.Tree renames
+                 Property.Tree (Tree_Ptr_Of (T.Type_Definition).all);
+               Prop_Name : constant String :=
+                 Property_Name (T.Type_Definition);
+               Dimension : constant Positive :=
+                 Positive'Value (Prop_Name (8 .. Prop_Name'Last));
+               Array_Sym : constant Sym_Ptr :=
+                 Strict_Ada.Type_Symbol (Prop.Operand, Visitor.Decl_Region);
+               Index_Sym : Sym_Ptr;
+            begin
+               Index_Sym := Strict_Ada.Find
+                 ((if Array_Sym = null then null
+                   else Strict_Ada.Row_Type (Array_Sym, Dimension)),
+                  "Index_1");
+               if Index_Sym = null then
+                  Sem_Error
+                    (Prop.Operand,
+                     "Only an array type can have an index constraint");
+                  T.Type_Definition := Prop.Operand;
+               else
+                  T.Type_Definition := Strict_Ada.Reference_To
+                    (Index_Sym, Visitor.Decl_Region,
+                     Find_Source_Pos (T.Type_Definition));
+               end if;
+            end;
+         end if;
       end if;
 
       Visit (T.Type_Definition, Visitor);
@@ -22646,6 +23075,20 @@ package body PSC.Trees.Semantics.Static is
             Op_Name := Compare_Op_Str;
 
          when In_Op | Not_In_Op =>
+            if T.Operator = In_Op and then Is_Strict (Visitor) then
+               declare
+                  Equiv : Optional_Tree;
+               begin
+                  Equiv := Strict_Ada.Membership
+                    (T.Left_Operand, T.Right_Operand, Visitor.Decl_Region,
+                     Binary.Find_Source_Pos (T));
+                  Visitor.Context := Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  return; ---- all done ----
+               end;
+            end if;
+
             --  These are converted into uses of the "=?" operator
             --  if the RHS is either an interval
             --  or a use of the "|" operator.
@@ -22870,6 +23313,45 @@ package body PSC.Trees.Semantics.Static is
 
    end Identifier_Action;
 
+   function Attribute_Of_Subtype
+     (Visitor : Sem_Second_Pass_Visitor; Sym : Sym_Ptr; Attribute : String;
+      Dimension : Natural; Pos : Source_Positions.Source_Position)
+      return Optional_Tree is
+   --  Return an expression for T'Attribute, where Sym is T, or a null tree
+   --  if there is nothing special about it.
+      Region : constant Symbols.Region_Ptr := Visitor.Decl_Region;
+      Is_Array : constant Boolean := Strict_Ada.Is_Array (Sym);
+      Dim : constant Natural :=
+        (if Is_Array then Natural'Max (Dimension, 1) else 0);
+      Result : Optional_Tree;
+   begin
+      if Attribute = "@First" then
+         return Strict_Ada.Bound (Sym, "First", Dim, Region, Pos);
+      elsif Attribute = "@Last" then
+         return Strict_Ada.Bound (Sym, "Last", Dim, Region, Pos);
+      elsif Attribute = "@Length" and then Is_Array then
+         Result := Strict_Ada.Bound (Sym, "First", Dim, Region, Pos);
+         if Not_Null (Result) then
+            --  All dimensions have the same Range_Length up to the index
+            --  type, so use that of the type of the dimension.
+            Result := Strict_Ada.Call
+              (Strict_Ada.Member
+                 (Strict_Ada.Row_Type (Sym, Dim), "Range_Length", Region,
+                  Pos),
+               Lists.Make
+                 ((Result,
+                   Strict_Ada.Bound (Sym, "Last", Dim, Region, Pos))), Pos);
+         end if;
+         return Result;
+      elsif Attribute = "@Default" then
+         Result := Strict_Ada.Default_Value (Sym, Region, Pos);
+         return
+           (if Not_Null (Result) then Result
+            else Identifier.Make (Null_Str, Pos));
+      end if;
+      return Null_Optional_Tree;
+   end Attribute_Of_Subtype;
+
    procedure Property_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Property.Tree) is
       Context : constant Context_Enum := Visitor.Context;
@@ -22942,6 +23424,50 @@ package body PSC.Trees.Semantics.Static is
                      Sem_Error (T, "Result defined only on functions");
                   end if;
                end;
+            elsif Opnd_Sem /= null and then Is_Strict (Visitor)
+              and then Id_Str in "@First" | "@Last" | "@Length" | "@Default"
+              and then Strict_Ada.Type_Symbol
+                (T.Operand, Visitor.Decl_Region) /= null
+              and then Not_Null
+                (Attribute_Of_Subtype
+                   (Visitor,
+                    Strict_Ada.Type_Symbol (T.Operand, Visitor.Decl_Region),
+                    Id_Str, 0, T.Source_Pos))
+            then
+               declare
+                  Equiv : Optional_Tree := Attribute_Of_Subtype
+                    (Visitor,
+                     Strict_Ada.Type_Symbol (T.Operand, Visitor.Decl_Region),
+                     Id_Str, 0, T.Source_Pos);
+               begin
+                  Visitor.Context := Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  return; ---- all done ----
+               end;
+
+            elsif Is_Strict (Visitor)
+              and then Context not in Operation_Name_Contexts
+              and then Id_Str in "@First" | "@Last" | "@Length"
+              and then Tree_Ptr_Of (T.Operand).all in Invocation.Tree
+              and then Sem_Info (T.Operand) /= null
+              and then Sem_Info (T.Operand).all in Operand_Semantic_Info'Class
+            then
+               --  F (X)'First is "@First" (F (X))
+               declare
+                  Equiv : Optional_Tree := Invocation.Make
+                    (Kind => Invocation.Operation_Call,
+                     Prefix => Identifier.Make
+                       (Id_Str, Source_Pos => T.Source_Pos),
+                     Operands => Lists.Make ((1 => T.Operand)),
+                     Source_Pos => T.Source_Pos);
+               begin
+                  Visitor.Context := Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  return; ---- all done ----
+               end;
+
             elsif Opnd_Sem = null then
                Sem_Error (T, "not yet supported");
 
@@ -23062,6 +23588,37 @@ package body PSC.Trees.Semantics.Static is
       use Assign_Stmt;
 
       Context : constant Context_Enum := Visitor.Context;
+
+      Original_LHS : constant Optional_Tree := Copy_Tree (T.LHS);
+
+      procedure Slide_For_Assignment is
+      --  An assignment to an array keeps the bounds of the target
+         LHS_Type : constant Type_Sem_Ptr :=
+           Resolved_Type (Resolved_Tree (T.LHS));
+         Pos : constant Source_Positions.Source_Position :=
+           Find_Source_Pos (T.RHS);
+         Sym : Sym_Ptr;
+      begin
+         if LHS_Type = null or else LHS_Type.Associated_Symbol = null
+           or else not Strict_Ada.Is_Array (LHS_Type.Associated_Symbol)
+         then
+            return;
+         elsif Strict_Ada.Is_Aggregate (T.RHS) then
+            Sym := Strict_Ada.Object_Type_Symbol (T.LHS);
+            if Sym /= null and then Is_Null
+              (Invocation.Tree (Tree_Ptr_Of (T.RHS).all).Prefix)
+            then
+               Invocation.Tree (Tree_Ptr_Of (T.RHS).all).Prefix :=
+                 Strict_Ada.Reference_To (Sym, Visitor.Decl_Region, Pos);
+            end if;
+         else
+            T.RHS := Strict_Ada.Call
+              (Strict_Ada.Member
+                 (LHS_Type.Associated_Symbol, "Slide_To",
+                  Visitor.Decl_Region, Pos),
+               Lists.Make ((T.RHS, Copy_Tree (Original_LHS))), Pos);
+         end if;
+      end Slide_For_Assignment;
    begin
       case T.Assign_Operator is
          when Plus_Assign_Op | Minus_Assign_Op | Times_Assign_Op
@@ -23118,6 +23675,9 @@ package body PSC.Trees.Semantics.Static is
 
                   Visitor.Context := Operand_Context;
                   if Sem_Info (T.LHS) /= null then
+                     if Is_Strict (Visitor) then
+                        Slide_For_Assignment;
+                     end if;
                      --  Use LHS type to resolve RHS
                      Visit_And_Resolve_Expr
                        (T.RHS, Visitor, Resolved_Type (Resolved_Tree (T.LHS)));
@@ -23137,6 +23697,102 @@ package body PSC.Trees.Semantics.Static is
       --  Restore context
       Visitor.Context := Context;
    end Assign_Stmt_Action;
+
+   function Type_Conversion
+     (Visitor : in out Sem_Second_Pass_Visitor; Type_Name : Optional_Tree;
+      Opnd : Optional_Tree; Pos : Source_Positions.Source_Position;
+      Call : Trees.Tree_Ptr) return Optional_Tree is
+   --  Return an expression for the type conversion Type_Name (Opnd) in
+   --  strict Ada.  Call is the original tree.  If the representation does
+   --  not change then set its Sem_Info and return a null tree.
+      type Class_Enum is (Whole, Real, Other);
+
+      function Class_Of (Sem : Type_Sem_Ptr) return Class_Enum is
+      --  Return the class of numeric types that Sem belongs to
+         Module_Sym : constant Sym_Ptr :=
+           (if Sem.Enclosing_Type /= null
+              and then Sem.Enclosing_Type.Associated_Module /= null
+            then Sem.Enclosing_Type.Associated_Module.Associated_Symbol
+            elsif Sem.Associated_Module /= null
+            then Sem.Associated_Module.Associated_Symbol
+            else null);
+         Name : constant String := Sym_Name (Module_Sym);
+      begin
+         if Name in "Integers" | "Modulars" | "Univ_Integer" then
+            return Whole;
+         elsif Name in "Floats" | "Fixeds" | "Univ_Real" then
+            return Real;
+         else
+            return Other;
+         end if;
+      end Class_Of;
+
+      Target : constant Type_Sem_Ptr :=
+        Get_Type (Visitor.Decl_Region, Type_Name);
+      Source : Type_Sem_Ptr := null;
+      Value : Optional_Tree := Opnd;
+   begin
+      if Target = null then
+         return Null_Optional_Tree;
+      end if;
+
+      Visitor.Context := Operand_Context;
+      Visit (Value, Visitor);
+      Resolve_Expression (Visitor, Value, Source);
+      if Source = null then
+         Sem_Error (Opnd, "Cannot resolve operand of type conversion");
+         return Null_Optional_Tree;
+      end if;
+
+      if Class_Of (Target) = Other or else Class_Of (Source) = Other
+        or else Source.U_Base_Type = Target.U_Base_Type
+      then
+         --  TBD: Check that the types are related
+         declare
+            New_Sem_Info : constant Operand_Sem_Ptr :=
+              new Operand_Semantic_Info;
+         begin
+            --  This is like a qualified expression.  The parentheses
+            --  provide a separate node with the target type.
+            New_Sem_Info.Definition := Optional (Call);
+            New_Sem_Info.Resolved_Type := Target;
+            New_Sem_Info.Resolved_Interp := New_Sem_Info.Definition;
+            Invocation.Tree (Call.all).Kind := Invocation.Class_Aggregate;
+            Invocation.Tree (Call.all).Prefix := Type_Name;
+            Call.Sem_Info := Root_Sem_Ptr (New_Sem_Info);
+            return Null_Optional_Tree;
+         end;
+      end if;
+
+      declare
+         function Core_Call (Name : String; Arg : Optional_Tree)
+           return Optional_Tree is
+           (Strict_Ada.Call
+              (Qualified_Name.Make
+                 (Prefix => Qualified_Name.Make
+                    (Prefix => Qualified_Name.Make
+                       (Prefix => Identifier.Make ("A2X", Pos),
+                        Id => Identifier.Make ("Core", Pos)),
+                     Id => Identifier.Make ("Univ_Real", Pos)),
+                  Id => Identifier.Make (Name, Pos)),
+               Lists.Make ((1 => Arg)), Pos));
+      begin
+         if not Source.Is_Universal then
+            Value := Strict_Ada.Call
+              (Identifier.Make ("""to_univ""", Pos),
+               Lists.Make ((1 => Value)), Pos);
+         end if;
+         if Class_Of (Source) /= Class_Of (Target) then
+            Value := Core_Call
+              ((if Class_Of (Target) = Real then "Int_To_Real"
+                else "Round_To_Int"), Value);
+         end if;
+         if not Target.Is_Universal then
+            Value := Strict_Ada.Qualified (Copy_Tree (Type_Name), Value, Pos);
+         end if;
+         return Value;
+      end;
+   end Type_Conversion;
 
    procedure Invocation_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Invocation.Tree) is
@@ -23694,7 +24350,37 @@ package body PSC.Trees.Semantics.Static is
       --  Handle indexing/slicing, whether it uses "A[...]" or "A(...)"
       --  notation, or both.
       begin
-         if Lists.Length (T.Operands) = 1
+         if Lists.Length (T.Operands) > 1 and then Is_Strict (Visitor)
+           and then not Is_Null (Lists.Nth_Element (T.Operands, 1))
+           and then
+             (Tree_Ptr_Of (T.Prefix).all not in Identifier.Tree
+              or else Strings.To_String
+                (Identifier.Tree (Tree_Ptr_Of (T.Prefix).all).Str) (1) /= '"')
+         then
+            --  A (I, J) is (A (I)) (J)
+            declare
+               Inner : Lists.List;
+               Last : constant Positive := Lists.Length (T.Operands);
+               Equiv : Optional_Tree;
+            begin
+               for I in 1 .. Last - 1 loop
+                  Lists.Append (Inner, Lists.Nth_Element (T.Operands, I));
+               end loop;
+               Equiv := Invocation.Make
+                 (Kind => Invocation.Container_Indexing,
+                  Prefix => Invocation.Make
+                    (Kind => Invocation.Container_Indexing,
+                     Prefix => T.Prefix,
+                     Operands => Inner,
+                     Source_Pos => T.Source_Pos),
+                  Operands =>
+                    Lists.Make ((1 => Lists.Nth_Element (T.Operands, Last))),
+                  Source_Pos => T.Source_Pos);
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+            end;
+         elsif Lists.Length (T.Operands) = 1
            and then Is_Default_Indicator (Lists.Nth_Element (T.Operands, 1))
          then
             --  We have X[..] which is considered equivalent
@@ -23789,6 +24475,90 @@ package body PSC.Trees.Semantics.Static is
          end if;
       end Handle_Indexing;
 
+      procedure Handle_Strict_Call (T : in out Invocation.Tree) is
+      --  Handle X'First (N), etc., and type conversions in strict Ada.
+      --  Set T.Sem_Info if it is one of these.
+         Opnd : constant Optional_Tree := Lists.Nth_Element (T.Operands, 1);
+         Prop_Name : constant String := Property_Name (T.Prefix);
+         Equiv : Optional_Tree;
+         Sym : Sym_Ptr;
+         Num : Natural;
+         Pos : constant Source_Positions.Source_Position :=
+           Find_Source_Pos (T.Prefix);
+      begin
+         if Prop_Name in "@First" | "@Last" | "@Length" then
+            if Tree_Ptr_Of (Opnd).all not in Identifier.Tree
+              or else Sym_Name
+                (Identifier.Tree (Tree_Ptr_Of (Opnd).all)) (1)
+                  not in '1' .. '9'
+            then
+               return;
+            end if;
+            Num := Natural'Value
+              (Sym_Name (Identifier.Tree (Tree_Ptr_Of (Opnd).all)));
+            declare
+               Prop : Property.Tree renames
+                 Property.Tree (Tree_Ptr_Of (T.Prefix).all);
+               Prefix_Copy : constant Optional_Tree :=
+                 Copy_Tree (Prop.Operand);
+            begin
+               Sym := Strict_Ada.Type_Symbol
+                    (Prop.Operand, Visitor.Decl_Region);
+               if Sym /= null then
+                  Equiv := Attribute_Of_Subtype
+                    (Visitor, Sym, Prop_Name, Num, Pos);
+               else
+                  --  X'First (3) is X (X'First) (X (X'First)'First)'First
+                  Equiv := Prefix_Copy;
+                  for I in 2 .. Num loop
+                     Equiv := Invocation.Make
+                       (Kind => Invocation.Container_Indexing,
+                        Prefix => Equiv,
+                        Operands => Lists.Make
+                          ((1 => Property.Make
+                              (Operand => Copy_Tree (Equiv),
+                               Property_Id => Identifier.Make
+                                 ("@First", Pos),
+                               Source_Pos => Pos))),
+                        Source_Pos => Pos);
+                  end loop;
+                  Equiv := Property.Make
+                    (Operand => Equiv,
+                     Property_Id => Identifier.Make (Prop_Name, Pos),
+                     Source_Pos => Pos);
+               end if;
+            end;
+         elsif Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
+           or else Tree_Ptr_Of (T.Prefix).all in Selection.Tree
+         then
+            declare
+               Prefix_Copy : constant Optional_Tree := Copy_Tree (T.Prefix);
+            begin
+               Sym := Strict_Ada.Type_Symbol
+                 (Prefix_Copy, Visitor.Decl_Region);
+               if Sym = null
+                 or else Tree_Ptr_Of (Opnd).all in Reference.Tree
+               then
+                  return;
+               end if;
+               Second_Pass
+                 (Visitor.Decl_Region, Prefix_Copy, Context => Type_Context);
+               Equiv := Type_Conversion
+                 (Visitor, Prefix_Copy, Opnd, Pos,
+                  Tree_Ptr_Of (Optional (T'Access)));
+               if Is_Null (Equiv) then
+                  return;
+               end if;
+            end;
+         end if;
+
+         if Not_Null (Equiv) then
+            Visitor.Context := Context;
+            Visit (Equiv, Visitor);
+            T.Sem_Info := Sem_Info (Equiv);
+         end if;
+      end Handle_Strict_Call;
+
       procedure Handle_Operation_Call
         (T : in out Invocation.Tree; Ignore_Indexing : Boolean) is
          --  Handle an Operation_Call.
@@ -23798,6 +24568,15 @@ package body PSC.Trees.Semantics.Static is
          Prefix_Sem : Sem_Ptr := null;
          Call_Context : constant Context_Enum := Visitor.Context;
       begin
+         if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor) then
+            Handle_Strict_Call (T);
+            if T.Sem_Info /= null then
+               Visitor.Context := Call_Context;
+               return;  ----  all done  ----
+            end if;
+            Visitor.Context := Call_Context;
+         end if;
+
          if Op_Tree in Property.Tree then
             --  Of form X'attrib(...);
             declare
@@ -24082,6 +24861,19 @@ package body PSC.Trees.Semantics.Static is
                               Type_Image (Interp_Type));
                         end if;
 
+                        if Is_Strict (Visitor)
+                          and then Interp_Type.Is_Universal
+                          and then Tree_Ptr_Of (T.Prefix).all in
+                            Identifier.Tree
+                          and then Strings.To_String
+                            (Identifier.Tree
+                               (Tree_Ptr_Of (T.Prefix).all).Str) (1) /= '"'
+                        then
+                           --  In strict Ada, Put_Line ("abc") must not find
+                           --  the Put_Line declared next to Univ_String.
+                           return;
+                        end if;
+
                         Add_Type_Region_For_Operation_Name
                           (T.Prefix, Interp_Type,
                            Operation_Filter =>
@@ -24257,6 +25049,7 @@ package body PSC.Trees.Semantics.Static is
                      Put_Line (" Class aggregate bottom-up pass done");
                   end if;
                   Agg_Sem.Definition := Optional (T'Access);
+                  Agg_Sem.Decl_Region := Visitor.Decl_Region;
                   T.Sem_Info := Root_Sem_Ptr (Agg_Sem);
                   if Not_Null (T.Prefix) then
                      declare
@@ -25029,6 +25822,45 @@ package body PSC.Trees.Semantics.Static is
          end if;
       end Resolve_As_Set_Iterator;
 
+      procedure Make_Discrete_Range is
+      --  Turn "for I in S" into "for I in S'First .. S'Last" in strict Ada,
+      --  and make sure that the bounds of a range have a specific type.
+         Pos : constant Source_Positions.Source_Position :=
+           Find_Source_Pos (T.Obj_Value);
+         Sym : Sym_Ptr;
+      begin
+         if Strict_Ada.Is_Interval (T.Obj_Value) then
+            declare
+               Rng : Binary.Tree renames
+                 Binary.Tree (Tree_Ptr_Of (T.Obj_Value).all);
+            begin
+               T.Obj_Value := Binary.Make
+                 (Operator => Binary.Closed_Interval_Op,
+                  Left_Operand => Strict_Ada.Qualified
+                    ((if Not_Null (T.Obj_Type) then Copy_Tree (T.Obj_Type)
+                      else Type_Of_Interval
+                        (Visitor, Rng.Left_Operand, Rng.Right_Operand)),
+                     Rng.Left_Operand, Pos),
+                  Right_Operand => Rng.Right_Operand,
+                  Source_Pos => Pos);
+            end;
+         elsif Tree_Ptr_Of (T.Obj_Value).all in Identifier.Tree
+           or else Tree_Ptr_Of (T.Obj_Value).all in Selection.Tree
+         then
+            Sym := Strict_Ada.Type_Symbol
+              (T.Obj_Value, Visitor.Decl_Region);
+            if Sym /= null then
+               T.Obj_Value := Binary.Make
+                 (Operator => Binary.Closed_Interval_Op,
+                  Left_Operand => Strict_Ada.Bound_Or_Base
+                    (Sym, "First", Visitor.Decl_Region, Pos),
+                  Right_Operand => Strict_Ada.Bound_Or_Base
+                    (Sym, "Last", Visitor.Decl_Region, Pos),
+                  Source_Pos => Pos);
+            end if;
+         end if;
+      end Make_Discrete_Range;
+
    begin  --  Iterator_Action
       if Debug_Second_Pass then
          Put_Line
@@ -25036,6 +25868,11 @@ package body PSC.Trees.Semantics.Static is
             "; sym_index =" & Sym_Index'Image (Iterator_Sym.Index));
       end if;
       Iterator_Sem.Context := Context;
+      if T.Kind = Iterator.Set_Iterator and then Not_Null (T.Obj_Value)
+        and then Is_Strict (Visitor)
+      then
+         Make_Discrete_Range;
+      end if;
       Visitor.Context := Type_Context;
       Visit (T.Obj_Type, Visitor);
       if Not_Null (T.Obj_Type) then
@@ -25518,6 +26355,39 @@ package body PSC.Trees.Semantics.Static is
 
       if Debug_Second_Pass then
          Put_Line (" Second pass for selection " & Subtree_Image (T));
+      end if;
+
+      if Is_Strict (Visitor)
+        and then Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
+      then
+         --  In Ada, the prefix of an expanded name may be the name of an
+         --  enclosing subprogram, block, or loop.
+         declare
+            Prefix_Str : constant Strings.U_String :=
+              Identifier.Tree (Tree_Ptr_Of (T.Prefix).all).Str;
+            Region : Region_Ptr := Visitor.Decl_Region;
+            Sym : Sym_Ptr;
+            use type Strings.U_String;
+         begin
+            while Region /= null loop
+               Sym := Region.Associated_Symbol;
+               if Sym /= null
+                 and then Sym.Kind in Operation_Sym_Kind | Statement_Sym_Kind
+                 and then Sym.Str = Prefix_Str
+                 and then Lookup_In_Region (Region, Selector_Str) /= null
+               then
+                  declare
+                     Equiv : Optional_Tree := Identifier.Make
+                       (Str => Selector_Str, Source_Pos => Id_Tree.Source_Pos);
+                  begin
+                     Second_Pass (Region, Equiv, Context => Context);
+                     T.Sem_Info := Sem_Info (Equiv);
+                     return;
+                  end;
+               end if;
+               Region := Region.Enclosing_Region;
+            end loop;
+         end;
       end if;
 
       Visitor.Context := Selector_Prefix_Context;

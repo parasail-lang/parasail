@@ -280,6 +280,9 @@ package PSC.Symbols is
    --  to the file, "LLLL" is the line number, and "CCCC" is the column
    --  number.
 
+   function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean;
+   --  Return True if Region is within a unit parsed as strict Ada
+
    procedure Reset_Standard_Imports;
    --  When we switch to a new language, we need to
    --  reset the standard imports.

@@ -31,6 +31,7 @@ with PSC.Interpreter.Builtins;
 with PSC.Messages;
 with PSC.Strings;
 with PSC.Univ_Strings;
+with Ada.Strings.Fixed;
 with Ada.Text_IO;             use Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 with Ada.Unchecked_Conversion;
@@ -55,6 +56,13 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Static_Link : Non_Op_Map_Type_Ptr);
       --  "to_univ"(Boolean) -> Univ_Enumeration
    pragma Export (Ada, Bool_To_Univ, "_psc_ada202x_bool_to_univ");
+
+   procedure Structural_Compare
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+      --  "=?"(T, T) -> Ordering, for a composite type T
+   pragma Export (Ada, Structural_Compare, "_psc_structural_compare");
 
    --------
 
@@ -1010,8 +1018,119 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Store_Word (Params, 0, Old_Value);
    end Atomic_Fetch_And_Add;
 
+   use Type_Descriptor_Ops;
+
+   function Compare_Values
+     (Left, Right : Word_Type; Type_Desc : Non_Op_Map_Type_Ptr)
+      return Ordering is
+   --  Compare two values of the type described by Type_Desc.
+   --  Return Unordered if they are different but have no order, which is
+   --  the case for records and for anything that is null.
+      Left_Type, Right_Type : Non_Op_Map_Type_Ptr;
+
+      function Component (Obj : Word_Type; Index : Positive)
+        return Word_Type is
+        (Content_Of_Virtual_Address
+           (Obj + Large_Obj_Header_Size + Offset_Within_Area (Index - 1)));
+
+      function Is_Array_Type (Desc : Non_Op_Map_Type_Ptr) return Boolean is
+      --  Return True if Desc is for an Array_Types.Array_Type, which is a
+      --  record with bounds and data
+         Name : constant String := Strings.To_String (Desc.Name);
+      begin
+         return Desc.Num_Components = 2
+           and then Skip_Over_Op_Map (Desc.Components (2).Type_Desc)
+             .Type_Kind = Basic_Array_Kind
+           and then Ada.Strings.Fixed.Index (Name, "Array_Types") > 0;
+      end Is_Array_Type;
+   begin
+      if Left = Right then
+         return Equal;
+      elsif Is_Small (Type_Desc) then
+         if Is_Null_Value (Left, Type_Desc)
+           or else Is_Null_Value (Right, Type_Desc)
+         then
+            return Unordered;
+         else
+            return (if Left < Right then Less else Greater);
+         end if;
+      elsif Is_Large_Null (Left) or else Is_Large_Null (Right) then
+         return
+           (if Is_Large_Null (Left) and then Is_Large_Null (Right)
+            then Equal else Unordered);
+      elsif Is_Special_Large_Value (Left)
+        or else Is_Special_Large_Value (Right)
+      then
+         --  A Univ_String
+         return Univ_Strings.Compare
+           (Univ_Strings.From_Word_Type (Left),
+            Univ_Strings.From_Word_Type (Right));
+      end if;
+
+      Left_Type := Large_Obj_Type_Desc (Left);
+      Right_Type := Large_Obj_Type_Desc (Right);
+
+      if Left_Type.Type_Kind = Basic_Array_Kind then
+         --  The first word is the length.  Compare as RM 4.5.2 says for
+         --  one-dimensional arrays with discrete components.
+         declare
+            Left_Len : constant Word_Type := Component (Left, 1);
+            Right_Len : constant Word_Type := Component (Right, 1);
+            Comp_Type : constant Non_Op_Map_Type_Ptr :=
+              Basic_Array_Comp_Type (Left_Type);
+         begin
+            for I in 1 .. Integer (Word_Type'Min (Left_Len, Right_Len)) loop
+               declare
+                  Result : constant Ordering := Compare_Values
+                    (Component (Left, I + 1), Component (Right, I + 1),
+                     Comp_Type);
+               begin
+                  if Result /= Equal then
+                     return Result;
+                  end if;
+               end;
+            end loop;
+            return
+              (if Left_Len = Right_Len then Equal
+               elsif Left_Len < Right_Len then Less else Greater);
+         end;
+      elsif Left_Type /= Right_Type then
+         return Unordered;
+      elsif Is_Array_Type (Left_Type) then
+         --  The bounds do not matter
+         return Compare_Values
+           (Component (Left, 2), Component (Right, 2),
+            Skip_Over_Op_Map (Left_Type.Components (2).Type_Desc));
+      else
+         for I in 1 .. Left_Type.Num_Components loop
+            if Compare_Values
+              (Component (Left, I), Component (Right, I),
+               Skip_Over_Op_Map (Left_Type.Components (I).Type_Desc)) /= Equal
+            then
+               return Unordered;
+            end if;
+         end loop;
+         return Equal;
+      end if;
+   end Compare_Values;
+
+   procedure Structural_Compare
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func "=?" (Left, Right : T) return Ordering
+      --  The predefined comparison of a composite type.  Static_Link is the
+      --  type of the operands.
+   begin
+      Store_Word (Params, 0, Ordering'Pos (Compare_Values
+        (Fetch_Word (Params, 1), Fetch_Word (Params, 2), Static_Link)));
+   end Structural_Compare;
+
    use Strings;
 begin
+
+   Register_Builtin
+     (String_Lookup ("#structural_compare"), Structural_Compare'Access);
 
    Builtins.Register_Builtin
      (String_Lookup ("#ada202x_bool_from_univ"),

@@ -1,0 +1,78 @@
+*** Test 1: Types, subtypes, arrays, slices and strings
+
+,.,. TYPES ACATS (Ada202x interpreter)
+---- TYPES Try package Standard.
+   - TYPES Small 3 7.
+   - TYPES Primary BLUE.
+   - TYPES in ok.
+   - TYPES sum 25.
+   - TYPES RED.
+   - TYPES GREEN.
+   - TYPES BLUE.
+   - TYPES V 9 3.
+   - TYPES W 2.
+   - TYPES M 4 3 3.
+   - TYPES M 20 7.
+   - TYPES B 4 0.
+   - TYPES O 2 5 1.
+   - TYPES P 1 2.
+   - TYPES R 6 9abc.
+   - TYPES A 3.
+   - TYPES T 3el.
+   - TYPES XYllo.
+   - TYPES  3world.
+   - TYPES N 5 10.
+   - TYPES F 3 8.
+   - TYPES eq ok.
+   - TYPES val 14.
+   - TYPES Q 3 7.
+   - TYPES abcdcef.
+   - TYPES order ok.
+   - TYPES 'd' 99TRUEFALSE.
+==== TYPES PASSED ============================.
+*** Test 2: Literals, derived types, hiding and null arrays
+
+,.,. LITERALS ACATS (Ada202x interpreter)
+---- LITERALS Try literals and derived types.
+   - LITERALS 'B''D' 4.
+   - LITERALS yfd 0.
+   - LITERALS ok.
+   - LITERALS img ok.
+   - LITERALS case ok.
+   - LITERALS BCBC 9223372036854775807.
+   - LITERALS ok.
+   - LITERALS zeros ok3 15.
+   - LITERALS A.
+   - LITERALS BC.
+   - LITERALS 'D'.
+   - LITERALS  0 3 4 4.
+   - LITERALS  10.
+   - LITERALS  1 10.
+   - LITERALS  2 10.
+   - LITERALS xyzx.
+   - LITERALS  0 255 7 255.
+   - LITERALS  0 5 1 4 0.
+   - LITERALS  0 2.
+   - LITERALS if ok.
+   - LITERALS case ok.
+   - LITERALS -6.
+   - LITERALS rec eq ok.
+   - LITERALS rec ne ok.
+==== LITERALS PASSED ============================.
+*** Test 3: Things that must be rejected
+errors.adb:6:8: Error: Type Univ_String is not visible:
+errors.adb:6:8: Info:   Univ_String
+errors.adb:6:8: Error: Univ_String has no interpretation as a module or a type:
+errors.adb:10:4: Error: use of Println not resolved:
+errors.adb:10:4: Info:   Println("abc")
+errors.adb:10:4: Info: operation name Println has no interpretation
+errors.adb:11:9: Error: not resolved:
+errors.adb:11:9: Info:   I
+errors.adb:11:9: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Standard<>.)Float is new # 1 Float<>
+errors.adb:12:9: Error: not resolved:
+errors.adb:12:9: Info:   "abc"
+errors.adb:12:9: Info: operand's type (Univ_String<>.)Univ_String<> does not match param type ((Core<>.)Integers<>.)Integer<>
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -882,6 +882,8 @@ package PSC.Trees.Semantics.Info is
       --  This is created to represent a class aggregate.
          Target_Type : Type_Sem_Ptr := null;
          --  This records the target type of the class aggregate.
+         Decl_Region : Symbols.Region_Ptr := null;
+         --  This is the region where the aggregate appears.
       end record;
 
    type Class_Agg_Sem_Ptr is access all Class_Aggregate_Semantic_Info'Class;

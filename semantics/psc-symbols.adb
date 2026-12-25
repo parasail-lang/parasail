@@ -39,8 +39,12 @@ package body PSC.Symbols is
 
    --  These are used for the default and standard import clauses
    Star_Str : constant Strings.U_String := Strings.String_Lookup ("*");
+   Standard_Str : constant Strings.U_String :=
+     Strings.String_Lookup ("Standard");
    Standard_Import_Clauses : Lists.List := Lists.Empty_List;
-   --  Initialized on first use
+   Package_Standard_Clauses : Lists.List := Lists.Empty_List;
+   --  The second is just "Standard.*", for the Ada-like languages.
+   --  Both are initialized on first use.
 
    Region_Table : Region_Vectors.Vector;
 
@@ -66,10 +70,10 @@ package body PSC.Symbols is
       begin
          if Languages.Language in Languages.Ada_Ish then
             --  Include Standard.*
-            Lists.Append (Standard_Import_Clauses,
+            Lists.Append (Package_Standard_Clauses,
               Qualified_Name.Make
                 (Prefix => Identifier.Make
-                   (Strings.String_Lookup ("Standard")),
+                   (Standard_Str),
                  Id => Identifier.Make (Star_Str)));
          end if;
          Lists.Append (Standard_Import_Clauses,
@@ -229,7 +233,9 @@ package body PSC.Symbols is
       --  Do one-time initialization of "standard" imports
       Init_Standard_Imports;
 
-      return Symbol_Included_In_Import_Clauses (Sym, Standard_Import_Clauses);
+      return Symbol_Included_In_Import_Clauses (Sym, Standard_Import_Clauses)
+        or else Symbol_Included_In_Import_Clauses
+          (Sym, Package_Standard_Clauses);
    end Symbol_Included_In_Standard_Imports;
 
    function Innermost_Import_Clauses (Starting_Region : Region_Ptr)
@@ -345,9 +351,22 @@ package body PSC.Symbols is
                declare
                   Prefix : constant Optional_Tree :=
                     Semantics.Prefix (Import_Clause);
-                  Prefix_Sym : constant Sym_Ptr :=
+                  Prefix_Sym : Sym_Ptr :=
                     Lookup_Standalone_Item (Library_Region, Prefix);
                begin
+                  if Prefix_Sym = null and then Import_Strs'Length = 2
+                    and then Languages.Language in Languages.Ada_Ish
+                  then
+                     --  Might be a package within Standard, namely ASCII
+                     Prefix_Sym := Lookup_Standalone_Item
+                       (Library_Region, Identifier.Make (Standard_Str));
+                     if Prefix_Sym /= null then
+                        Prefix_Sym := Lookup_In_Region
+                          (Prefix_Sym.Nested_Region,
+                           Import_Strs (Import_Strs'First));
+                     end if;
+                  end if;
+
                   if Prefix_Sym /= null
                     and then not Region_Encloses_Region
                       (Encloser => Prefix_Sym.Nested_Region,
@@ -394,24 +413,98 @@ package body PSC.Symbols is
       return Result;
    end Lookup_In_Import_Clauses;
 
+   function Is_Standard_Import (Import_Clause : Optional_Tree) return Boolean is
+   --  Return True if Import_Clause is "Standard.*"
+      Strs : constant Str_Array := Name_Strings (Import_Clause);
+   begin
+      return Strs'Length = 2
+        and then Strings.To_String (Strs (Strs'First)) = "Standard"
+        and then Strings.To_String (Strs (Strs'Last)) = "*";
+   end Is_Standard_Import;
+
+   function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean is
+   --  Return True if Region is within a unit parsed as strict Ada, which
+   --  is marked by an explicit import of "Standard.*".
+      Import_Clauses : constant Lists.List :=
+        Innermost_Import_Clauses (Region);
+   begin
+      for I in 1 .. Lists.Length (Import_Clauses) loop
+         if Is_Standard_Import (Lists.Nth_Element (Import_Clauses, I)) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Is_Strict_Ada_Region;
+
+   function Is_In_Standard_Library (Region : Region_Ptr) return Boolean is
+   --  Return True if Region is within a unit of the hierarchy with the
+   --  standard library prefix (e.g. A2X.Core.Integers)
+      Next : Region_Ptr := Region;
+      Prefix : constant Strings.U_String :=
+        Strings.String_Lookup (Languages.Standard_Library_Prefix);
+      Outermost : Strings.U_String := Strings.Null_U_String;
+      use type Strings.U_String;
+   begin
+      while Next /= null loop
+         if Next.Associated_Symbol /= null
+           and then Next.Associated_Symbol.Str /= Strings.Null_U_String
+         then
+            Outermost := Next.Associated_Symbol.Str;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return Outermost = Prefix;
+   end Is_In_Standard_Library;
+
    function Lookup_In_Imports
      (Str : Strings.U_String;
       Orig_Region : Region_Ptr)
       return Sym_Ptr
    is
-   --  Lookup Str in symbols made directly visible by imports
+   --  Lookup Str in symbols made directly visible by imports.
+   --  In strict Ada, names from use clauses hide those in package Standard,
+   --  and nothing else is directly visible.  Elsewhere, names in the core
+   --  library hide those in package Standard, which the library itself
+   --  does not see.
       Import_Clauses : constant Lists.List :=
         Innermost_Import_Clauses (Orig_Region);
-      Result : constant Sym_Ptr :=
-        Lookup_In_Import_Clauses (Str, Import_Clauses, Orig_Region);
+      Is_Strict : constant Boolean := Is_Strict_Ada_Region (Orig_Region);
+      Used : Lists.List := Import_Clauses;
+      Result : Sym_Ptr;
    begin
+      if Is_Strict then
+         Used := Lists.Empty_List;
+         for I in 1 .. Lists.Length (Import_Clauses) loop
+            declare
+               Clause : constant Optional_Tree :=
+                 Lists.Nth_Element (Import_Clauses, I);
+            begin
+               if not Is_Standard_Import (Clause) then
+                  Lists.Append (Used, Clause);
+               end if;
+            end;
+         end loop;
+      end if;
+
+      Result := Lookup_In_Import_Clauses (Str, Used, Orig_Region);
       if Result /= null then
          return Result;
       end if;
+
       --  Look up in standard import clauses
       Init_Standard_Imports;
-      return Lookup_In_Import_Clauses
-        (Str, Standard_Import_Clauses, Orig_Region);
+      if not Is_Strict then
+         Result := Lookup_In_Import_Clauses
+           (Str, Standard_Import_Clauses, Orig_Region);
+      end if;
+
+      if Result = null and then Languages.Language in Languages.Ada_Ish
+        and then not Is_In_Standard_Library (Orig_Region)
+      then
+         Result := Lookup_In_Import_Clauses
+           (Str, Package_Standard_Clauses, Orig_Region);
+      end if;
+      return Result;
    end Lookup_In_Imports;
 
    function Lookup_Next_In_Region_Chain
@@ -950,6 +1043,7 @@ package body PSC.Symbols is
    --  reset the standard imports.
    begin
       Standard_Import_Clauses := Lists.Empty_List;
+      Package_Standard_Clauses := Lists.Empty_List;
    end Reset_Standard_Imports;
 
 begin

@@ -94,6 +94,7 @@
       Enum_Def,        --  Def_List is the literals
       Record_Def,      --  Def_List is the components
       Private_Def,
+      Array_Def,       --  Def_List is the indices, Def_Tree the component
       Unsupported_Def);
 
     type Flag_Set is record
@@ -298,10 +299,14 @@ id_list :
 object_declaration :
     id_list ':' object_qualifier object_type opt_init opt_aspects ';' {
         $$ := (One_List, Make_Objects
-                 ($1.List, $3.Flag, $4.Tree, $5.Tree, $6.List));
+                 ($1.List, $3.Flag, Null_Optional_Tree, $5.Tree, $6.List));
+        $$.List := With_Object_Type ($1.List, $4, $$.List);
     }
   | id_list ':' object_qualifier object_type RENAMES_kw name opt_aspects ';' {
-        $$ := (One_List, Make_Renamings ($1.List, $4.Tree, $6.Tree));
+        $$ := (One_List, Make_Renamings
+                 ($1.List,
+                  (if $4.Kind = One_Tree then Mark_Of ($4.Tree)
+                   else Null_Optional_Tree), $6.Tree));
     }
   | id_list ':' CONSTANT_kw ASSIGN expression ';' {
         $$ := (One_List, Make_Objects
@@ -360,9 +365,11 @@ opt_init : {
 type_declaration :
     TYPE_kw id opt_discriminants IS_kw type_definition opt_aspects ';' {
         $$ := (One_List, Make_Type ($2.Tree, $3, $5, $6.List));
+        Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
         $$ := (One_List, Make_Derived ($2.Tree, $3, $5, $6));
+        Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
         --  The full type is all that matters
@@ -375,15 +382,9 @@ type_declaration :
 
 subtype_declaration :
     SUBTYPE_kw id IS_kw subtype_indication opt_aspects ';' {
-        declare
-           Decl : constant Optional_Tree := Type_Decl.Make
-             (Name => $2.Tree,
-              Is_New_Type => False,
-              Type_Definition => $4.Tree);
-        begin
-           Annotation.Add_Annotation (Decl, $5.List);
-           $$ := (One_List, Lists.Make ((1 => Decl)));
-        end;
+        $$ := (One_List, Lists.Empty_List);
+        Declare_Subtype ($2.Tree, $4.Tree, $$.List, $5.List);
+        Take_Pending ($$.List);
     }
   ;
 
@@ -419,7 +420,7 @@ type_definition :
         Not_Yet ("decimal fixed-point type", $1);
         $$ := (Type_Def, Unsupported_Def, others => <>);
     }
-  | array_definition { $$ := Direct ($1.Tree); }
+  | array_definition { $$ := $1; }
   | access_definition { $$ := Direct ($1.Tree); }
   | NOT_kw NULL_kw access_definition {
         $$ := Direct (Not_Null_Type ($3));
@@ -556,22 +557,20 @@ enum_literal :
   ;
 
 --  A name with parentheses covers an index or discriminant constraint
+--
+--  A scalar constraint is returned as "Mark => Range".  Use Mark_Of where
+--  there cannot be a constraint, and otherwise Declare_Subtype or
+--  Named_Subtype.
 subtype_indication :
     name { $$ := (One_Tree, Subtype_Mark ($1)); }
   | name RANGE_kw range_spec {
         $$ := (One_Tree, Constrain (Subtype_Mark ($1), $3.Tree));
     }
   | name DIGITS_kw simple_expression opt_range {
-        $$ := (One_Tree, Subtype_Mark ($1));
-        if Not_Null ($4.Tree) then
-           $$.Tree := Constrain ($$.Tree, $4.Tree);
-        end if;
+        $$ := (One_Tree, Constrain (Subtype_Mark ($1), $4.Tree));
     }
   | name DELTA_kw simple_expression opt_range {
-        $$ := (One_Tree, Subtype_Mark ($1));
-        if Not_Null ($4.Tree) then
-           $$.Tree := Constrain ($$.Tree, $4.Tree);
-        end if;
+        $$ := (One_Tree, Constrain (Subtype_Mark ($1), $4.Tree));
     }
   | NOT_kw NULL_kw name {
         $$ := (One_Tree, Not_Null_Type ((One_Tree, Subtype_Mark ($3))));
@@ -598,13 +597,13 @@ range_spec :
 
 access_definition :
     ACCESS_kw subtype_indication {
-        $$ := (One_Tree, Access_To ("Access_Type", $2.Tree, $1));
+        $$ := (One_Tree, Access_To ("Access_Type", Mark_Of ($2.Tree), $1));
     }
   | ACCESS_kw ALL_kw subtype_indication {
-        $$ := (One_Tree, Access_To ("Access_All_Type", $3.Tree, $1));
+        $$ := (One_Tree, Access_To ("Access_All_Type", Mark_Of ($3.Tree), $1));
     }
   | ACCESS_kw CONSTANT_kw subtype_indication {
-        $$ := (One_Tree, Access_To ("Access_Const_Type", $3.Tree, $1));
+        $$ := (One_Tree, Access_To ("Access_Const_Type", Mark_Of ($3.Tree), $1));
     }
   | ACCESS_kw opt_PROTECTED_kw PROCEDURE_kw opt_parameters {
         $$ := (One_Tree, Make_Operation
@@ -633,7 +632,9 @@ opt_PROTECTED_kw : {
 
 array_definition :
     ARRAY_kw '(' index_list ')' OF_kw opt_ALIASED_kw component_type {
-        $$ := (One_Tree, Make_Array ($3.List, $6.Is_Present, $7.Tree, $1));
+        $$ := (Type_Def, Array_Def, Def_List => $3.List,
+               Def_Tree => Component_Subtype ($6.Is_Present, $7.Tree),
+               Def_Pos => $1.Source_Pos, others => <>);
     }
   ;
 
@@ -655,16 +656,11 @@ index_list :
     }
   ;
 
+--  Returns a range, a subtype mark, or "Mark => Range".  The range has no
+--  bounds for "<>".
 index_subtype :
-    simple_expression {
-        if Tree_Ptr_Of ($1.Tree).all in Property.Tree then
-           --  A'Range
-           $$ := (One_Tree, Integers_Module ($1.Tree));
-        else
-           $$ := (One_Tree, Subtype_Mark ($1));
-        end if;
-    }
-  | range { $$ := (One_Tree, Integers_Module ($1.Tree)); }
+    simple_expression { $$ := (One_Tree, Subtype_Mark ($1)); }
+  | range { $$ := $1; }
   | name RANGE_kw BOX {
         $$ := (One_Tree, Constrain (Subtype_Mark ($1), Full_Range ($3)));
     }
@@ -691,7 +687,7 @@ component_list :
 component_item :
     id_list ':' opt_ALIASED_kw component_type opt_init opt_aspects ';' {
         $$ := (One_List, Make_Components
-                 ($1.List, $4.Tree, $5.Tree, $6.List));
+                 ($1.List, Named_Subtype ($4.Tree), $5.Tree, $6.List));
     }
   | NULL_kw ';' { $$ := (One_List, Lists.Empty_List); }
   | CASE_kw name IS_kw variant_list END_kw CASE_kw ';' {
@@ -752,7 +748,7 @@ opt_designator : {
   | designator { $$ := $1; }
   ;
 
-result_type : component_type { $$ := $1; } ;
+result_type : component_type { $$ := (One_Tree, Mark_Of ($1.Tree)); } ;
 
 opt_parameters : {
         $$ := (One_List, Lists.Empty_List);
@@ -772,7 +768,7 @@ parameter_list :
 parameter :
     id_list ':' parameter_mode component_type opt_init opt_aspects {
         $$ := (One_List, Make_Parameters
-                 ($1.List, $3.Param_Kind, $4.Tree, $5.Tree));
+                 ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
     }
   ;
 
@@ -984,7 +980,7 @@ formal_type :
         Not_Yet ("formal decimal type", $1);
         $$ := (Type_Def, Unsupported_Def, others => <>);
     }
-  | array_definition { $$ := Direct ($1.Tree); }
+  | array_definition { $$ := Direct (Formal_Array ($1)); }
   | access_definition { $$ := Direct ($1.Tree); }
   | NOT_kw NULL_kw access_definition { $$ := Direct (Not_Null_Type ($3)); }
   | record_qualifier PRIVATE_kw {
@@ -1198,10 +1194,7 @@ statement :
 simple_statement :
     NULL_kw { $$ := (One_Tree, Null_Statement ($1)); }
   | name ASSIGN expression {
-	$$ := (One_Tree, Assign_Stmt.Make
-	  (Assign_Operator => Assign_Stmt.Assign_Op,
-	   LHS => $1.Tree,
-	   RHS => $3.Tree));
+	$$ := (One_Tree, Make_Assignment ($1.Tree, $3.Tree));
     }
   | name { $$ := (One_Tree, Make_Call ($1)); }
   | EXIT_kw opt_id {
@@ -1236,13 +1229,13 @@ simple_statement :
     }
   | RETURN_kw id ':' object_qualifier component_type opt_init opt_aspects {
         $$ := (One_Tree, Make_Extended_Return
-                 ($2.Tree, $4.Flag, $5.Tree, $6.Tree, Null_Optional_Tree,
+                 ($2.Tree, $4.Flag, Mark_Of ($5.Tree), $6.Tree, Null_Optional_Tree,
                   $1));
     }
   | RETURN_kw id ':' object_qualifier component_type opt_init opt_aspects
       DO_kw handled_statements END_kw RETURN_kw {
         $$ := (One_Tree, Make_Extended_Return
-                 ($2.Tree, $4.Flag, $5.Tree, $6.Tree, $9.Tree, $1));
+                 ($2.Tree, $4.Flag, Mark_Of ($5.Tree), $6.Tree, $9.Tree, $1));
     }
   | RAISE_kw {
         Not_Yet ("raise without an exception name", $1);
@@ -1419,7 +1412,7 @@ iterator :
     }
   | id ':' component_type OF_kw opt_REVERSE_kw name {
         $$ := (One_Tree, Make_Iterator
-                 ($1.Tree, $5.Is_Present, $3.Tree, $6.Tree,
+                 ($1.Tree, $5.Is_Present, Mark_Of ($3.Tree), $6.Tree,
                   Iterator.Each_Value));
     }
   | id ':' component_type IN_kw opt_REVERSE_kw range_spec {
@@ -1515,7 +1508,7 @@ name :
     }
   | name PRIME attribute_id {
 	$$ := (One_Tree, Property.Make
-	  (Operand => $1.Tree,
+	  (Operand => Expand_Call ($1.Tree),
 	   Property_Id => $3.Tree,
            Source_Pos => $2.Source_Pos));
     }
@@ -1535,7 +1528,7 @@ name :
   | name '(' assoc_list ')' {
 	$$ := (One_Tree, Invocation.Make
 	  (Kind => Invocation.General_Invocation,
-	   Prefix => As_Operator ($1).Tree,
+	   Prefix => Expand_Call (As_Operator ($1).Tree),
 	   Operands => $3.List));
     }
   | name '(' conditional ')' {
@@ -1663,7 +1656,7 @@ factor :
   ;
 
 primary :
-    name { $$ := $1; }
+    name { $$ := (One_Tree, Expand_Attribute ($1.Tree)); }
   | Integer_Literal { $$ := Token_Id ($1); }
   | Real_Literal { $$ := Token_Id ($1); }
   | NULL_kw { $$ := (One_Tree, Id_Tree ("null", $1.Source_Pos)); }
@@ -1906,6 +1899,12 @@ package body Ada_Strict_Parser is
    --  Names (in lower case) of the packages declared so far in this file
 
    Local_Uses : Lists.List;
+
+   Pending : Lists.List;
+   --  Hidden subtypes to be declared before the current declaration
+
+   Num_Named : Natural := 0;
+   --  Number of hidden subtypes named by Named_Subtype
    --  The packages named in use clauses within the current library unit
 
    function Lower (S : String) return String
@@ -2062,8 +2061,15 @@ package body Ada_Strict_Parser is
 
    procedure Add_Unit (Unit : Optional_Tree; Imports : Lists.List) is
    --  Add a library unit.  Unit is null if it could not be represented.
-      All_Imports : Lists.List := Imports;
+      All_Imports : Lists.List := Lists.Make ((1 => Qualified_Name.Make
+        (Prefix => Identifier.Make
+           ("Standard", PSC.Source_Positions.Null_Source_Position),
+         Id => Identifier.Make
+           ("*", PSC.Source_Positions.Null_Source_Position))));
+      --  This also marks the unit as strict Ada; see
+      --  Symbols.Is_Strict_Ada_Region.
    begin
+      Append_List (All_Imports, Imports);
       Append_List (All_Imports, Local_Uses);
       if Not_Null (Unit) then
          Semantics.Add_Top_Level_Tree (Unit, Imports => All_Imports);
@@ -2154,12 +2160,22 @@ package body Ada_Strict_Parser is
 
    -------------- Types --------------
 
+   function Core_Name
+     (Name : String; Pos : PSC.Source_Positions.Source_Position)
+      return Optional_Tree is
+   --  Return A2X.Core.Name.  The full name is needed because the library's
+   --  own packages are not directly visible in strict Ada.
+     (Qualified_Name.Make
+        (Prefix => Qualified_Name.Make
+           (Prefix => Id_Tree ("A2X", Pos), Id => Id_Tree ("Core", Pos)),
+         Id => Id_Tree (Name, Pos)));
+
    function Module_Instance
      (Name : String; Operands : Lists.List;
       Pos : PSC.Source_Positions.Source_Position) return Optional_Tree is
      (Invocation.Make
         (Kind => Invocation.Module_Instantiation,
-         Prefix => Id_Tree (Name, Pos),
+         Prefix => Core_Name (Name, Pos),
          Operands => Operands,
          Source_Pos => Pos));
 
@@ -2190,12 +2206,23 @@ package body Ada_Strict_Parser is
         (Qualifiers => (Qualifier.Is_Not_Null => True, others => False),
          Operand => Item.Tree));
 
+   function New_Type (Name, Definition : Optional_Tree)
+     return Optional_Tree is
+     (Type_Decl.Make
+        (Name => Name, Is_New_Type => True, Type_Definition => Definition));
+
    function Constrain (Type_Mark, Bounds : Optional_Tree)
      return Optional_Tree is
-   begin
-      Annotation.Add_Annotation (Type_Mark, Lists.Make ((1 => Bounds)));
-      return Type_Mark;
-   end Constrain;
+   --  Return "Mark => Range", or just the mark if there is no range
+     (if Is_Null (Bounds) then Type_Mark
+      else Reference.Make (Key => Type_Mark, Referent => Bounds));
+
+   function Mark_Of (Indication : Optional_Tree) return Optional_Tree is
+   --  Return the subtype mark of a subtype indication, without constraint
+     (if Not_Null (Indication)
+        and then Tree_Ptr_Of (Indication).all in Reference.Tree
+      then Reference.Tree (Tree_Ptr_Of (Indication).all).Key
+      else Indication);
 
    function Subtype_Mark (Name : YYSType) return Optional_Tree is
    --  Return the tree for a name used as a subtype mark.
@@ -2225,24 +2252,379 @@ package body Ada_Strict_Parser is
       return Name.Tree;
    end Subtype_Mark;
 
-   function Make_Array
-     (Indices : Lists.List; Is_Aliased : Boolean;
-      Comp : Optional_Tree; Token : YYSType) return Optional_Tree is
-   --  An array with several dimensions is treated as an array of arrays
-      Result : Optional_Tree := Qualifier.Qualify
-        (Qualifiers => (Qualifier.Is_Ref => Is_Aliased, others => False),
-         Operand => Comp);
+   function Hidden (Name : Optional_Tree; Suffix : String)
+     return Optional_Tree is
+   --  Return the name of an entity that belongs to the type Name.
+   --  See psc-trees-semantics-strict_ada.ads for these.
+     (Id_Tree (Id_Str (Name) & "@" & Suffix, Find_Source_Pos (Name)));
+
+   function Is_Range (OT : Optional_Tree) return Boolean is
+   --  Return True for "Low .. High"
+      use type Binary.Binary_Operator_Enum;
    begin
-      for I in reverse 1 .. Lists.Length (Indices) loop
+      return Not_Null (OT) and then Tree_Ptr_Of (OT).all in Binary.Tree
+        and then Binary.Tree (Tree_Ptr_Of (OT).all).Operator =
+          Binary.Closed_Interval_Op
+        and then Not_Null
+          (Binary.Tree (Tree_Ptr_Of (OT).all).Left_Operand);
+   end Is_Range;
+
+   function Low_Bound (Rng : Optional_Tree) return Optional_Tree is
+     (Copy_Tree (Binary.Tree (Tree_Ptr_Of (Rng).all).Left_Operand));
+
+   function High_Bound (Rng : Optional_Tree) return Optional_Tree is
+     (Copy_Tree (Binary.Tree (Tree_Ptr_Of (Rng).all).Right_Operand));
+
+   function Make_Attribute (Prefix : Optional_Tree; Name : String)
+     return Optional_Tree is
+     (Property.Make
+        (Operand => Copy_Tree (Prefix),
+         Property_Id => Id_Tree ("@" & Name, Find_Source_Pos (Prefix)),
+         Source_Pos => Find_Source_Pos (Prefix)));
+
+   function Expand_Attribute (Name : Optional_Tree) return Optional_Tree;
+
+   function Expand_Call (Name : Optional_Tree) return Optional_Tree is
+   --  Apply Expand_Attribute to the prefix of another name, if it is a call
+     (if Tree_Ptr_Of (Name).all in Invocation.Tree
+      then Expand_Attribute (Name) else Name);
+
+   function Expand_Attribute (Name : Optional_Tree) return Optional_Tree is
+   --  Replace X'Range by X'First .. X'Last and X'Range (N) by
+   --  X'First (N) .. X'Last (N).  Make 'Image follow the rules of Ada.
+      use type Invocation.Invocation_Kind_Enum;
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Args : Lists.List;
+      Prop : Optional_Tree := Name;
+
+      function Bound (Which : String) return Optional_Tree is
+         Attr : constant Optional_Tree := Make_Attribute
+           (Property.Tree (Tree_Ptr_Of (Prop).all).Operand, Which);
+      begin
+         return
+           (if Lists.Is_Empty (Args) then Attr
+            else Invocation.Make
+              (Kind => Invocation.General_Invocation,
+               Prefix => Attr,
+               Operands => Lists.Make
+                 ((1 => Copy_Tree (Lists.Nth_Element (Args, 1)))),
+               Source_Pos => Pos));
+      end Bound;
+   begin
+      if T in Invocation.Tree
+        and then Invocation.Tree (T).Kind = Invocation.General_Invocation
+        and then Not_Null (Invocation.Tree (T).Prefix)
+      then
+         Prop := Invocation.Tree (T).Prefix;
+         Args := Invocation.Tree (T).Operands;
+      end if;
+      if Tree_Ptr_Of (Prop).all not in Property.Tree then
+         return Name;
+      end if;
+      declare
+         Attr : constant String := Lower
+           (Id_Str (Property.Tree (Tree_Ptr_Of (Prop).all).Property_Id));
+      begin
+         if Attr = "@range" then
+            return Binary.Make
+              (Operator => Binary.Closed_Interval_Op,
+               Left_Operand => Bound ("First"),
+               Right_Operand => Bound ("Last"),
+               Source_Pos => Pos);
+         elsif Attr = "@image" and then Lists.Length (Args) = 1 then
+            return Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Id_Tree ("Standard", Pos),
+                  Id => Id_Tree ("""string_image""", Pos)),
+               Operands => Lists.Make ((1 => Name)),
+               Source_Pos => Pos);
+         elsif Attr = "@value" and then Lists.Length (Args) = 1 then
+            return Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Prop,
+               Operands => Lists.Make ((1 => Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Qualified_Name.Make
+                    (Prefix => Id_Tree ("Standard", Pos),
+                     Id => Id_Tree ("""value_arg""", Pos)),
+                  Operands => Args,
+                  Source_Pos => Pos))),
+               Source_Pos => Pos);
+         end if;
+      end;
+      return Name;
+   end Expand_Attribute;
+
+   function Is_Index_Constraint (Indication : Optional_Tree)
+     return Boolean is
+   --  Return True for T (L .. H, ...).
+   --  TBD: T (S), where S is a subtype, looks like a discriminant
+      use type Invocation.Invocation_Kind_Enum;
+   begin
+      if Is_Null (Indication)
+        or else Tree_Ptr_Of (Indication).all not in Invocation.Tree
+        or else Invocation.Tree (Tree_Ptr_Of (Indication).all).Kind /=
+          Invocation.General_Invocation
+      then
+         return False;
+      end if;
+      declare
+         Args : constant Lists.List :=
+           Invocation.Tree (Tree_Ptr_Of (Indication).all).Operands;
+      begin
+         return (for all I in 1 .. Lists.Length (Args) =>
+                   Is_Range (Lists.Nth_Element (Args, I)));
+      end;
+   end Is_Index_Constraint;
+
+   function Constraint_Of (Indication : Optional_Tree)
+     return Optional_Tree is
+   --  Return the constraint, or a null tree if there is none
+     (if Is_Index_Constraint (Indication) then Indication
+      elsif Not_Null (Indication)
+        and then Tree_Ptr_Of (Indication).all in Reference.Tree
+      then Reference.Tree (Tree_Ptr_Of (Indication).all).Referent
+      else Null_Optional_Tree);
+
+   function Component_Subtype
+     (Is_Aliased : Boolean; Indication : Optional_Tree)
+      return Optional_Tree is
+   --  TBD: "aliased" is lost if there is a constraint
+     (if Is_Aliased and then Is_Null (Constraint_Of (Indication))
+      then Qualifier.Qualify
+        (Qualifiers => (Qualifier.Is_Ref => True, others => False),
+         Operand => Indication)
+      else Indication);
+
+   function Suffixed (Name : String; N : Positive) return String is
+      Img : constant String := Positive'Image (N);
+   begin
+      return Name & "_" & Img (Img'First + 1 .. Img'Last);
+   end Suffixed;
+
+   procedure Declare_Constant
+     (Name, Its_Type, Value : Optional_Tree; To : in out Lists.List) is
+   begin
+      Lists.Append (To, Obj_Decl.Make
+        (Name => Identifier.Tree (Tree_Of (Name)),
+         Is_Var => False,
+         Is_Const => True,
+         Is_Ref => False,
+         Is_Optional => False,
+         Obj_Type => Copy_Tree (Its_Type),
+         Obj_Value => Value));
+   end Declare_Constant;
+
+   procedure Declare_Bounds
+     (Name, Its_Type, Rng : Optional_Tree; Suffix : String;
+      To : in out Lists.List; To_New_Type : Boolean := False) is
+   --  Declare constants for the bounds of Rng.  If To_New_Type is True, then
+   --  the bounds have to be converted to Its_Type.
+      First : constant String := "First" & Suffix;
+      Last : constant String := "Last" & Suffix;
+
+      function Convert (Bound : Optional_Tree) return Optional_Tree is
+        (if not To_New_Type then Bound
+         else Invocation.Make
+           (Kind => Invocation.General_Invocation,
+            Prefix => Copy_Tree (Its_Type),
+            Operands => Lists.Make ((1 => Bound)),
+            Source_Pos => Find_Source_Pos (Bound)));
+   begin
+      if Is_Range (Rng) then
+         Declare_Constant
+           (Hidden (Name, First), Its_Type, Convert (Low_Bound (Rng)), To);
+         Declare_Constant
+           (Hidden (Name, Last), Its_Type, Convert (High_Bound (Rng)), To);
+      end if;
+   end Declare_Bounds;
+
+   procedure Declare_Alias
+     (Name, Definition : Optional_Tree; To : in out Lists.List) is
+   begin
+      Lists.Append (To, Type_Decl.Make
+        (Name => Name, Is_New_Type => False, Type_Definition => Definition));
+   end Declare_Alias;
+
+   procedure Declare_Index_Bounds
+     (Name, Indication : Optional_Tree; To : in out Lists.List) is
+   --  Declare the bounds given by the index constraint in Indication
+      T : Invocation.Tree renames
+        Invocation.Tree (Tree_Ptr_Of (Indication).all);
+      Mark : Optional_Tree := Copy_Tree (T.Prefix);
+   begin
+      for I in 1 .. Lists.Length (T.Operands) loop
+         declare
+            Index : constant Optional_Tree :=
+              Hidden (Name, Suffixed ("Bound", I));
+            Suffix : constant String := Suffixed ("", I);
+         begin
+            --  Name@Bound_I is the index subtype of dimension I
+            Declare_Alias
+              (Index,
+               Make_Attribute (Mark, Suffixed ("Index", I)), To);
+            Declare_Bounds
+              (Name, Index, Lists.Nth_Element (T.Operands, I), Suffix, To);
+         end;
+      end loop;
+   end Declare_Index_Bounds;
+
+   procedure Declare_Subtype
+     (Name, Indication : Optional_Tree; To : in out Lists.List;
+      Aspects : Lists.List := Lists.Empty_List) is
+   --  Declare a subtype, and its bounds if it has a constraint
+      Mark : constant Optional_Tree :=
+        (if Is_Index_Constraint (Indication)
+         then Invocation.Tree (Tree_Ptr_Of (Indication).all).Prefix
+         else Mark_Of (Indication));
+   begin
+      if Is_Index_Constraint (Indication) then
+         Declare_Index_Bounds (Name, Indication, To);
+      else
+         Declare_Bounds
+           (Name, Mark, Constraint_Of (Indication), "", To);
+      end if;
+      Declare_Alias (Name, Mark, To);
+      Annotation.Add_Annotation
+        (Lists.Nth_Element (To, Lists.Length (To)), Aspects);
+   end Declare_Subtype;
+
+   function Named_Subtype (Indication : Optional_Tree)
+     return Optional_Tree is
+   --  If Indication has a constraint, then declare a subtype in Pending and
+   --  return its name.  Otherwise return Indication.
+      Name : Optional_Tree;
+   begin
+      if Is_Null (Constraint_Of (Indication)) then
+         return Indication;
+      end if;
+      Num_Named := Num_Named + 1;
+      Name := Id_Tree
+        (Suffixed ("anonymous@subtype", Num_Named),
+         Find_Source_Pos (Indication));
+      Declare_Subtype (Name, Indication, Pending);
+      return Copy_Tree (Name);
+   end Named_Subtype;
+
+   procedure Take_Pending (List : in out Lists.List) is
+   --  Put the pending declarations in front of List
+      Result : Lists.List := Pending;
+   begin
+      Pending := Lists.Empty_List;
+      Append_List (Result, List);
+      List := Result;
+   end Take_Pending;
+
+   procedure Declare_Array
+     (Name : Optional_Tree; Def : YYSType; To : in out Lists.List;
+      Dimension : Positive := 1) is
+   --  Declare an array type, starting with the given dimension.  A
+   --  multidimensional array is an array of rows.
+      Index : constant Optional_Tree :=
+        Lists.Nth_Element (Def.Def_List, Dimension);
+      Index_Name : constant Optional_Tree := Hidden (Name, "Index_1");
+      Mark : constant Optional_Tree := Mark_Of (Index);
+      Rng : constant Optional_Tree :=
+        (if Is_Range (Index) then Index
+         elsif Tree_Ptr_Of (Index).all in Reference.Tree
+         then Constraint_Of (Index)
+         else Binary.Make
+           (Operator => Binary.Closed_Interval_Op,
+            Left_Operand => Make_Attribute (Index, "First"),
+            Right_Operand => Make_Attribute (Index, "Last"),
+            Source_Pos => Find_Source_Pos (Index)));
+      Comp : Optional_Tree;
+   begin
+      if Dimension < Lists.Length (Def.Def_List) then
+         Comp := Hidden (Name, "Row");
+         Declare_Array (Comp, Def, To, Dimension + 1);
+         Declare_Alias (Hidden (Name, "Comp"), Copy_Tree (Comp), To);
+      else
+         Comp := Hidden (Name, "Comp");
+         Declare_Subtype (Comp, Def.Def_Tree, To);
+      end if;
+      Declare_Alias (Index_Name, Copy_Tree (Mark), To);
+      Declare_Bounds (Name, Index_Name, Rng, "_1", To);
+      Lists.Append (To, New_Type (Name, Qualified_Name.Make
+        (Prefix => Module_Instance
+           ("Array_Types",
+            Lists.Make ((Copy_Tree (Comp), Copy_Tree (Index_Name))),
+            Def.Def_Pos),
+         Id => Id_Tree ("Array_Type", Def.Def_Pos))));
+   end Declare_Array;
+
+   function Formal_Array (Def : YYSType) return Optional_Tree is
+   --  Return the type for a generic formal array type.
+   --  An array with several dimensions is treated as an array of arrays.
+   --  TBD: This has no hidden declarations, so aggregates do not work.
+      Result : Optional_Tree := Mark_Of (Def.Def_Tree);
+   begin
+      for I in reverse 1 .. Lists.Length (Def.Def_List) loop
          Result := Qualified_Name.Make
            (Prefix => Module_Instance
               ("Array_Types",
-               Lists.Make ((Result, Lists.Nth_Element (Indices, I))),
-               Token.Source_Pos),
-            Id => Id_Tree ("Array_Type", Token.Source_Pos));
+               Lists.Make
+                 ((Result, Mark_Of (Lists.Nth_Element (Def.Def_List, I)))),
+               Def.Def_Pos),
+            Id => Id_Tree ("Array_Type", Def.Def_Pos));
       end loop;
       return Result;
-   end Make_Array;
+   end Formal_Array;
+
+   function With_Object_Type
+     (Names : Lists.List; Obj_Type : YYSType; Objects : Lists.List)
+      return Lists.List is
+   --  Set the type of each of Objects.  Declare the type first if it is
+   --  anonymous or has a constraint.
+      Result : Lists.List;
+      Mark : Optional_Tree;
+      Name : constant Optional_Tree := Lists.Nth_Element (Names, 1);
+   begin
+      if Obj_Type.Kind = Type_Def then
+         Mark := Hidden (Name, "Type");
+         Declare_Array (Mark, Obj_Type, Result);
+      elsif Not_Null (Constraint_Of (Obj_Type.Tree)) then
+         Mark := Hidden (Name, "Type");
+         Declare_Subtype (Mark, Obj_Type.Tree, Result);
+      else
+         Mark := Obj_Type.Tree;
+      end if;
+      for I in 1 .. Lists.Length (Objects) loop
+         Obj_Decl.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element (Objects, I)).all).Obj_Type :=
+             Copy_Tree (Mark);
+         Lists.Append (Result, Lists.Nth_Element (Objects, I));
+      end loop;
+      return Result;
+   end With_Object_Type;
+
+   function Make_Assignment (LHS, RHS : Optional_Tree)
+     return Optional_Tree is
+   --  An assignment to a slice is a call of Set_Slice
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (LHS).all;
+   begin
+      if T in Invocation.Tree
+        and then Lists.Length (Invocation.Tree (T).Operands) = 1
+        and then Is_Range
+          (Lists.Nth_Element (Invocation.Tree (T).Operands, 1))
+      then
+         return Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Id_Tree ("Set_Slice", Find_Source_Pos (LHS)),
+            Operands => Lists.Make
+              ((Invocation.Tree (T).Prefix,
+                Lists.Nth_Element (Invocation.Tree (T).Operands, 1),
+                RHS)),
+            Source_Pos => Find_Source_Pos (LHS));
+      end if;
+      return Assign_Stmt.Make
+        (Assign_Operator => Assign_Stmt.Assign_Op,
+         LHS => LHS,
+         RHS => RHS);
+   end Make_Assignment;
 
    function Make_Parameter
      (Name : Optional_Tree; Kind : Param_Decl.Param_Kind;
@@ -2269,10 +2651,32 @@ package body Ada_Strict_Parser is
       return Result;
    end Make_Parameters;
 
-   function New_Type (Name, Definition : Optional_Tree)
+   function Make_Operation
+     (Name : Optional_Tree; Kind : Operation.Operation_Kind_Enum;
+      Inputs : Lists.List; Result_Type : Optional_Tree)
+      return Optional_Tree;
+
+   function Predefined_Equality (Type_Name : Optional_Tree)
      return Optional_Tree is
-     (Type_Decl.Make
-        (Name => Name, Is_New_Type => True, Type_Definition => Definition));
+   --  Return the declaration of a "=?" that compares two records
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Type_Name);
+      Result : constant Optional_Tree := Make_Operation
+        (Id_Tree ("""=?""", Pos), Operation.Function_Operation,
+         Make_Parameters
+           (Lists.Make ((Id_Tree ("Left", Pos), Id_Tree ("Right", Pos))),
+            Param_Decl.Default_Param, Copy_Tree (Type_Name),
+            Null_Optional_Tree),
+         Core_Name ("Ordering", Pos));
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Result).all);
+   begin
+      Op.Is_Import := True;
+      Op.Is_Def := True;
+      Op.Import_Info := Lists.Make
+        ((1 => Id_Tree ("#structural_compare", Pos)));
+      return Result;
+   end Predefined_Equality;
 
    function Module_Type
      (Name : Optional_Tree; Discriminants : YYSType; Flags : Flag_Set;
@@ -2282,7 +2686,11 @@ package body Ada_Strict_Parser is
    --  The type is represented as an instance of a module of its own.
       Has_Formals : constant Boolean :=
         Discriminants.Kind = One_List and then not Is_Private;
+      Exports : Lists.List := Components;
    begin
+      if not Flags.Is_Limited and then not Flags.Is_Synchronized then
+         Lists.Append (Exports, Predefined_Equality (Name));
+      end if;
       if Is_Private and then Discriminants.Kind = One_List then
          Not_Yet ("private type with discriminants", (One_Tree, Name));
       end if;
@@ -2308,7 +2716,7 @@ package body Ada_Strict_Parser is
                   Null_Optional_Tree)),
             Implements_Interfaces => Lists.Empty_List,
             Class_Locals => Lists.Empty_List,
-            Module_Exports => Components,
+            Module_Exports => Exports,
             Module_New_Exports => Lists.Empty_List,
             Module_Implements => Lists.Empty_List),
          Operands => Lists.Empty_List));
@@ -2382,6 +2790,48 @@ package body Ada_Strict_Parser is
       return Result;
    end Make_Enumeration;
 
+   function Default_Function (Name : Optional_Tree; Components : Lists.List)
+     return Optional_Tree is
+   --  Return the declaration of Name@Init, which returns the value of an
+   --  uninitialized record
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Values : Lists.List;
+      Result : constant Optional_Tree := Make_Operation
+        (Hidden (Name, "Init"), Operation.Function_Operation,
+         Lists.Empty_List, Copy_Tree (Name));
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Result).all);
+   begin
+      for I in 1 .. Lists.Length (Components) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (Components, I)).all
+           in Obj_Decl.Tree
+         then
+            declare
+               Comp : Obj_Decl.Tree renames Obj_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Components, I)).all);
+            begin
+               Lists.Append (Values, Reference.Make
+                 (Key => Identifier.Make (Comp.Name.Str, Comp.Name.Source_Pos),
+                  Referent =>
+                    (if Not_Null (Comp.Obj_Value)
+                     then Copy_Tree (Comp.Obj_Value)
+                     else Make_Attribute
+                       (Qualifier.Unqualified_Tree (Comp.Obj_Type),
+                        "Default"))));
+            end;
+         end if;
+      end loop;
+      Op.Is_Def := True;
+      Op.Is_Expression_Function := True;
+      Op.Statements := Invocation.Make
+        (Kind => Invocation.Class_Aggregate,
+         Prefix => Null_Optional_Tree,
+         Operands => Values,
+         Source_Pos => Pos);
+      return Result;
+   end Default_Function;
+
    function Make_Type
      (Name : Optional_Tree; Discriminants, Def : YYSType;
       Aspects : Lists.List) return Lists.List is
@@ -2398,12 +2848,43 @@ package body Ada_Strict_Parser is
                Is_Private => Def.Def_Kind = Private_Def,
                Parent => Null_Optional_Tree,
                Components => Def.Def_List)));
+            if Def.Def_Kind = Record_Def
+              and then Discriminants.Kind /= One_List
+              and then not Def.Def_Flags.Is_Abstract
+              and then not Def.Def_Flags.Is_Limited
+              and then not Def.Def_Flags.Is_Synchronized
+            then
+               Lists.Append (Result, Default_Function (Name, Def.Def_List));
+            end if;
+         when Array_Def =>
+            Declare_Array (Name, Def, Result);
          when others =>
             Result := Lists.Make ((1 => New_Type (Name, Def.Def_Tree)));
       end case;
-      Annotation.Add_Annotation (Lists.Nth_Element (Result, 1), Aspects);
+      Annotation.Add_Annotation
+        (Lists.Nth_Element
+           (Result,
+            (if Def.Def_Kind = Array_Def then Lists.Length (Result) else 1)),
+         Aspects);
       return Result;
    end Make_Type;
+
+   function Derived_Type (Name, Indication : Optional_Tree)
+     return Lists.List is
+      Result : Lists.List;
+   begin
+      if Is_Index_Constraint (Indication) then
+         Declare_Index_Bounds (Name, Indication, Result);
+         Lists.Append (Result, New_Type
+           (Name, Invocation.Tree (Tree_Ptr_Of (Indication).all).Prefix));
+      else
+         Lists.Append (Result, New_Type (Name, Mark_Of (Indication)));
+         Declare_Bounds
+           (Name, Name, Constraint_Of (Indication), "", Result,
+            To_New_Type => True);
+      end if;
+      return Result;
+   end Derived_Type;
 
    function Make_Derived
      (Name : Optional_Tree; Discriminants, Head, Tail : YYSType)
@@ -2419,12 +2900,12 @@ package body Ada_Strict_Parser is
               At_Token => (One_Tree, Name));
          end if;
          --  TBD: Attach the discriminants
-         return Lists.Make ((1 => New_Type (Name, Head.Def_Tree)));
+         return Derived_Type (Name, Head.Def_Tree);
       else
          return Lists.Make ((1 => Module_Type
            (Name, Discriminants, Head.Def_Flags,
             Is_Private => Tail.Def_Kind = Private_Ext_Def,
-            Parent => Head.Def_Tree,
+            Parent => Mark_Of (Head.Def_Tree),
             Components => Tail.Def_List)));
       end if;
    end Make_Derived;
@@ -2645,7 +3126,7 @@ package body Ada_Strict_Parser is
             Is_New_Type => False,
             Type_Definition =>
               (if Def.Def_Kind = Unsupported_Def
-               then Id_Tree ("Any", Def.Def_Pos) else Def.Def_Tree));
+               then Core_Name ("Any", Def.Def_Pos) else Def.Def_Tree));
       end if;
    end Make_Formal_Type;
 
@@ -2846,7 +3327,7 @@ package body Ada_Strict_Parser is
      (Invocation.Make
         (Kind => Invocation.Operation_Call,
          Prefix => Qualified_Name.Make
-           (Prefix => Id_Tree ("Exception_Type", Token.Source_Pos),
+           (Prefix => Core_Name ("Exception_Type", Token.Source_Pos),
             Id => Id_Tree ("Raise_Occurrence", Token.Source_Pos)),
          Operands => Lists.Make ((1 => Invocation.Make
            (Kind => Invocation.Operation_Call,

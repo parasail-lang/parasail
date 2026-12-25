@@ -5,7 +5,7 @@ older ones; numbers have dates.
 
 ## Where things stand (2026-12-25)
 
-Phases 0 and 1 are done.
+Phases 0 to 2 are done.
 
 ### Parsing: files with no syntax error
 
@@ -24,13 +24,16 @@ supported: ...".
 
 ### Running: tests
 
-| Suite | Tests | Passed | Pending | Semantic error | Crash | Failed | Other |
-|-------|-------|--------|---------|----------------|-------|--------|-------|
-| 2.6 | 2333 | 51 | 1521 | 621 | 125 | 6 | 9 |
-| 4.2 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
+| Suite | After phase | Tests | Passed | Pending | Semantic error | Crash | Failed | Other |
+|-------|------|-------|--------|---------|----------------|-------|--------|-------|
+| 2.6 | 1 | 2333 | 51 | 1521 | 621 | 125 | 6 | 9 |
+| 2.6 | 2 | 2333 | 178 | 1521 | 396 | 105 | 108 | 25 |
+| 4.2 | 1 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
+| 4.2 | 2 | 2600 | 184 | 1698 | 448 | 129 | 114 | 27 |
 
-Two complete runs of 2.6 gave the same 51 passes. The passing tests are in
-`testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`.
+No test that passed after phase 1 was lost. The passing tests are in
+`testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`. The rise in
+"Failed" is tests that used not to compile.
 
 ### What blocks the most 2.6 files
 
@@ -49,18 +52,20 @@ counted before private types with discriminants were added to the list):
 | 178 | `delay` | 36 | `raise;` |
 | 175 | representation clauses | 24 | decimal types |
 
-First semantic error or crash, by number of tests:
+First semantic error or crash after phase 2, by number of 2.6 tests:
 
 | Tests | Message | Needs |
 |---|---|---|
-| 91 | Type `FILE_TYPE` is not visible | `Ada.Text_IO` and the other I/O packages |
-| 78 | "NYI: Type_Conversion" | constrained arrays, conversions |
-| 51 | Imported item not found | missing library units |
-| 42 | "Hiding of X not permitted" | Ada's hiding rules in strict units |
-| ~200 | `Character`, `String`, `Float`, `Natural`, `Constraint_Error`, ... | `Standard` |
+| 93 | Type `FILE_TYPE` is not visible | the I/O packages |
+| ~35 | `Ada`, `System`, `Text_IO`, `Time` or `Address` is not visible | library units |
+| 21 | operand not resolved | several causes; see "Bugs" |
+| 19 | operation not resolved | `T'Size`, formal types |
+| 14 | Type `Short_Integer` is not visible | not applicable tests |
+| 13 | construct is ambiguous | fixed-point `*` and `/` |
 
-So Phase 2 (`Standard`, strings) is the right next step, and local `use` is
-the most valuable parser-level gap.
+Of the 108 tests that now run and report a failure, many need
+`Constraint_Error` from a check, which is phase 3. The most valuable
+parser-level gap is still `use` of a locally declared package.
 
 ## How the strict parser works
 
@@ -99,6 +104,27 @@ the most valuable parser-level gap.
   formal subprograms are ignored; most pragmas are ignored; `goto` labels are
   parsed and dropped. B tests (which must be rejected) have not been tried.
 
+## Package Standard and strict units
+
+* A strict unit is marked by the import `Standard.*`, which the parser adds.
+  `Symbols.Is_Strict_Ada_Region` tests for it, so the dialect is unaffected.
+* **Lookup.** A strict unit sees its own scopes, then `use` clauses, then
+  `Standard`, and nothing else. The dialect sees its imports, `A2X.Core` and
+  `A2X.Containers`, then `Standard`. Units under `A2X` never see `Standard`.
+* In a strict unit a plainly named call no longer finds an operation declared
+  next to a universal type, so `Println ("abc")` needs
+  `A2X.Core.Univ_String.Println`.
+* Only literals and other values of universal types convert implicitly.
+* Subtype bounds are hidden constants; see `subtype_bounds.md`.
+* Operation names cannot start with a quote, so the literal `'A'` of a user's
+  enumeration type is the function `@A'`.
+* A multi-dimensional array is an array of rows.
+* A relational operator becomes a call of `"=?"`. A user-defined `"="` is
+  ignored for now.
+* `Integer'Image` returns `String` with the leading blank; the dialect's
+  still has none.
+* An internal compiler error now gives its file and line.
+
 ## Running programs
 
 `-run` is a synonym of `-command`. With nothing after it, the last library-level
@@ -122,18 +148,27 @@ with the `.a2x` dialect too.
   is reported. Found by reading.
 * \* A child package that reads a variable of its parent fails at run time with
   an access check (`psc-interpreter.adb:12112`).
-* \* `array (1 .. 3) of T` cannot be indexed by an `Integer`: the anonymous
-  range is a different type. `array (Integer range 1 .. 3)` compiles, but
-  indexing it in a loop fails an overflow check in `"indexing"`.
-* \* Array aggregates need `[...]`; `(1, 2, 3)` is rejected.
-* \* `T'Range` of an array object is not resolved.
-* \* An unresolved `Integer'Image (...)` fails an assertion
-  (`psc-trees-semantics-static.adb:16101`).
+* \* In the dialect: `array (1 .. 3) of T` cannot be indexed by an `Integer`,
+  aggregates need `[...]`, and `T'Range` of an array object is not resolved.
+  Strict units handle all three.
 * A long chain of `and`/`or` over unresolved operands takes exponential time
   (C43106A when `Report` is missing). C87B07D may be the same.
 * After an unhandled exception some programs never exit (C24003A, C24106A,
   C24203A, C2A002A: "Null value not allowed here", then a timeout).
-* `Integer'Image (9)` has no leading space.
+* An exception in a parallel thread is reported, but the program goes on and
+  can still print "PASSED".
+* No range, index or length check is made yet, so tests of
+  `Constraint_Error` fail.
+* `use` of a package declared locally is not supported.
+* `and`, `or`, `xor`, `not` and `<` on arrays are missing.
+* `A * B` for two fixed-point types is ambiguous or unresolved, and results
+  are not model numbers.
+* `T'First` of a generic formal type, `T'Size` and `T'Address` are missing.
+* Assignment to a slice of a slice is rejected (C52103C).
+* Statements in a package body fail in code generation when they use another
+  library unit (C23006B, C83031E, `psc-trees-semantics-dynamic.adb:4266`).
+* When searching a directory, a file with syntax errors is reported if its name
+  matches any name used in the program, even a local variable's.
 
 ## The ACATS
 
@@ -142,9 +177,8 @@ with the `.a2x` dialect too.
 * The first 7 characters of a file name are the test name. The main program is
   in the `.AM` file, or in the file whose procedure has the file's name.
   Files `F...` in SUPPORT are foundations.
-* `Report` version 0 (`lib/acats`) uses `Univ_String`, and lacks the wide
-  versions, `Legal_File_Name` and `Time_Stamp`. The official spec needs
-  `Standard.String`.
+* `Report` (`lib/acats`) has the official spec, with `String`. `Time_Stamp`
+  returns "TIME NOT AVAILABLE" until there is a clock.
 * The trace the runner writes follows guide section 6.2.1, but has not been
   given to the grading tools.
 

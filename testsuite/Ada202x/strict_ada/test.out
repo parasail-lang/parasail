@@ -4,8 +4,8 @@
 ---- MAIN Try strict Ada.
    - MAIN circle.
    - MAIN square.
-   - MAIN twice42.
-   - MAIN percents, total9.
+   - MAIN twice 42.
+   - MAIN percents, total 9.
 ==== MAIN PASSED ============================.
 *** Test 2: The case of the name does not matter
 
@@ -13,8 +13,8 @@
 ---- MAIN Try strict Ada.
    - MAIN circle.
    - MAIN square.
-   - MAIN twice42.
-   - MAIN percents, total9.
+   - MAIN twice 42.
+   - MAIN percents, total 9.
 ==== MAIN PASSED ============================.
 *** Test 3: A child named before its parent
 
@@ -22,8 +22,8 @@
 ---- MAIN Try strict Ada.
    - MAIN circle.
    - MAIN square.
-   - MAIN twice42.
-   - MAIN percents, total9.
+   - MAIN twice 42.
+   - MAIN percents, total 9.
 ==== MAIN PASSED ============================.
 *** Test 4: No procedure to run
 Error: -run must be followed by the name of an operation, because units/shapes.adb has no library-level procedure without parameters

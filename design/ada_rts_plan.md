@@ -1,6 +1,6 @@
 # Plan: making the Ada2X interpreter usable as a regular Ada implementation
 
-Status: 2026-12-25: phases 0 and 1 are done; phase 2 is next. All decisions are
+Status: 2026-12-25: phases 0 to 2 are done; phase 3 is next. All decisions are
 recorded under "Decisions". Results, and what was learned, are in
 [ada_rts_notes.md](ada_rts_notes.md). "What works today" describes the state
 before phase 0.
@@ -218,8 +218,8 @@ directly on a parameter, `X : Integer {X in 1..10}`, *is* checked, through
 use them too. Checking is on for strict units only at first. Turning it on for
 ParaSail could make existing programs fail, so that is a separate decision.
 The idea in `properties.a2x`, subtypes as objects of a `T'Properties` type, is
-one way to store the bounds; settle this before writing code, as a short design
-note in `design/`.
+one way to store the bounds. Phase 2 chose hidden constants instead; see
+[subtype_bounds.md](subtype_bounds.md).
 
 ### 4. Exceptions
 
@@ -331,7 +331,7 @@ main procedure for `.adb` files.
 *Done when:* nearly all of the 2454 files parse, and none of the 821 simple
 ones has a syntax error.
 
-**Phase 2: Standard, strings and characters.** Package `Standard`, the lookup
+**Phase 2: Standard, strings and characters (done).** Package `Standard`, the lookup
 rules, constrained and unconstrained arrays, slices, string literals. Also the
 first part of section 3: subtypes that know their bounds, with correct
 attributes and membership, since `Positive` and `String` need them. `Report`

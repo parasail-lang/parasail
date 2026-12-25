@@ -1,66 +1,87 @@
---  Report, version 0.  See the comment in the specification.
+--  See the comment in the specification.
 
 package body Report is
 
    type Status is (Pass, Fail, Does_Not_Apply, Action_Required);
 
+   No_Name : constant String := "NO_NAME";
    Test_Status : Status := Fail;
-   Test_Name : Univ_String := "NO_NAME";
+   Test_Name : String (1 .. 20) := (others => ' ');
+   Test_Name_Len : Natural := 0;
 
-   procedure Test (Name : Univ_String; Descr : Univ_String) is
+   --  TBD: Use Ada.Text_IO, once it exists.
+   procedure Put_Line (Item : String) is
+   begin
+      A2X.Core.Univ_String.Println (Standard."to_univ" (Item));
+   end Put_Line;
+
+   function Current_Name return String is
+   begin
+      if Test_Name_Len = 0 then
+         return No_Name;
+      end if;
+      return Test_Name (1 .. Test_Name_Len);
+   end Current_Name;
+
+   procedure Test (Name : String; Descr : String) is
    begin
       Test_Status := Pass;
-      Test_Name := Name;
-      Println ("");
-      Println (",.,. " & Name & " ACATS (Ada202x interpreter)");
-      Println ("---- " & Name & " " & Descr & ".");
+      Test_Name_Len := Name'Length;
+      if Test_Name_Len > Test_Name'Length then
+         Test_Name_Len := Test_Name'Length;
+      end if;
+      Test_Name (1 .. Test_Name_Len) :=
+        Name (Name'First .. Name'First + Test_Name_Len - 1);
+      Put_Line ("");
+      Put_Line (",.,. " & Name & " ACATS (Ada202x interpreter)");
+      Put_Line ("---- " & Name & " " & Descr & ".");
    end Test;
 
-   procedure Comment (Descr : Univ_String) is
+   procedure Comment (Descr : String) is
    begin
-      Println ("   - " & Test_Name & " " & Descr & ".");
+      Put_Line ("   - " & Current_Name & " " & Descr & ".");
    end Comment;
 
-   procedure Failed (Descr : Univ_String) is
+   procedure Failed (Descr : String) is
    begin
       Test_Status := Fail;
-      Println ("   * " & Test_Name & " " & Descr & ".");
+      Put_Line ("   * " & Current_Name & " " & Descr & ".");
    end Failed;
 
-   procedure Not_Applicable (Descr : Univ_String) is
+   procedure Not_Applicable (Descr : String) is
    begin
       if Test_Status = Pass or else Test_Status = Action_Required then
          Test_Status := Does_Not_Apply;
       end if;
-      Println ("   + " & Test_Name & " " & Descr & ".");
+      Put_Line ("   + " & Current_Name & " " & Descr & ".");
    end Not_Applicable;
 
-   procedure Special_Action (Descr : Univ_String) is
+   procedure Special_Action (Descr : String) is
    begin
       if Test_Status = Pass then
          Test_Status := Action_Required;
       end if;
-      Println ("   ! " & Test_Name & " " & Descr & ".");
+      Put_Line ("   ! " & Current_Name & " " & Descr & ".");
    end Special_Action;
 
    procedure Result is
    begin
       if Test_Status = Pass then
-         Println ("==== " & Test_Name &
+         Put_Line ("==== " & Current_Name &
                   " PASSED ============================.");
       elsif Test_Status = Does_Not_Apply then
-         Println ("++++ " & Test_Name &
+         Put_Line ("++++ " & Current_Name &
                   " NOT-APPLICABLE ++++++++++++++++++++.");
       elsif Test_Status = Action_Required then
-         Println ("!!!! " & Test_Name &
+         Put_Line ("!!!! " & Current_Name &
                   " TENTATIVELY PASSED !!!!!!!!!!!!!!!!.");
-         Println ("!!!! SEE '!' COMMENTS FOR SPECIAL NOTES!!");
+         Put_Line ("!!!! SEE '!' COMMENTS FOR SPECIAL NOTES!!");
       else
-         Println ("**** " & Test_Name &
+         Put_Line ("**** " & Current_Name &
                   " FAILED ****************************.");
       end if;
       Test_Status := Fail;
-      Test_Name := "NO_NAME";
+      Test_Name_Len := 0;
    end Result;
 
    function Equal (X, Y : Integer) return Boolean is
@@ -89,7 +110,7 @@ package body Report is
       return 0;
    end Ident_Int;
 
-   function Ident_Char (X : Univ_Character) return Univ_Character is
+   function Ident_Char (X : Character) return Character is
    begin
       if X = X then
          return X;
@@ -105,12 +126,54 @@ package body Report is
       return False;
    end Ident_Bool;
 
-   function Ident_Str (X : Univ_String) return Univ_String is
+   function Ident_Wide_Char (X : Wide_Character) return Wide_Character is
+   begin
+      if X = X then
+         return X;
+      end if;
+      return '0';
+   end Ident_Wide_Char;
+
+   function Ident_Str (X : String) return String is
    begin
       if X = X then
          return X;
       end if;
       return "";
    end Ident_Str;
+
+   function Ident_Wide_Str (X : Wide_String) return Wide_String is
+   begin
+      if X = X then
+         return X;
+      end if;
+      return "";
+   end Ident_Wide_Str;
+
+   function Legal_File_Name (X : File_Num := 1; Nam : String := "")
+     return String
+   is
+      Suffix : String (2 .. 6);
+   begin
+      if Nam = "" then
+         Suffix := Test_Name (3 .. 7);
+      else
+         Suffix := Nam (3 .. 7);
+      end if;
+
+      case X is
+         when 1 => return 'X' & Suffix;
+         when 2 => return 'Y' & Suffix;
+         when 3 => return 'Z' & Suffix;
+         when 4 => return 'V' & Suffix;
+         when 5 => return 'W' & Suffix;
+      end case;
+   end Legal_File_Name;
+
+   function Time_Stamp return String is
+   begin
+      --  TBD: Use Ada.Calendar, once it exists.
+      return "TIME NOT AVAILABLE";
+   end Time_Stamp;
 
 end Report;

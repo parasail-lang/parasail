@@ -166,22 +166,22 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 
   -- Numeric literals
 
-{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return Integer_Literal; }
-{DIGIT_SEQUENCE}[.]{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return Real_Literal; }
-{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return Integer_Literal; }
-{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[.]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return Real_Literal; }
+{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Integer_Literal; }
+{DIGIT_SEQUENCE}[.]{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Real_Literal; }
+{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Integer_Literal; }
+{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[.]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Real_Literal; }
 
   -- Replacements for the characters '#', '"' and '|' (RM J.2)
 
 {DIGIT_SEQUENCE}[:]{HEX_SEQUENCE}[:]{EXPONENT}?  {
         ECHO_L; ENTER (CHARLIT);
-        yylval := Create_Token (Replace (yytext, ':', '#'));
+        yylval := Create_Token (Trim_Zeros (Replace (yytext, ':', '#')));
         return Integer_Literal;
 }
 
 {DIGIT_SEQUENCE}[:]{HEX_SEQUENCE}[.]{HEX_SEQUENCE}[:]{EXPONENT}?  {
         ECHO_L; ENTER (CHARLIT);
-        yylval := Create_Token (Replace (yytext, ':', '#'));
+        yylval := Create_Token (Trim_Zeros (Replace (yytext, ':', '#')));
         return Real_Literal;
 }
 
@@ -281,6 +281,10 @@ package Ada_Strict_Lex is
    function Replace (S : String; From, To : Character) return String;
    --  Return S with each From changed to To
 
+   function Trim_Zeros (S : String) return String;
+   --  Return the numeric literal S in a form that A2X can handle: without
+   --  extra leading zeros, and without an exponent if it is an integer.
+
    function yylex return Token;
 
 end Ada_Strict_Lex;
@@ -300,9 +304,58 @@ package body Ada_Strict_Lex is
    function Create_Token (Text : String := yytext) return YYSType is
       Src_Pos : Source_Position := Cur_Source_Pos;
    begin
-      Src_Pos.Col := Column_Number'Max (1, Src_Pos.Col - Text'Length + 1);
+      Src_Pos.Col := Column_Number'Max (1, Src_Pos.Col - yytext'Length + 1);
       return (One_Token, Src_Pos, String_Lookup (Text));
    end Create_Token;
+
+   function Trim_Zeros (S : String) return String is
+      Is_Based : Boolean := False;
+      Start : Positive := S'First;
+
+      function Skip_Zeros (From : Positive) return Positive is
+      --  Return the index of the first significant digit
+         Result : Positive := From;
+      begin
+         while Result < S'Last and then S (Result) in '0' | '_'
+           and then S (Result + 1) in '0' .. '9' | '_'
+         loop
+            Result := Result + 1;
+         end loop;
+         return Result;
+      end Skip_Zeros;
+   begin
+      Start := Skip_Zeros (S'First);
+      for I in Start .. S'Last loop
+         if S (I) = '#' then
+            Is_Based := not Is_Based;
+         elsif S (I) in 'e' | 'E' and then not Is_Based then
+            declare
+               Digit : constant Positive :=
+                 (if S (I + 1) in '+' | '-' then I + 2 else I + 1);
+            begin
+               if S (I + 1) /= '-'
+                 and then (for all C of S => C /= '.')
+                 and then S'Last - Skip_Zeros (Digit) < 4
+               then
+                  --  A2X has no exponents in integer literals.  Put the zeros
+                  --  at the end of the number, before the '#' if it is based.
+                  declare
+                     Zeros : constant String
+                       (1 .. Natural'Value (S (Skip_Zeros (Digit) .. S'Last)))
+                         := (others => '0');
+                  begin
+                     return
+                       (if S (I - 1) = '#'
+                        then S (Start .. I - 2) & Zeros & '#'
+                        else S (Start .. I - 1) & Zeros);
+                  end;
+               end if;
+               return S (Start .. Digit - 1) & S (Skip_Zeros (Digit) .. S'Last);
+            end;
+         end if;
+      end loop;
+      return S (Start .. S'Last);
+   end Trim_Zeros;
 
    function Replace (S : String; From, To : Character) return String is
       Result : String := S;
