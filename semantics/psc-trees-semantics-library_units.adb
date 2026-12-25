@@ -58,6 +58,7 @@ package body PSC.Trees.Semantics.Library_Units is
       Lang : Languages.Language_Enum := Languages.ParaSail;
       Origin : Unit_Origin := Explicit_File;
       Is_Standard_Library : Boolean := False;
+      Is_Strict_Ada : Boolean := False;
       File : Strings.U_String;
       Dir_Index : Natural := 0;
       Name : Name_Type;
@@ -89,6 +90,7 @@ package body PSC.Trees.Semantics.Library_Units is
    Current_File : Strings.U_String;
    Current_Dir_Index : Natural := 0;
    Current_Is_Stdlib : Boolean := False;
+   Current_Is_Strict_Ada : Boolean := False;
 
    Pending_Ids : Id_Sets.Set;
    --  Identifiers seen since the last unit was added.  The parser makes
@@ -203,12 +205,14 @@ package body PSC.Trees.Semantics.Library_Units is
      (Origin : Unit_Origin;
       File : String := "";
       Dir_Index : Natural := 0;
-      Is_Standard_Library : Boolean := False) is
+      Is_Standard_Library : Boolean := False;
+      Is_Strict_Ada : Boolean := False) is
    begin
       Current_Origin := Origin;
       Current_File := Strings.String_Lookup (File);
       Current_Dir_Index := Dir_Index;
       Current_Is_Stdlib := Is_Standard_Library;
+      Current_Is_Strict_Ada := Is_Strict_Ada;
       Pending_Ids.Clear;
       Identifier.Make_Hook := Record_Id'Access;
    end Set_Origin;
@@ -227,6 +231,7 @@ package body PSC.Trees.Semantics.Library_Units is
       Info.Lang := Languages.Language;
       Info.Origin := Current_Origin;
       Info.Is_Standard_Library := Current_Is_Stdlib;
+      Info.Is_Strict_Ada := Current_Is_Strict_Ada;
       Info.File := Current_File;
       Info.Dir_Index := Current_Dir_Index;
       Info.Needed := Current_Origin = Explicit_File;
@@ -565,20 +570,134 @@ package body PSC.Trees.Semantics.Library_Units is
    -----------------------
 
    procedure Take_Needed_Units (Interfaces, Bodies : in out Lists.List) is
-   begin
+
+      procedure Inherit_Imports (Index : Positive);
+      --  Add to the import clauses of the unit those of its declaration
+      --  (if it is a body) and those of the declarations of its ancestors
+
+      procedure Take (Index : Positive);
+      --  Take the unit, after any of its ancestors not yet taken
+
+      procedure Inherit_Imports (Index : Positive) is
+         U : Unit_Info renames Units (Index);
+         Item : Tree'Class renames Tree_Ptr_Of (U.Unit).all;
+         Imports : Lists.List;
+         Added : Name_Lists.Vector := U.Imports;
+      begin
+         if Item in Module.Tree then
+            Imports := Module.Tree (Item).Import_Clauses;
+         else
+            Imports := Operation.Tree (Item).Import_Clauses;
+         end if;
+
+         for I in 1 .. Units.Last_Index loop
+            if I /= Index and then Units (I).Needed
+              and then Units (I).Is_Interface_Like
+              and then not Units (I).Name.Is_Empty
+              and then Is_Prefix (Units (I).Name, U.Name)
+            then
+               declare
+                  From : Tree'Class renames Tree_Ptr_Of (Units (I).Unit).all;
+                  Clauses : constant Lists.List :=
+                    (if From in Module.Tree
+                     then Module.Tree (From).Import_Clauses
+                     else Operation.Tree (From).Import_Clauses);
+               begin
+                  for J in 1 .. Lists.Length (Clauses) loop
+                     declare
+                        Clause : constant Optional_Tree :=
+                          Lists.Nth_Element (Clauses, J);
+                        Name : constant Name_Type := To_Name (Clause);
+                     begin
+                        if not Name.Is_Empty
+                          and then not Added.Contains (Name)
+                        then
+                           Added.Append (Name);
+                           Lists.Append (Imports, Clause);
+                        end if;
+                     end;
+                  end loop;
+               end;
+            end if;
+         end loop;
+
+         if Item in Module.Tree then
+            Module.Tree (Item).Import_Clauses := Imports;
+         else
+            Operation.Tree (Item).Import_Clauses := Imports;
+         end if;
+      end Inherit_Imports;
+
+      procedure Take (Index : Positive) is
+         U : Unit_Info renames Units (Index);
+      begin
+         U.Taken := True;
+
+         if U.Name.Length > 1 then
+            for I in 1 .. Units.Last_Index loop
+               if Units (I).Needed and then not Units (I).Taken
+                 and then Units (I).Is_Interface_Like = U.Is_Interface_Like
+                 and then not Units (I).Name.Is_Empty
+                 and then Units (I).Name.Length < U.Name.Length
+                 and then Is_Prefix (Units (I).Name, U.Name)
+               then
+                  Take (I);
+               end if;
+            end loop;
+         end if;
+
+         if U.Is_Interface_Like then
+            Lists.Append (Interfaces, U.Unit);
+         else
+            Lists.Append (Bodies, U.Unit);
+         end if;
+      end Take;
+
+   begin  --  Take_Needed_Units
       Identifier.Make_Hook := null;
       Pending_Ids.Clear;
 
-      for Info of Units loop
-         if Info.Needed and then not Info.Taken then
-            if Info.Is_Interface_Like then
-               Lists.Append (Interfaces, Info.Unit);
-            else
-               Lists.Append (Bodies, Info.Unit);
-            end if;
-            Info.Taken := True;
+      for I in 1 .. Units.Last_Index loop
+         if Units (I).Needed and then not Units (I).Taken
+           and then Units (I).Is_Strict_Ada
+         then
+            Inherit_Imports (I);
+         end if;
+      end loop;
+
+      for I in 1 .. Units.Last_Index loop
+         if Units (I).Needed and then not Units (I).Taken then
+            Take (I);
          end if;
       end loop;
    end Take_Needed_Units;
+
+   --------------------
+   -- Main_Procedure --
+   --------------------
+
+   function Main_Procedure (File : String) return String is
+      File_Str : constant Strings.U_String := Strings.String_Lookup (File);
+      use type Strings.U_String;
+      use type Operation.Operation_Kind_Enum;
+   begin
+      for U of reverse Units loop
+         if U.File = File_Str and then not U.Is_Module
+           and then not U.Is_Interface_Like
+         then
+            declare
+               Op : Operation.Tree renames
+                 Operation.Tree (Tree_Ptr_Of (U.Unit).all);
+            begin
+               if Op.Operation_Kind = Operation.Procedure_Operation
+                 and then Lists.Is_Empty (Op.Operation_Inputs)
+               then
+                  return Strings.To_String (U.Display_Name);
+               end if;
+            end;
+         end if;
+      end loop;
+      return "";
+   end Main_Procedure;
 
 end PSC.Trees.Semantics.Library_Units;

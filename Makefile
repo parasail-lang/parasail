@@ -53,7 +53,7 @@ A2X_COMPLIBS=$(MATHLIB)
 
 .PHONY: build_with_gtk all_with_gtk all local-install clean parasail parser 
 .PHONY: sparkel sparkel_parser build_sparkel sparkel_doc
-.PHONY: ada202x ada202x_parser build_ada202x ada202x_doc
+.PHONY: ada202x ada202x_parser ada_parser build_ada202x ada202x_doc
 .PHONY: parasail_gtk build
 .PHONY: javallel javallel_parser build_javallel
 .PHONY: parython parython_gtk parython_parser build_parython build_parython_gtk
@@ -79,7 +79,7 @@ build: parser check_compiled_main parasail
 
 build_sparkel: sparkel_parser sparkel
 
-build_ada202x: ada202x_parser ada202x check_compiled_a2x_main
+build_ada202x: ada202x_parser ada_parser ada202x check_compiled_a2x_main
 
 build_javallel: javallel_parser javallel
 
@@ -114,6 +114,9 @@ sparkel_parser:
 
 ada202x_parser:
 	$(MAKE) -C ada202x_parser/build
+
+ada_parser:
+	$(MAKE) -C ada_parser/build
 
 javallel_parser:
 	$(MAKE) -C javallel_parser/build
@@ -204,6 +207,9 @@ local-install:
 	-cp -p lib/aaa/*.ps?  install/lib/aaa
 # Standard library of each language, found by default as <install>/lib/aaa.<ext>
 	-cp -p lib/aaa.a2i install/lib
+# The ACATS Report package, for use with "-I <install>/lib/acats"
+	@mkdir -p install/lib/acats
+	-cp -p lib/acats/*.ad? install/lib/acats
 	-cp -p sparkel_examples/aaa.ski install/lib
 	-cp -p javallel_examples/aaa.jli install/lib
 	-cp -p parython_examples/aaa.pri install/lib
@@ -274,5 +280,6 @@ clean: cleanconfig
 	$(MAKE) -C documentation/sparkel_ref_manual clean
 	$(MAKE) -C sparkel_parser/build clean
 	$(MAKE) -C ada202x_parser/build clean
+	$(MAKE) -C ada_parser/build clean
 	$(MAKE) -C javallel_parser/build clean
 	$(MAKE) -C parython_parser/build clean

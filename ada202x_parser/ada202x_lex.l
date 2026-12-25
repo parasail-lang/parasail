@@ -885,6 +885,7 @@ EXPONENT          [Ee][-+]?{DIGIT_SEQUENCE}
 {IDENTIFIER}       {
 	ECHO_L; ENTER(TICK);
 	yylval := Create_Token;
+	Note_Spelling (yytext);  --  For the sake of strict Ada source
 	return(Identifier);
 }
 

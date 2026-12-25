@@ -22,6 +22,7 @@ build/obj/**
 build/slow_obj/**
 parser/gen/**
 ada202x_parser/gen/**
+ada_parser/gen/**
 install/**
 parser/build/bin/**
 testsuite/tmp/**

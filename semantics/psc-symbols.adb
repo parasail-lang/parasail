@@ -369,8 +369,10 @@ package body PSC.Symbols is
                            if Result = null then
                               --  First match
                               Result := New_Result;
-                           else
-                              --  Ambiguous result
+                           elsif New_Result /= Result then
+                              --  Ambiguous result.  (The same symbol can
+                              --  be found twice, if two clauses are the
+                              --  same.)
                               Semantics.Sem_Error (
                                 "Ambiguous definitions for " &
                                   Strings.To_String (Str) & " at " &

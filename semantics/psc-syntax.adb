@@ -29,7 +29,9 @@ with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Library_Units;
 with PSC.Interpreter;
 
+with Ada.Characters.Handling;
 with Ada.Command_Line; use Ada.Command_Line;
+with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
@@ -104,6 +106,91 @@ package body PSC.Syntax is
          end if;
       end loop;
    end Echo_Token;
+
+   function Lower (S : String) return String
+     renames Ada.Characters.Handling.To_Lower;
+
+   package Spelling_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Strings.U_String, "=" => Strings."=");
+
+   Spellings : Spelling_Maps.Map;
+   --  The first spelling seen of each identifier, indexed by the
+   --  identifier in lower case
+
+   function Canonical_Spelling (Id : String) return Strings.U_String is
+      Key : constant String := Lower (Id);
+      Position : Spelling_Maps.Cursor := Spellings.Find (Key);
+      Inserted : Boolean;
+   begin
+      if not Spelling_Maps.Has_Element (Position) then
+         Spellings.Insert
+           (Key, Strings.String_Lookup (Id), Position, Inserted);
+      end if;
+      return Spelling_Maps.Element (Position);
+   end Canonical_Spelling;
+
+   procedure Note_Spelling (Id : String) is
+      Ignore : constant Strings.U_String := Canonical_Spelling (Id);
+   begin
+      null;
+   end Note_Spelling;
+
+   procedure Note_Attribute_Spellings;
+   --  Note the usual spellings of the attribute names, some of which
+   --  are reserved words
+
+   procedure Note_Attribute_Spellings is
+      Names : constant Strings.U_String_Array := Strings.Tokenize
+        ("Access Address Adjacent Aft Alignment Base Bit_Order Body_Version "
+         & "Callable Caller Ceiling Class Component_Size Compose "
+         & "Constrained Copy_Sign Count Definite Delta Denorm Digits "
+         & "Exponent External_Tag First First_Bit Floor Fore Fraction "
+         & "Identity Image Input Last Last_Bit Leading_Part Length "
+         & "Machine Max Max_Size_In_Storage_Elements Min Mod Model "
+         & "Modulus Output Partition_ID Pos Position Pred Priority Range "
+         & "Read Reduce Remainder Result Round Rounding Safe_First "
+         & "Safe_Last Scale Scaling Size Small Storage_Pool Storage_Size "
+         & "Succ Tag Terminated Truncation Unbiased_Rounding "
+         & "Unchecked_Access Val Valid Value Version Wide_Image "
+         & "Wide_Value Wide_Width Width Write Old Update");
+   begin
+      for Name of Names loop
+         Note_Spelling (Strings.To_String (Name));
+      end loop;
+   end Note_Attribute_Spellings;
+
+   function Fold_Name (Name : String) return String;
+   --  Return Name with each identifier in its canonical spelling, if it
+   --  has one
+
+   function Fold_Name (Name : String) return String is
+      Result : String := Name;
+      First : Positive := Name'First;
+   begin
+      for I in Name'First .. Name'Last + 1 loop
+         if I > Name'Last
+           or else not
+             (Ada.Characters.Handling.Is_Alphanumeric (Name (I))
+               or else Name (I) = '_')
+         then
+            declare
+               Position : constant Spelling_Maps.Cursor :=
+                 Spellings.Find (Lower (Name (First .. I - 1)));
+            begin
+               if Spelling_Maps.Has_Element (Position) then
+                  Result (First .. I - 1) :=
+                    Strings.To_String (Spelling_Maps.Element (Position));
+               end if;
+            end;
+            First := I + 1;
+         end if;
+      end loop;
+      return Result;
+   end Fold_Name;
+
+   function Is_Command_Flag (Flag : String) return Boolean is
+     (Flag = "-command" or else Flag = "-run");
+   --  Return True if the rest of the command line is a command
 
    function Flag_Takes_Value (Flag : String) return Boolean is
      (Flag = "-debug" or else Flag = "-listing" or else Flag = "-servers"
@@ -224,16 +311,43 @@ package body PSC.Syntax is
    --  Return the absolute name of the file or directory, with symbolic
    --  links resolved, used to tell whether two names are the same
 
+   function Has_Ada_Suffix
+     (File_Name : String; In_Search : Boolean) return Boolean;
+   --  Return True if File_Name has a suffix used for strict Ada source.
+   --  In a directory search (In_Search) this is just ".ads" and ".adb",
+   --  because the others, used by ACATS, have other uses too (an "a" file
+   --  is usually an object library).
+
+   function Has_Ada_Suffix
+     (File_Name : String; In_Search : Boolean) return Boolean
+   is
+      Ext : constant String := Lower (Ada.Directories.Extension (File_Name));
+   begin
+      return Ext in "ads" | "adb"
+        or else (not In_Search and then Ext in "ada" | "a" | "am" | "au"
+                   | "dep");
+   exception
+      when Ada.Directories.Name_Error =>
+         return False;
+   end Has_Ada_Suffix;
+
    function Parser_For
-     (File_Name : String; Parsers : Parser_Array) return Natural;
+     (File_Name : String; Parsers : Parser_Array;
+      Strict_Ada_Parser : Natural) return Natural;
    --  Return the index of the first of the Parsers whose language uses
    --  the suffix of File_Name, or 0 if none does
 
    function Parser_For
-     (File_Name : String; Parsers : Parser_Array) return Natural
+     (File_Name : String; Parsers : Parser_Array;
+      Strict_Ada_Parser : Natural) return Natural
    is
       Ext : constant String := Ada.Directories.Extension (File_Name);
    begin
+      if Strict_Ada_Parser > 0
+        and then Has_Ada_Suffix (File_Name, In_Search => True)
+      then
+         return Strict_Ada_Parser;
+      end if;
       for I in Parsers'Range loop
          if Ext = Languages.Interface_Suffix (Parsers (I).Language)
            or else Ext = Languages.Body_Suffix (Parsers (I).Language)
@@ -248,23 +362,33 @@ package body PSC.Syntax is
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
       Usage_Errors : out Natural;
-      Parsers : Parser_Array);
+      Main_File : out Strings.U_String;
+      Used_Strict_Ada : out Boolean;
+      Parsers : Parser_Array;
+      Strict_Ada_Parser : Natural);
    --  Handle command line, and/or interactive input of file names
    --  and parse them all.
    --  Recognize "-lang <language>" to switch language parser between
    --  the parsers included in Parsers array.
-   --  Command_Given is set True if "-command" appears on the command line.
+   --  Command_Given is set True if "-command" (or "-run") appears on the
+   --  command line.
    --  Command_Index is set to the index of the "-command" argument
    --  (the operation and its parameters follow it), or 0 if the
    --  argument loop never reached it.  The command is not executed here.
    --  Usage_Errors counts the errors (included in Total_Errors) that are
    --  due to a bad flag or flag argument, or a file that cannot be opened.
+   --  Main_File is set to the name of the last ".adb" file named on the
+   --  command line, or null if there is none.
+   --  Used_Strict_Ada is set True if any file was parsed as strict Ada.
 
    procedure Parse_Files
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
       Usage_Errors : out Natural;
-      Parsers : Parser_Array) is
+      Main_File : out Strings.U_String;
+      Used_Strict_Ada : out Boolean;
+      Parsers : Parser_Array;
+      Strict_Ada_Parser : Natural) is
       Arg_Count : constant Natural := Argument_Count;
       Arg_Index : Positive := 1;
       Syntax_Errors : Natural := 0;
@@ -285,6 +409,16 @@ package body PSC.Syntax is
       Last_Parse_Errors : Natural := 0;
       --  The number of syntax errors found by the last Parse_One
 
+      function Parser_Index_For (File_Name : String) return Positive is
+        (if Strict_Ada_Parser > 0
+           and then Has_Ada_Suffix (File_Name, In_Search => False)
+           and then Languages."=" (Parsers (Cur_Parser_Index).Language,
+                                   Parsers (Strict_Ada_Parser).Language)
+         then Strict_Ada_Parser
+         else Cur_Parser_Index);
+      --  Return the index of the parser to use for the file, given the
+      --  current language
+
       procedure Parse_One
         (File_Name : String;
          Listing_Name : String := "";
@@ -295,8 +429,13 @@ package body PSC.Syntax is
       --  in Total_Errors; the caller decides what to do with them.
          Listing_File : Ada.Text_IO.File_Type;
          Echoing_Input : constant Boolean := Echo_Input;
-         Parser : Parser_Operations renames Parsers (Cur_Parser_Index);
+         Parser_Index : constant Positive := Parser_Index_For (File_Name);
+         Parser : Parser_Operations renames Parsers (Parser_Index);
       begin
+         if Parser_Index = Strict_Ada_Parser then
+            Used_Strict_Ada := True;
+         end if;
+
          PSC.Messages.Number_Of_Errors := 0;
          Last_Parse_Errors := 0;
 
@@ -420,7 +559,9 @@ package body PSC.Syntax is
          PSC.Trees.Semantics.Library_Units.Set_Origin
            (PSC.Trees.Semantics.Library_Units.Explicit_File,
             File => File_Name,
-            Is_Standard_Library => Is_Stdlib);
+            Is_Standard_Library => Is_Stdlib,
+            Is_Strict_Ada =>
+              Parser_Index_For (File_Name) = Strict_Ada_Parser);
          Parse_One (File_Name, Listing_Name);
          Parsed_Files.Append (Resolved_Name (File_Name));
          if not Is_Stdlib then
@@ -544,7 +685,7 @@ package body PSC.Syntax is
                   Resolved : constant String :=
                     Resolved_Name (Dirs (D) & "/" & Simple);
                   Parser_Index : constant Natural :=
-                    Parser_For (Simple, Parsers);
+                    Parser_For (Simple, Parsers, Strict_Ada_Parser);
                   Saved : PSC.Messages.Captured_Messages;
                begin
                   if Parser_Index > 0
@@ -560,7 +701,8 @@ package body PSC.Syntax is
                      end if;
 
                      LU.Set_Origin
-                       (LU.Search_File, File => File_Name, Dir_Index => D);
+                       (LU.Search_File, File => File_Name, Dir_Index => D,
+                        Is_Strict_Ada => Parser_Index = Strict_Ada_Parser);
                      PSC.Messages.Begin_Capture;
                      Parse_One (File_Name, Quiet => True);
                      PSC.Messages.End_Capture (Saved);
@@ -617,11 +759,13 @@ package body PSC.Syntax is
       Command_Given := False;
       Command_Index := 0;
       Usage_Errors := 0;
+      Main_File := Strings.Null_U_String;
+      Used_Strict_Ada := False;
 
       --  See whether a "-command" has been given.
       --  If so, eliminate extraneous output.
       for I in 1 .. Arg_Count loop
-         if Argument (I) = "-command" then
+         if Is_Command_Flag (Argument (I)) then
             Command_Given := True;
             --  Change listing default to off
             Echo_Input := False;
@@ -645,7 +789,7 @@ package body PSC.Syntax is
                declare
                   Arg : String renames Argument (I);
                begin
-                  exit when Arg = "-command";
+                  exit when Is_Command_Flag (Arg);
                   if Arg'Length > 0 and then Arg (Arg'First) = '-' then
                      if Flag_Takes_Value (Arg) then
                         --  Skip the flag's value
@@ -938,7 +1082,7 @@ package body PSC.Syntax is
                      Add_Directory (Include_Dirs, Include_Dirs_Given, Dir);
                   end;
 
-               elsif Command_Arg = "-command" then
+               elsif Is_Command_Flag (Command_Arg) then
                   --  Rest of line is a command, which is executed
                   --  by the caller after analysis.
                   Command_Index := Arg_Index;
@@ -962,6 +1106,12 @@ package body PSC.Syntax is
                else
                   --  No listing desired
                   Parse_Explicit (Command_Arg);
+               end if;
+               if Command_Arg'Length > 4
+                 and then Lower (Command_Arg
+                   (Command_Arg'Last - 3 .. Command_Arg'Last)) = ".adb"
+               then
+                  Main_File := Strings.String_Lookup (Command_Arg);
                end if;
                --  Remember if any syntax errors
                Syntax_Errors := Total_Errors;
@@ -989,7 +1139,8 @@ package body PSC.Syntax is
       end if;
    end Parse_Files;
 
-   procedure Parse_Analyze_And_Interpret_All (Parsers : Parser_Array) is
+   procedure Parse_Analyze_And_Interpret_All
+     (Parsers : Parser_Array; Strict_Ada_Parser : Natural := 0) is
    --  Main driver for the ParaSail family of interpreters:
    --  1) Handle the command line, and/or interactive input of file names,
    --     and parse all of the source files.
@@ -1001,21 +1152,59 @@ package body PSC.Syntax is
       Command_Given : Boolean;
       Command_Index : Natural;
       Usage_Errors  : Natural;
+      Main_File     : Strings.U_String;
+      Used_Strict_Ada : Boolean;
+
+      function Main_Procedure return String is
+        (if Strings."=" (Main_File, Strings.Null_U_String) then ""
+         else PSC.Trees.Semantics.Library_Units.Main_Procedure
+                (Strings.To_String (Main_File)));
+      --  Return the name of the procedure to execute if none is given
    begin
+      if Strict_Ada_Parser > 0 then
+         Note_Attribute_Spellings;
+      end if;
+
       --  1) Parse all of the files
       Parse_Files
-        (Total_Errors, Command_Given, Command_Index, Usage_Errors, Parsers);
+        (Total_Errors, Command_Given, Command_Index, Usage_Errors,
+         Main_File, Used_Strict_Ada, Parsers, Strict_Ada_Parser);
+
+      if Total_Errors = 0 and then Command_Index = Argument_Count
+        and then Command_Index > 0 and then Main_Procedure = ""
+      then
+         --  Nothing says what to execute
+         Put_Line (Standard_Error, "Error: " & Argument (Command_Index) &
+           (if Strings."=" (Main_File, Strings.Null_U_String)
+            then " must be followed by the name of an operation, unless "
+              & "a "".adb"" file is given"
+            else " must be followed by the name of an operation, because "
+              & Strings.To_String (Main_File)
+              & " has no library-level procedure without parameters"));
+         Total_Errors := 1;
+         Usage_Errors := 1;
+      end if;
 
       --  2a) If a command was given, analyze and execute it.
       --      Analyze shuts down the thread servers when done.
       if Command_Index > 0 and then Total_Errors = 0 then
          declare
             use PSC.Strings;
-            Command : U_String_Array (1 .. Argument_Count - Command_Index);
+            Command : U_String_Array
+              (1 .. Natural'Max (1, Argument_Count - Command_Index));
          begin
-            for I in Command'Range loop
-               Command (I) := String_Lookup (Argument (I + Command_Index));
-            end loop;
+            if Command_Index = Argument_Count then
+               Command (1) := String_Lookup (Main_Procedure);
+            else
+               for I in Command'Range loop
+                  Command (I) := String_Lookup (Argument (I + Command_Index));
+               end loop;
+               if Used_Strict_Ada then
+                  --  Case does not matter in the name of the operation
+                  Command (1) :=
+                    String_Lookup (Fold_Name (To_String (Command (1))));
+               end if;
+            end if;
 
             Total_Errors := PSC.Trees.Semantics.Analyze (Command);
          end;

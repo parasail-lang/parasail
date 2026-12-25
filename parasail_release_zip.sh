@@ -10,6 +10,9 @@ parasail_release_$1/sparkel_parser/*.ad? \
 parasail_release_$1/sparkel_parser/*.[yl] \
 parasail_release_$1/sparkel_parser/gen/*.ad? \
 parasail_release_$1/ada202x_parser/*.ad? \
+parasail_release_$1/ada_parser/*.ad? \
+parasail_release_$1/ada_parser/*.[yl] \
+parasail_release_$1/ada_parser/gen/*.ad? \
 parasail_release_$1/ada202x_parser/*.[yl] \
 parasail_release_$1/ada202x_parser/gen/*.ad? \
 parasail_release_$1/javallel_parser/*.ad? \
@@ -34,6 +37,7 @@ parasail_release_$1/design/*.txt \
 parasail_release_$1/parser/build/Makefile \
 parasail_release_$1/sparkel_parser/build/Makefile \
 parasail_release_$1/ada202x_parser/build/Makefile \
+parasail_release_$1/ada_parser/build/Makefile \
 parasail_release_$1/javallel_parser/build/Makefile \
 parasail_release_$1/parython_parser/build/Makefile \
 parasail_release_$1/documentation/COPYING3 \

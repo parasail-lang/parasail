@@ -1,0 +1,55 @@
+*** Test 1: -run without a name runs the procedure in the .adb file
+
+,.,. MAIN ACATS (Ada202x interpreter)
+---- MAIN Try strict Ada.
+   - MAIN circle.
+   - MAIN square.
+   - MAIN twice42.
+   - MAIN percents, total9.
+==== MAIN PASSED ============================.
+*** Test 2: The case of the name does not matter
+
+,.,. MAIN ACATS (Ada202x interpreter)
+---- MAIN Try strict Ada.
+   - MAIN circle.
+   - MAIN square.
+   - MAIN twice42.
+   - MAIN percents, total9.
+==== MAIN PASSED ============================.
+*** Test 3: A child named before its parent
+
+,.,. MAIN ACATS (Ada202x interpreter)
+---- MAIN Try strict Ada.
+   - MAIN circle.
+   - MAIN square.
+   - MAIN twice42.
+   - MAIN percents, total9.
+==== MAIN PASSED ============================.
+*** Test 4: No procedure to run
+Error: -run must be followed by the name of an operation, because units/shapes.adb has no library-level procedure without parameters
+---- All done ----
+
+Exit status 2
+Error: -run must be followed by the name of an operation, unless a ".adb" file is given
+---- All done ----
+
+Exit status 2
+*** Test 5: Syntax errors, and something not yet supported
+<<< *** error: Syntax Error
+errors.adb:3:4: Error: Syntax Error
+<<< *** error: misplaced underline in identifier
+errors.adb:4:4: Error: misplaced underline in identifier
+<<< *** error: Not yet supported: task
+errors.adb:5:4: Error: Not yet supported: task
+<<< *** error: Syntax Error
+errors.adb:7:13: Error: Syntax Error
+<<< *** error: must use parentheses in sequence of distinct logical operators
+errors.adb:8:23: Error: must use parentheses in sequence of distinct logical operators
+<<< *** error: Name after "end" should be Errors
+errors.adb:12:5: Error: Name after "end" should be Errors
+ 6 syntax errors found in errors.adb
+
+ 6 total syntax errors found
+---- All done ----
+
+Exit status 1

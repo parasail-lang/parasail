@@ -42,6 +42,16 @@ package PSC.Syntax is
    --  Update Char_Count/Col_Count, and display current token
    --  if Echo_Input.
 
+   function Canonical_Spelling (Id : String) return Strings.U_String;
+   --  Return the spelling used for all identifiers that differ from Id
+   --  only in case, namely the first one seen (here or in Note_Spelling).
+   --  Used by the strict Ada parser, since names are case sensitive in the
+   --  rest of the system.
+
+   procedure Note_Spelling (Id : String);
+   --  Note that Id was used in a language where case matters, so that
+   --  strict Ada source can refer to it in any case
+
    type Acc_Proc is access procedure;
    type Acc_Open_Proc is access procedure (File : String);
 
@@ -56,15 +66,22 @@ package PSC.Syntax is
 
    type Parser_Array is array (Positive range <>) of Parser_Operations;
 
-   procedure Parse_Analyze_And_Interpret_All (Parsers : Parser_Array);
+   procedure Parse_Analyze_And_Interpret_All
+     (Parsers : Parser_Array; Strict_Ada_Parser : Natural := 0);
    --  Main driver for the ParaSail family of interpreters:
    --  1) Handle the command line, and/or interactive input of file names,
    --     and parse all of the source files.
    --     Recognize "-lang <language>" to switch language parser between
    --     the parsers included in Parsers array.
+   --     If Strict_Ada_Parser is not zero, it is the index in Parsers of
+   --     the parser for strict Ada, which must come after another parser
+   --     for the same language.  It is used, in place of that one, for
+   --     files with a suffix such as ".ads" or ".adb".
    --  2) If there were no errors, analyze all modules in the library.
    --     If "-command <op> <args>" was given, execute that command;
    --     otherwise prompt for commands and execute them.
+   --     "-run" means the same as "-command".  If nothing follows it,
+   --     execute the main procedure of the last ".adb" file named.
    --  3) Shut down the thread servers, and set the exit status.
 
    --  Exit status set by Parse_Analyze_And_Interpret_All.

@@ -8,6 +8,7 @@ project Ada202x is
    package Linker renames Shared.Linker;
 
    for Source_Dirs use ("../ada202x_parser", "../ada202x_parser/gen",
+     "../ada_parser", "../ada_parser/gen",
      "../parser", "../parser/gen", "../semantics", "../interpreter");
 
    for Main use

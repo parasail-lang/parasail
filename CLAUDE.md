@@ -56,6 +56,12 @@ psli main.psl -I ../lib_dir -command main
   Sparkel find units through `with` clauses; ParaSail, Parython and
   Javallel also through any identifier naming a visible unit.
   See `design/directory_search_plan.md`.
+- `-run` means the same as `-command`. If nothing follows it, the main
+  procedure of the last `.adb` file named is executed.
+- `a2xi` parses `.ads` and `.adb` files (and `.ada .a .am .au .dep`, if named
+  on the command line) with the strict Ada parser in `ada_parser/`: layout has
+  no meaning and case does not matter. `.a2i` and `.a2x` files use the
+  indentation-sensitive dialect in `ada202x_parser/`.
 - Exit status: 0 success, 1 compile-time errors, 2 usage errors (bad flag,
   missing file, unknown `-command` operation), 3 run-time errors.
 
@@ -113,6 +119,8 @@ Source (.psl/.psi/.a2x/etc.)
 | `build/` | GNAT project files (`.gpr`) and build configuration |
 | `testsuite/` | Regression tests organized by language (ParaSail, Ada202x, Sparkel, etc.) |
 | `ada202x_parser/`, `sparkel_parser/`, `javallel_parser/`, `parython_parser/` | Language-variant parsers |
+| `ada_parser/` | Strict Ada parser (`.ads`, `.adb`), part of the Ada202x interpreter |
+| `testsuite/ACATS/` | Runner for the Ada conformity tests (see its README) |
 | `design/` | Architecture design documents describing the execution model |
 | `documentation/` | Reference manuals, PDFs, white papers |
 | `share/tools/` | Editor integrations (vim, emacs), vi tags scripts |

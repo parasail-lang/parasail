@@ -20,6 +20,10 @@ with Ada202x_Parser, Ada202x_Lex_IO, Ada202x_Lex, Ada202x_Tokens,
 use  Ada202x_Parser, Text_IO;
 with Ada202x_Lex_DFA;
 
+with Ada_Strict_Parser, Ada_Strict_Lex_IO, Ada_Strict_Lex,
+  Ada_Strict_Tokens;
+with Ada_Strict_Lex_DFA;
+
 with ParaSail_Parser, ParaSail_Lex_IO, ParaSail_Lex, Parasail_Tokens;
 with ParaSail_Lex_DFA;
 
@@ -48,7 +52,8 @@ begin  --  Ada202x_Main
    PSC.Trees.Semantics.Set_Language (PSC.Languages.Ada202x);
 
    PSC.Syntax.Parse_Analyze_And_Interpret_All
-     (Parsers =>
+     (Strict_Ada_Parser => 3,
+      Parsers =>
        ((PSC.Languages.Ada202x,
          Ada202x_Lex.Init'Access,
          Ada202x_Lex_IO.Open_Input'Access,
@@ -60,6 +65,12 @@ begin  --  Ada202x_Main
          ParaSail_Lex_IO.Open_Input'Access,
          ParaSail_Lex_IO.Close_Input'Access,
          ParaSail_Parser.YYParse'Access,
-         ParaSail_Tokens.Syntax_Error'Identity)));
+         ParaSail_Tokens.Syntax_Error'Identity),
+        (PSC.Languages.Ada202x,
+         Ada_Strict_Lex.Init'Access,
+         Ada_Strict_Lex_IO.Open_Input'Access,
+         Ada_Strict_Lex_IO.Close_Input'Access,
+         Ada_Strict_Parser.YYParse'Access,
+         Ada_Strict_Tokens.Syntax_Error'Identity)));
 
 end Ada202x_Main;

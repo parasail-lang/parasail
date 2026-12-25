@@ -50,13 +50,16 @@ package PSC.Trees.Semantics.Library_Units is
      (Origin : Unit_Origin;
       File : String := "";
       Dir_Index : Natural := 0;
-      Is_Standard_Library : Boolean := False);
+      Is_Standard_Library : Boolean := False;
+      Is_Strict_Ada : Boolean := False);
    --  Set the origin recorded for units added from now on, until the next
    --  call.  Called by the driver before it parses each file.
    --  File is the name of the file about to be parsed.  Dir_Index is the
    --  position of its directory in the search order (0 for an explicit
    --  file).  Is_Standard_Library is True for the standard library, whose
    --  identifiers never cause a searched unit to be needed.
+   --  Is_Strict_Ada is True if the file is in strict Ada, where a context
+   --  clause applies also to the body and the children of the unit.
    --  This also starts recording the identifiers in each unit.
 
    procedure Add_Unit (Unit : Optional_Tree; Is_Interface_Like : Boolean);
@@ -94,7 +97,13 @@ package PSC.Trees.Semantics.Library_Units is
    procedure Take_Needed_Units (Interfaces, Bodies : in out Lists.List);
    --  Append each needed unit not already taken to Interfaces or to Bodies,
    --  according to whether it is interface-like, in the order the units
-   --  were added, and mark it as taken.
+   --  were added except that a unit follows its ancestors, and mark it as
+   --  taken.  Add to the import clauses of a strict Ada unit those that it
+   --  inherits.
    --  This also stops recording identifiers.
+
+   function Main_Procedure (File : String) return String;
+   --  Return the name of the last library-level procedure without
+   --  parameters defined in the given file, or "" if there is none
 
 end PSC.Trees.Semantics.Library_Units;
