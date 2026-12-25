@@ -18,6 +18,7 @@
 
 with PSC.Source_Positions;
 with PSC.Symbols;
+with PSC.Trees.Invocation;
 with PSC.Trees.Lists;
 private package PSC.Trees.Semantics.Strict_Ada is
    --  Support for subtypes that know their bounds, in strict Ada.
@@ -51,6 +52,26 @@ private package PSC.Trees.Semantics.Strict_Ada is
    --  Return the symbol of the declared subtype of the object denoted by
    --  Name, or null if there is none.  Name has been through the second pass.
 
+   function Subtype_Of (Name : Optional_Tree; From : Symbols.Region_Ptr)
+     return Symbols.Sym_Ptr;
+   --  Return the symbol of the declared subtype of the object denoted by
+   --  Name, which may be a component, or null if it is not known.  Name
+   --  need not have been through the second pass.
+
+   function Checked
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return an expression that evaluates Value, and raises Constraint_Error
+   --  if it is not in the range of the scalar subtype Sym.  Return just Value
+   --  if there is nothing to check.  Sym may be null.
+
+   function Param_Check
+     (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return a Boolean expression that raises Constraint_Error if the
+   --  parameter with the given name does not satisfy the constraint of its
+   --  subtype
+
    function Find
      (Sym : Symbols.Sym_Ptr; Suffix : String) return Symbols.Sym_Ptr;
    --  Return the entity Sym@Suffix, following subtype and derived type
@@ -62,6 +83,11 @@ private package PSC.Trees.Semantics.Strict_Ada is
    function Row_Type
      (Sym : Symbols.Sym_Ptr; Dimension : Positive) return Symbols.Sym_Ptr;
    --  Return the array type whose index is that of the given dimension
+
+   function Index_Subtype
+     (Sym : Symbols.Sym_Ptr; Dimension : Positive) return Symbols.Sym_Ptr is
+     (Find (Row_Type (Sym, Dimension), "Index_1"));
+   --  Return the index subtype of the given dimension of array type Sym
 
    function Reference_To
      (Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr; Pos : Position)
@@ -111,6 +137,18 @@ private package PSC.Trees.Semantics.Strict_Ada is
      (Func : Optional_Tree; Operands : Lists.List; Pos : Position)
       return Optional_Tree;
    --  Return Func (Operands)
+
+   procedure Check_Components
+     (Agg : in out Invocation.Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr);
+   --  Add range checks to the component values of Agg, an aggregate of the
+   --  record type Sym that has not been visited
+
+   function Always_In_Range
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Value is an integer literal, and Sym is a subtype with
+   --  bounds that are known, and include Value.  Leaving out the check means
+   --  that a constant can be used where a static value is needed.
 
    function Member
      (Sym : Symbols.Sym_Ptr; Name : String; From : Symbols.Region_Ptr;

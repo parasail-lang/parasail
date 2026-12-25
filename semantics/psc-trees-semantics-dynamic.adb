@@ -1693,7 +1693,10 @@ package body PSC.Trees.Semantics.Dynamic is
             Object_Access.Combine
               (Visitor.Read_Write,
                Right_Visitor.Read_Write,
-               Object_Access.Parallel);
+               (if T.Operator = Handled_Stmt_Op
+                then Object_Access.Sequential
+                  --  The handler (right operand) runs after the statements
+                else Object_Access.Parallel));
 
             Comp_Sem.Slow_Calls :=
                Combine_Operands_With_Op
@@ -16201,6 +16204,37 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
    end Operation_Action;
 
+   function Value_Of_Local_Constant (Value : Optional_Tree)
+     return Optional_Tree is
+   --  If Value is the name of a constant declared in an operation, then
+   --  return the value of that constant.  Otherwise return Value.
+      Sem : Sem_Ptr;
+   begin
+      if Is_Null (Value)
+        or else Tree_Ptr_Of (Value).all not in Identifier.Tree
+      then
+         return Value;
+      end if;
+      Sem := Underlying_Sem_Info (Value);
+      if Sem = null or else Sem.all not in Object_Semantic_Info
+        or else Object_Sem_Ptr (Sem).Originating_Module /= null
+        or else Object_Sem_Ptr (Sem).Info.Obj_Level = Static_Level'First
+        or else Tree_Ptr_Of (Sem.Definition).all not in Obj_Decl.Tree
+      then
+         return Value;
+      end if;
+      declare
+         Decl : Obj_Decl.Tree renames
+           Obj_Decl.Tree (Tree_Ptr_Of (Sem.Definition).all);
+      begin
+         return
+           (if Decl.Is_Const and then not Decl.Is_Ref
+              and then Not_Null (Decl.Obj_Value)
+            then Value_Of_Local_Constant (Resolved_Tree (Decl.Obj_Value))
+            else Value);
+      end;
+   end Value_Of_Local_Constant;
+
    procedure Obj_Decl_Action
      (Visitor : in out Code_Gen_Visitor;
       T : in out Obj_Decl.Tree) is
@@ -16321,12 +16355,14 @@ package body PSC.Trees.Semantics.Dynamic is
               and then Static.Is_Compile_Time_Known (T.Obj_Value,
                             Disallow_Concurrent_Types => True,
                             Decl_Region => Visitor.Decl_Region)
+              and then not Static.Might_Raise
+                (T.Obj_Value, Visitor.Decl_Region)
             then
                --  Local constant with compile-time-known initial value.
                --  Create a global anon constant and use that.
                declare
                   Local_CTK_Value : constant Optional_Tree :=
-                    Resolved_Tree (T.Obj_Value);
+                    Value_Of_Local_Constant (Resolved_Tree (T.Obj_Value));
                   Local_CTK_Sem : constant Sem_Ptr :=
                     Sem_Ptr (Sem_Info (Local_CTK_Value));
                   Anon_Const_Ref : constant Anon_Const_Tables.Element_Ref :=
@@ -17256,6 +17292,8 @@ package body PSC.Trees.Semantics.Dynamic is
                  and then Static.Is_Compile_Time_Known (Call_Sem.Definition,
                             Disallow_Concurrent_Types => True,
                             Decl_Region => Visitor.Decl_Region)
+                 and then not Static.Might_Raise
+                   (Call_Sem.Definition, Visitor.Decl_Region)
                then
                   --  We have a compile-time-known call with small/string
                   --  result (TBD: Handle other types) or no parameters.

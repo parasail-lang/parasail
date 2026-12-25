@@ -410,6 +410,8 @@ package body PSC.Trees.Semantics is
 
                         Thread_Was_Queued : Boolean;
                      begin
+                        Interpreter.Main_Has_Started := True;
+
                         --  Initialize static link in new local area to null.
                         Init_Static_Link (New_Local_Area);
 
@@ -524,6 +526,9 @@ package body PSC.Trees.Semantics is
                         --  Release local region
                         Release_Stg_Rgn (Context.Local_Stg_Rgn);
                      exception
+                        when Interpreter.Raised_In_Program =>
+                           --  Already reported
+                           Release_Stg_Rgn (Context.Local_Stg_Rgn);
                         when E : others =>
                            Sem_Error
                              (Op_Def,
@@ -839,6 +844,30 @@ package body PSC.Trees.Semantics is
       end if;
       Interpreter.Start_Up_Thread_Servers;
 
+      if Interpreter.Strict_Ada_Checks then
+         --  Find the routine for raising predefined exceptions
+         declare
+            Sym : Symbols.Sym_Ptr := Symbols.Lookup_In_Region
+              (Symbols.Library_Region,
+               Strings.String_Lookup (Languages.Standard_Library_Prefix));
+            use type Symbols.Sym_Ptr;
+         begin
+            if Sym /= null then
+               Sym := Symbols.Lookup_In_Region
+                 (Sym.Nested_Region, Strings.String_Lookup ("Core"));
+            end if;
+            if Sym /= null then
+               Sym := Symbols.Lookup_In_Region
+                 (Sym.Nested_Region,
+                  Strings.String_Lookup ("Raise_Predefined"));
+            end if;
+            if Sym /= null then
+               Interpreter.Predefined_Raiser := Interpreter.Routine_Ptr
+                 (Info.Operation_Semantic_Info (Sym.Sem_Info.all).Routine);
+            end if;
+         end;
+      end if;
+
       Dynamic.Evaluate_Global_Constants;
 
       --  We might have some unfinished type descriptors
@@ -878,7 +907,12 @@ package body PSC.Trees.Semantics is
       if Command_To_Execute'Length > 0 then
       --  Command supplied already
          begin
-            Execute_Command (Command_To_Execute, Quit_Now);
+            begin
+               Execute_Command (Command_To_Execute, Quit_Now);
+            exception
+               when Interpreter.Raised_In_Program =>
+                  null;  --  Already reported
+            end;
             if Quit_Now then
                return Natural'Last;
             else
@@ -914,6 +948,8 @@ package body PSC.Trees.Semantics is
                   return Natural'Last;
                end if;
             exception
+               when Interpreter.Raised_In_Program =>
+                  null;  --  Already reported
                when Interpreter.Propagating_Exception =>
                   Put_Line
                     (Current_Error,

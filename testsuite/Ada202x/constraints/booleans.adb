@@ -1,0 +1,30 @@
+with Report; use Report;
+procedure Booleans is
+   type NB is new Boolean;
+   type C is (Red, Green, Blue_Color);
+   subtype Sc is C range Red .. Green;
+   type Ba is array (1 .. 3) of Boolean;
+   A, B : Ba := (True, False, True); D : Ba;
+   type Ia is array (Integer range <>) of Integer;
+   subtype I5 is Ia (3 .. 7);
+   Sh : Short_Integer := 100; N : NB;
+   I : Integer := Ident_Int (40000);
+   package P is type T is range 1 .. 100; X : T := 4; end P;
+   Z : P.T := 5;
+   procedure Chk (N : Integer; V : Boolean) is begin if not V then Comment ("WRONG" & Integer'Image (N)); end if; end Chk;
+begin
+   for J in reverse False .. True loop Comment (Boolean'Image (J)); end loop;
+   if not True then Comment ("WRONG"); end if;
+   if False = False then null; else Comment ("WRONG"); end if;
+   B (1) := False;
+   D := A and B; Chk (1, D = (False, False, True)); Chk (2, (A or B) = A); Chk (3, not A = (False, True, False));
+   Chk (4, (A xor B) = (True, False, False)); Chk (5, B < A); Chk (6, ">=" (A, B)); Chk (7, "<" (Left => 1, Right => I));
+   Chk (8, I5'Length = 5); Chk (9, Sc'Width = 5); Chk (10, C'Width = 10); Chk (11, Boolean'Width = 5);
+   Chk (12, Sc'Base'Last = Blue_Color); Chk (13, C'Base'First = Red); Chk (14, Short_Integer'Last = 32767); Chk (15, Short_Integer'Width = 6);
+   N := not True; N := True; Chk (16, P."+" (P.X, Z) = 9); Chk (17, P."<" (P.X, Z)); Chk (18, P."-" (Z) = -5);
+   begin Sh := Short_Integer (I); Comment ("WRONG"); exception when Constraint_Error => Comment ("ok"); end;
+   begin Sh := Sh * 400; Comment ("WRONG"); exception when Constraint_Error => Comment ("ok"); end;
+   for J in C range Red .. Green loop Comment (C'Image (J)); end loop;
+   begin D := D and (1 .. 2 => True); Comment ("WRONG"); exception when Constraint_Error => Comment ("ok"); end;
+   Comment ("good");
+end Booleans;

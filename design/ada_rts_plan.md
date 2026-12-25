@@ -1,6 +1,6 @@
 # Plan: making the Ada2X interpreter usable as a regular Ada implementation
 
-Status: 2026-12-25: phases 0 to 2 are done; phase 3 is next. All decisions are
+Status: 2026-12-25: phases 0 to 3 are done; phase 4 is next. All decisions are
 recorded under "Decisions". Results, and what was learned, are in
 [ada_rts_notes.md](ada_rts_notes.md). "What works today" describes the state
 before phase 0.
@@ -213,6 +213,8 @@ directly on a parameter, `X : Integer {X in 1..10}`, *is* checked, through
   rather than a nested block for each check. Omit it when the source subtype
   is statically within the target. General predicates can use the existing
   nested block.
+  Phase 3 used a library operation per type instead of an instruction; see
+  [subtype_bounds.md](subtype_bounds.md).
 
 **Scope.** The representation and code generation are shared, so ParaSail could
 use them too. Checking is on for strict units only at first. Turning it on for
@@ -338,7 +340,7 @@ attributes and membership, since `Positive` and `String` need them. `Report`
 switches to `String` with the official spec, which is what lets tests run.
 *Done when:* the first ACATS tests pass and are on the expected-pass list.
 
-**Phase 3: exceptions, then constraint checks.** Section 4 first, so that a
+**Phase 3: exceptions, then constraint checks (done).** Section 4 first, so that a
 failed check can be caught, then the checks in section 3. Work through chapters
 2 to 6 of the 821 simple tests, most common failure first. Move the
 expected-pass list to ACATS 4.2 during this phase.

@@ -1497,6 +1497,15 @@ package A2X.Core.Univ_String is
     function "&"(Left : Univ_Character; Right : Univ_String) return Univ_String
       with Import, External_Name => #concat_char_str;
 
+    procedure "check_failed"(Msg : Univ_String)
+      with Import, External_Name => #strict_ada_check_failed;
+      --  Raise Constraint_Error if the program has a unit in strict Ada, and
+      --  otherwise do nothing
+    procedure "growth_check"(Msg : Univ_String)
+      with Import, External_Name => #strict_ada_growth_check;
+      --  Same as "check_failed", but do nothing before the main procedure
+      --  starts, since constants of the library use arrays that grow
+
     function "=?"(Left, Right : Univ_String) return Ordering
       with Import, External_Name => #string_compare;
 
@@ -1745,6 +1754,19 @@ package A2X.Core.Boolean is
 
     function True  return Boolean is (#True)
 
+    function "range_length"(First, Last : Boolean) return Univ_Integer
+      with Import, External_Name => #range_length;
+      -- Return the number of values in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "width"(First, Last : Boolean) return Univ_Integer
+      -- Used by the front end for T'Width in strict Ada
+
+    function "check_range"(Value, First, Last : Boolean) return Boolean
+      with Import, External_Name => #check_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Boolean) return Ordering
       with Import, External_Name => #compare_optional;
         -- NOTE: #True > #False
@@ -1797,6 +1819,19 @@ package A2X.Core.Boolean is
 end A2X.Core.Boolean
 
 package body A2X.Core.Boolean is
+    function "width"(First, Last : Boolean) return Univ_Integer is
+        Result : Univ_Integer := 0
+        if Last >= First then
+            for Val in First .. Last loop
+                Len : constant Univ_Integer := |Boolean'Image(Val)|
+                if Len > Result then
+                    Result := Len
+                end if
+            end loop
+        end if
+        return Result
+    end "width"
+
     subtype Boolean_Range is Countable_Ranges(Boolean).Countable_Range
 
     procedure "and="(Left : in out Boolean; Right : Boolean) is
@@ -1826,6 +1861,7 @@ package body A2X.Core.Boolean is
       elsif Name = "#FALSE" or else Name = "FALSE" then
           return #False
       else
+          "check_failed"("not a Boolean value")
           return null
       end if
     end Boolean'Value
@@ -1844,6 +1880,7 @@ package body A2X.Core.Boolean is
       elsif Pos = 1 then
           return #True
       else
+          "check_failed"("not a Boolean value")
           return null
       end if
     end Boolean'Val
@@ -1859,7 +1896,7 @@ package body A2X.Core.Boolean is
     -- NOTE: For implementation reasons, we put these here rather than defining
     --       them in the interface using "is of Countable_Ranges(Boolean).Countable_Range"
     function ".."(Left, Right : Boolean) return Countable_Ranges(Boolean).Countable_Range is
-        return Boolean_Range'(".."(Left, Right))
+        return (First => Left, Last => Right)
     end ".."
 
 end A2X.Core.Boolean
@@ -2066,6 +2103,19 @@ package A2X.Core.Integers is
     function "**"(Left, Right : Integer) return Integer
       with Import, External_Name => "**";
 
+    function "range_length"(First, Last : Integer) return Univ_Integer
+      with Import, External_Name => #range_length;
+      -- Return the number of values in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "width"(First, Last : Integer) return Univ_Integer
+      -- Used by the front end for T'Width in strict Ada
+
+    function "check_range"(Value, First, Last : Integer) return Integer
+      with Import, External_Name => #check_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Integer) return Ordering
       with Import, External_Name => #compare_optional;
 
@@ -2128,6 +2178,18 @@ private
 end A2X.Core.Integers;
 
 package body A2X.Core.Integers is
+    function "width"(First, Last : Integer) return Univ_Integer is
+        if Last < First then
+            return 0
+        end if
+        -- In Ada there is a blank in front of a number that is not negative
+        Low : constant Univ_Integer :=
+          |Integer'Image(First)| + (if First < 0 then 0 else 1)
+        High : constant Univ_Integer :=
+          |Integer'Image(Last)| + (if Last < 0 then 0 else 1)
+        return (if Low > High then Low else High)
+    end "width"
+
     type Integer is record
        Content : Univ_Integer;  -- So this ends up as a wrapper
     end record Integer
@@ -2557,6 +2619,19 @@ package A2X.Core.Enums is
 
     function "[..]" return Countable_Ranges(Enum).Countable_Range;
 
+    function "range_length"(First, Last : Enum) return Univ_Integer
+      with Import, External_Name => #range_length;
+      -- Return the number of values in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "width"(First, Last : Enum) return Univ_Integer
+      -- Used by the front end for T'Width in strict Ada
+
+    function "check_range"(Value, First, Last : Enum) return Enum
+      with Import, External_Name => #check_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Enum) return Ordering
       with Import, External_Name => #compare_optional;
 
@@ -2578,6 +2653,19 @@ package A2X.Core.Enums is
 end A2X.Core.Enums
 
 package body A2X.Core.Enums is
+    function "width"(First, Last : Enum) return Univ_Integer is
+        Result : Univ_Integer := 0
+        if Last >= First then
+            for Val in First .. Last loop
+                Len : constant Univ_Integer := |Enum'Image(Val)|
+                if Len > Result then
+                    Result := Len
+                end if
+            end loop
+        end if
+        return Result
+    end "width"
+
     type Enum is record
         Value : Univ_Integer
     end record;
@@ -2623,6 +2711,7 @@ package body A2X.Core.Enums is
                 return (Value => I-1)
             end if
         end loop
+        "check_failed"("not an enumeration literal")
         return null
     end Enum'Value
 
@@ -2855,6 +2944,11 @@ package A2X.Core.Floats is
     function "**"(Left : Float; Right : Univ_Integer) return Float
             with Import, External_Name => #real_exp;
 
+    function "check_range"(Value, First, Last : Float) return Float
+      with Import, External_Name => #check_real_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Float) return Ordering
             with Import, External_Name => #real_compare;
 
@@ -2883,6 +2977,10 @@ package A2X.Core.Floats is
             with Import, External_Name => #from_string_real;
 
     function "in"(Left : Float; Right : Intervals(Float).Interval) return Boolean;
+
+    function Float'First return Float
+    function Float'Last return Float
+    function Float'Digits return Univ_Integer
           
 end A2X.Core.Floats;
 
@@ -2890,6 +2988,19 @@ package body A2X.Core.Floats is
     type Float is record
         Value : Univ_Real
     end record;
+
+    function Float'First return Float is
+        return -1.7976931348623157E+308
+    end Float'First
+
+    function Float'Last return Float is
+        return 1.7976931348623157E+308
+    end Float'Last
+
+    function Float'Digits return Univ_Integer is
+        return Digits
+    end Float'Digits
+
     function "*"(Left : Univ_Integer; Right : Float) return Float is
         -- Hand off to built-in real*int function
         return Right * Left
@@ -2972,6 +3083,11 @@ package A2X.Core.Fixeds is
     function "/"(Left : Fixed; Right : Univ_Integer) return Fixed
             with Import, External_Name => "/";
 
+    function "check_range"(Value, First, Last : Fixed) return Fixed
+      with Import, External_Name => #check_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Fixed) return Ordering
             with Import, External_Name => #compare_optional;
 
@@ -2997,6 +3113,11 @@ package A2X.Core.Fixeds is
 
     -- function "in"(Left : Fixed; Right : Intervals(Fixed).Interval) 
             -- return Boolean;
+
+    function Fixed'First return Fixed
+    function Fixed'Last return Fixed
+    function Fixed'Delta return Univ_Real
+    function Fixed'Small return Univ_Real
           
 end A2X.Core.Fixeds;
 
@@ -3004,6 +3125,22 @@ package body A2X.Core.Fixeds is
     type Fixed is record
         Value : Univ_Integer
     end record;
+
+    function Fixed'First return Fixed is
+        return (Value => Univ_Integer'First)
+    end Fixed'First
+
+    function Fixed'Last return Fixed is
+        return (Value => Univ_Integer'Last)
+    end Fixed'Last
+
+    function Fixed'Delta return Univ_Real is
+        return Delta
+    end Fixed'Delta
+
+    function Fixed'Small return Univ_Real is
+        return Delta
+    end Fixed'Small
 
     function "from_univ"(Univ : Univ_Real) return Fixed is
         return (Value => Univ_Real.Round_To_Int(Univ/Delta))
@@ -3371,6 +3508,16 @@ package A2X.Core.Modulars is
 
     function "**"(Left : Modular; Right : Univ_Integer) return Modular
 
+    function "range_length"(First, Last : Modular) return Univ_Integer
+      with Import, External_Name => #modular_range_length;
+      -- Return the number of values in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "check_range"(Value, First, Last : Modular) return Modular
+      with Import, External_Name => #check_modular_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Modular) return Ordering
       with Import, External_Name => #compare_optional;
 
@@ -3574,7 +3721,24 @@ package A2X.Core.Exceptions is
    Program_Error : exception;
    Tasking_Error : exception;
    Storage_Error : exception;
+   Assertion_Error : exception;
 end A2X.Core.Exceptions;
+
+procedure A2X.Core.Raise_Predefined
+  (Kind : Univ_Integer; Msg : Univ_String) is
+--  Called by the interpreter when it detects a failure in an Ada program.
+--  See Raise_Predefined_Exception in psc-interpreter.adb for the kinds.
+begin
+   if Kind = 1 then
+      raise Exceptions.Constraint_Error with Msg
+   elsif Kind = 3 then
+      raise Exceptions.Storage_Error with Msg
+   elsif Kind = 4 then
+      raise Exceptions.Assertion_Error with Msg
+   else
+      raise Exceptions.Program_Error with Msg
+   end if
+end A2X.Core.Raise_Predefined
 
 procedure A2X.Test.Test_Exceptions is
    My_Exception : exception;
@@ -3835,15 +3999,38 @@ package A2X.Core.Array_Types is
     function Slide_To(A, Target : Array_Type) return Array_Type
       --  Return A with the lower bound of Target
     function Slide(A : Array_Type; First, Last : Indexed_By) return Array_Type
-      --  Return A with First as its lower bound.
-      --  TBD: Check the length
+      --  Return A with First as its lower bound.  Check its length.
+    function "slide_to"(A, Target : Array_Type) return Array_Type
+      renames Slide_To
+    function "slide"(A : Array_Type; First, Last : Indexed_By)
+      return Array_Type renames Slide
+      --  An operation with a quoted name is found through its operands, even
+      --  if the array type is derived from one in a nested package
+    function "check_bounds"(A : Array_Type; First, Last : Indexed_By)
+      return Array_Type
+      --  Return A, or raise Constraint_Error if its bounds are not
+      --  First .. Last.  Any null range matches any other one.
     procedure Set_Slice(A : in out Array_Type;
       Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
       Value : Array_Type)
-      --  Implements A (First .. Last) := Value
-      --  TBD: Check the length
+      --  Implements A (First .. Last) := Value.  Check the length.
     function Range_Length(First, Last : Indexed_By) return Univ_Integer
+    function "and"(Left, Right : Array_Type) return Array_Type
+    function "or"(Left, Right : Array_Type) return Array_Type
+    function "xor"(Left, Right : Array_Type) return Array_Type
+    function "not"(Right : Array_Type) return Array_Type
+      --  These are meaningful only for arrays of Boolean
+    function Combine(Op : Univ_Integer; Left, Right : Component_Type)
+      return Component_Type
+      with Import, External_Name => #boolean_combine
+      --  Combine two components, where Op is 1 for "and", 2 for "or" and
+      --  3 for "xor", or return "not" of Left if Op is 4
+    function "check_length"(A : Array_Type; First, Last : Indexed_By)
+      return Boolean
+      --  Return True, or raise Constraint_Error if the length of A is
+      --  not that of First .. Last
 end A2X.Core.Array_Types;
+
 
 package body A2X.Core.Array_Types is
     subtype Elem_Array is Basic_Arrays(Component_Type).Basic_Array
@@ -3862,15 +4049,18 @@ package body A2X.Core.Array_Types is
       return aliased Component_Type is
         if Arr'Length = 0 then
             -- Create a one-element array
+            "growth_check"("index of null array")
             Arr := (Data => Create(1, null),
               Bounds => Index .. Index)
         elsif Index < Arr.Bounds.First then
             -- Extend below
+            "growth_check"("index is less than lower bound")
             Arr := (Data => 
               Elem_Array.Create(Arr.Bounds.First - Index, null) & Arr.Data,
               Bounds => Index .. Arr.Bounds.Last)
         elsif Index > Arr.Bounds.Last then
             -- Extend above
+            "growth_check"("index is greater than upper bound")
             Arr := (Data => 
               Arr.Data & Elem_Array.Create(Index - Arr.Bounds.Last, null),
               Bounds => Arr.Bounds.First .. Index)
@@ -3901,6 +4091,10 @@ package body A2X.Core.Array_Types is
         if Index_Set.Last < Index_Set.First then
             --  A null slice may have any bounds
             return (Bounds => Index_Set, Data => Create(0, null))
+        elsif Index_Set.First < A.Bounds.First
+          or else Index_Set.Last > A.Bounds.Last
+        then
+            "check_failed"("slice is not within the bounds of the array")
         end if
         return (Bounds => Index_Set,
           Data => A.Data[(Index_Set.First - A.Bounds.First) + 1 ..
@@ -3917,6 +4111,34 @@ package body A2X.Core.Array_Types is
           Bounds => Bounds)
     end Create
 
+    function Combine_All(Op : Univ_Integer; Left, Right : Array_Type)
+      return Array_Type is
+        if |Left.Data| /= |Right.Data| then
+            "check_failed"("arrays have different lengths")
+        end if
+        return Result : Array_Type := Left do
+            for I in 1 .. |Left.Data| loop
+                Result.Data[I] := Combine(Op, Left.Data[I], Right.Data[I])
+            end loop
+        end return
+    end Combine_All
+
+    function "and"(Left, Right : Array_Type) return Array_Type is
+        return Combine_All(1, Left, Right)
+    end "and"
+
+    function "or"(Left, Right : Array_Type) return Array_Type is
+        return Combine_All(2, Left, Right)
+    end "or"
+
+    function "xor"(Left, Right : Array_Type) return Array_Type is
+        return Combine_All(3, Left, Right)
+    end "xor"
+
+    function "not"(Right : Array_Type) return Array_Type is
+        return Combine_All(4, Right, Right)
+    end "not"
+
     procedure "<|="(Left : in out Array_Type; Right : in out Component_Type) is
         -- Add Right onto Array
         if Left'Length = 0 then
@@ -3924,7 +4146,7 @@ package body A2X.Core.Array_Types is
               Bounds => Indexed_By'First .. Indexed_By'First)
             Left[Indexed_By'First] := Right
         else
-            Left[Left.Bounds.Last + 1] := Right
+            Left := Left & Right
         end if
     end "<|="
     
@@ -3972,9 +4194,31 @@ package body A2X.Core.Array_Types is
     end "=?"
 
 
+    function Extend_To(A : Array_Type; Index : Indexed_By;
+      Value : Component_Type) return Array_Type is
+        --  Return A, extended if needed to include Index
+        if |A.Data| = 0 then
+            return (Data => Create(1, Value), Bounds => Index .. Index)
+        elsif Index < A.Bounds.First then
+            return (Data => Elem_Array.Create(A.Bounds.First - Index, Value)
+                & A.Data,
+              Bounds => Index .. A.Bounds.Last)
+        elsif Index > A.Bounds.Last then
+            return (Data => A.Data
+                & Elem_Array.Create(Index - A.Bounds.Last, Value),
+              Bounds => A.Bounds.First .. Index)
+        else
+            return A
+        end if
+    end Extend_To
+
     function Put_Range(A : Array_Type; First, Last : Indexed_By;
       Value : Component_Type) return Array_Type is
-        return Result : Array_Type := A do
+        if Last < First then
+            return A
+        end if
+        return Result : Array_Type :=
+          Extend_To(Extend_To(A, First, Value), Last, Value) do
             for I in First .. Last loop
                 Result[I] := Value
             end loop
@@ -3983,7 +4227,7 @@ package body A2X.Core.Array_Types is
 
     function Put_One(A : Array_Type; Index : Indexed_By;
       Value : Component_Type) return Array_Type is
-        return Result : Array_Type := A do
+        return Result : Array_Type := Extend_To(A, Index, Value) do
             Result[Index] := Value
         end return
     end Put_One
@@ -3995,6 +4239,9 @@ package body A2X.Core.Array_Types is
 
     function Slide(A : Array_Type; First, Last : Indexed_By)
       return Array_Type is
+        if |A.Data| /= Range_Length(First, Last) then
+            "check_failed"("array has the wrong length")
+        end if
         if |A.Data| = 0 then
             return (Bounds => First .. Last, Data => A.Data)
         elsif A.Bounds.First = First then
@@ -4005,6 +4252,16 @@ package body A2X.Core.Array_Types is
         end if
     end Slide
 
+    function "check_bounds"(A : Array_Type; First, Last : Indexed_By)
+      return Array_Type is
+        if (|A.Data| > 0 or else First <= Last)
+          and then (A.Bounds.First /= First or else A.Bounds.Last /= Last)
+        then
+            "check_failed"("array has the wrong bounds")
+        end if
+        return A
+    end "check_bounds"
+
     function Slide_To(A, Target : Array_Type) return Array_Type is
         return Slide(A, Target.Bounds.First, Target.Bounds.Last)
     end Slide_To
@@ -4013,6 +4270,12 @@ package body A2X.Core.Array_Types is
       Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
       Value : Array_Type) is
         Slid : Array_Type := Slide(Value, Index_Set.First, Index_Set.Last)
+        if Index_Set.First <= Index_Set.Last
+          and then (Index_Set.First < A.Bounds.First
+            or else Index_Set.Last > A.Bounds.Last)
+        then
+            "check_failed"("slice is not within the bounds of the array")
+        end if
         for I in Index_Set loop
             A[I] := Slid[I]
         end loop
@@ -4025,6 +4288,14 @@ package body A2X.Core.Array_Types is
             return Last - First + 1
         end if
     end Range_Length
+
+    function "check_length"(A : Array_Type; First, Last : Indexed_By)
+      return Boolean is
+        if |A.Data| /= Range_Length(First, Last) then
+            "check_failed"("array has the wrong length")
+        end if
+        return True
+    end "check_length"
 end A2X.Core.Array_Types;
 
 procedure A2X.Test.Test_Array_Type is
@@ -4185,6 +4456,16 @@ package A2X.Core.Characters is
     function "to_univ"(Val : Character) return Univ_Character
       with Import, External_Name => #identity;
 
+    function "range_length"(First, Last : Character) return Univ_Integer
+      with Import, External_Name => #range_length;
+      -- Return the number of values in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "check_range"(Value, First, Last : Character) return Character
+      with Import, External_Name => #check_range;
+      -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Character) return Ordering
       with Import, External_Name => #compare_optional;
 
@@ -4330,6 +4611,7 @@ package Standard is
     subtype Natural is Integer;
     subtype Positive is Integer;
     type Long_Integer is new A2X.Core.Integers.Integer;
+    type Short_Integer is new A2X.Core.Integers(-2**15 .. 2**15-1).Integer;
     type Float is new A2X.Core.Floats.Float;
     type Long_Float is new A2X.Core.Floats.Float;
     type Character is new A2X.Core.Characters(2**8-1).Character;
@@ -4451,7 +4733,14 @@ end Standard;
 
 package body Standard is
     function "from_univ"(Lit : Univ_String) return String is
-        return Slide([for I in 1 .. |Lit| => Lit[I]], 1, "from_univ"(|Lit|))
+        if |Lit| = 0 then
+            return Slide([], 1, 0)
+        end if
+        return Result : String := Create(1 .. |Lit|, null) do
+            for I in 1 .. |Lit| loop
+                Result[I] := Lit[I]
+            end loop
+        end return
     end "from_univ"
 
     function "to_univ"(Val : String) return Univ_String is
@@ -4471,7 +4760,14 @@ package body Standard is
     end "string_image"
 
     function "from_univ"(Lit : Univ_String) return Wide_String is
-        return Slide([for I in 1 .. |Lit| => Lit[I]], 1, "from_univ"(|Lit|))
+        if |Lit| = 0 then
+            return Slide([], 1, 0)
+        end if
+        return Result : Wide_String := Create(1 .. |Lit|, null) do
+            for I in 1 .. |Lit| loop
+                Result[I] := Lit[I]
+            end loop
+        end return
     end "from_univ"
 
     function "to_univ"(Val : Wide_String) return Univ_String is
@@ -4483,7 +4779,14 @@ package body Standard is
     end "to_univ"
 
     function "from_univ"(Lit : Univ_String) return Wide_Wide_String is
-        return Slide([for I in 1 .. |Lit| => Lit[I]], 1, "from_univ"(|Lit|))
+        if |Lit| = 0 then
+            return Slide([], 1, 0)
+        end if
+        return Result : Wide_Wide_String := Create(1 .. |Lit|, null) do
+            for I in 1 .. |Lit| loop
+                Result[I] := Lit[I]
+            end loop
+        end return
     end "from_univ"
 
     function "to_univ"(Val : Wide_Wide_String) return Univ_String is

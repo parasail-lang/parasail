@@ -1,7 +1,7 @@
 # Design note: how subtypes know their bounds
 
 This settles the question left open in section 3 of `ada_rts_plan.md`. It
-covers strict Ada units only. Nothing here is checked at run time yet.
+covers strict Ada units only.
 
 ## Hidden constants
 
@@ -42,10 +42,57 @@ aggregates with `others`, and default initial values.
 `T'Properties` type. That needs a run-time object per subtype and changes to
 the shared semantics. Hidden constants needed only name lookup.
 
-## For the checks to come
+## Bounds of real and predefined types
 
-A check at a conversion to subtype `S` can use the same constants: compare
-with `S@First` and `S@Last` and raise `Constraint_Error`. The bounds of a
-generic formal type are not available this way, because the name is looked up
-at compile time in the formal's scope (`T'First` of a formal type fails). The
-instance would have to supply them.
+* The range of a floating- or fixed-point type also declares `T@First` and
+  `T@Last`. Without a range, `T'First` comes from `Float'First` and so on in
+  the library.
+* The bounds of a derived type are wrapped in a conversion, as in
+  `Whole (Integer'Last)`.
+* `T'Base'First` and `T'Base'Last` are looked up as `@Base_First` and
+  `@Base_Last`, and give the bounds of the representation.
+
+## Checks
+
+The front end adds a call of a library operation where Ada requires a check.
+The operations have quoted names, so they are found through the type of the
+operand, even for a type derived in a nested package.
+
+| Operation | Checks | Added for |
+|---|---|---|
+| `"check_range" (V, First, Last)` | value in range; returns `V` | conversion, qualified expression, assignment, initial value, parameter, result, component of an aggregate |
+| `"slide" (A, First, Last)` | length; returns `A` with new bounds | conversion or initial value of a constrained array |
+| `"slide_to" (A, Target)` | length | assignment to an array |
+| `"check_bounds" (A, First, Last)` | bounds are equal | qualified expression of a constrained array |
+| `"check_length" (A, First, Last)` | length only | array parameters |
+
+The plan asked for a dedicated PSVM instruction. A builtin operation per
+scalar type was chosen instead: it needs no change to the instruction set, to
+the compiler back end or to the other four languages. If checks turn out to be
+expensive, the builtin can become an instruction without changing the front end.
+
+A check is left out when the value is known to be in range at compile time
+(`Strict_Ada.Always_In_Range`). This is more than an optimization: a type's
+parameters are evaluated before constants that need a library call are
+finished, so a check left inside a type's bound can fail wrongly.
+
+The components of an aggregate are checked one by one, in a copy that has not
+been visited (`Unresolved_Copy`), because nodes added to a visited tree are
+never resolved. The value `T'@Default` of an uninitialized component is null,
+and is not checked.
+
+An operand that has been wrapped is remembered in `Already_Checked`
+(`psc-trees-semantics-static.adb`), so visiting it again adds no second check.
+
+## Not checked yet
+
+* Copying back `out` and `in out` parameters.
+* Bounds of a generic formal type. The name is looked up at compile time in the
+  formal's scope, so `T'First` of a formal type fails. The instance would have
+  to supply them.
+* An index constraint against the index subtype, as in `U (3 .. 8)` where `U`
+  is indexed by `1 .. 5`.
+* The length of each row of a multi-dimensional aggregate; only the number of
+  rows is checked.
+* The inner slice of `A (1 .. 5) (2 .. 3)` against the outer one.
+* Bounds that depend on a discriminant, and discriminants themselves.

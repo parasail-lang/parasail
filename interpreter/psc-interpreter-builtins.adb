@@ -1073,12 +1073,31 @@ package body PSC.Interpreter.Builtins is
    end Binary_Optional_Word_Op;
    --  Generic to represent simple binary operation on possibly-null words
 
+   function Check_Overflow (Result : Word_Type) return Word_Type is
+   --  Return Result, or raise Constraint_Error in strict Ada if the result
+   --  of an operation on integers is the value that stands for null
+   begin
+      if Strict_Ada_Checks and then Result = Null_Value then
+         raise Constraint_Error with "overflow";
+      end if;
+      return Result;
+   end Check_Overflow;
+
+   function Add_With_Check (Left, Right : Word_Type) return Word_Type is
+     (Check_Overflow (Left + Right));
+
+   function Subtract_With_Check (Left, Right : Word_Type) return Word_Type is
+     (Check_Overflow (Left - Right));
+
    function Saturating_Multiply (Left, Right : Word_Type) return Word_Type is
    --  Return Word_Type'First/Last rather than overflowing
    begin
-      return Left * Right;
+      return Check_Overflow (Left * Right);
    exception
       when others =>
+         if Strict_Ada_Checks then
+            raise Constraint_Error with "overflow";
+         end if;
          Put_Line ("** Multiplication overflowed: " &
            Word_Type'Image (Left) & " * " & Word_Type'Image (Right));
 
@@ -1089,8 +1108,9 @@ package body PSC.Interpreter.Builtins is
          end if;
    end Saturating_Multiply;
 
-   package Int_Add      is new Binary_Word_Op ("""+""", "+");
-   package Int_Subtract is new Binary_Word_Op ("""-""", "-");
+   package Int_Add      is new Binary_Word_Op ("""+""", Add_With_Check);
+   package Int_Subtract is new Binary_Word_Op
+     ("""-""", Subtract_With_Check);
    --  package Int_Multiply is new Binary_Word_Op ("""*""", "*");
    package Int_Multiply is new Binary_Word_Op ("""*""", Saturating_Multiply);
       --  Check for overflow
@@ -2840,6 +2860,12 @@ package body PSC.Interpreter.Builtins is
       --  For Debugging
 
    begin
+      if Strict_Ada_Checks
+        and then (Is_Large_Null (Arr) or else Index not in 1 .. Len)
+      then
+         raise Constraint_Error with "index is not in the range of the array";
+      end if;
+
       if Is_Large_Null (Arr) then
          Messages.Put_Error
            ("Cannot index into null array",

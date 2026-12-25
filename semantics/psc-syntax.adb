@@ -1170,6 +1170,9 @@ package body PSC.Syntax is
         (Total_Errors, Command_Given, Command_Index, Usage_Errors,
          Main_File, Used_Strict_Ada, Parsers, Strict_Ada_Parser);
 
+      --  Failures detected at run time are exceptions in Ada
+      PSC.Interpreter.Strict_Ada_Checks := Used_Strict_Ada;
+
       if Total_Errors = 0 and then Command_Index = Argument_Count
         and then Command_Index > 0 and then Main_Procedure = ""
       then

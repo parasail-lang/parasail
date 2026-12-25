@@ -3232,6 +3232,38 @@ package PSC.Interpreter is
       --  Used to indicate exception has been reported, and is now
       --  being propagated.
 
+   Raised_In_Program : exception;
+      --  Used to unwind the stack of the interpreter when the program being
+      --  executed raises an exception, up to where a handler can be invoked
+      --  (see Raise_Exception_Occurrence).  The exception occurrence is kept
+      --  in Server_Info.Cur_Excep during the unwinding.
+
+   Strict_Ada_Checks : Boolean := False;
+      --  True if some unit was written in strict Ada.  In that case a failure
+      --  detected by the interpreter, such as an overflow or the use of a
+      --  null value, raises an exception that the program can handle.
+      --  Otherwise it is reported as an error.
+
+   Main_Has_Started : Boolean := False;
+      --  True once the global constants have been evaluated and an operation
+      --  named by the user has been started
+
+   type Predefined_Exception is
+     (No_Failure, Constraint_Failure, Program_Failure, Storage_Failure,
+      Failed_Assertion);
+      --  Position numbers are known to A2X.Core.Raise_Predefined
+
+   Predefined_Raiser : Routine_Ptr := null;
+      --  Routine that raises one of the above, given its position number and
+      --  a message
+
+   procedure Raise_Predefined_Exception
+     (Context : in out Exec_Context;
+      Kind    : Predefined_Exception;
+      Msg     : String);
+   --  Raise a predefined exception of the program being executed
+   pragma No_Return (Raise_Predefined_Exception);
+
    procedure Execute
      (Instructions      : Routine_Ptr;
       Start_Pc          : Code_Index;

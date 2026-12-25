@@ -33,9 +33,11 @@ pragma Style_Checks (All_Checks);
 
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Long_Float_Text_IO;
+with Ada.Assertions;
 with Ada.Calendar;
 with Ada.Command_Line;
 with Ada.Exceptions;
+with Ada.Strings.Fixed;
 with Ada.Task_Attributes;
 with Ada.Unchecked_Conversion;
 with Ada.Unchecked_Deallocation;
@@ -444,6 +446,12 @@ package body PSC.Interpreter is
 
          Excep_Occurrence : aliased Word_Type := Null_Virtual_Address;
          --  Exception occurrence is non-null if an exception was raised
+
+         Excep_Raised     : Boolean := False;
+         pragma Atomic (Excep_Raised);
+         --  True if a thread of the master ended by propagating an exception.
+         --  This can be True when Excep_Occurrence is null, if there is
+         --  no handler.
       end record;
 
       type Master_Extra_Array_Type is
@@ -462,6 +470,9 @@ package body PSC.Interpreter is
          Last_Src_Pos       : Source_Positions.Source_Position :=
            Source_Positions.Null_Source_Position;
          --  Source-Pos just prior to return (used for Check_Nested_Block_Op)
+
+         Cur_Excep          : Word_Type := Null_Virtual_Address;
+         --  Exception occurrence being propagated by Raised_In_Program
 
          Last_Active_Thread : Thread_Queue_Head := null;
          --  Most recent active thread
@@ -948,6 +959,22 @@ package body PSC.Interpreter is
    --  Calls Create Operation_Desc
    pragma Export (Ada, Create_Operation_Desc_Exported,
       "_psc_create_operation_desc");
+
+   function In_Library
+     (Pos : Source_Positions.Source_Position) return Boolean;
+   --  Return True if Pos is unknown, or within the library for Ada
+
+   procedure Null_Value_Failure;
+   pragma No_Return (Null_Value_Failure);
+   --  Complain about a null value, or raise Constraint_Error in Ada
+
+   procedure Report_Unhandled_Exception
+     (Server_Index : Thread_Server_Index;
+      Excep_Obj    : Word_Type);
+   --  Report an exception for which there is no handler
+
+   Program_Assertion_Failure : exception;
+   --  Raised, in Ada, if an assertion of the program fails
 
    procedure Execute_Call_Op
      (Context                 : in out Exec_Context;
@@ -1904,6 +1931,9 @@ package body PSC.Interpreter is
       function Master_Outcome
         (Master_Addr : Word_Ptr)
          return Master_Outcome_Enum;
+
+      procedure Reset_Master_Outcome (Master_Addr : Word_Ptr);
+      --  Set the outcome of the master to normal, and cancel the exit request
 
       procedure Set_First_Subthread
         (Master_Addr : Word_Ptr;
@@ -3112,6 +3142,11 @@ package body PSC.Interpreter is
             then
                --  Failed a not-null check
                --  and not the Unsigned-64 type.
+               if Strict_Ada_Checks then
+                  raise Constraint_Error with
+                    "null value for " & Strings.To_String (Dest_Name);
+               end if;
+
                Messages.Put_RT_Error
                  (Strings.To_String (Dest_Name),
                   Src_Pos => Src_Pos,
@@ -8805,6 +8840,10 @@ package body PSC.Interpreter is
 
          --  TBD: If we allocated a new chunk for callee's locals,
          --      we need to reclaim it or at least not lose track of it.
+      exception
+         when Raised_In_Program =>
+            Release_Stg_Rgn (New_Context.Local_Stg_Rgn);
+            raise;
       end Execute_Nested_Block;
 
       ----------------------
@@ -9309,6 +9348,11 @@ package body PSC.Interpreter is
          end if;
       exception
          when others =>
+            if Calling_Tcb /= null then
+               --  Restore lock in TCB
+               Set_Large_Obj_Lock_Obj (Calling_Tcb, Enclosing_Lock_Index);
+            end if;
+
             --  Indicate lock not held currently.
             Enclosing_Lock (Locked_Obj_Lock_Index) := 0;
 
@@ -9742,6 +9786,36 @@ package body PSC.Interpreter is
          end if;
 
       exception
+         when Raised_In_Program =>
+            --  The thread is propagating an exception.  Leave it for the
+            --  thread that waits for the master, which will invoke a handler
+            --  or continue the propagation.  See Wait_For_Threads.
+            Info.Num_Threads_In_Process := Orig_Depth;
+            Thread_Was_Queued := False;
+
+            if New_Context.Local_Stg_Rgn /= null then
+               Release_Stg_Rgn (New_Context.Local_Stg_Rgn);
+            end if;
+
+            if not Tcb_Exit_Requested (New_Tcb) then
+               declare
+                  Master_Extra : Master_Extra_Rec renames
+                    Master_Extras (Thread_Master_Index);
+                  Ignore : Boolean;
+               begin
+                  if not Master_Extra.Excep_Raised then
+                     Master_Extra.Excep_Occurrence := Info.Cur_Excep;
+                     Master_Extra.Excep_Raised := True;
+                  end if;
+                  --  Stop the other threads of the master
+                  Ignore := Prepare_To_Exit
+                    (Thread_Master, Server_Index,
+                     Large_Obj_Lock_Obj (New_Tcb),
+                     Exiting_Tcb => New_Tcb,
+                     Raising_Excep => True);
+               end;
+            end if;
+
          when E : others =>
 
             --  Restore thread depth
@@ -10133,6 +10207,11 @@ package body PSC.Interpreter is
          Master_Extra    : Master_Extra_Rec renames Master_Extras (Index);
          Subthread_Count : constant Thread_Count :=
            Master_Extra.Subthread_Count;
+
+         Propagate       : Boolean := False;
+         --  Set to True if need to propagate an exception after cleaning up
+         Cur_Excep       : Word_Type := Null_Virtual_Address;
+         --  The occurrence to propagate
       begin
          --  Statistics
          Num_Masters := Num_Masters + 1;
@@ -10284,52 +10363,82 @@ package body PSC.Interpreter is
 
          end if;
 
-         if Master_Extra.Handler_Info.Kind /= Not_A_Handler
-           and then
+         if Tcb_Exit_Requested (Tcb_Waiting) then
+            --  This thread is itself being stopped, so forget the exception
+            null;
+
+         elsif Master_Extra.Handler_Info.Kind = Not_A_Handler then
+            --  Continue the propagation, if any, after the clean up
+            Propagate := Master_Extra.Excep_Raised;
+            Cur_Excep := Master_Extra.Excep_Occurrence;
+
+         elsif Master_Extra.Excep_Raised
+           or else
             Master_Extra.Excep_Occurrence /= Null_Virtual_Address
          then
-            Messages.Put_Warning
-              ("Exception raised, about to invoke handler.",
-               Src_Pos => Execution_Source_Pos);
-            Dump_Obj (Master_Extra.Excep_Occurrence);
+            if Debug_Threading then
+               Put_Line ("Exception raised, about to invoke handler.");
+               Dump_Obj (Master_Extra.Excep_Occurrence);
+            end if;
 
-            case Master_Extra.Handler_Info.Kind is
-               when Compiled_Handler =>
-                  Call_Compiled_Routine
-                    (Context     => Context,
-                     Params      =>
-                       Master_Extra.Excep_Occurrence'Access,
-                     Static_Link =>
-                       To_Non_Op_Map_Type_Desc (Context.Local_Area),
-                     Code_Addr   =>
-                       Master_Extra.Handler_Info.Handler_Addr,
-                     Conv_Desc   =>
-                       Master_Extra.Handler_Info.Handler_Desc);
+            declare
+               Handler : constant Handler_Info_Rec :=
+                 Master_Extra.Handler_Info;
+            begin
+               --  Run the handler as though it were a thread of the master,
+               --  so that an exit or return from it sets the outcome of the
+               --  master.  The handler does not apply to itself.
+               Master_Extra.Handler_Info := (Kind => Not_A_Handler);
+               Master_Extra.Excep_Raised := False;
+               Master_Extra.Exiting_Tcb  := null;
+               Reset_Master_Outcome (Thread_Master);
+               Set_Tcb_Master_Ptr (Tcb_Waiting, Thread_Master);
 
-               when PSVM_Handler =>
-                  Execute_Nested_Block
-                    (Context            => Context,
-                     Instructions       =>
-                       Master_Extra.Handler_Info.Handler_Routine,
-                     Params_Address     =>
-                       Master_Extra.Excep_Occurrence'Access,
-                     Static_Link        => Context.Local_Area,
-                     Code_Block         =>
-                       Master_Extra.Handler_Info.Handler_Block.all,
-                     Server_Index       => Server_Index,
-                     Base_For_Pc_Offset =>
-                       Master_Extra.Handler_Info.Handler_Start -
-                         Master_Extra.Handler_Info.Handler_Block.Pc_Offset);
+               case Handler.Kind is
+                  when Compiled_Handler =>
+                     Call_Compiled_Routine
+                       (Context     => Context,
+                        Params      =>
+                          Master_Extra.Excep_Occurrence'Access,
+                        Static_Link =>
+                          To_Non_Op_Map_Type_Desc (Context.Local_Area),
+                        Code_Addr   =>
+                          Handler.Handler_Addr,
+                        Conv_Desc   =>
+                          Handler.Handler_Desc);
 
-               when Not_A_Handler =>
-                  --  Should not occur (precluded above).
-                  null;
-            end case;
+                  when PSVM_Handler =>
+                     Execute_Nested_Block
+                       (Context            => Context,
+                        Instructions       =>
+                          Handler.Handler_Routine,
+                        Params_Address     =>
+                          Master_Extra.Excep_Occurrence'Access,
+                        Static_Link        => Context.Local_Area,
+                        Code_Block         =>
+                          Handler.Handler_Block.all,
+                        Server_Index       => Server_Index,
+                        Base_For_Pc_Offset =>
+                          Handler.Handler_Start -
+                            Handler.Handler_Block.Pc_Offset);
 
-            --  Reset information
-            Master_Extra.Handler_Info := (Kind => Not_A_Handler);
-            Master_Extra.Excep_Occurrence := Null_Virtual_Address;
+                  when Not_A_Handler =>
+                     --  Should not occur (precluded above).
+                     null;
+               end case;
+            exception
+               when Raised_In_Program =>
+                  --  Raised by the handler
+                  Propagate := True;
+                  Cur_Excep := Server_Info_Array (Server_Index).Cur_Excep;
+            end;
+
+            --  Restore the master of this thread
+            Set_Tcb_Master_Ptr
+              (Tcb_Waiting,
+               Master_Extras (Master_Extra.Enclosing_Master).Master_Address);
          end if;
+         Master_Extra.Excep_Occurrence := Null_Virtual_Address;
 
          --  Statistics
          if Master_Extra.Master_Is_Shared then
@@ -10341,6 +10450,11 @@ package body PSC.Interpreter is
 
          --  Free up master index and extra info
          Release_Master (Index, Server_Index);
+
+         if Propagate then
+            Server_Info_Array (Server_Index).Cur_Excep := Cur_Excep;
+            raise Raised_In_Program;
+         end if;
       end Wait_For_Threads;
 
    end PSVM_Thread_Support;
@@ -11265,6 +11379,7 @@ package body PSC.Interpreter is
             Master_Extra.Exiting_Tcb      := null;
             Master_Extra.Handler_Info     := (Kind => Not_A_Handler);
             Master_Extra.Excep_Occurrence := Null_Virtual_Address;
+            Master_Extra.Excep_Raised     := False;
 
             --  Initialize enclosing master
             if Spawning_Tcb /= null then
@@ -11358,7 +11473,8 @@ package body PSC.Interpreter is
             Exiting_Tcb             => null,
             State_Of_Master         => Null_Server_State,
             Handler_Info            => (Kind => Not_A_Handler),
-            Excep_Occurrence        => Null_Virtual_Address);
+            Excep_Occurrence        => Null_Virtual_Address,
+            Excep_Raised            => False);
 
          --  Now bump the reuse count (might wrap around).
          Master_Extra.Reuse_Count := Reuse_Count + 1;
@@ -11408,6 +11524,20 @@ package body PSC.Interpreter is
          Master_Ptr.Info.Exit_Level_Diff := Exit_Level_Diff;
          Master_Ptr.Info.Exit_Skip_Count := Exit_Skip_Count;
       end Set_Enclosing_Master_Outcome;
+
+      --------------------------
+      -- Reset_Master_Outcome --
+      --------------------------
+
+      procedure Reset_Master_Outcome (Master_Addr : Word_Ptr) is
+         Master_Ptr : constant Thread_Master_Ptr :=
+           To_Master_Ptr (Master_Addr);
+      begin
+         Master_Ptr.Info.Outcome := Normal_Outcome;
+         Master_Ptr.Info.Exit_Level_Diff := 0;
+         Master_Ptr.Info.Exit_Skip_Count := 0;
+         Master_Ptr.Info.Master_Exit_Requested := False;
+      end Reset_Master_Outcome;
 
       -------------------------
       -- Set_First_Subthread --
@@ -16994,6 +17124,17 @@ package body PSC.Interpreter is
                                        Instr.Params)) = 0
             then
                --  Failed an assertion
+               if Strict_Ada_Checks then
+                  if In_Library (Last_Src_Pos) then
+                     --  A precondition of a predefined operation
+                     raise Constraint_Error with Strings.To_String
+                       (Strings.To_U_String (Instr.Assertion_Str));
+                  end if;
+                  raise Program_Assertion_Failure with
+                    Strings.To_String
+                      (Strings.To_U_String (Instr.Assertion_Str));
+               end if;
+
                Messages.Put_RT_Error
                  (Strings.To_String
                      (Strings.To_U_String (Instr.Assertion_Str)),
@@ -17282,6 +17423,91 @@ package body PSC.Interpreter is
             Cur_State.Locked_Param_Index := 0;
          end if;
       end Set_Cur_State;
+
+      procedure Abandon_Open_Master;
+      --  If there is an open master, stop its threads and wait for them.
+      --  This is used when an exception propagates out of Execute.
+      --  Another exception, raised by those threads, is ignored.
+
+      procedure Abandon_Open_Master is
+         Info   : Server_Info renames Server_Info_Array (Server_Index);
+         Excep  : constant Word_Type := Info.Cur_Excep;
+         Ignore : Boolean;
+      begin
+         if Context.Open_Master /= null then
+            begin
+               Ignore := Prepare_To_Exit
+                 (Context.Open_Master, Server_Index,
+                  Large_Obj_Lock_Obj (Context.Control_Area),
+                  Exiting_Tcb => Context.Control_Area);
+               Wait_For_Open_Master (Context);
+            exception
+               when Raised_In_Program => null;
+            end;
+            Info.Cur_Excep := Excep;
+         end if;
+      end Abandon_Open_Master;
+
+      procedure Report_Failure (E : Ada.Exceptions.Exception_Occurrence);
+      pragma No_Return (Report_Failure);
+      --  Report a failure detected by the interpreter, and propagate it
+
+      procedure Report_Failure (E : Ada.Exceptions.Exception_Occurrence) is
+         use type Ada.Exceptions.Exception_Id;
+      begin
+         if Ada.Exceptions.Exception_Identity (E) =
+           Storage_Error'Identity
+         then
+            --  Not much to do here
+            Ada.Exceptions.Reraise_Occurrence (E);
+
+         elsif Ada.Exceptions.Exception_Identity (E) =
+           Propagating_Exception'Identity
+         then
+            Messages.Put_RT_Error
+              ("Propagating exception",
+               Src_Pos => Execution_Source_Pos (Server_Index),
+               Message_Kind => "Info");
+         else
+            Messages.Put_RT_Error
+              (Rest_Of_Exc_Info (Ada.Exceptions.Exception_Information (E)),
+               Src_Pos =>
+                 Src_Pos_Of_Exc_Info
+                   (Ada.Exceptions.Exception_Information (E)),
+               Message_Kind => "Error");
+            Messages.Put_RT_Error
+              ("Exception " & Ada.Exceptions.Exception_Name (E) &
+               " propagated.",
+               Src_Pos => Execution_Source_Pos (Server_Index));
+         end if;
+
+         --  Reset the Cur_State in case it comes from lower on the stack.
+         Set_Cur_State;
+
+         Dump_Stack (Cur_State, Num_Stack_Frames => 1, Use_Cur_Err => True);
+
+         --  Invoke the debugging console if available.
+         Invoke_Debug_Console (Context, Reason => Internal_Failure);
+
+         --  Restore state
+         Cur_State := Prev_State;
+         raise Propagating_Exception;
+      end Report_Failure;
+
+      function Failure_Message (Msg : String) return String;
+      --  Remove the name and line of the interpreter's source file, if any
+
+      function Failure_Message (Msg : String) return String is
+         Blank : constant Natural := Ada.Strings.Fixed.Index (Msg, " ");
+      begin
+         if Msg'Length > 4 and then Msg (Msg'First .. Msg'First + 3) = "psc-"
+           and then Blank > 0
+         then
+            return Msg (Blank + 1 .. Msg'Last);
+         else
+            return Msg;
+         end if;
+      end Failure_Message;
 
       use type Strings.U_String_Index;
 
@@ -18049,48 +18275,46 @@ package body PSC.Interpreter is
       end if;
 
    exception
-      when Storage_Error =>
-         --  Not much to do here
-         raise;
-
-      when Propagating_Exception =>
-         Messages.Put_RT_Error
-           ("Propagating exception",
-            Src_Pos => Execution_Source_Pos (Server_Index),
-            Message_Kind => "Info");
-
-         --  Reset the Cur_State in case it comes from lower on the stack.
-         Set_Cur_State;
-
-         Dump_Stack (Cur_State, Num_Stack_Frames => 1, Use_Cur_Err => True);
-
-         --  Invoke the debugging console if available.
-         Invoke_Debug_Console (Context, Reason => Internal_Failure);
-
-         --  Restore state
+      when Raised_In_Program =>
+         Abandon_Open_Master;
          Cur_State := Prev_State;
          raise;
+
       when E : others =>
-         Messages.Put_RT_Error
-           (Rest_Of_Exc_Info (Ada.Exceptions.Exception_Information (E)),
-            Src_Pos =>
-              Src_Pos_Of_Exc_Info (Ada.Exceptions.Exception_Information (E)),
-            Message_Kind => "Error");
-         Messages.Put_RT_Error
-           ("Exception " & Ada.Exceptions.Exception_Name (E) & " propagated.",
-            Src_Pos => Execution_Source_Pos (Server_Index));
+         if not Strict_Ada_Checks or else Predefined_Raiser = null
+           or else Is_Shut_Down
+         then
+            Report_Failure (E);
+         end if;
 
          --  Reset the Cur_State in case it comes from lower on the stack.
-         Set_Cur_State;
-
-         Dump_Stack (Cur_State, Num_Stack_Frames => 1, Use_Cur_Err => True);
-
-         --  Invoke the debugging console if available.
-         Invoke_Debug_Console (Context, Reason => Internal_Failure);
-
-         --  Restore state
-         Cur_State := Prev_State;
-         raise Propagating_Exception;
+         declare
+            use type Ada.Exceptions.Exception_Id;
+            Failed_At : constant Source_Positions.Source_Position :=
+              Cur_State.Src_Pos;
+            Id : constant Ada.Exceptions.Exception_Id :=
+              Ada.Exceptions.Exception_Identity (E);
+            Kind : constant Predefined_Exception :=
+              (if Id = Constraint_Error'Identity
+                 or else Id = Ada.Assertions.Assertion_Error'Identity
+               then Constraint_Failure
+               elsif Id = Storage_Error'Identity
+               then Storage_Failure
+               elsif Id = Program_Assertion_Failure'Identity
+               then Failed_Assertion
+               else Program_Failure);
+         begin
+            Set_Cur_State;
+            Cur_State.Src_Pos := Failed_At;
+            Abandon_Open_Master;
+            Raise_Predefined_Exception
+              (Context, Kind,
+               Failure_Message (Ada.Exceptions.Exception_Message (E)));
+         exception
+            when Raised_In_Program =>
+               Cur_State := Prev_State;
+               raise;
+         end;
    end Execute;
 
    ---------------------
@@ -18333,6 +18557,18 @@ package body PSC.Interpreter is
             end if;
          end;
       end if;
+   exception
+      when Raised_In_Program =>
+         --  Restore Cur_State context pointer
+         Cur_State.Context := Context'Unchecked_Access;
+
+         if Target_Routine.Is_PSVM_Routine
+           and then New_Context.Local_Stg_Rgn /= null
+         then
+            --  Release local region allocated for call
+            Release_Stg_Rgn (New_Context.Local_Stg_Rgn);
+         end if;
+         raise;
    end Execute_Call_Op;
 
    ---------------------------------------
@@ -19124,6 +19360,38 @@ package body PSC.Interpreter is
    end Insert_Object_Locator;
 
    ----------------
+   -- In_Library --
+   ----------------
+
+   function In_Library
+     (Pos : Source_Positions.Source_Position) return Boolean
+   is
+      Name : constant String :=
+        Strings.To_String (Strings.To_U_String (Pos.File));
+      use type Source_Positions.Line_Number;
+   begin
+      return Pos.Line = 0
+        or else (Name'Length >= 7
+          and then Name (Name'Last - 6 .. Name'Last) = "aaa.a2i");
+   end In_Library;
+
+   ------------------------
+   -- Null_Value_Failure --
+   ------------------------
+
+   procedure Null_Value_Failure is
+   --  Complain about a null value, or raise Constraint_Error in Ada
+   begin
+      if Strict_Ada_Checks then
+         raise Constraint_Error with "null value not allowed here";
+      end if;
+      Messages.Put_RT_Error
+        ("Null value not allowed here",
+         Src_Pos => Execution_Source_Pos);
+      raise Program_Error;
+   end Null_Value_Failure;
+
+   ----------------
    -- Fetch_Real --
    ----------------
 
@@ -19157,10 +19425,7 @@ package body PSC.Interpreter is
       Result : constant Word_Type := Fetch_Word (Context, Real_Locator);
    begin
       if Result = Null_Float_Value then
-         Messages.Put_RT_Error
-           ("Null value not allowed here",
-            Src_Pos => Execution_Source_Pos);
-         raise Program_Error;
+         Null_Value_Failure;
       end if;
 
       return To_Univ_Real (Result);
@@ -19172,10 +19437,7 @@ package body PSC.Interpreter is
       Result : constant Word_Type := Content_Of_Virtual_Address (Virtual);
    begin
       if Result = Null_Float_Value then
-         Messages.Put_RT_Error
-           ("Null value not allowed here",
-            Src_Pos => Execution_Source_Pos);
-         raise Program_Error;
+         Null_Value_Failure;
       end if;
 
       return To_Univ_Real (Result);
@@ -19187,10 +19449,7 @@ package body PSC.Interpreter is
       Result : constant Word_Type := Fetch_Word (Base, Offset);
    begin
       if Result = Null_Float_Value then
-         Messages.Put_RT_Error
-           ("Null value not allowed here",
-            Src_Pos => Execution_Source_Pos);
-         raise Program_Error;
+         Null_Value_Failure;
       end if;
 
       return To_Univ_Real (Result);
@@ -19259,10 +19518,7 @@ package body PSC.Interpreter is
       Val : constant Word_Type := Fetch_Word (Context, Word_Locator);
    begin
       if Val = Null_Value then
-         Messages.Put_RT_Error
-           ("Null value not allowed here",
-            Src_Pos => Execution_Source_Pos);
-         raise Program_Error;
+         Null_Value_Failure;
       end if;
 
       return Val;
@@ -19274,10 +19530,7 @@ package body PSC.Interpreter is
       Val : constant Word_Type := Fetch_Word (Virtual);
    begin
       if Val = Null_Value then
-         Messages.Put_RT_Error
-           ("Null value not allowed here",
-            Src_Pos => Execution_Source_Pos);
-         raise Program_Error;
+         Null_Value_Failure;
       end if;
 
       return Val;
@@ -19289,10 +19542,7 @@ package body PSC.Interpreter is
       Val : constant Word_Type := Fetch_Word (Base, Offset);
    begin
       if Val = Null_Value then
-         Messages.Put_RT_Error
-           ("Null value not allowed here",
-            Src_Pos => Execution_Source_Pos);
-         raise Program_Error;
+         Null_Value_Failure;
       end if;
 
       return Val;
@@ -21177,95 +21427,135 @@ package body PSC.Interpreter is
    procedure Raise_Exception_Occurrence
      (Context : in out Exec_Context;
       Excep_Obj : in out Word_Type) is
-      --  Raise exception given the exception object
-      --  The exception object is moved to the handler's stg-rgn.
+      --  Raise exception given the exception object.
+      --  The object is copied to the region of the handler, if any.
 
-      Excep_Type_Desc : constant Type_Descriptor_Ptr :=
-        Large_Obj_Type_Desc (Excep_Obj);
+      Server_Index : constant Thread_Server_Index := Context.Server_Index;
+      Info         : Server_Info renames Server_Info_Array (Server_Index);
       Cur_Tcb      : constant Word_Ptr := Context.Control_Area;
       Excep_Master_Index : Master_Index :=
         Index_Of_Master (Tcb_Master_Ptr (Cur_Tcb));
       Handler_Kind : Handler_Kind_Enum := Not_A_Handler;
    begin
-      --  Find innermost enclosing master that has a handler.
-      Messages.Put_Warning
-        ("raising exception ",
-         Src_Pos => Execution_Source_Pos);
-
-      Dump_Obj (Excep_Obj);
-
-      while Excep_Master_Index /= 0 loop
-         declare
-            Excep_Master_Extra : Master_Extra_Rec
-              renames Master_Extras (Excep_Master_Index);
-            Excep_Master_Addr  : constant Word_Ptr :=
-              Excep_Master_Extra.Master_Address;
-         begin
-            Handler_Kind := Excep_Master_Extra.Handler_Info.Kind;
-            exit when Handler_Kind /= Not_A_Handler;
-               --  Found a handler
-
-            Excep_Master_Index := Excep_Master_Extra.Enclosing_Master;
-         end;
-      end loop;
-
-      if Excep_Master_Index = 0 then
-         Messages.Put_Warning
-           ("no handler found!",
-            Src_Pos => Execution_Source_Pos);
-      elsif Prepare_To_Exit
-                 (Master_Extras (Excep_Master_Index).Master_Address,
-                  Context.Server_Index,
-                  Large_Obj_Lock_Obj (Cur_Tcb),
-                  Exiting_Tcb => Cur_Tcb,
-                  Raising_Excep => True)
-      then
-         --  OK, we have the master and we successfully won the "race"
-         --  to raise the exception (not much of a race, actually).
-         Messages.Put_Warning
-           ("handler found!",
-            Src_Pos => Execution_Source_Pos);
-
-         --  Move the exception occurrence to the region of the master.
-         declare
-            Excep_Master_Extra : Master_Extra_Rec
-              renames Master_Extras (Excep_Master_Index);
-            Excep_Master_Addr  : constant Word_Ptr :=
-              Excep_Master_Extra.Master_Address;
-            Excep_Obj_Copy : aliased Word_Type := Excep_Obj;
-         begin
-            Excep_Master_Extra.Excep_Occurrence := Null_For_Stg_Rgn
-               (Stg_Rgn_Of_Large_Obj (Excep_Master_Addr));
-            Move_Object (Context, Excep_Type_Desc,
-                         LHS_Ptr => Excep_Master_Extra.Excep_Occurrence'Access,
-                         RHS_Ptr => Excep_Obj_Copy'Unchecked_Access);
-
-            --  Set original exception object to null, since it was moved.
-            Excep_Obj := Excep_Obj_Copy;
-         end;
-         --  On return, we will exit the calling function
-         --  and ultimately terminate the thread.  When the
-         --  master is awaited, it will notice the presence
-         --  of a non-null Excep_Occurrence, and pass it to
-         --  the handler.
-         if Handler_Kind = Compiled_Handler then
-            --  If this is compiled code, we cannot rely on a check
-            --  for Tcb_Exit_Requested, so we raise this exception which
-            --  is caught in the code that invoked the code covered
-            --  by the compiled handler.
-            Messages.Put_Warning
-              ("About to raise Propagate_To_Compiled_Handler in " &
-               Hex_Image (Cur_Tcb),
-               Src_Pos => Execution_Source_Pos (Context.Server_Index));
-            raise Propagate_To_Compiled_Handler;
-         end if;
-      else
-         Messages.Put_Warning
-           ("exception not raised!",
-            Src_Pos => Execution_Source_Pos);
+      if Debug_Threading then
+         Put_Line ("Raising exception");
+         Dump_Obj (Excep_Obj);
       end if;
 
+      --  Find innermost enclosing master that has a handler.
+      while Excep_Master_Index /= 0 loop
+         Handler_Kind := Master_Extras (Excep_Master_Index).Handler_Info.Kind;
+         exit when Handler_Kind /= Not_A_Handler;
+         Excep_Master_Index :=
+           Master_Extras (Excep_Master_Index).Enclosing_Master;
+      end loop;
+
+      Info.Cur_Excep := Null_Virtual_Address;
+
+      if Excep_Master_Index = 0 then
+         Report_Unhandled_Exception (Server_Index, Excep_Obj);
+      else
+         --  Copy the exception occurrence to the region of the master.
+         Info.Cur_Excep := Copy_Large_Obj
+           (Large_Obj_Type_Desc (Excep_Obj), Excep_Obj,
+            Stg_Rgn_Of_Large_Obj
+              (Master_Extras (Excep_Master_Index).Master_Address),
+            Server_Index);
+
+         if Handler_Kind = Compiled_Handler
+           and then Prepare_To_Exit
+             (Master_Extras (Excep_Master_Index).Master_Address,
+              Server_Index,
+              Large_Obj_Lock_Obj (Cur_Tcb),
+              Exiting_Tcb => Cur_Tcb,
+              Raising_Excep => True)
+         then
+            --  This exception is caught in the code that invoked the code
+            --  covered by the compiled handler.
+            Master_Extras (Excep_Master_Index).Excep_Occurrence :=
+              Info.Cur_Excep;
+            raise Propagate_To_Compiled_Handler;
+         end if;
+      end if;
+
+      --  Unwind the stack.  When this reaches the end of a thread,
+      --  Execute_For_Thread notifies the master of the thread, and
+      --  Wait_For_Threads invokes the handler, or keeps unwinding.
+      raise Raised_In_Program;
    end Raise_Exception_Occurrence;
+
+   --------------------------------
+   -- Raise_Predefined_Exception --
+   --------------------------------
+
+   procedure Raise_Predefined_Exception
+     (Context : in out Exec_Context;
+      Kind    : Predefined_Exception;
+      Msg     : String)
+   is
+      Params : aliased Word_Array (0 .. 1) :=
+        (0 => Word_Type (Predefined_Exception'Pos (Kind)),
+         1 => Univ_Strings.To_Word_Type
+           (Univ_Strings.From_String (Msg, Context.Local_Null)));
+   begin
+      Execute_Call_Op
+        (Context,
+         Params            => Params (0)'Unchecked_Access,
+         Static_Link       => null,
+         Target_Routine    => Predefined_Raiser,
+         Locked_Param_Info => Null_Locked_Param_Info);
+      raise Program_Error;  --  Should not get here
+   end Raise_Predefined_Exception;
+
+   --------------------------------
+   -- Report_Unhandled_Exception --
+   --------------------------------
+
+   procedure Report_Unhandled_Exception
+     (Server_Index : Thread_Server_Index;
+      Excep_Obj    : Word_Type)
+   is
+      Type_Desc : Type_Descriptor_Ptr := Large_Obj_Type_Desc (Excep_Obj);
+      Obj       : Word_Type := Excep_Obj;
+      State     : Server_State_Ptr :=
+        Server_Info_Array (Server_Index).Current_State'Unchecked_Access;
+      Src_Pos   : Source_Positions.Source_Position := State.Src_Pos;
+   begin
+      --  Find the innermost call that is not within the library
+      while State /= null and then In_Library (State.Src_Pos) loop
+         State := Caller_Of (State.all);
+      end loop;
+      if State /= null then
+         Src_Pos := State.Src_Pos;
+      end if;
+
+      if Type_Desc.Is_Polymorphic then
+         Type_Desc := Type_Desc.Root_Type_Desc;
+         Obj := Fetch_Word (Obj + Large_Obj_Header_Size);
+      end if;
+
+      declare
+         Full_Name : constant String := Strings.To_String (Type_Desc.Name);
+         Null_Type : constant String := "null type.";
+         --  This precedes the name of a type with no visible components
+         Name : constant String :=
+           (if Full_Name'Length > Null_Type'Length
+              and then Full_Name
+                (Full_Name'First .. Full_Name'First + Null_Type'Length - 1) =
+                  Null_Type
+            then Full_Name (Full_Name'First + Null_Type'Length ..
+                            Full_Name'Last)
+            else Full_Name);
+         Msg : constant String :=
+           (if Is_Large_Null (Obj) then ""
+            else Word_To_String (Fetch_Word (Obj + Large_Obj_Header_Size)));
+      begin
+         Messages.Put_RT_Error
+           ("raised " & Name
+            & (if Msg = "" or else Msg = "null" then "" else " : " & Msg),
+            Src_Pos => Src_Pos);
+      end;
+   end Report_Unhandled_Exception;
 
    ----------------
    -- Real_Image --
@@ -21976,7 +22266,6 @@ package body PSC.Interpreter is
 
       if New_Tcb = null then
          --  Null New_TCB means this is an exception handler
-         Debug_Threading := True;   --  stt:tbd
          Initialize_Handler (Master_Addr, Routine, Nested_Block, Start_Pc);
          return;
       end if;
@@ -22533,6 +22822,10 @@ package body PSC.Interpreter is
                             Large_Obj_Size (Base_Register_Value) <=
                               Locator.Offset)
                then
+                  if Strict_Ada_Checks then
+                     raise Constraint_Error with
+                       "component of a null object";
+                  end if;
                   Messages.Put_RT_Error
                     ("Attempt to select component of null object",
                      Src_Pos => Execution_Source_Pos);
@@ -22649,6 +22942,10 @@ package body PSC.Interpreter is
 
       --  Indicate that there is no longer an "open" master
       Context.Open_Master := null;
+   exception
+      when Raised_In_Program =>
+         Context.Open_Master := null;
+         raise;
    end Wait_For_Open_Master;
 
    --------------------

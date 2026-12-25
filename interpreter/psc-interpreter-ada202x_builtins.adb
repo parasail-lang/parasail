@@ -223,6 +223,113 @@ package body PSC.Interpreter.Ada202x_Builtins is
         (Context, Excep_Obj);
    end Raise_Exception_Occurrence;
 
+   generic
+      with function Less (Left, Right : Word_Type) return Boolean;
+   procedure Generic_Check_Range
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func "check_range" (Value, First, Last : T) return T
+   --  Return Value, or raise Constraint_Error if not in First .. Last
+
+   procedure Generic_Check_Range
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Value : constant Word_Type := Fetch_Word (Params, 1);
+   begin
+      if Less (Value, Fetch_Word (Params, 2))
+        or else Less (Fetch_Word (Params, 3), Value)
+      then
+         raise Constraint_Error with "value is not in range";
+      end if;
+      Store_Word (Params, 0, Value);
+   end Generic_Check_Range;
+
+   function Modular_Less (Left, Right : Word_Type) return Boolean is
+     (To_Unsigned_Word (Left) < To_Unsigned_Word (Right));
+
+   function Real_Less (Left, Right : Word_Type) return Boolean is
+     (To_Univ_Real (Left) < To_Univ_Real (Right));
+
+   procedure Check_Range is new Generic_Check_Range ("<");
+   procedure Check_Modular_Range is new Generic_Check_Range (Modular_Less);
+   procedure Check_Real_Range is new Generic_Check_Range (Real_Less);
+
+   procedure Range_Length
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   --  func "range_length" (First, Last : T) return Univ_Integer
+      First : constant Word_Type := Fetch_Word (Params, 1);
+      Last : constant Word_Type := Fetch_Word (Params, 2);
+   begin
+      Store_Word
+        (Params, 0, (if Last < First then Word_Type'(0)
+         else Word_Type'(Last - First) + Word_Type'(1)));
+   end Range_Length;
+
+   procedure Modular_Range_Length
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   --  func "range_length" (First, Last : Modular) return Univ_Integer
+      First : constant Unsigned_Word_Type :=
+        To_Unsigned_Word (Fetch_Word (Params, 1));
+      Last : constant Unsigned_Word_Type :=
+        To_Unsigned_Word (Fetch_Word (Params, 2));
+   begin
+      Store_Word
+        (Params, 0,
+         (if Last < First then Word_Type'(0)
+          else Word_Type (Last - First) + Word_Type'(1)));
+   end Modular_Range_Length;
+
+   procedure Boolean_Combine
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   --  func Combine (Op : Univ_Integer; Left, Right : Component_Type)
+   --    return Component_Type
+      Left : constant Boolean := Fetch_Word (Params, 2) /= 0;
+      Right : constant Boolean := Fetch_Word (Params, 3) /= 0;
+   begin
+      Store_Word
+        (Params, 0,
+         Boolean'Pos
+           (case Fetch_Word (Params, 1) is
+               when 1 => Left and Right,
+               when 2 => Left or Right,
+               when 3 => Left xor Right,
+               when others => not Left));
+   end Boolean_Combine;
+
+   procedure Strict_Ada_Check_Failed
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   --  procedure Check_Failed (Msg : Univ_String)
+   --  Raise Constraint_Error if some unit is in strict Ada
+   begin
+      if Strict_Ada_Checks then
+         raise Constraint_Error with Word_To_String (Fetch_Word (Params, 0));
+      end if;
+   end Strict_Ada_Check_Failed;
+
+   procedure Strict_Ada_Growth_Check
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   --  procedure "growth_check" (Msg : Univ_String)
+   --  Raise Constraint_Error if some unit is in strict Ada and the main
+   --  procedure has been started
+   begin
+      if Main_Has_Started then
+         Strict_Ada_Check_Failed (Context, Params, Static_Link);
+      end if;
+   end Strict_Ada_Growth_Check;
+
    procedure Exception_Name
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -1144,6 +1251,24 @@ begin
    Register_Builtin
      (Strings.String_Lookup ("#exception_name"),
         Exception_Name'Access);
+   Register_Builtin
+     (String_Lookup ("#check_range"), Check_Range'Access);
+   Register_Builtin
+     (String_Lookup ("#check_modular_range"), Check_Modular_Range'Access);
+   Register_Builtin
+     (String_Lookup ("#check_real_range"), Check_Real_Range'Access);
+   Register_Builtin
+     (String_Lookup ("#range_length"), Range_Length'Access);
+   Register_Builtin
+     (String_Lookup ("#modular_range_length"), Modular_Range_Length'Access);
+   Register_Builtin
+     (String_Lookup ("#boolean_combine"), Boolean_Combine'Access);
+   Register_Builtin
+     (String_Lookup ("#strict_ada_check_failed"),
+      Strict_Ada_Check_Failed'Access);
+   Register_Builtin
+     (String_Lookup ("#strict_ada_growth_check"),
+      Strict_Ada_Growth_Check'Access);
 
    Register_Builtin
      (String_Lookup ("#allocate_from_pool"), Allocate_From_Pool'Access);

@@ -1,0 +1,8 @@
+RUN="a2xi ../aaa.a2i -I ../../../lib/acats"
+
+#  Each check that fails to raise Constraint_Error prints "WRONG"
+for unit in scalars arrays aggregates booleans division; do
+  echo "*** $unit"
+  $RUN $unit.adb -run
+  echo "Exit status $?"
+done

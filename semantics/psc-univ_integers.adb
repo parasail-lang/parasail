@@ -777,12 +777,17 @@ package body PSC.Univ_Integers is
    generic
       with function Word_Op (Left, Right : Word_Type) return Word_Type;
       with function Large_Op (Left, Right : Univ_Large) return Univ_Large;
+      Is_Division : Boolean := False;
    function Binary_Univ_Op (Left, Right : Univ_Integer) return Univ_Integer;
 
    function Binary_Univ_Op (Left, Right : Univ_Integer) return Univ_Integer is
    begin
       if Left = Null_Univ_Integer or else Right = Null_Univ_Integer then
          return Null_Univ_Integer;
+      elsif Is_Division and then not Is_Large_Univ_Integer (Right)
+        and then Word_Type (Right) = 0
+      then
+         raise Constraint_Error with "divide by zero";
       elsif not Is_Large_Univ_Integer (Left)
         and then not Is_Large_Univ_Integer (Right)
       then
@@ -820,17 +825,20 @@ package body PSC.Univ_Integers is
    function "*" (Left, Right : Univ_Integer) return Univ_Integer
      renames Multiply_Op;
 
-   function Divide_Op is new Binary_Univ_Op ("/", "/");
+   function Divide_Op is new Binary_Univ_Op
+     ("/", "/", Is_Division => True);
    pragma Export (Ada, Divide_Op, "_psc_univ_divide_op");
    function "/" (Left, Right : Univ_Integer) return Univ_Integer
      renames Divide_Op;
 
-   function Remainder_Op is new Binary_Univ_Op ("rem", "rem");
+   function Remainder_Op is new Binary_Univ_Op
+     ("rem", "rem", Is_Division => True);
    pragma Export (Ada, Remainder_Op, "_psc_univ_rem_op");
    function "rem" (Left, Right : Univ_Integer) return Univ_Integer
      renames Remainder_Op;
 
-   function Modulo_Op is new Binary_Univ_Op ("mod", "mod");
+   function Modulo_Op is new Binary_Univ_Op
+     ("mod", "mod", Is_Division => True);
    pragma Export (Ada, Modulo_Op, "_psc_univ_mod_op");
    function "mod" (Left, Right : Univ_Integer) return Univ_Integer
      renames Modulo_Op;

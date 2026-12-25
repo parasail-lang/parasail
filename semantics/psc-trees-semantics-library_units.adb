@@ -254,7 +254,10 @@ package body PSC.Trees.Semantics.Library_Units is
             Import : constant Name_Type :=
               To_Name (Lists.Nth_Element (Import_Clauses, I));
          begin
-            if not Import.Is_Empty then
+            if not Import.Is_Empty
+              and then Import.First_Element /= "use@"
+              --  A use clause for a package within the unit
+            then
                Info.Imports.Append (Import);
             end if;
          end;

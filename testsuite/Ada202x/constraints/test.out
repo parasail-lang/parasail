@@ -1,0 +1,75 @@
+*** scalars
+   - NO_NAME ok 1.
+   - NO_NAME ok 2.
+   - NO_NAME ok 3.
+   - NO_NAME ok 4.
+   - NO_NAME ok 5.
+   - NO_NAME ok 6.
+   - NO_NAME ok 7.
+   - NO_NAME ok 8.
+   - NO_NAME ok 9.
+   - NO_NAME ok 10.
+   - NO_NAME ok 11.
+   - NO_NAME ok 12.
+   - NO_NAME ok 13.
+   - NO_NAME ok 14.
+   - NO_NAME ok 15.
+   - NO_NAME ok 16.
+   - NO_NAME ok 17.
+   - NO_NAME ok 18.
+   - NO_NAME ok 19.
+   - NO_NAME ok 20.
+   - NO_NAME ok 21.
+   - NO_NAME ok 22.
+   - NO_NAME ok 23.
+   - NO_NAME ok 24.
+   - NO_NAME ok 25.
+   - NO_NAME ok 26.
+   - NO_NAME ok 27.
+   - NO_NAME ok 28.
+   - NO_NAME good 6.
+Exit status 0
+*** arrays
+   - NO_NAME  1 3 4.
+   - NO_NAME  5 7 1.
+   - NO_NAME  5 7 4.
+   - NO_NAME  2 4 1.
+   - NO_NAME  1 3 1.
+   - NO_NAME ok 1.
+   - NO_NAME ok 2.
+   - NO_NAME  3 5 8.
+   - NO_NAME ok 3.
+   - NO_NAME aXYde.
+   - NO_NAME  32.
+   - NO_NAME ok 4.
+   - NO_NAME ok 5.
+   - NO_NAME ok 6.
+   - NO_NAME ok 7.
+Exit status 0
+*** aggregates
+   - NO_NAME ok 1.
+   - NO_NAME ok 2.
+   - NO_NAME ok 3.
+   - NO_NAME ok 4.
+   - NO_NAME ok 5.
+   - NO_NAME ok 6.
+   - NO_NAME ok 7 7.
+Exit status 0
+*** booleans
+   - NO_NAME TRUE.
+   - NO_NAME FALSE.
+   - NO_NAME ok.
+   - NO_NAME ok.
+   - NO_NAME RED.
+   - NO_NAME GREEN.
+   - NO_NAME ok.
+   - NO_NAME good.
+Exit status 0
+*** division
+   - NO_NAME ok 1.
+   - NO_NAME ok 2.
+   - NO_NAME ok 3.
+   - NO_NAME ok 4.
+   - NO_NAME ok 5.
+   - NO_NAME ok 6.
+Exit status 0

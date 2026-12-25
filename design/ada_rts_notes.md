@@ -5,7 +5,7 @@ older ones; numbers have dates.
 
 ## Where things stand (2026-12-25)
 
-Phases 0 to 2 are done.
+Phases 0 to 3 are done.
 
 ### Parsing: files with no syntax error
 
@@ -28,12 +28,20 @@ supported: ...".
 |-------|------|-------|--------|---------|----------------|-------|--------|-------|
 | 2.6 | 1 | 2333 | 51 | 1521 | 621 | 125 | 6 | 9 |
 | 2.6 | 2 | 2333 | 178 | 1521 | 396 | 105 | 108 | 25 |
+| 2.6 | 3 | 2333 | 335 | 1241 | 572 | 111 | 55 | 19 |
 | 4.2 | 1 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
 | 4.2 | 2 | 2600 | 184 | 1698 | 448 | 129 | 114 | 27 |
+| 4.2 | 3 | 2600 | 341 | 1413 | 629 | 135 | 60 | 22 |
 
-No test that passed after phase 1 was lost. The passing tests are in
+No test that passed after an earlier phase was lost. The passing tests are in
 `testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`. The rise in
-"Failed" is tests that used not to compile.
+"Failed" after phase 2 is tests that used not to compile.
+
+Of the 418 simple tests in chapters 2 to 6 of 4.2, 232 pass (132 after phase
+2). The rest: 68 semantic errors, 46 pending, 40 failed, 21 crashes and 11
+others. The largest groups are private types with discriminants and variant
+parts, bounds that depend on a discriminant, aggregates, and slices as
+`in out` arguments.
 
 ### What blocks the most 2.6 files
 
@@ -52,26 +60,26 @@ counted before private types with discriminants were added to the list):
 | 178 | `delay` | 36 | `raise;` |
 | 175 | representation clauses | 24 | decimal types |
 
-First semantic error or crash after phase 2, by number of 2.6 tests:
+First semantic error or crash after phase 3, by number of 4.2 tests:
 
 | Tests | Message | Needs |
 |---|---|---|
 | 93 | Type `FILE_TYPE` is not visible | the I/O packages |
-| ~35 | `Ada`, `System`, `Text_IO`, `Time` or `Address` is not visible | library units |
-| 21 | operand not resolved | several causes; see "Bugs" |
-| 19 | operation not resolved | `T'Size`, formal types |
-| 14 | Type `Short_Integer` is not visible | not applicable tests |
-| 13 | construct is ambiguous | fixed-point `*` and `/` |
+| 160 | Module `DIRECT_IO`, `SEQUENTIAL_IO`, `INTEGER_IO` ... not found | the I/O packages |
+| 58 | `Ada` or `System` is not visible | library units |
+| 43 | operand not resolved | several causes; see "Bugs" |
+| 25 | operation not resolved | discriminants, `T'Size`, formal types |
+| 22 | construct is ambiguous | fixed-point `*` and `/`, derived types |
 
-Of the 108 tests that now run and report a failure, many need
-`Constraint_Error` from a check, which is phase 3. The most valuable
-parser-level gap is still `use` of a locally declared package.
+So phase 4, the core library, is what blocks the most tests that parse in full.
+The table of "Not yet supported" above predates phase 3, which added `use` of a
+local package.
 
 ## How the strict parser works
 
 * `ada_parser/ada_strict_lex.l`, `ada_strict.y`; build with
   `make -C ada_parser/build`, then gprbuild. 466 rules (ayacc's limit is 1000),
-  11 shift/reduce conflicts, all correctly resolved by shifting, and no
+  10 shift/reduce conflicts, all correctly resolved by shifting, and no
   reduce/reduce conflicts. Check `ada_parser/build/ada_strict.verbose` after
   any change.
 * It builds the same trees as `ada202x.y`. The plan was to move shared helpers
@@ -125,6 +133,36 @@ parser-level gap is still `use` of a locally declared package.
   still has none.
 * An internal compiler error now gives its file and line.
 
+## Exceptions and checks (phase 3)
+
+* **Failures become exceptions.** The interpreter raises a host exception with
+  `Raise_Predefined_Exception`; division, overflow, index, range, length and
+  null failures arrive in the program as `Constraint_Error`. Handlers are
+  chosen by exception identity in the innermost enclosing block.
+* `Interpreter.Strict_Ada_Checks` is set when any strict file has been parsed, so
+  it then applies to dialect units in the same program too. Only then do integer `+`, `-` and `*` check for overflow (`*` used to print a
+  message and return the largest integer), and arrays do not grow.
+* A failed assertion in the program raises `Assertion_Error`; one inside
+  `aaa.a2i`, the precondition of a predefined operation, raises
+  `Constraint_Error`.
+* An exception that is not handled prints one line and gives exit status 3.
+  The dumps made while raising appear only with `-debug`.
+* The front end must not run code early that can raise (`Might_Raise`), or the
+  exception would escape the handler. So such expressions are not folded.
+* The range, length and index checks are described in `subtype_bounds.md`.
+* **`use` of a local package P** is the import `"use@".P.*`, looked up by
+  `Used_Local_Package` in `psc-symbols.adb`. Only one used region is searched
+  for a name, so overloads in two local packages are not combined.
+* **Trees that were visited.** `Copy_Tree` also copies the results of the
+  semantic pass, so nodes added inside such a copy are never resolved. The
+  message is misleading ("indexing has no interpretation"). Use
+  `Unresolved_Copy` in `psc-trees-semantics-strict_ada.adb`, or copy first.
+* Real conversions go through the universal types. The operand is copied before
+  it is resolved, because a value already resolved as universal does not get
+  an implicit conversion.
+* `False .. True`, and conditions made only of literals, are qualified with
+  `Standard.Boolean` by the parser, since nothing else gives them a type.
+
 ## Running programs
 
 `-run` is a synonym of `-command`. With nothing after it, the last library-level
@@ -135,6 +173,11 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 
 * A name made visible by two identical import clauses was "ambiguous" with
   itself (`psc-symbols.adb`, `Lookup_In_Import_Clauses`).
+* A loop over `Boolean` never ended: `".."` in `A2X.Core.Boolean` called itself.
+* An `array (Idx) of T` could hang, because a local constant that names another
+  constant was followed for ever (`Value_Of_Local_Constant`).
+* A conversion from a real to a fixed-point type reinterpreted the bits.
+* Division by zero of two universal integers raised `Program_Error`.
 * A child unit parsed before its parent failed with "Enclosing module not
   found". Units are now ordered parents first.
 
@@ -157,14 +200,22 @@ with the `.a2x` dialect too.
   C24203A, C2A002A: "Null value not allowed here", then a timeout).
 * An exception in a parallel thread is reported, but the program goes on and
   can still print "PASSED".
-* No range, index or length check is made yet, so tests of
-  `Constraint_Error` fail.
-* `use` of a package declared locally is not supported.
-* `and`, `or`, `xor`, `not` and `<` on arrays are missing.
+* Checks that are not made yet are listed in `subtype_bounds.md`.
+* A type's parameters are evaluated before constants that need a library call,
+  such as a bound `Integer'Last`, are finished. A check inside such a bound can
+  fail wrongly unless it is left out at compile time.
+* `for J in 0 .. Age'(17)` as the range of a type is not resolved.
+* A function that ends without `return` does not raise `Program_Error`.
+* A variable without an initial value holds null, and arithmetic on it
+  raises an exception. Ada allows that, but does not require it.
+* The message for an unhandled exception gives its full A2X name
+  (`A2X.Core.Exceptions.Constraint_Error`).
+* A slice cannot be an `in out` or `out` argument (C64109 and others).
+* Aggregates: bounds taken from the choices, null ranges, and the order and
+  number of evaluations are wrong (most of C432).
 * `A * B` for two fixed-point types is ambiguous or unresolved, and results
   are not model numbers.
 * `T'First` of a generic formal type, `T'Size` and `T'Address` are missing.
-* Assignment to a slice of a slice is rejected (C52103C).
 * Statements in a package body fail in code generation when they use another
   library unit (C23006B, C83031E, `psc-trees-semantics-dynamic.adb:4266`).
 * When searching a directory, a file with syntax errors is reported if its name

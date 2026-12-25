@@ -18,7 +18,7 @@ python3 testsuite/ACATS/run_acats.py --out /tmp/acats C55B03A
 python3 testsuite/ACATS/run_acats.py --parse
 
 # Exit with status 1 if a test that used to pass no longer does
-python3 testsuite/ACATS/run_acats.py --expect testsuite/ACATS/expected_pass_26.txt
+python3 testsuite/ACATS/run_acats.py --expect testsuite/ACATS/expected_pass_42.txt
 ```
 
 The results are explained at the start of the script. `pending` means that
@@ -32,6 +32,8 @@ With `--out DIR`:
   tried with them)
 
 `expected_pass_26.txt` and `expected_pass_42.txt` list the tests that pass now.
+4.2 is the main list since phase 3 of `design/ada_rts_plan.md`; 2.6 is kept as a
+second check.
 Add to them as more tests pass. Do not remove a test to hide a regression.
 
 Limits: B and L tests, which must be rejected, are not graded; `.TST` tests,

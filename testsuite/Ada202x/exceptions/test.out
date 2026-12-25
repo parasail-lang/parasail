@@ -1,0 +1,35 @@
+*** Test 1: Raising and handling exceptions
+   - NO_NAME ok 1.
+   - NO_NAME Q reraises.
+   - NO_NAME got E1.
+   - NO_NAME Q reraises.
+   - NO_NAME got E2.
+   - NO_NAME E3 to E1.
+   - NO_NAME got E1.
+   - NO_NAME unmatched ok.
+   - NO_NAME loop done.
+   - NO_NAME iter.
+   - NO_NAME after exit.
+Exit status 0
+*** Test 2: Failures found by the interpreter raise Constraint_Error
+   - NO_NAME CE ok 1.
+   - NO_NAME CE ok 2.
+   - NO_NAME CE ok 3.
+   - NO_NAME PE  4.
+   - NO_NAME CE ok 5.
+   - NO_NAME CE ok 6.
+   - NO_NAME CE ok 7.
+   - NO_NAME PE  8.
+   - NO_NAME PE  9.
+Exit status 0
+*** Test 3: An exception that is not handled
+   - NO_NAME start.
+unhandled.adb:4:25: Runtime error: raised Unhandled.Mine : hello
+Exit status 3
+   - NO_NAME in T 1.
+   - NO_NAME end.
+   - NO_NAME in T 6.
+   - NO_NAME in 6.
+   - NO_NAME CE ok 6.
+unhandled_check.adb:17:11: Runtime error: raised A2X.Core.Exceptions.Constraint_Error : divide by zero
+Exit status 3

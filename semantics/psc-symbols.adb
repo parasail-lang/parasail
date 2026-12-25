@@ -42,6 +42,11 @@ package body PSC.Symbols is
    Standard_Str : constant Strings.U_String :=
      Strings.String_Lookup ("Standard");
    Standard_Import_Clauses : Lists.List := Lists.Empty_List;
+
+   Local_Use_Str : constant Strings.U_String :=
+     Strings.String_Lookup ("use@");
+   --  First part of an import clause that stands for a use clause for a
+   --  package declared within a unit in strict Ada
    Package_Standard_Clauses : Lists.List := Lists.Empty_List;
    --  The second is just "Standard.*", for the Ada-like languages.
    --  Both are initialized on first use.
@@ -325,6 +330,38 @@ package body PSC.Symbols is
       end if;
    end Apply_Import_Filter;
 
+   function Used_Local_Package
+     (Names : Str_Array; Orig_Region : Region_Ptr) return Sym_Ptr is
+   --  Names is "use@" and the name of a package that is declared within
+   --  a unit in strict Ada, followed by "*".  Return the symbol of the
+   --  package, or null if it is not directly visible from Orig_Region.
+      Next : Region_Ptr := Orig_Region;
+      Result : Sym_Ptr := null;
+
+      function Find_Module (Region : Region_Ptr; Name : Strings.U_String)
+        return Sym_Ptr is
+         Sym : Sym_Ptr := Lookup_In_Region (Region, Name);
+      begin
+         while Sym /= null
+           and then (Sym.Kind /= Module_Sym_Kind
+                     or else Sym.Nested_Region = null)
+         loop
+            Sym := Next_Homonym_In_Region (Sym);
+         end loop;
+         return Sym;
+      end Find_Module;
+   begin
+      while Next /= null and then Result = null loop
+         Result := Find_Module (Next, Names (Names'First + 1));
+         Next := Next.Enclosing_Region;
+      end loop;
+      for I in Names'First + 2 .. Names'Last - 1 loop
+         exit when Result = null;
+         Result := Find_Module (Result.Nested_Region, Names (I));
+      end loop;
+      return Result;
+   end Used_Local_Package;
+
    function Lookup_In_Import_Clauses
      (Str : Strings.U_String; Import_Clauses : Lists.List;
       Orig_Region : Region_Ptr) return Sym_Ptr
@@ -351,8 +388,12 @@ package body PSC.Symbols is
                declare
                   Prefix : constant Optional_Tree :=
                     Semantics.Prefix (Import_Clause);
+                  Is_Local : constant Boolean :=
+                    Import_Strs (Import_Strs'First) = Local_Use_Str;
                   Prefix_Sym : Sym_Ptr :=
-                    Lookup_Standalone_Item (Library_Region, Prefix);
+                    (if Is_Local
+                     then Used_Local_Package (Import_Strs, Orig_Region)
+                     else Lookup_Standalone_Item (Library_Region, Prefix));
                begin
                   if Prefix_Sym = null and then Import_Strs'Length = 2
                     and then Languages.Language in Languages.Ada_Ish
@@ -388,7 +429,8 @@ package body PSC.Symbols is
                            if Result = null then
                               --  First match
                               Result := New_Result;
-                           elsif New_Result /= Result then
+                           elsif New_Result /= Result and then not Is_Local
+                           then
                               --  Ambiguous result.  (The same symbol can
                               --  be found twice, if two clauses are the
                               --  same.)

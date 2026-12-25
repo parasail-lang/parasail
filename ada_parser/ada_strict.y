@@ -412,9 +412,11 @@ type_definition :
     }
   | DIGITS_kw simple_expression opt_range {
         $$ := Direct (Numeric_Type ("Floats", "Float", $2.Tree, $1));
+        $$.Def_List := As_List ($3.Tree);
     }
   | DELTA_kw simple_expression opt_range {
         $$ := Direct (Numeric_Type ("Fixeds", "Fixed", $2.Tree, $1));
+        $$.Def_List := As_List ($3.Tree);
     }
   | DELTA_kw simple_expression DIGITS_kw simple_expression opt_range {
         Not_Yet ("decimal fixed-point type", $1);
@@ -585,7 +587,12 @@ opt_range : {
 
 range :
     simple_expression DOT_DOT simple_expression {
-        $$ := Bin (Binary.Closed_Interval_Op, $1, $3, $2.Source_Pos);
+        --  See Typed_Range for "False .. True"
+        $$ := (One_Tree, Binary.Make
+          (Operator => Binary.Closed_Interval_Op,
+           Left_Operand => $1.Tree,
+           Right_Operand => $3.Tree,
+           Source_Pos => $2.Source_Pos));
     }
   ;
 
@@ -660,7 +667,7 @@ index_list :
 --  bounds for "<>".
 index_subtype :
     simple_expression { $$ := (One_Tree, Subtype_Mark ($1)); }
-  | range { $$ := $1; }
+  | range { $$ := (One_Tree, Typed_Range ($1.Tree)); }
   | name RANGE_kw BOX {
         $$ := (One_Tree, Constrain (Subtype_Mark ($1), Full_Range ($3)));
     }
@@ -735,7 +742,10 @@ overriding_indicator :
 
 designator :
     id { $$ := $1; }
-  | String_Literal { $$ := Operator_Id ($1); }
+  | String_Literal {
+        $$ := Operator_Id ($1);
+        Operator_Names.Include (Id_Str ($$.Tree));
+    }
   | designator '.' id { $$ := Select_From ($1, $3); }
   | designator '.' String_Literal {
         $$ := Select_From ($1, Operator_Id ($3));
@@ -819,7 +829,8 @@ plain_subprogram_item :
       opt_designator ';' {
         Check_End ($1, $6);
         $$ := Define_Operation
-          ($1, Then_Statement ($4.List, $5.Tree, $3), $2.List);
+          ($1, Then_Statement
+             (With_Param_Checks ($1.Tree, $4.List), $5.Tree, $3), $2.List);
     }
   | subprogram_spec opt_aspects IS_kw NEW_kw name opt_aspects ';' {
         --  This is for procedures.  For a function there is no "return".
@@ -1142,33 +1153,38 @@ handled_statements :
 	   Right_Operand => Case_Construct.Make
              (Source_Pos => $2.Source_Pos,
               Case_Selector => Null_Optional_Tree,
-              Case_Alt_List => $3.List),
+              Case_Alt_List => Add_Default_Handler
+                ($3.List, $2.Source_Pos)),
            Source_Pos => $2.Source_Pos));
     }
   ;
 
 handler_list :
-    handler {
-        $$ := (One_List, Lists.Make ((1 => $1.Tree)));
-    }
+    handler { $$ := $1; }
   | handler_list handler {
         $$ := $1;
-        Lists.Append ($$.List, $2.Tree);
+        Append_List ($$.List, $2.List);
     }
   | pragma { $$ := (One_List, Lists.Empty_List); }
   | handler_list pragma { $$ := $1; }
   ;
 
+--  Returns a list, since a handler may be repeated for each choice
 handler :
-    WHEN_kw choice_list REFERS_TO statement_list {
-        $$ := (One_Tree, Make_Handler
-          (Join ($2.List), Sequence ($4.List)));
+    handler_head statement_list {
+        $$ := (One_List, Make_Handlers ($1.List, Sequence ($2.List)));
     }
-  | WHEN_kw id ':' choice_list REFERS_TO statement_list {
-        $$ := (One_Tree, Make_Handler
-          (Make_Parameter ($2.Tree, Param_Decl.Default_Param,
-                           Join ($4.List), Null_Optional_Tree),
-           Sequence ($6.List)));
+  ;
+
+--  Returns the list of choices
+handler_head :
+    WHEN_kw choice_list REFERS_TO {
+        Start_Handler (Null_Optional_Tree, $1.Source_Pos);
+        $$ := $2;
+    }
+  | WHEN_kw id ':' choice_list REFERS_TO {
+        Start_Handler ($2.Tree, $1.Source_Pos);
+        $$ := $4;
     }
   ;
 
@@ -1205,7 +1221,7 @@ simple_statement :
 	$$ := (One_Tree, Conditional.Make
           (Kind => Conditional.If_Stmt,
            Source_Pos => $1.Source_Pos,
-	   Cond => $4.Tree,
+	   Cond => Condition ($4.Tree),
 	   Then_Part => Make_Control (Control_Stmt.Exit_Stmt,
              Control_Stmt.Loop_Stmt, $2.Tree, Null_Optional_Tree, $1),
 	   Else_Part => Null_Optional_Tree,
@@ -1238,8 +1254,7 @@ simple_statement :
                  ($2.Tree, $4.Flag, Mark_Of ($5.Tree), $6.Tree, $9.Tree, $1));
     }
   | RAISE_kw {
-        Not_Yet ("raise without an exception name", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Reraise ($1));
     }
   | RAISE_kw name {
         $$ := (One_Tree, Make_Raise ($2.Tree, Null_Optional_Tree, $1));
@@ -1309,7 +1324,7 @@ if_statement :
         $$ := (One_Tree, Conditional.Make
           (Kind => Conditional.If_Stmt,
            Source_Pos => $1.Source_Pos,
-           Cond => $2.Tree,
+           Cond => Condition ($2.Tree),
            Then_Part => Sequence ($4.List),
            Else_Part => $5.Tree,
            End_With_Values => Null_Optional_Tree,
@@ -1326,7 +1341,7 @@ else_part : {
         $$ := (One_Tree, Conditional.Make
           (Kind => Conditional.Elsif_Stmt,
            Source_Pos => $1.Source_Pos,
-           Cond => $2.Tree,
+           Cond => Condition ($2.Tree),
            Then_Part => Sequence ($4.List),
            Else_Part => $5.Tree));
     }
@@ -1372,7 +1387,7 @@ loop_statement :
   | WHILE_kw expression LOOP_kw statement_list END_kw LOOP_kw {
         $$ := (One_Tree, While_Stmt.Make
           (Source_Pos => $1.Source_Pos,
-           While_Cond => $2.Tree,
+           While_Cond => Condition ($2.Tree),
            Loop_Body => Sequence ($4.List),
            End_With_Values => Null_Optional_Tree,
            Check_Label => True,
@@ -1398,12 +1413,14 @@ opt_chunks : { null; }
 
 iterator :
     id IN_kw opt_REVERSE_kw name RANGE_kw range_spec {
+        Qualify_Low_Bound (Subtype_Mark ($4), $6.Tree);
         $$ := (One_Tree, Make_Iterator
                  ($1.Tree, $3.Is_Present, Subtype_Mark ($4), $6.Tree));
     }
   | id IN_kw opt_REVERSE_kw range_spec {
         $$ := (One_Tree, Make_Iterator
-                 ($1.Tree, $3.Is_Present, Null_Optional_Tree, $4.Tree));
+                 ($1.Tree, $3.Is_Present, Null_Optional_Tree,
+                  Typed_Range ($4.Tree)));
     }
   | id OF_kw opt_REVERSE_kw name {
         $$ := (One_Tree, Make_Iterator
@@ -1526,10 +1543,13 @@ name :
         $$ := (One_Tree, Qualify ($1, $3.Tree));
     }
   | name '(' assoc_list ')' {
-	$$ := (One_Tree, Invocation.Make
-	  (Kind => Invocation.General_Invocation,
-	   Prefix => Expand_Call (As_Operator ($1).Tree),
-	   Operands => $3.List));
+        $$ := (One_Tree, Operator_Call ($1, $3.List));
+        if Is_Null ($$.Tree) then
+           $$ := (One_Tree, Invocation.Make
+             (Kind => Invocation.General_Invocation,
+              Prefix => Expand_Call (As_Operator ($1).Tree),
+              Operands => $3.List));
+        end if;
     }
   | name '(' conditional ')' {
 	$$ := (One_Tree, Invocation.Make
@@ -1613,13 +1633,17 @@ membership_list :
 --  A subtype, a range or a value
 discrete_range :
     simple_expression { $$ := $1; }
-  | range { $$ := $1; }
+  | range { $$ := (One_Tree, Typed_Range ($1.Tree)); }
   | ranged_name { $$ := $1; }
   ;
 
---  TBD: The subtype in "T range A .. B" is dropped
+--  TBD: The subtype in "T range A .. B" is dropped, unless the bounds are
+--  names, which might be overloaded enumeration literals
 ranged_name :
-    name RANGE_kw range_spec { $$ := $3; }
+    name RANGE_kw range_spec {
+        Qualify_Low_Bound ($1.Tree, $3.Tree);
+        $$ := $3;
+    }
   ;
 
 --  Unlike in ada202x.y, a sign applies to the whole first term
@@ -1649,7 +1673,8 @@ term :
 factor :
     primary { $$ := $1; }
   | primary POWER primary {
-        $$ := Bin (Binary.Power_Op, $1, $3, $2.Source_Pos);
+        $$ := Bin (Binary.Power_Op, $1, (One_Tree, Exponent ($3.Tree)),
+                   $2.Source_Pos);
     }
   | ABS_kw primary { $$ := (One_Tree, Unary.Make (Unary.Abs_Op, $2.Tree)); }
   | NOT_kw primary { $$ := (One_Tree, Unary.Make (Unary.Not_Op, $2.Tree)); }
@@ -1783,7 +1808,7 @@ if_expression :
 	$$ := (One_Tree, Conditional.Make
           (Kind => Conditional.If_Expr,
            Source_Pos => $1.Source_Pos,
-	   Cond => $2.Tree,
+	   Cond => Condition ($2.Tree),
 	   Then_Part => $4.Tree,
 	   Else_Part => $5.Tree));
     }
@@ -1797,7 +1822,7 @@ else_expression : {
 	$$ := (One_Tree, Conditional.Make
           (Kind => Conditional.Elsif_Expr,
            Source_Pos => $1.Source_Pos,
-	   Cond => $2.Tree,
+	   Cond => Condition ($2.Tree),
 	   Then_Part => $4.Tree,
 	   Else_Part => $5.Tree));
     }
@@ -1853,6 +1878,7 @@ use  Ada_Strict_Shift_Reduce, Ada_Strict_Lex, Text_IO;
 
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Containers.Vectors;
 
 with PSC.Trees; use PSC.Trees;
 
@@ -1896,12 +1922,30 @@ package body Ada_Strict_Parser is
    package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
 
    Local_Packages : Name_Sets.Set;
+
+   Operator_Names : Name_Sets.Set;
+   --  The operators declared so far in this file
+
+   Has_Boolean_Literals : Boolean := False;
+   --  Whether an enumeration type in this file has a literal True or False
    --  Names (in lower case) of the packages declared so far in this file
 
    Local_Uses : Lists.List;
 
    Pending : Lists.List;
    --  Hidden subtypes to be declared before the current declaration
+
+   type Handler_Info is record
+      Occurrence : Optional_Tree;
+      --  Name of the exception occurrence
+      Name_Used  : Boolean;
+      --  True if the name was given by the user or is needed by "raise;"
+   end record;
+
+   package Handler_Stacks is new Ada.Containers.Vectors
+     (Positive, Handler_Info);
+   Handlers : Handler_Stacks.Vector;
+   --  The exception handlers being parsed, innermost last
 
    Num_Named : Natural := 0;
    --  Number of hidden subtypes named by Named_Subtype
@@ -2021,14 +2065,182 @@ package body Ada_Strict_Parser is
      (One_Tree, Selection.Make
         (Prefix => Prefix.Tree, Selector => Selector.Tree));
 
+   function Is_Boolean_Literal (OT : Optional_Tree) return Boolean is
+   --  Return True for a literal of type Boolean, perhaps after "not"
+      use type Unary.Unary_Operator_Enum;
+   begin
+      if Is_Null (OT) or else Has_Boolean_Literals then
+         return False;
+      elsif Tree_Ptr_Of (OT).all in Unary.Tree then
+         return
+           Unary.Tree (Tree_Ptr_Of (OT).all).Operator = Unary.Not_Op
+           and then Is_Boolean_Literal
+             (Unary.Tree (Tree_Ptr_Of (OT).all).Operand);
+      else
+         return Is_Id (OT) and then Lower (Id_Str (OT)) in "true" | "false";
+      end if;
+   end Is_Boolean_Literal;
+
+   function Standard_Boolean (Value : Optional_Tree) return Optional_Tree is
+   --  Return Standard.Boolean'(Value).  True and False are functions, which
+   --  are found only if something else determines their type.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+   begin
+      if Tree_Ptr_Of (Value).all in Unary.Tree then
+         return Unary.Make
+           (Unary.Not_Op,
+            Standard_Boolean (Unary.Tree (Tree_Ptr_Of (Value).all).Operand));
+      end if;
+      return Invocation.Make
+        (Kind => Invocation.Class_Aggregate,
+         Prefix => Selection.Make
+           (Prefix => Id_Tree ("Standard", Pos),
+            Selector => Id_Tree ("Boolean", Pos)),
+         Operands => Lists.Make ((1 => Value)),
+         Source_Pos => Pos);
+   end Standard_Boolean;
+
+   function Exponent (Value : Optional_Tree) return Optional_Tree is
+   --  Return the right operand of "**", which is of type Integer in Ada, but
+   --  is universal in the library
+   begin
+      if Operator_Names.Contains ("""**""")
+        or else (Is_Id (Value) and then Id_Str (Value)'Length > 0
+                 and then Id_Str (Value) (Id_Str (Value)'First) in '0' .. '9')
+      then
+         return Value;
+      end if;
+      return Invocation.Make
+        (Kind => Invocation.General_Invocation,
+         Prefix => Property.Make
+           (Operand => Selection.Make
+              (Prefix => Id_Tree ("Standard", Find_Source_Pos (Value)),
+               Selector => Id_Tree ("Integer", Find_Source_Pos (Value))),
+            Property_Id => Id_Tree ("@Pos", Find_Source_Pos (Value)),
+            Source_Pos => Find_Source_Pos (Value)),
+         Operands => Lists.Make ((1 => Value)),
+         Source_Pos => Find_Source_Pos (Value));
+   end Exponent;
+
+   function Condition (Value : Optional_Tree) return Optional_Tree is
+     (if Is_Boolean_Literal (Value) then Standard_Boolean (Value) else Value);
+   --  Return a tree for the condition of an "if", etc.
+
    function Bin
      (Op : Binary.Binary_Operator_Enum; Left, Right : YYSType;
       Pos : PSC.Source_Positions.Source_Position) return YYSType is
-     (One_Tree, Binary.Make
-        (Operator => Op,
-         Left_Operand => Left.Tree,
-         Right_Operand => Right.Tree,
-         Source_Pos => Pos));
+      Both : constant Boolean := Is_Boolean_Literal (Left.Tree)
+        and then Is_Boolean_Literal (Right.Tree);
+   begin
+      return
+        (One_Tree, Binary.Make
+           (Operator => Op,
+            Left_Operand =>
+              (if Both then Standard_Boolean (Left.Tree) else Left.Tree),
+            Right_Operand =>
+              (if Both then Standard_Boolean (Right.Tree) else Right.Tree),
+            Source_Pos => Pos));
+   end Bin;
+
+   function Typed_Range (Bounds : Optional_Tree) return Optional_Tree is
+   --  Make a range like False .. True a range of Standard.Boolean, when it
+   --  is not the constraint of a type, which would determine its type.
+   --  Bounds might also be something else, like the name of a subtype.
+      use type Binary.Binary_Operator_Enum;
+   begin
+      if Tree_Ptr_Of (Bounds).all in Binary.Tree then
+         declare
+            T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Bounds).all);
+         begin
+            if T.Operator = Binary.Closed_Interval_Op
+              and then Is_Boolean_Literal (T.Left_Operand)
+              and then Is_Boolean_Literal (T.Right_Operand)
+            then
+               T.Left_Operand := Standard_Boolean (T.Left_Operand);
+               T.Right_Operand := Standard_Boolean (T.Right_Operand);
+            end if;
+         end;
+      end if;
+      return Bounds;
+   end Typed_Range;
+
+   function Operator_Call (Name : YYSType; Args : Lists.List)
+     return Optional_Tree is
+   --  Return a tree for a call like "<" (X, Y) or P."<" (X, Y) of an
+   --  operator that is predefined.  Return a null tree if Name is something
+   --  else.
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Name.Tree).all;
+      Is_Selected : constant Boolean := T in Selection.Tree
+        and then Is_Id (Selection.Tree (T).Selector);
+      Str : constant String := Lower
+        (if Is_Selected then Id_Str (Selection.Tree (T).Selector)
+         else Id_Str (Name.Tree));
+
+      function Arg (N : Positive) return YYSType is
+      --  Return the Nth argument, which might be "Left => X"
+         Item : Optional_Tree := Lists.Nth_Element (Args, N);
+      begin
+         for I in 1 .. Lists.Length (Args) loop
+            declare
+               A : PSC.Trees.Tree'Class renames
+                 Tree_Ptr_Of (Lists.Nth_Element (Args, I)).all;
+            begin
+               if A in Reference.Tree
+                 and then Is_Id (Reference.Tree (A).Key)
+                 and then Lower (Id_Str (Reference.Tree (A).Key)) =
+                   (if N = 1 and then Lists.Length (Args) = 2 then "left"
+                    else "right")
+               then
+                  Item := Reference.Tree (A).Referent;
+               end if;
+            end;
+         end loop;
+         return (One_Tree, Item);
+      end Arg;
+
+      Op : Binary.Binary_Operator_Enum_With_Null := Binary.Not_An_Op;
+      use type Binary.Binary_Operator_Enum_With_Null;
+   begin
+      if Str'Length < 3 or else Str (Str'First) /= '"'
+        or else Lists.Length (Args) not in 1 .. 2
+        or else Operator_Names.Contains (Str)
+      then
+         return Null_Optional_Tree;
+      end if;
+      if Lists.Length (Args) = 1 then
+         return
+           (if not Is_Selected then Null_Optional_Tree
+            elsif Str = """+""" then Unary.Make (Unary.Plus_Op, Arg (1).Tree)
+            elsif Str = """-""" then Unary.Make (Unary.Minus_Op, Arg (1).Tree)
+            elsif Str = """abs""" then Unary.Make (Unary.Abs_Op, Arg (1).Tree)
+            elsif Str = """not""" then Unary.Make (Unary.Not_Op, Arg (1).Tree)
+            else Null_Optional_Tree);
+      end if;
+      Op :=
+        (if Str = """=""" then Binary.Equal_Op
+         elsif Str = """/=""" then Binary.NEQ_Op
+         elsif Str = """<""" then Binary.Less_Op
+         elsif Str = """<=""" then Binary.LEQ_Op
+         elsif Str = """>""" then Binary.Greater_Op
+         elsif Str = """>=""" then Binary.GEQ_Op
+         elsif not Is_Selected then Binary.Not_An_Op
+         elsif Str = """+""" then Binary.Plus_Op
+         elsif Str = """-""" then Binary.Minus_Op
+         elsif Str = """*""" then Binary.Times_Op
+         elsif Str = """/""" then Binary.Divide_Op
+         elsif Str = """mod""" then Binary.Mod_Op
+         elsif Str = """rem""" then Binary.Rem_Op
+         elsif Str = """**""" then Binary.Power_Op
+         elsif Str = """and""" then Binary.And_Op
+         elsif Str = """or""" then Binary.Or_Op
+         elsif Str = """xor""" then Binary.Xor_Op
+         elsif Str = """&""" then Binary.Ampersand_Op
+         else Binary.Not_An_Op);
+      return
+        (if Op = Binary.Not_An_Op then Null_Optional_Tree
+         else Bin (Op, Arg (1), Arg (2), Find_Source_Pos (Name.Tree)).Tree);
+   end Operator_Call;
 
    function Full_Range (Token : YYSType) return Optional_Tree is
    --  Return a range without bounds, used for "others" and "<>"
@@ -2081,11 +2293,24 @@ package body Ada_Strict_Parser is
       Start_New_Unit;
    end Add_Unit;
 
+   function With_Use_Marker (Name : Optional_Tree) return Optional_Tree is
+   --  Return the given name with "use@" added in front
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Result : Optional_Tree := Id_Tree ("use@", Pos);
+   begin
+      for Str of PSC.Symbols.Name_Strings (Name) loop
+         Result := Qualified_Name.Make
+           (Prefix => Result, Id => Identifier.Make (Str, Pos));
+      end loop;
+      return Result;
+   end With_Use_Marker;
+
    procedure Note_Local_Use (Names : Lists.List) is
    --  Handle a use clause in a declarative part.
    --  TBD: It is treated as though it were in the context clause, so it
-   --  takes effect for the whole library unit, and it does not work for a
-   --  package declared in the unit.
+   --  takes effect for the whole library unit, or for a package declared in
+   --  the unit, wherever the name of the package is directly visible.
    begin
       for I in 1 .. Lists.Length (Names) loop
          declare
@@ -2096,8 +2321,9 @@ package body Ada_Strict_Parser is
             if Local_Packages.Contains
               (Lower (PSC.Strings.To_String (Strs (Strs'First))))
             then
-               Not_Yet ("use clause for a package declared locally",
-                 (One_Tree, Name));
+               --  Make it "use@".P.*, which Symbols.Lookup_In_Import_Clauses
+               --  looks up from the place where a name is used
+               Lists.Append (Local_Uses, With_Use_Marker (Name));
             else
                Lists.Append (Local_Uses, Name);
             end if;
@@ -2323,6 +2549,26 @@ package body Ada_Strict_Parser is
       if Tree_Ptr_Of (Prop).all not in Property.Tree then
          return Name;
       end if;
+      declare
+         Outer : Property.Tree renames
+           Property.Tree (Tree_Ptr_Of (Prop).all);
+         Attr : constant String := Lower (Id_Str (Outer.Property_Id));
+      begin
+         if Tree_Ptr_Of (Outer.Operand).all in Property.Tree
+           and then Lower (Id_Str (Property.Tree
+             (Tree_Ptr_Of (Outer.Operand).all).Property_Id)) = "@base"
+         then
+            --  T'Base'First is T'Base_First, and all other attributes that
+            --  are defined for T'Base are the same as for T
+            Outer.Operand :=
+              Property.Tree (Tree_Ptr_Of (Outer.Operand).all).Operand;
+            if Attr = "@first" then
+               Outer.Property_Id := Id_Tree ("@Base_First", Pos);
+            elsif Attr = "@last" then
+               Outer.Property_Id := Id_Tree ("@Base_Last", Pos);
+            end if;
+         end if;
+      end;
       declare
          Attr : constant String := Lower
            (Id_Str (Property.Tree (Tree_Ptr_Of (Prop).all).Property_Id));
@@ -2605,7 +2851,27 @@ package body Ada_Strict_Parser is
      return Optional_Tree is
    --  An assignment to a slice is a call of Set_Slice
       T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (LHS).all;
+
+      function Is_Slice (Name : Optional_Tree) return Boolean is
+        (Tree_Ptr_Of (Name).all in Invocation.Tree
+         and then Lists.Length
+           (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands) = 1
+         and then Is_Range
+           (Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1)));
    begin
+      --  A slice has the indices of the array it comes from, so replace
+      --  A (1 .. 5) (2 .. 3) by A (2 .. 3), and A (1 .. 5) (2) by A (2).
+      --  TBD: Check the bounds of the inner slice
+      if T in Invocation.Tree then
+         while Not_Null (Invocation.Tree (T).Prefix)
+           and then Is_Slice (Invocation.Tree (T).Prefix)
+         loop
+            Invocation.Tree (T).Prefix := Invocation.Tree
+              (Tree_Ptr_Of (Invocation.Tree (T).Prefix).all).Prefix;
+         end loop;
+      end if;
+
       if T in Invocation.Tree
         and then Lists.Length (Invocation.Tree (T).Operands) = 1
         and then Is_Range
@@ -2750,6 +3016,9 @@ package body Ada_Strict_Parser is
             Literal : constant Optional_Tree :=
               Lists.Nth_Element (Def.Def_List, I);
          begin
+            if Lower (Id_Str (Literal)) in "true" | "false" then
+               Has_Boolean_Literals := True;
+            end if;
             Lists.Append (Literals, Id_Tree
               ('#' & Id_Str (Literal), Find_Source_Pos (Literal)));
          end;
@@ -2860,6 +3129,12 @@ package body Ada_Strict_Parser is
             Declare_Array (Name, Def, Result);
          when others =>
             Result := Lists.Make ((1 => New_Type (Name, Def.Def_Tree)));
+            if Lists.Length (Def.Def_List) = 1 then
+               --  The range of a real type
+               Declare_Bounds
+                 (Name, Name, Lists.Nth_Element (Def.Def_List, 1), "",
+                  Result, To_New_Type => True);
+            end if;
       end case;
       Annotation.Add_Annotation
         (Lists.Nth_Element
@@ -3183,6 +3458,33 @@ package body Ada_Strict_Parser is
       return Aggregate;
    end Qualify;
 
+   function Is_Literal_Name (OT : Optional_Tree) return Boolean is
+     (Is_Id (OT) and then Id_Str (OT)'Length > 0
+      and then Id_Str (OT) (Id_Str (OT)'First) not in '0' .. '9' | '#');
+   --  Return True if OT might be the name of an enumeration literal
+
+   procedure Qualify_Low_Bound (Type_Name, Bounds : Optional_Tree) is
+   --  Bounds is the range in "Type_Name range Bounds"
+   begin
+      if Tree_Ptr_Of (Bounds).all in Binary.Tree then
+         declare
+            T : Binary.Tree renames
+              Binary.Tree (Tree_Ptr_Of (Bounds).all);
+         begin
+            if Not_Null (T.Left_Operand) and then Not_Null (T.Right_Operand)
+              and then Is_Literal_Name (T.Left_Operand)
+              and then Is_Literal_Name (T.Right_Operand)
+            then
+               T.Left_Operand := Invocation.Make
+                 (Kind => Invocation.Class_Aggregate,
+                  Prefix => Copy_Tree (Type_Name),
+                  Operands => Lists.Make ((1 => T.Left_Operand)),
+                  Source_Pos => Find_Source_Pos (T.Left_Operand));
+            end if;
+         end;
+      end if;
+   end Qualify_Low_Bound;
+
    procedure Check_Logical (Left, Op : YYSType) is
    --  Logical operators can be mixed only with parentheses
       use type Binary.Binary_Operator_Enum;
@@ -3274,6 +3576,61 @@ package body Ada_Strict_Parser is
          Right_Operand => Statements,
          Source_Pos => Token.Source_Pos));
 
+   function With_Param_Checks (Op_Decl : Optional_Tree; Decls : Lists.List)
+     return Lists.List is
+   --  Put the declaration "P@Check : constant Standard.Boolean := P" in
+   --  front of Decls for each parameter P.  Its value is replaced later with
+   --  a check that P is in its subtype (see Param_Check in
+   --  psc-trees-semantics-static.adb).  A handler of the subprogram does not
+   --  cover its declarations, so the exception is raised in the caller.
+      Result : Lists.List;
+
+      function Has_No_Constraint (Mark : Optional_Tree) return Boolean is
+        (Is_Null (Mark)
+         or else Tree_Ptr_Of (Mark).all not in Identifier.Tree
+           | Selection.Tree
+         or else (Tree_Ptr_Of (Mark).all in Identifier.Tree
+           and then Lower (Id_Str (Mark)) in "integer" | "boolean" | "float"
+             | "character" | "string"));
+   begin
+      if Is_Null (Op_Decl)
+        or else Tree_Ptr_Of (Op_Decl).all not in Operation.Tree
+      then
+         return Decls;
+      end if;
+      declare
+         Inputs : Lists.List renames
+           Operation.Tree (Tree_Ptr_Of (Op_Decl).all).Operation_Inputs;
+         use type Param_Decl.Param_Kind;
+      begin
+         for I in 1 .. Lists.Length (Inputs) loop
+            if Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all in
+              Param_Decl.Tree
+            then
+               declare
+                  Param : Param_Decl.Tree renames Param_Decl.Tree
+                    (Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all);
+               begin
+                  if Param.Kind /= Param_Decl.Out_Param
+                    and then not Has_No_Constraint (Param.Param_Type)
+                  then
+                     Declare_Constant
+                       (Hidden (Param.Name, "Check"),
+                        Selection.Make
+                          (Prefix => Id_Tree
+                             ("Standard", Find_Source_Pos (Param.Name)),
+                           Selector => Id_Tree
+                             ("Boolean", Find_Source_Pos (Param.Name))),
+                        Copy_Tree (Param.Name), Result);
+                  end if;
+               end;
+            end if;
+         end loop;
+      end;
+      Append_List (Result, Decls);
+      return Result;
+   end With_Param_Checks;
+
    function Make_Control
      (Kind : Control_Stmt.Control_Stmt_Enum;
       Applies_To : Control_Stmt.Exitable_Construct_Enum;
@@ -3346,18 +3703,123 @@ package body Ada_Strict_Parser is
             Operands => Lists.Make ((1 => Choice))),
          Referent => Statements));
 
+   procedure Start_Handler
+     (Name : Optional_Tree; Pos : PSC.Source_Positions.Source_Position) is
+   --  Start parsing the statements of an exception handler, where Name is
+   --  the name of the occurrence, if one was given
+   begin
+      if Not_Null (Name) then
+         Handlers.Append ((Name, Name_Used => True));
+      else
+         declare
+            Depth : constant String :=
+              Natural'Image (Natural (Handlers.Length) + 1);
+         begin
+            Handlers.Append
+              ((Id_Tree ("Excep@" & Depth (2 .. Depth'Last), Pos),
+                Name_Used => False));
+         end;
+      end if;
+   end Start_Handler;
+
+   function Name_Occurrence (Name, Choice : Optional_Tree)
+     return Optional_Tree is
+   --  Return "Name : Choice"
+     (Make_Parameter
+        (Copy_Tree (Name), Param_Decl.Default_Param, Choice,
+         Null_Optional_Tree));
+
+   function Raise_Again (Occurrence : Optional_Tree) return Optional_Tree is
+   --  Exception_Type.Raise_Occurrence (Occurrence)
+     (Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Qualified_Name.Make
+           (Prefix => Core_Name
+              ("Exception_Type", Find_Source_Pos (Occurrence)),
+            Id => Id_Tree
+              ("Raise_Occurrence", Find_Source_Pos (Occurrence))),
+         Operands => Lists.Make ((1 => Copy_Tree (Occurrence)))));
+
+   function Make_Reraise (Token : YYSType) return Optional_Tree is
+   --  Return the tree for "raise;"
+   begin
+      if Handlers.Is_Empty then
+         Yyerror
+           ("Reraise statement must be directly in an exception handler",
+            At_Token => Token);
+         return Null_Optional_Tree;
+      end if;
+      Handlers (Handlers.Last_Index).Name_Used := True;
+      return Raise_Again (Handlers.Last_Element.Occurrence);
+   end Make_Reraise;
+
+   function Make_Handlers
+     (Choices : Lists.List; Statements : Optional_Tree) return Lists.List is
+   --  Return the alternatives for one exception handler.  The type of a named
+   --  occurrence is the exception, so we need a copy for each choice.
+      Info   : constant Handler_Info := Handlers.Last_Element;
+      Result : Lists.List;
+   begin
+      Handlers.Delete_Last;
+      if not Info.Name_Used then
+         return Lists.Make ((1 => Make_Handler (Join (Choices), Statements)));
+      end if;
+      for I in 1 .. Lists.Length (Choices) loop
+         Lists.Append (Result, Make_Handler
+           (Name_Occurrence (Info.Occurrence, Lists.Nth_Element (Choices, I)),
+            (if I = 1 then Statements else Copy_Tree (Statements))));
+      end loop;
+      return Result;
+   end Make_Handlers;
+
+   function Is_Others (Choice : Optional_Tree) return Boolean is
+   --  Return True for the choice "others", which is an interval
+   --  without bounds
+      use type Binary.Binary_Operator_Enum;
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Choice).all;
+   begin
+      return T in Binary.Tree
+        and then Binary.Tree (T).Operator = Binary.Closed_Interval_Op
+        and then Is_Null (Binary.Tree (T).Left_Operand);
+   end Is_Others;
+
+   function Add_Default_Handler
+     (Alternatives : Lists.List;
+      Pos          : PSC.Source_Positions.Source_Position) return Lists.List is
+   --  If there is no handler for "others", add one that raises the exception
+   --  again
+      Result : Lists.List := Alternatives;
+      Name   : constant Optional_Tree := Id_Tree ("Excep@", Pos);
+   begin
+      if Lists.Length (Result) > 0 then
+         declare
+            Last   : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element
+                 (Result, Lists.Length (Result))).all);
+            Choice : constant Optional_Tree := Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Last.Key).all).Operands, 1);
+         begin
+            if Is_Others
+              (if Tree_Ptr_Of (Choice).all in Param_Decl.Tree
+               then Param_Decl.Tree (Tree_Ptr_Of (Choice).all).Param_Type
+               else Choice)
+            then
+               return Result;
+            end if;
+         end;
+      end if;
+      Lists.Append (Result, Make_Handler
+        (Name_Occurrence (Name, Full_Range ((One_Token, Pos, PSC.Strings.Null_U_String))), Raise_Again (Name)));
+      return Result;
+   end Add_Default_Handler;
+
    function Make_Alternative
      (Choices : Lists.List; Statements : Optional_Tree)
       return Optional_Tree is
    --  Return an alternative of a case statement
-      use type Binary.Binary_Operator_Enum;
       Choice : constant Optional_Tree := Join (Choices);
-      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Choice).all;
    begin
-      if T in Binary.Tree
-        and then Binary.Tree (T).Operator = Binary.Closed_Interval_Op
-        and then Is_Null (Binary.Tree (T).Left_Operand)
-      then
+      if Is_Others (Choice) then
          --  "others"
          return Make_Handler (Choice, Statements);
       else
@@ -3411,6 +3873,8 @@ package body Ada_Strict_Parser is
    procedure Init is
    begin
       Local_Packages.Clear;
+      Operator_Names.Clear;
+      Has_Boolean_Literals := False;
       Start_New_Unit;
    end Init;
 

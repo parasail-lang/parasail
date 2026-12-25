@@ -384,6 +384,13 @@ private package PSC.Trees.Semantics.Static is
    function Exception_Type return Type_Sem_Ptr;
    --  Init'ed after second pass.
 
+   function Might_Raise
+     (Operand : Optional_Tree; Decl_Region : Symbols.Region_Ptr)
+      return Boolean;
+   --  Return True if Operand is in strict Ada, and evaluating it might raise
+   --  an exception, or call a function written by the user.  It must then be
+   --  evaluated where it appears, even if it is compile-time known.
+
    function Copy_Resolved_Tree
      (Orig_Tree : Optional_Tree)
       return Optional_Tree;

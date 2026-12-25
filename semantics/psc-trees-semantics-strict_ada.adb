@@ -16,18 +16,20 @@
 --                                                                          --
 -- The ParaSail language and implementation were originally developed by    --
 
+with Ada.Characters.Handling;
 with PSC.Strings;
 
 with PSC.Trees.Binary;
 with PSC.Trees.Identifier;
-with PSC.Trees.Invocation;
 with PSC.Trees.Obj_Decl;
 with PSC.Trees.Param_Decl;
+with PSC.Trees.Property;
 with PSC.Trees.Qualified_Name;
 with PSC.Trees.Qualifier;
 with PSC.Trees.Reference;
 with PSC.Trees.Selection;
 with PSC.Trees.Type_Decl;
+with PSC.Trees.Unary;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
 package body PSC.Trees.Semantics.Strict_Ada is
 
@@ -58,6 +60,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
       and then Binary.Tree (Tree_Ptr_Of (OT).all).Operator =
         Binary.Closed_Interval_Op
       and then Is_Null (Binary.Tree (Tree_Ptr_Of (OT).all).Left_Operand));
+
+   function Standard_True (Pos : Position) return Optional_Tree is
+   --  Return Standard.Boolean'(#True).  An enclosing operator like "not"
+   --  might not determine the type.
+     (Qualified
+        (Selection.Make
+           (Prefix => Id ("Standard", Pos), Selector => Id ("Boolean", Pos)),
+         Id ("#True", Pos), Pos));
 
    function Is_Aggregate (OT : Optional_Tree) return Boolean is
    begin
@@ -552,6 +562,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
             if Is_Null (Result) then
                Has_Bounds := False;
             end if;
+         elsif Row = null then
+            Result := Checked (Result, Comp, From);
          end if;
          return Result;
       end Value;
@@ -692,7 +704,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          High := Bound (Sym, "Last", 0, From, Pos);
          if Is_Null (Low) and then Is_Null (High) then
             --  TBD: Check array bounds, discriminants and tags
-            return Id ("#True", Pos);
+            return Standard_True (Pos);
          end if;
       end if;
 
@@ -715,5 +727,538 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Prefix => Type_Name,
          Operands => Lists.Make ((1 => Value)),
          Source_Pos => Pos));
+
+   function Symbol_Type (Sym : Sym_Ptr) return Sym_Ptr is
+   --  Return the symbol of the declared subtype of the object Sym
+   begin
+      if Sym = null or else Is_Null (Sym.Definition) then
+         return null;
+      end if;
+      declare
+         Def : Trees.Tree'Class renames Tree_Ptr_Of (Sym.Definition).all;
+      begin
+         if Def in Obj_Decl.Tree then
+            if Is_Null (Obj_Decl.Tree (Def).Obj_Type)
+              and then Obj_Decl.Tree (Def).Is_Ref
+              and then Not_Null (Obj_Decl.Tree (Def).Obj_Value)
+            then
+               --  A renaming
+               return Subtype_Of
+                 (Obj_Decl.Tree (Def).Obj_Value, Sym.Enclosing_Region);
+            end if;
+            return Type_Symbol
+              (Obj_Decl.Tree (Def).Obj_Type, Sym.Enclosing_Region);
+         elsif Def in Param_Decl.Tree then
+            return Type_Symbol
+              (Param_Decl.Tree (Def).Param_Type, Sym.Enclosing_Region);
+         else
+            return null;
+         end if;
+      end;
+   end Symbol_Type;
+
+   function Component (Rec : Sym_Ptr; Name : Optional_Tree)
+     return Sym_Ptr is
+   --  Return the symbol of the component of record type Rec
+      Next : Sym_Ptr := Rec;
+      Module, Result : Sym_Ptr;
+   begin
+      if Tree_Ptr_Of (Name).all not in Identifier.Tree then
+         return null;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         --  The record is a module with the same name as the type
+         Module := Lookup_In_Region (Next.Enclosing_Region, Next.Str);
+         while Module /= null loop
+            if Module.Kind = Module_Sym_Kind
+              and then Module.Nested_Region /= null
+            then
+               Result := Lookup_In_Region
+                 (Module.Nested_Region,
+                  Identifier.Tree (Tree_Ptr_Of (Name).all).Str);
+               if Result /= null then
+                  return Result;
+               end if;
+            end if;
+            Module := Next_Homonym_In_Region (Module);
+         end loop;
+         Next := Parent (Next);
+      end loop;
+      return null;
+   end Component;
+
+   function Subtype_Of (Name : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+      Sym : Sym_Ptr;
+
+      function Selected (Prefix, Selector : Optional_Tree) return Sym_Ptr is
+         Prefix_Type : constant Sym_Ptr := Subtype_Of (Prefix, From);
+      begin
+         if Prefix_Type /= null then
+            return Symbol_Type (Component (Prefix_Type, Selector));
+         else
+            --  Might be an object in a package
+            return Symbol_Type (Name_Symbol (Name, From));
+         end if;
+      end Selected;
+   begin
+      if Is_Null (Name) then
+         return null;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      begin
+         if T in Identifier.Tree then
+            return Symbol_Type
+              (Lookup_In_Region_Chain (From, Identifier.Tree (T).Str));
+         elsif T in Selection.Tree then
+            return Selected
+              (Selection.Tree (T).Prefix, Selection.Tree (T).Selector);
+         elsif T in Qualified_Name.Tree then
+            return Selected
+              (Qualified_Name.Tree (T).Prefix, Qualified_Name.Tree (T).Id);
+         elsif T in Invocation.Tree
+           and then Invocation.Tree (T).Kind in Invocation.General_Invocation
+             | Invocation.Container_Indexing | Invocation.Operation_Call
+         then
+            Sym := Subtype_Of (Invocation.Tree (T).Prefix, From);
+            for I in 1 .. Lists.Length (Invocation.Tree (T).Operands) loop
+               if Sym = null or else not Is_Array (Sym)
+                 or else Is_Interval
+                   (Lists.Nth_Element (Invocation.Tree (T).Operands, I))
+                 or else Type_Symbol
+                   (Lists.Nth_Element (Invocation.Tree (T).Operands, I),
+                    From) /= null
+               then
+                  --  Not an indexed component
+                  return null;
+               end if;
+               Sym :=
+                 (if Find (Sym, "Row") /= null then Find (Sym, "Row")
+                  else Find (Sym, "Comp"));
+            end loop;
+            return Sym;
+         else
+            return null;
+         end if;
+      end;
+   end Subtype_Of;
+
+   function Has_Numeric_Range (Sym : Sym_Ptr) return Boolean is
+   --  Return True if Sym comes from a declaration like "type T is range L ..
+   --  H".  Its bounds are parameters of a module rather than constants.
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Sym_Name (Next) = "Short_Integer"
+           and then Next.Enclosing_Region.Associated_Symbol /= null
+           and then Sym_Name (Next.Enclosing_Region.Associated_Symbol) =
+             "Standard"
+         then
+            return True;
+         end if;
+         exit when not Is_Strict_Ada_Region (Next.Enclosing_Region)
+           or else Is_Null (Next.Definition)
+           or else Tree_Ptr_Of (Next.Definition).all not in Type_Decl.Tree;
+         declare
+            Def : constant Optional_Tree := Type_Decl.Tree
+              (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+         begin
+            if Not_Null (Def)
+              and then Tree_Ptr_Of (Def).all in Qualified_Name.Tree
+              and then Tree_Ptr_Of
+                (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Prefix).all in
+                  Invocation.Tree
+              and then Tree_Ptr_Of
+                (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Id).all in
+                  Identifier.Tree
+            then
+               return Strings.To_String
+                 (Identifier.Tree
+                    (Tree_Ptr_Of (Qualified_Name.Tree
+                       (Tree_Ptr_Of (Def).all).Id).all).Str) in
+                         "Integer"
+                 and then Lists.Length
+                   (Invocation.Tree
+                      (Tree_Ptr_Of (Qualified_Name.Tree
+                         (Tree_Ptr_Of (Def).all).Prefix).all).Operands) > 0;
+            end if;
+         end;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Has_Numeric_Range;
+
+   procedure Get_Bounds
+     (Sym : Sym_Ptr; From : Region_Ptr; Pos : Position;
+      Low, High : out Optional_Tree) is
+   --  Return the bounds of the scalar subtype Sym, as values of its type.
+   --  Both are null trees if it has no constraint.
+      function Convert (Attribute : String) return Optional_Tree is
+         Result : constant Optional_Tree :=
+           Bound (Sym, Attribute, 0, From, Pos);
+      begin
+         if Is_Null (Result) then
+            return Bound_Or_Base (Sym, Attribute, From, Pos);
+         elsif Crosses_New_Type (Sym, Attribute) then
+            --  The constant is of the parent type
+            return Call
+              (Reference_To (Sym, From, Pos), Lists.Make ((1 => Result)),
+               Pos);
+         else
+            return Result;
+         end if;
+      end Convert;
+   begin
+      if Not_Null (Bound (Sym, "First", 0, From, Pos))
+        or else Not_Null (Bound (Sym, "Last", 0, From, Pos))
+        or else Has_Numeric_Range (Sym)
+      then
+         Low := Convert ("First");
+         High := Convert ("Last");
+      else
+         Low := Null_Optional_Tree;
+         High := Null_Optional_Tree;
+      end if;
+   end Get_Bounds;
+
+   procedure Get_Static_Value
+     (OT : Optional_Tree; Value : out Long_Long_Integer; Known : out Boolean;
+      In_Bound : Boolean := False)
+   is
+   --  Set Known if OT is an integer literal, perhaps with a minus sign,
+   --  or Integer'First or Integer'Last.  When In_Bound is True, OT is the
+   --  value of a hidden constant, and might be converted to a type.
+   begin
+      Value := 0;
+      Known := False;
+      if Is_Null (OT) then
+         return;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if T in Identifier.Tree then
+            declare
+               Str : constant String :=
+                 Strings.To_String (Identifier.Tree (T).Str);
+            begin
+               if Str'Length in 1 .. 18
+                 and then (for all C of Str => C in '0' .. '9')
+               then
+                  Value := Long_Long_Integer'Value (Str);
+                  Known := True;
+               end if;
+            end;
+         elsif T in Unary.Tree
+           and then Unary.Tree (T).Operator in Unary.Minus_Op
+         then
+            Get_Static_Value (Unary.Tree (T).Operand, Value, Known);
+            Value := -Value;
+         elsif T in Invocation.Tree
+           and then Invocation.Tree (T).Kind in
+             Invocation.Operation_Call | Invocation.General_Invocation
+               | Invocation.Class_Aggregate
+           and then Lists.Length (Invocation.Tree (T).Operands) = 1
+           and then In_Bound
+         then
+            --  The bounds of a derived type are converted to that type
+            Get_Static_Value
+              (Lists.Nth_Element (Invocation.Tree (T).Operands, 1), Value,
+               Known);
+         elsif T in Property.Tree
+           and then Not_Null (Property.Tree (T).Operand)
+           and then Tree_Ptr_Of (Property.Tree (T).Operand).all in
+             Identifier.Tree
+           and then Ada.Characters.Handling.To_Lower
+             (Strings.To_String
+                (Identifier.Tree
+                   (Tree_Ptr_Of (Property.Tree (T).Operand).all).Str)) =
+                     "integer"
+         then
+            declare
+               Attribute : constant String := Strings.To_String
+                 (Identifier.Tree
+                    (Tree_Ptr_Of (Property.Tree (T).Property_Id).all).Str);
+            begin
+               Known := Attribute in "@First" | "@Last";
+               Value :=
+                 (if Attribute = "@Last" then Long_Long_Integer'Last
+                  else Long_Long_Integer'First + 1);
+               --  The smallest Univ_Integer stands for null
+            end;
+         end if;
+      end;
+   end Get_Static_Value;
+
+   function Always_In_Range (Value : Optional_Tree; Sym : Sym_Ptr)
+     return Boolean is
+      Val, Low, High : Long_Long_Integer;
+      Known, Low_Known, High_Known : Boolean;
+      Next : Sym_Ptr := Sym;
+
+      function Initial_Value (Const : Sym_Ptr) return Optional_Tree is
+        (if Const /= null and then Not_Null (Const.Definition)
+           and then Tree_Ptr_Of (Const.Definition).all in Obj_Decl.Tree
+         then Obj_Decl.Tree (Tree_Ptr_Of (Const.Definition).all).Obj_Value
+         else Null_Optional_Tree);
+   begin
+      Get_Static_Value (Value, Val, Known);
+      if not Known then
+         return False;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null
+           or else not Is_Strict_Ada_Region (Next.Enclosing_Region)
+           or else Is_Null (Next.Definition)
+           or else Tree_Ptr_Of (Next.Definition).all not in Type_Decl.Tree;
+         if Hidden (Next, "First") /= null
+           or else Hidden (Next, "Last") /= null
+         then
+            Get_Static_Value
+              (Initial_Value (Hidden (Next, "First")), Low, Low_Known,
+               In_Bound => True);
+            Get_Static_Value
+              (Initial_Value (Hidden (Next, "Last")), High, High_Known,
+               In_Bound => True);
+            return Low_Known and then High_Known
+              and then Val in Low .. High;
+         end if;
+         declare
+            Def : constant Optional_Tree := Type_Decl.Tree
+              (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+         begin
+            if Not_Null (Def)
+              and then Tree_Ptr_Of (Def).all in Qualified_Name.Tree
+            then
+               if not Has_Numeric_Range (Next) then
+                  return False;
+               end if;
+               declare
+                  Actual : constant Optional_Tree := Lists.Nth_Element
+                    (Invocation.Tree (Tree_Ptr_Of (Qualified_Name.Tree
+                       (Tree_Ptr_Of (Def).all).Prefix).all).Operands, 1);
+               begin
+                  if not Is_Interval (Actual) then
+                     return False;
+                  end if;
+                  Get_Static_Value
+                    (Binary.Tree (Tree_Ptr_Of (Actual).all).Left_Operand,
+                     Low, Low_Known);
+                  Get_Static_Value
+                    (Binary.Tree (Tree_Ptr_Of (Actual).all).Right_Operand,
+                     High, High_Known);
+                  return Low_Known and then High_Known
+                    and then Val in Low .. High;
+               end;
+            end if;
+         end;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Always_In_Range;
+
+   function Nth_Component (Rec : Sym_Ptr; N : Positive) return Sym_Ptr is
+   --  Return the symbol of the Nth component of record type Rec, or null
+      Next : Sym_Ptr := Rec;
+      Module : Sym_Ptr;
+      Count : Natural := 0;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         Module := Lookup_In_Region (Next.Enclosing_Region, Next.Str);
+         while Module /= null loop
+            if Module.Kind = Module_Sym_Kind
+              and then Module.Nested_Region /= null
+            then
+               for J in 1 .. Num_Symbols_In_Region (Module.Nested_Region)
+               loop
+                  declare
+                     Comp : constant Sym_Ptr :=
+                       Nth_Symbol_In_Region (Module.Nested_Region, J);
+                  begin
+                     if Comp.Kind = Object_Sym_Kind then
+                        Count := Count + 1;
+                        if Count = N then
+                           return Comp;
+                        end if;
+                     end if;
+                  end;
+               end loop;
+               return null;
+            end if;
+            Module := Next_Homonym_In_Region (Module);
+         end loop;
+         Next := Parent (Next);
+      end loop;
+      return null;
+   end Nth_Component;
+
+   procedure Check_Components
+     (Agg : in out Invocation.Tree; Sym : Sym_Ptr; From : Region_Ptr) is
+   --  Add range checks to the component values of a record aggregate
+      Operands : Lists.List;
+      Comp : Sym_Ptr;
+   begin
+      for I in 1 .. Lists.Length (Agg.Operands) loop
+         declare
+            Opnd : constant Optional_Tree :=
+              Lists.Nth_Element (Agg.Operands, I);
+         begin
+            if Is_Null (Opnd) then
+               Lists.Append (Operands, Opnd);
+            elsif Tree_Ptr_Of (Opnd).all in Reference.Tree then
+               declare
+                  Ref : Reference.Tree renames
+                    Reference.Tree (Tree_Ptr_Of (Opnd).all);
+               begin
+                  if Not_Null (Ref.Key) then
+                     Comp := Component (Sym, Ref.Key);
+                     if Comp /= null then
+                        Ref.Referent :=
+                          Checked (Ref.Referent, Symbol_Type (Comp), From);
+                     end if;
+                  end if;
+               end;
+               Lists.Append (Operands, Opnd);
+            else
+               Comp := Nth_Component (Sym, I);
+               Lists.Append
+                 (Operands,
+                  (if Comp = null then Opnd
+                   else Checked (Opnd, Symbol_Type (Comp), From)));
+            end if;
+         end;
+      end loop;
+      Agg.Operands := Operands;
+   end Check_Components;
+
+   function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree is
+   --  Return a copy of the expression OT that can be visited again.
+   --  Copy_Tree by itself would copy the results of the first visit.
+      Result : constant Optional_Tree := Copy_Tree (OT);
+
+      procedure Clear (Node : Optional_Tree) is
+      begin
+         if Is_Null (Node) then
+            return;
+         end if;
+         declare
+            T : Trees.Tree'Class renames Tree_Ptr_Of (Node).all;
+         begin
+            --  Others, such as quantified expressions, have a scope that was
+            --  created by the first pass, so leave them as they are
+            if T in Identifier.Tree | Invocation.Tree | Binary.Tree
+              | Unary.Tree | Property.Tree | Selection.Tree
+              | Qualified_Name.Tree | Reference.Tree
+            then
+               T.Sem_Info := null;
+               for I in 1 .. Num_Operands (T) loop
+                  Clear (Nth_Operand (T, I));
+               end loop;
+            end if;
+         end;
+      end Clear;
+   begin
+      Clear (Result);
+      return Result;
+   end Unresolved_Copy;
+
+   function Checked
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+      Pos : Position;
+      Low, High : Optional_Tree;
+
+      function Is_Check return Boolean is
+      --  Return True if Value is already the result of Checked
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Value).all;
+      begin
+         if T not in Invocation.Tree
+           or else Is_Null (Invocation.Tree (T).Prefix)
+         then
+            return False;
+         end if;
+         declare
+            Func : Trees.Tree'Class renames
+              Tree_Ptr_Of (Invocation.Tree (T).Prefix).all;
+         begin
+            return Func in Qualified_Name.Tree
+              and then Tree_Ptr_Of (Qualified_Name.Tree (Func).Id).all in
+                Identifier.Tree
+              and then Strings.To_String
+                (Identifier.Tree
+                   (Tree_Ptr_Of (Qualified_Name.Tree (Func).Id).all).Str) =
+                """check_range""";
+         end;
+      end Is_Check;
+
+      function Is_Default return Boolean is
+      --  Return True if Value is T'@Default, which is not initialized
+        (Tree_Ptr_Of (Value).all in Property.Tree
+         and then Strings.To_String
+           (Identifier.Tree
+              (Tree_Ptr_Of
+                 (Property.Tree
+                    (Tree_Ptr_Of (Value).all).Property_Id).all).Str) =
+             "@Default");
+   begin
+      if Is_Null (Value) or else Sym = null or else Is_Array (Sym)
+        or else Is_Check or else Is_Default
+        or else Always_In_Range (Value, Sym)
+      then
+         return Value;
+      end if;
+      if Is_Aggregate (Value) then
+         declare
+            --  If Value has been visited, checks added to it would never be
+            --  visited, so add them to a copy
+            Result : constant Optional_Tree := Unresolved_Copy (Value);
+         begin
+            Check_Components
+              (Invocation.Tree (Tree_Ptr_Of (Result).all), Sym, From);
+            return Result;
+         end;
+      end if;
+      Pos := Find_Source_Pos (Value);
+      Get_Bounds (Sym, From, Pos, Low, High);
+      if Is_Null (Low) or else Subtype_Of (Value, From) = Sym then
+         --  No constraint, or a variable of the same subtype
+         return Value;
+      end if;
+      return Call
+        (Member (Sym, """check_range""", From, Pos),
+         Lists.Make ((Value, Low, High)), Pos);
+   end Checked;
+
+   function Param_Check
+     (Name : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+      Sym : constant Sym_Ptr := Subtype_Of (Name, From);
+      Low, High : Optional_Tree;
+   begin
+      if Sym /= null and then Is_Array (Sym) then
+         Low := Bound (Sym, "First", 1, From, Pos);
+         High := Bound (Sym, "Last", 1, From, Pos);
+         if Not_Null (Low) and then Not_Null (High) then
+            return Call
+              (Member (Sym, """check_length""", From, Pos),
+               Lists.Make ((Name, Low, High)), Pos);
+         end if;
+      elsif Sym /= null then
+         Get_Bounds (Sym, From, Pos, Low, High);
+         if Not_Null (Low) then
+            return Binary.Make
+              (Binary.Equal_Op,
+               Call
+                 (Member (Sym, """check_range""", From, Pos),
+                  Lists.Make ((Name, Low, High)), Pos),
+               Copy_Tree (Name), Source_Pos => Pos);
+         end if;
+      end if;
+      return Standard_True (Pos);
+   end Param_Check;
 
 end PSC.Trees.Semantics.Strict_Ada;
