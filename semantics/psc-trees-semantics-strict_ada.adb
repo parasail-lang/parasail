@@ -294,39 +294,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Sym : Sym_Ptr; From : Region_Ptr; Pos : Position)
       return Optional_Tree is
 
-      function Module_Name (Region : Region_Ptr) return Optional_Tree is
-      --  Return the name of the package with the given region, or a null
-      --  tree if the region is not that of a package
-      begin
-         if Region = null or else Region.Kind /= Module_Region_Kind
-           or else Region.Associated_Symbol = null
-         then
-            return Null_Optional_Tree;
-         end if;
-         declare
-            Prefix : constant Optional_Tree :=
-              Module_Name (Region.Associated_Symbol.Enclosing_Region);
-            Name : constant Optional_Tree := Identifier.Make
-              (Region.Associated_Symbol.Str, Pos);
-         begin
-            return
-              (if Is_Null (Prefix) then Name
-               else Selection.Make (Prefix => Prefix, Selector => Name));
-         end;
-      end Module_Name;
-
-      Name : constant Optional_Tree := Identifier.Make (Sym.Str, Pos);
-      Prefix : Optional_Tree;
+      Found : Sym_Ptr;
    begin
-      if not Region_Encloses_Region
+      if Region_Encloses_Region
         (Encloser => Sym.Enclosing_Region, Enclosed => From)
       then
-         Prefix := Module_Name (Sym.Enclosing_Region);
-         if Not_Null (Prefix) then
-            return Selection.Make (Prefix => Prefix, Selector => Name);
+         Found := Lookup_In_Region_Chain (From, Sym.Str);
+         if Found /= null
+           and then Found.Enclosing_Region.Syms = Sym.Enclosing_Region.Syms
+         then
+            return Identifier.Make (Sym.Str, Pos);
          end if;
       end if;
-      return Name;
+      --  It is not visible under its own name.
+      return Identifier.Make (Direct_Name (Sym), Pos);
    end Reference_To;
 
    function Member
@@ -490,7 +471,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Comp_Value := Id ("null", Pos);
             end if;
             return Call
-              (Member (Sym, "Create", From, Pos),
+              (Member (Sym, """create""", From, Pos),
                Lists.Make ((Interval (Low, High, Pos), Comp_Value)), Pos);
          end;
       end if;
@@ -575,7 +556,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       procedure Add_Choice (Choice, Comp_Value : Optional_Tree) is
       --  Add the components for a choice to Result
          Func : constant Optional_Tree :=
-           Member (Sym, "Put_Range", From, Pos);
+           Member (Sym, """put_range""", From, Pos);
          Choice_Sym : Sym_Ptr;
       begin
          if Tree_Ptr_Of (Choice).all in Binary.Tree
@@ -625,7 +606,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                return Null_Optional_Tree;
             end if;
             Result := Call
-              (Member (Sym, "Create", From, Pos),
+              (Member (Sym, """create""", From, Pos),
                Lists.Make
                  ((Interval (Low_Bound, High_Bound, Pos),
                    Value

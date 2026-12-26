@@ -34,6 +34,7 @@ package body PSC.Trees.Block_Stmt is
       Result : constant Optional_Tree :=
         Optional (Tree'(Trees.Tree with
                       Block_Body => Block_Body,
+                      Package_Tree => Null_Optional_Tree,
                       End_With_Values => End_With_Values,
                       Label => Label,
                       Check_Label => Check_Label));

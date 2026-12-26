@@ -207,9 +207,9 @@ local-install:
 	-cp -p lib/aaa/*.ps?  install/lib/aaa
 # Standard library of each language, found by default as <install>/lib/aaa.<ext>
 	-cp -p lib/aaa.a2i install/lib
-# The ACATS Report package, for use with "-I <install>/lib/acats"
-	@mkdir -p install/lib/acats
-	-cp -p lib/acats/*.ad? install/lib/acats
+# The run-time library for strict Ada units
+	@mkdir -p install/lib/ada_rts
+	-cp -p lib/ada_rts/*.ad? install/lib/ada_rts
 	-cp -p sparkel_examples/aaa.ski install/lib
 	-cp -p javallel_examples/aaa.jli install/lib
 	-cp -p parython_examples/aaa.pri install/lib

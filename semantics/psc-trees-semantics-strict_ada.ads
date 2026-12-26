@@ -89,6 +89,9 @@ private package PSC.Trees.Semantics.Strict_Ada is
      (Find (Row_Type (Sym, Dimension), "Index_1"));
    --  Return the index subtype of the given dimension of array type Sym
 
+   function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree;
+   --  Return a copy of the expression OT that can be visited again
+
    function Reference_To
      (Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr; Pos : Position)
       return Optional_Tree;

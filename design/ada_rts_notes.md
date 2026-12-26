@@ -5,7 +5,7 @@ older ones; numbers have dates.
 
 ## Where things stand (2026-12-25)
 
-Phases 0 to 3 are done.
+Phases 0 to 4 are done.
 
 ### Parsing: files with no syntax error
 
@@ -29,16 +29,20 @@ supported: ...".
 | 2.6 | 1 | 2333 | 51 | 1521 | 621 | 125 | 6 | 9 |
 | 2.6 | 2 | 2333 | 178 | 1521 | 396 | 105 | 108 | 25 |
 | 2.6 | 3 | 2333 | 335 | 1241 | 572 | 111 | 55 | 19 |
+| 2.6 | 4 | 2333 | 677 | 968 | 397 | 128 | 91 | 72 |
 | 4.2 | 1 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
 | 4.2 | 2 | 2600 | 184 | 1698 | 448 | 129 | 114 | 27 |
 | 4.2 | 3 | 2600 | 341 | 1413 | 629 | 135 | 60 | 22 |
+| 4.2 | 4 | 2600 | 686 | 1117 | 463 | 154 | 102 | 78 |
 
 No test that passed after an earlier phase was lost. The passing tests are in
 `testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`. The rise in
-"Failed" after phase 2 is tests that used not to compile.
+"Failed" after phase 2 is tests that used not to compile. "Other" after phase 4
+includes 23 that report themselves not applicable, 15 (4.2) or 14 (2.6) that
+ran out of time, and 30 or 27 that stopped without a result.
 
-Of the 418 simple tests in chapters 2 to 6 of 4.2, 232 pass (132 after phase
-2). The rest: 68 semantic errors, 46 pending, 40 failed, 21 crashes and 11
+After phase 3, of the 418 simple tests in chapters 2 to 6 of 4.2, 232 passed
+(132 after phase 2). The rest: 68 semantic errors, 46 pending, 40 failed, 21 crashes and 11
 others. The largest groups are private types with discriminants and variant
 parts, bounds that depend on a discriminant, aggregates, and slices as
 `in out` arguments.
@@ -150,9 +154,6 @@ local package.
 * The front end must not run code early that can raise (`Might_Raise`), or the
   exception would escape the handler. So such expressions are not folded.
 * The range, length and index checks are described in `subtype_bounds.md`.
-* **`use` of a local package P** is the import `"use@".P.*`, looked up by
-  `Used_Local_Package` in `psc-symbols.adb`. Only one used region is searched
-  for a name, so overloads in two local packages are not combined.
 * **Trees that were visited.** `Copy_Tree` also copies the results of the
   semantic pass, so nodes added inside such a copy are never resolved. The
   message is misleading ("indexing has no interpretation"). Use
@@ -162,6 +163,66 @@ local package.
   an implicit conversion.
 * `False .. True`, and conditions made only of literals, are qualified with
   `Standard.Boolean` by the parser, since nothing else gives them a type.
+
+## Generic units, local packages and use clauses (phase 4)
+
+* **Generic units** are expanded like macros: an instance is a copy of the
+  declaration and body with the actuals declared in front, analyzed where the
+  instance is (`psc-trees-semantics-instances.adb`). Names in the copy are
+  looked up from the generic unit first, by `!!n` (`Symbols.Direct_Name`).
+* **Local packages** (`Block_Stmt.Package_Tree`) are a block whose
+  declarations live in the enclosing frame, so each call of the enclosing
+  subprogram has its own.
+* **Private types** are transparent: after the package specification the full
+  type is used everywhere (`Complete_Private_Types`), so breaking privacy is
+  not detected. Strict types are never `Is_Limited`.
+* **`use`**: all packages used are searched, and overloads are combined.
+  `Num_Visible` ends the visible part of a region.
+* When overloads come from several packages, the type region that belongs to
+  the first of them must not be kept for a local operation that is chosen. It
+  gave the call the static link of a library package, and the operation then
+  read its variables from the wrong frame.
+* **Library units** are taken in the order the `with` clauses need. The body
+  of a library package is analyzed after all specifications it needs
+  (`Finish_Second_Pass`), and code for the specification no longer generates
+  the body at once.
+* The units of `lib/ada_rts` are found by file name, after the directories of
+  the user and `-I`. A renaming such as `Text_IO` is a unit of its own.
+* Expressions in strict Ada are sequential. The engine evaluates operands of
+  a call in parallel in the other languages, which made programs with side
+  effects unpredictable, and long chains of `&` exceed the nesting limit.
+* Names of operations that the front end calls, such as `"create"`, are
+  quoted, since an operation of the user cannot hide those.
+
+### Parameters that are conversions or slices
+
+* `P (T (X))` for `out` and `in out`: if `T` has the same representation as
+  the type of `X`, the actual is a view of `X` (`View_Of_Variable`).
+  Otherwise, and for a slice, `With_Copy_Back` puts the call in a block with a
+  temporary that is copied back. The information of the original call becomes
+  `Replaced_Call_Info`.
+* A component of an aggregate also counts as a variable, so
+  `View_Of_Variable` must be used only for parameters. Otherwise it drops the
+  range check of the component.
+
+### Input and output
+
+* `lib/ada_rts/host_io.ads` declares the built-ins, which are in
+  `psc-interpreter-host_io.adb` (text files, numbers, clock) and
+  `psc-interpreter-element_io.adb` (sequential and direct files). An
+  `External_Name` that starts with `#` names a built-in.
+* A built-in returns a status: a negative number, or the first character of a
+  text. `Host_IO.Check` raises the exception.
+* The `Text_IO` of GNAT has preconditions about the mode of a file. They must
+  be ignored, or they hide its own checks that raise `Mode_Error`.
+* `Stream_IO.Reset` to `Out_File` does not truncate the file, so an element
+  file starts with its number of elements.
+* Element files are kept in memory while open. Values are written according
+  to their type descriptor, so any type works except class-wide types.
+* `Calendar.Time` is a number of nanoseconds since the start of 2150, which
+  covers the years 1901 to 2399 in 64 bits.
+* Tests that need more than one program run, such as CE2108E and CE2108F,
+  fail because the runner gives each test an empty directory.
 
 ## Running programs
 
@@ -210,10 +271,18 @@ with the `.a2x` dialect too.
   raises an exception. Ada allows that, but does not require it.
 * The message for an unhandled exception gives its full A2X name
   (`A2X.Core.Exceptions.Constraint_Error`).
-* A slice cannot be an `in out` or `out` argument (C64109 and others).
+* An `out` argument whose subtype is narrower than that of the parameter is
+  not checked after the call (CE3704C and others).
+* The user's own `"="` is ignored.
+* `-(2 ** 63)` as the bound of an integer type overflows at run time.
+* `Float'Image (2.5)` is ` 2.5`, not ` 2.50000000000000E+00`.
+* A discriminated private type is not supported.
+* Rare race: evaluating a library constant at startup, an exception can
+  escape and the program then hangs (Ada202x `case_stmt`, once; not repeated
+  in 594 runs). Run suites with a time limit.
 * Aggregates: bounds taken from the choices, null ranges, and the order and
   number of evaluations are wrong (most of C432).
-* `A * B` for two fixed-point types is ambiguous or unresolved, and results
+* `A * B` for two fixed-point types is unresolved, and results
   are not model numbers.
 * `T'First` of a generic formal type, `T'Size` and `T'Address` are missing.
 * Statements in a package body fail in code generation when they use another
@@ -228,8 +297,10 @@ with the `.a2x` dialect too.
 * The first 7 characters of a file name are the test name. The main program is
   in the `.AM` file, or in the file whose procedure has the file's name.
   Files `F...` in SUPPORT are foundations.
-* `Report` (`lib/acats`) has the official spec, with `String`. `Time_Stamp`
-  returns "TIME NOT AVAILABLE" until there is a clock.
+* The runner uses the `Report` of the suite, unmodified (`REPSPEC.ADA` and
+  `REPBODY.ADA`, or `REPORT.A` and `VERSION.A`). Ours is now in
+  `testsuite/ACATS/support`, only for our own regression tests, since it does
+  not print the time.
 * The trace the runner writes follows guide section 6.2.1, but has not been
   given to the grading tools.
 

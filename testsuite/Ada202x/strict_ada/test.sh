@@ -1,4 +1,4 @@
-RUN="a2xi ../aaa.a2i -I ../../../lib/acats -I units"
+RUN="a2xi ../aaa.a2i -I ../../ACATS/support -I units"
 
 #  Files with the suffixes .ads and .adb are in strict Ada: layout and the
 #  case of names do not matter, and a context clause applies also to the
@@ -11,7 +11,7 @@ echo "*** Test 2: The case of the name does not matter"
 $RUN main.adb -command mAIN
 
 echo "*** Test 3: A child named before its parent"
-a2xi ../aaa.a2i -I ../../../lib/acats units/shapes-more.ads \
+a2xi ../aaa.a2i -I ../../ACATS/support units/shapes-more.ads \
   units/shapes-more.adb units/shapes.ads units/shapes.adb main.adb -run
 
 echo "*** Test 4: No procedure to run"

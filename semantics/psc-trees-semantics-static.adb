@@ -37,8 +37,10 @@ with PSC.Stream_Output;
 with PSC.Symbols; use PSC.Symbols;
 
 with PSC.Trees.Lists;
+with Ada.Containers.Vectors;
 with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
+with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
 
@@ -2884,6 +2886,332 @@ package body PSC.Trees.Semantics.Static is
       Visit (T.Post_Annotation, Visitor);
    end Post_Visit;
 
+   type Pending_Body is record
+      Decl_Region : Symbols.Region_Ptr;
+      Unit : Optional_Tree;
+   end record;
+
+   package Pending_Body_Vectors is new Ada.Containers.Vectors
+     (Positive, Pending_Body);
+   Pending_Bodies : Pending_Body_Vectors.Vector;
+   --  Bodies of instances whose generic body has not been seen yet
+
+   All_Bodies_Seen : Boolean := False;
+   --  True once Finish_First_Pass is processing the Pending_Bodies
+
+   procedure Finish_First_Pass is
+   begin
+      All_Bodies_Seen := True;
+      while not Pending_Bodies.Is_Empty loop
+         declare
+            Next : constant Pending_Body := Pending_Bodies.First_Element;
+         begin
+            Pending_Bodies.Delete_First;
+            First_Pass (Next.Decl_Region, Next.Unit);
+         end;
+      end loop;
+      All_Bodies_Seen := False;
+   end Finish_First_Pass;
+
+   procedure Add_Alias
+     (Region : Symbols.Region_Ptr; Name : Strings.U_String;
+      For_Sym : Symbols.Sym_Ptr) is
+   --  Make Name denote For_Sym in Region
+      Alias : constant Symbols.Sym_Ptr :=
+        new Symbols.Symbol'
+          (Kind => For_Sym.Kind,
+           Str => Name,
+           Full_Name => Strings.Null_U_String,
+           Source_Pos => For_Sym.Source_Pos,
+           Enclosing_Region => Region,
+           Nested_Region => For_Sym.Nested_Region,
+           Sem_Info => For_Sym.Sem_Info,
+           Definition => For_Sym.Definition,
+           Completion_Of => null,
+           Index => No_Sym_Index, Next_Homonym => No_Sym_Index,
+           Import_Clauses =>
+             (if Region = Symbols.Library_Region then For_Sym.Import_Clauses
+              else Lists.Empty_List));
+   begin
+      Add_To_Region (Region, Alias);
+   end Add_Alias;
+
+   function Find_Unit
+     (Name : Optional_Tree; Region : Symbols.Region_Ptr)
+      return Symbols.Sym_Ptr is
+   --  Return the symbol of the package or generic unit that Name denotes
+     (Lookup_Standalone_Item (Region, Name, Region_For_Imports => Region));
+
+   function Template_Of (Sym : Symbols.Sym_Ptr)
+     return Instances.Template_Index is
+   --  Return the index of the generic unit, or No_Template if Sym is not
+   --  one.
+   begin
+      if Sym = null or else Sym.Kind /= Symbols.Module_Sym_Kind
+        or else Sym.Sem_Info = null
+        or else Sym.Sem_Info.all not in Module_Semantic_Info
+      then
+         return Instances.No_Template;
+      end if;
+      declare
+         Spec : constant Module_Sem_Ptr :=
+           Interface_Part (Module_Sem_Ptr (Sym.Sem_Info));
+      begin
+         if Spec = null or else Is_Null (Spec.Definition)
+           or else Tree_Ptr_Of (Spec.Definition).all not in Module.Tree
+         then
+            return Instances.No_Template;
+         end if;
+         return Instances.Template_Index
+           (Module.Tree (Tree_Ptr_Of (Spec.Definition).all).Template);
+      end;
+   end Template_Of;
+
+   function Template_In_Region
+     (Region : Symbols.Region_Ptr; Name : Optional_Tree)
+      return Instances.Template_Index is
+   --  Return the generic unit that is declared in Region with the same
+   --  simple name as Name
+      Sym : Symbols.Sym_Ptr :=
+        Lookup_In_Region
+          (Region, Strings.String_Lookup
+             (Strings.Simple_Name (Subtree_Image (Name))));
+      use type Instances.Template_Index;
+   begin
+      while Sym /= null loop
+         if Template_Of (Sym) /= Instances.No_Template then
+            return Template_Of (Sym);
+         end if;
+         Sym := Next_Homonym_In_Region (Sym);
+      end loop;
+      return Instances.No_Template;
+   end Template_In_Region;
+
+   procedure Rename_Package
+     (Region : Symbols.Region_Ptr; Unit : in out Module.Tree) is
+   --  Handle the renaming of a package or generic unit
+      Sym : constant Symbols.Sym_Ptr := Find_Unit (Unit.Renamed, Region);
+   begin
+      if Sym = null or else Sym.Kind /= Symbols.Module_Sym_Kind then
+         Sem_Error (Unit.Renamed, "Package not found");
+      else
+         Add_Alias
+           (Region, Strings.String_Lookup (Subtree_Image (Unit.Name)), Sym);
+      end if;
+   end Rename_Package;
+
+   procedure Finish_Instance
+     (Unit : Module.Tree; Decl_Region, Instance_Region : Symbols.Region_Ptr;
+      Instance_Sym : Symbols.Sym_Ptr) is
+   --  Add the alias symbols that an instance needs.  The spec of the
+   --  instance has been through the first pass.
+      Generic_Name : constant Strings.U_String := Strings.String_Lookup
+        (Strings.Simple_Name (Subtree_Image
+           (if Tree_Ptr_Of (Unit.Instance_Of).all in Invocation.Tree
+            then Invocation.Tree (Tree_Ptr_Of (Unit.Instance_Of).all).Prefix
+            else Unit.Instance_Of)));
+      Sym : Symbols.Sym_Ptr;
+   begin
+      if Is_Null (Unit.Subprogram) then
+         --  Within the instance, the name of the generic unit denotes the
+         --  instance
+         Add_Alias (Instance_Region, Generic_Name, Instance_Sym);
+         return;
+      end if;
+      --  The subprogram is the last one declared.
+      for I in reverse 1 .. Num_Symbols_In_Region (Instance_Region) loop
+         Sym := Nth_Symbol_In_Region (Instance_Region, I);
+         if Sym.Kind = Symbols.Operation_Sym_Kind then
+            Add_Alias
+              (Decl_Region,
+               Strings.String_Lookup (Subtree_Image (Unit.Subprogram)), Sym);
+            exit;
+         end if;
+      end loop;
+   end Finish_Instance;
+
+   procedure Expand_Instance
+     (Region : Symbols.Region_Ptr; Unit : in out Module.Tree;
+      Parent : out Symbols.Region_Ptr; Postponed : out Boolean) is
+   --  Fill in the declarations of an instance in Region.  Parent is the
+   --  Lookup_Parent for its region.  Postponed is True if it is a body that
+   --  has to wait for the body of the generic unit.
+      Name : constant Optional_Tree :=
+        (if Tree_Ptr_Of (Unit.Instance_Of).all in Invocation.Tree
+         then Invocation.Tree (Tree_Ptr_Of (Unit.Instance_Of).all).Prefix
+         else Unit.Instance_Of);
+      Template : constant Instances.Template_Index :=
+        Template_Of (Find_Unit (Name, Region));
+      use type Instances.Template_Index;
+   begin
+      Parent := null;
+      Postponed := False;
+      if Template = Instances.No_Template then
+         if Unit.Is_Interface then
+            Sem_Error
+              (Name, "Generic unit " & Subtree_Image (Name) & " not found");
+         end if;
+      elsif Unit.Is_Interface then
+         Instances.Expand_Spec (Template, Unit, Parent);
+      elsif not Instances.Has_Body (Template) and then not All_Bodies_Seen
+      then
+         Postponed := True;
+      else
+         Instances.Expand_Body (Template, Unit, Parent);
+      end if;
+   end Expand_Instance;
+
+   procedure Set_Num_Visible
+     (Region : Symbols.Region_Ptr; Private_Part : Lists.List) is
+   --  Record how many of the symbols in the region of a package spec in
+   --  strict Ada are declared in its visible part
+      Num_Private : constant Natural := Lists.Length (Private_Part);
+   begin
+      if Region.Syms = null then
+         return;
+      end if;
+      Region.Syms.Num_Visible := Num_Symbols_In_Region (Region);
+      for I in 1 .. Num_Symbols_In_Region (Region) loop
+         for J in 1 .. Num_Private loop
+            if Nth_Symbol_In_Region (Region, I).Definition =
+              Lists.Nth_Element (Private_Part, J)
+            then
+               Region.Syms.Num_Visible := Sym_Index'Pred (I);
+               return;
+            end if;
+         end loop;
+      end loop;
+   end Set_Num_Visible;
+
+   procedure Local_Package
+     (Visitor : in out Sem_First_Pass_Visitor; T : in out Block_Stmt.Tree) is
+   --  Handle a package that is declared within a subprogram.  Its contents
+   --  become local declarations of the subprogram, and an empty package with
+   --  the same symbol table represents its name.
+      Unit : Module.Tree renames
+        Module.Tree (Tree_Ptr_Of (T.Package_Tree).all);
+      Decl_Region : constant Symbols.Region_Ptr := Visitor.Decl_Region;
+      Pkg_Region : constant Symbols.Region_Ptr :=
+        new Symbols.Region (Block_Stmt_Region_Kind);
+      Comp_Sem : constant Composite_Stmt_Sem_Ptr :=
+        new Composite_Stmt_Semantic_Info;
+      Template : Instances.Template_Index := Instances.No_Template;
+      Parent : Symbols.Region_Ptr := null;
+      Postponed : Boolean;
+      use type Instances.Template_Index;
+   begin
+      T.Sem_Info := Root_Sem_Ptr (Comp_Sem);
+      Comp_Sem.Nested_Region := Pkg_Region;
+      Comp_Sem.Definition := Optional (T'Access);
+      Assign_Region_Index (Pkg_Region);
+      Pkg_Region.Enclosing_Region := Decl_Region;
+      Pkg_Region.Associated_Symbol := new Symbols.Symbol'
+        (Kind => Statement_Sym_Kind,
+         Str => Strings.String_Lookup (Subtree_Image (Unit.Name)),
+         Full_Name => Strings.Null_U_String,
+         Source_Pos => Block_Stmt.Find_Source_Pos (T),
+         Enclosing_Region => Decl_Region,
+         Nested_Region => Pkg_Region, Sem_Info => Root_Sem_Ptr (Comp_Sem),
+         Definition => Optional (T'Access), Completion_Of => null,
+         Index => No_Sym_Index, Next_Homonym => No_Sym_Index,
+         Import_Clauses => Lists.Empty_List);
+      --  This provides unique full names for the nested subprograms
+
+      if Not_Null (Unit.Renamed) then
+         Rename_Package (Decl_Region, Unit);
+         Visit (T.Block_Body, Visitor);
+         return;
+      elsif not Unit.Is_Interface and then Is_Null (Unit.Instance_Of) then
+         Template := Template_In_Region (Decl_Region, Unit.Name);
+      end if;
+
+      if Unit.Has_Formals or else Template /= Instances.No_Template then
+         --  The spec or body of a generic package
+         First_Pass (Decl_Region, T.Package_Tree);
+         if not Unit.Is_Interface then
+            T.Package_Tree := Null_Optional_Tree;
+         end if;
+         Visit (T.Block_Body, Visitor);
+         return;
+      end if;
+
+      if Not_Null (Unit.Instance_Of) then
+         Expand_Instance (Decl_Region, Unit, Parent, Postponed);
+         if Postponed then
+            --  Come back when all of the library units have been seen
+            Pending_Bodies.Append ((Decl_Region, Optional (T'Access)));
+            return;
+         end if;
+      end if;
+      Pkg_Region.Lookup_Parent := Parent;
+
+      T.Block_Body := Instances.As_Block_Body (Unit);
+
+      if Unit.Is_Interface then
+         declare
+            Empty : constant Optional_Tree := Module.Make
+              (Name => Unit.Name,
+               Add_On_Label => Lists.Empty_List,
+               Is_Interface => True,
+               Is_Abstract => False,
+               Is_Private => False,
+               Is_Concurrent => False,
+               Is_Limited => True,
+               Has_Formals => False,
+               Module_Formals => Lists.Empty_List,
+               Extends_Interface => Null_Optional_Tree,
+               Implements_Interfaces => Lists.Empty_List,
+               Class_Locals => Lists.Empty_List,
+               Module_Exports => Lists.Empty_List,
+               Module_New_Exports => Lists.Empty_List,
+               Module_Implements => Lists.Empty_List);
+            Pkg_Sym : Symbols.Sym_Ptr;
+         begin
+            First_Pass (Decl_Region, Empty);
+            T.Package_Tree := Empty;
+            Pkg_Sym := Module_Sem_Ptr (Sem_Info (Empty)).Associated_Symbol;
+            Pkg_Region.Syms := Pkg_Sym.Nested_Region.Syms;
+
+            Visitor.Decl_Region := Pkg_Region;
+            if Not_Null (Unit.Instance_Of) and then Is_Null (Unit.Subprogram)
+            then
+               Finish_Instance (Unit, Decl_Region, Pkg_Region, Pkg_Sym);
+            end if;
+            Visit (T.Block_Body, Visitor);
+            if Not_Null (Unit.Instance_Of) and then Not_Null (Unit.Subprogram)
+            then
+               Finish_Instance (Unit, Decl_Region, Pkg_Region, Pkg_Sym);
+            end if;
+            Set_Num_Visible (Pkg_Region, Unit.Module_Implements);
+         end;
+      else
+         declare
+            Pkg_Sym : Symbols.Sym_Ptr := Lookup_In_Region
+              (Decl_Region, Strings.String_Lookup
+                 (Subtree_Image (Unit.Name)));
+         begin
+            while Pkg_Sym /= null
+              and then Pkg_Sym.Kind /= Symbols.Module_Sym_Kind
+            loop
+               Pkg_Sym := Next_Homonym_In_Region (Pkg_Sym);
+            end loop;
+            if Pkg_Sym = null then
+               Sem_Error (Unit.Name, "Cannot find package spec");
+               T.Block_Body := Null_Optional_Tree;
+               Visitor.Decl_Region := Decl_Region;
+               return;
+            end if;
+            T.Package_Tree := Null_Optional_Tree;
+            Comp_Sem.Is_Package := True;
+            Pkg_Region.Syms := Pkg_Sym.Nested_Region.Syms;
+            Visitor.Decl_Region := Pkg_Region;
+            Visit (T.Block_Body, Visitor);
+         end;
+      end if;
+      Comp_Sem.Is_Package := True;
+      Visitor.Decl_Region := Decl_Region;
+   end Local_Package;
+
    procedure Module_Action
      (Visitor : in out Sem_First_Pass_Visitor; T : in out Module.Tree) is
 
@@ -2945,7 +3273,26 @@ package body PSC.Trees.Semantics.Static is
       Builtin_Types :
         Builtin_Types_Ptr renames Builtin_Types_Array (PSC.Languages.Language);
 
+      Lookup_Parent : Symbols.Region_Ptr := null;
+      Generic_Of_Body : Instances.Template_Index := Instances.No_Template;
+      use type Instances.Template_Index;
+
    begin   --  Module_Action
+
+      if Not_Null (T.Renamed) then
+         Rename_Package (Enc_Region, T);
+         return;
+      elsif Not_Null (T.Instance_Of) then
+         declare
+            Postponed : Boolean;
+         begin
+            Expand_Instance (Enc_Region, T, Lookup_Parent, Postponed);
+            if Postponed then
+               Pending_Bodies.Append ((Enc_Region, Optional (T'Access)));
+               return;
+            end if;
+         end;
+      end if;
 
       if Not_Null (Module_Prefix) then
          --  We have a module name of the form "A::B::C"
@@ -2979,6 +3326,7 @@ package body PSC.Trees.Semantics.Static is
       Assign_Region_Index (Mod_Region);
       Mod_Region.Associated_Symbol := New_Mod;
       Mod_Region.Enclosing_Region := New_Mod.Enclosing_Region;
+      Mod_Region.Lookup_Parent := Lookup_Parent;
 
       Mod_Sem.Treat_As_Type := T.Treat_As_Type;
       Mod_Sem.Is_Interface := T.Is_Interface;
@@ -3000,6 +3348,22 @@ package body PSC.Trees.Semantics.Static is
          --  Should not be any imports on a non-standalone module
          pragma Assert (Lists.Is_Empty (T.Import_Clauses));
          null;
+      end if;
+
+      if T.Is_Interface and then T.Has_Formals and then not T.Treat_As_Type
+        and then Is_Strict_Ada_Region (Mod_Region)
+      then
+         --  This is a generic unit
+         T.Template := Natural (Instances.New_Template (T, Mod_Region));
+      elsif not T.Is_Interface and then not T.Treat_As_Type then
+         if Is_Null (T.Instance_Of) then
+            Generic_Of_Body := Template_In_Region (Enc_Region, T.Name);
+         end if;
+         if Generic_Of_Body /= Instances.No_Template then
+            Instances.Add_Body (Generic_Of_Body, T, Mod_Region);
+         elsif Is_Strict_Ada_Region (Mod_Region) then
+            Instances.Move_Statements (T);
+         end if;
       end if;
 
       Mod_Sem.Definition := New_Mod.Definition;
@@ -3408,9 +3772,25 @@ package body PSC.Trees.Semantics.Static is
                  ("  Exports for module " & Sym_Name (New_Mod) &
                   Treat_As_Type_Indicator (Mod_Sem) & ':');
             end if;
+            if T.Is_Interface and then Not_Null (T.Instance_Of)
+              and then Is_Null (T.Subprogram)
+            then
+               Finish_Instance (T, Enc_Region, Mod_Region, New_Mod);
+            end if;
             First_Pass_List (Mod_Region, T.Module_Exports);
             First_Pass_List (Mod_Region, T.Module_New_Exports);
             First_Pass_List (Mod_Region, T.Module_Implements);
+            if T.Is_Interface and then Not_Null (T.Instance_Of)
+              and then Not_Null (T.Subprogram)
+            then
+               Finish_Instance (T, Enc_Region, Mod_Region, New_Mod);
+            end if;
+         end if;
+
+         if T.Is_Interface and then not T.Treat_As_Type
+           and then Symbols.Is_Strict_Ada_Region (Mod_Region)
+         then
+            Set_Num_Visible (Mod_Region, T.Module_Implements);
          end if;
 
          if not T.Is_Interface and then Mod_Sem.Other_Part /= null then
@@ -3626,7 +4006,33 @@ package body PSC.Trees.Semantics.Static is
       Enclosing_Mod_Sem : Module_Sem_Ptr := null;
 
       use type Operation.Operation_Kind_Enum;
+      use type Instances.Template_Index;
    begin
+      if T.Is_Def and then Is_Null (T.Op_Equiv) and then Not_Null (T.Name)
+        and then not T.Is_Import
+        and then Tree_Ptr_Of (T.Name).all not in Property.Tree
+        and then Is_Null (Semantics.Prefix (T.Name))
+        and then Languages.Language in Languages.Ada_Ish
+        and then Template_In_Region (Enc_Region, T.Name) /=
+          Instances.No_Template
+      then
+         --  This is the body of a generic subprogram
+         declare
+            Body_Region : constant Symbols.Region_Ptr :=
+              new Symbols.Region (Module_Region_Kind);
+            --  Used just to find the import clauses
+         begin
+            Assign_Region_Index (Body_Region);
+            Body_Region.Enclosing_Region := Enc_Region;
+            if Is_Standalone_Operation then
+               Body_Region.Associated_Symbol := New_Op;
+            end if;
+            Instances.Add_Body
+              (Template_In_Region (Enc_Region, T.Name), T, Body_Region);
+            New_Op.Str :=
+              Strings.String_Lookup (Subtree_Image (T.Name));
+         end;
+      end if;
       if Enc_Region.Associated_Symbol /= null
         and then Enc_Region.Associated_Symbol.Kind = Module_Sym_Kind
       then
@@ -3935,6 +4341,20 @@ package body PSC.Trees.Semantics.Static is
                         Sem_Error
                           (Id_Tree, "should be string or enumeration literal");
                      end if;
+                     declare
+                        Name : constant String :=
+                          Strings.To_String (Op_Sem.Import_Id);
+                     begin
+                        if Name'Length > 2
+                          and then Name (Name'First .. Name'First + 1) = """#"
+                        then
+                           --  A built-in named by a string, as in strict Ada
+                           Op_Sem.Import_Id := Strings.String_Lookup
+                             (Name (Name'First + 1 .. Name'Last - 1));
+                           Identifier.Tree (Tree_Ptr_Of (Id_Tree).all).Str :=
+                             Op_Sem.Import_Id;
+                        end if;
+                     end;
                   end if;
                   if Len > 1 then
                      --  Check the syntax of the convention, if provided
@@ -4779,6 +5199,11 @@ package body PSC.Trees.Semantics.Static is
            Index => No_Sym_Index, Next_Homonym => No_Sym_Index,
            Import_Clauses => Lists.Empty_List);
    begin
+      if Not_Null (T.Package_Tree) then
+         Local_Package (Visitor, T);
+         return;
+      end if;
+
       if Block_Label = Strings.Null_U_String then
          Block_Sym.Str :=
            Symbols.Generate_Unique_Label (Block_Sym.Source_Pos, "block_");
@@ -13430,6 +13855,88 @@ package body PSC.Trees.Semantics.Static is
       return Formal_Type;
    end Substitute_Actuals_From_Instantiation;
 
+   function Make_Copy_Of_Operand
+     (Orig_Operand : Optional_Tree) return Optional_Tree;
+   --  See below
+
+   function View_Of_Variable (Operand : Optional_Tree) return Optional_Tree is
+      --  If Operand is the conversion of a variable to a type with the same
+      --  representation, as in T (X), return a copy of X that has the type
+      --  T.  Otherwise return a null tree.
+      --  TBD: The value should be checked against the constraints of the type
+      --       of X afterward.
+      --  TBD: A conversion that changes the representation needs a temporary
+      Target_Type : constant Type_Sem_Ptr := Resolved_Type (Operand);
+      Source : Optional_Tree := Operand;
+      Result : Optional_Tree;
+
+      function Is_Integer (Type_Sem : Type_Sem_Ptr) return Boolean is
+        (Sym_Name (Type_Sem.Associated_Module.Associated_Symbol) in
+           "Integers" | "Modulars");
+      use type Invocation.Invocation_Kind_Enum;
+   begin
+      loop
+         Source := Resolved_Tree (Source);
+         if Is_Null (Source) then
+            return Null_Optional_Tree;
+         end if;
+         exit when Sem_Info (Source) /= null
+           and then Sem_Info_Is_For_Variable (Sem_Ptr (Sem_Info (Source)));
+         declare
+            T : Trees.Tree'Class renames Tree_Ptr_Of (Source).all;
+            Name : Optional_Tree;
+         begin
+            if T in Invocation.Tree
+              and then Invocation.Tree (T).Kind = Invocation.Class_Aggregate
+              and then Lists.Length (Invocation.Tree (T).Operands) = 1
+            then
+               --  A conversion that does not change the value
+               Source := Lists.Nth_Element (Invocation.Tree (T).Operands, 1);
+            elsif T in Invocation.Tree
+              and then not Lists.Is_Empty (Invocation.Tree (T).Operands)
+              and then Not_Null (Invocation.Tree (T).Prefix)
+            then
+               Name := Invocation.Tree (T).Prefix;
+               if Tree_Ptr_Of (Name).all in Qualified_Name.Tree then
+                  Name := Qualified_Name.Tree (Tree_Ptr_Of (Name).all).Id;
+               end if;
+               if Tree_Ptr_Of (Name).all not in Identifier.Tree
+                 or else Strings.To_String
+                   (Identifier.Tree (Tree_Ptr_Of (Name).all).Str) not in
+                     """check_range""" | """from_univ""" | """to_univ"""
+               then
+                  return Null_Optional_Tree;
+               end if;
+               Source := Lists.Nth_Element (Invocation.Tree (T).Operands, 1);
+            else
+               exit;
+            end if;
+         end;
+      end loop;
+
+      if Sem_Info (Source) = null
+        or else Sem_Info (Source).all not in Operand_Semantic_Info'Class
+        or else not Sem_Info_Is_For_Variable (Sem_Ptr (Sem_Info (Source)))
+        or else Target_Type = null
+        or else Resolved_Type (Source) = null
+        or else Target_Type.Associated_Module = null
+        or else Resolved_Type (Source).Associated_Module = null
+        or else not
+          (Target_Type.Associated_Module =
+             Resolved_Type (Source).Associated_Module
+           or else (Is_Integer (Target_Type)
+                     and then Is_Integer (Resolved_Type (Source))))
+        or else Sym_Name (Target_Type.Associated_Module.Associated_Symbol) =
+          "Fixeds"
+      then
+         return Null_Optional_Tree;
+      end if;
+
+      Result := Make_Copy_Of_Operand (Source);
+      Operand_Sem_Ptr (Sem_Info (Result)).Resolved_Type := Target_Type;
+      return Result;
+   end View_Of_Variable;
+
    function Matching_Interp
      (Assoc_Type_Region : Type_Region_Ptr; Opnd : Optional_Tree;
       Param : Optional_Tree; Generic_Param_Map : access Param_Mapping_Ptr;
@@ -13516,6 +14023,24 @@ package body PSC.Trees.Semantics.Static is
            new Param_Mapping'
              (From => Param_Sem, To => Underlying_Sem_Info (Chosen_Interp),
               Next => Generic_Param_Map.all);
+      end if;
+      if Not_Null (Chosen_Interp) and then Param_Type /= null
+        and then Languages.Language in Languages.Ada_Ish
+        and then Tree_Ptr_Of (Param).all in Param_Decl.Tree
+        and then Sem_Info_Is_For_Variable (Param_Sem)
+        and then not Sem_Info_Is_For_Variable
+          (Sem_Ptr (Sem_Info (Chosen_Interp)))
+      then
+         --  This might be the conversion of a variable, in strict Ada.
+         --  Param can also be a component, for an aggregate, and then the
+         --  value has to be left alone since it might include a check.
+         declare
+            View : constant Optional_Tree := View_Of_Variable (Chosen_Interp);
+         begin
+            if Not_Null (View) then
+               return View;
+            end if;
+         end;
       end if;
       return Chosen_Interp;
    end Matching_Interp;
@@ -13805,10 +14330,16 @@ package body PSC.Trees.Semantics.Static is
                begin
                   --  Look up name
                   if Operand_Name_Tree not in Identifier.Tree then
-                     Sem_Error
-                       (Operand_Name,
-                        "Name not valid in " &
-                        Subtree_Image (Operand_Tree, Use_Short_Form => True));
+                     if Diagnose or else Operand_Name_Tree not in Binary.Tree
+                     then
+                        --  If it is an interval, this might be an array
+                        --  aggregate, for some other interpretation
+                        Sem_Error
+                          (Operand_Name,
+                           "Name not valid in " &
+                           Subtree_Image
+                             (Operand_Tree, Use_Short_Form => True));
+                     end if;
                      return; --------- Doesn't match
                   else
                      declare
@@ -14399,6 +14930,22 @@ package body PSC.Trees.Semantics.Static is
                         --  NOTE: We postpone changing Assoc_Type_Region
                         --        because operation might be of a formal type.
                         Interp_Sem.Assoc_Type_Region := Assoc_Type_Region;
+
+                        if Interp_Sem.Op_Sem.Originating_Module = null
+                          and then Interp_Sem.Op_Sem.Func_Type_Sem = null
+                          and then Interp_Sem.Op_Sem.Associated_Symbol /= null
+                          and then Interp_Sem.Op_Sem.Associated_Symbol
+                            .Enclosing_Region.Kind /= Module_Region_Kind
+                          and then Symbols.Is_Strict_Ada_Region
+                            (Interp_Sem.Op_Sem.Associated_Symbol
+                               .Enclosing_Region)
+                        then
+                           --  A local operation, perhaps of a local package,
+                           --  and not a child unit of a library package.
+                           --  The region comes from an overloaded operation
+                           --  that is visible because of a use clause.
+                           Interp_Sem.Assoc_Type_Region := null;
+                        end if;
 
                         if Interp_Sem.Assoc_Type_Region = null
                           and then Interp_Sem.Op_Sem.Originating_Module /= null
@@ -16322,6 +16869,208 @@ package body PSC.Trees.Semantics.Static is
       Resolve_Expression (Visitor, OT, Resolved_Type_Copy, Call_Ref);
    end Visit_And_Resolve_Expr;
 
+   function With_Copy_Back
+     (Call : Optional_Tree; Region : Symbols.Region_Ptr)
+      return Optional_Tree is
+   --  If the call has an actual T (X) for a formal "out" or "in out"
+   --  parameter, and View_Of_Variable doesn't work for it, then return the
+   --  block
+   --     declare
+   --        X@Copy : T := T (X);  --  no initial value for an "out" parameter
+   --     begin
+   --        P (X@Copy);
+   --        X := U (X@Copy);
+   --     end;
+   --  where U is the subtype of X.  Do the same for a slice of X.
+   --  Otherwise return a null tree.
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Call);
+      Call_Sem : Call_Sem_Ptr;
+      New_Call : Optional_Tree;
+      Decls, Copies : Optional_Tree;
+
+      procedure Append
+        (Item : Optional_Tree; To : in out Optional_Tree) is
+      begin
+         To :=
+           (if Is_Null (To) then Item
+            else Binary.Make
+              (Operator => Binary.Then_Stmt_Op,
+               Left_Operand => To,
+               Right_Operand => Item,
+               Source_Pos => Pos));
+      end Append;
+
+      New_Actuals : Lists.List;
+
+      procedure Check_Actual (Index : Positive; Inputs : Lists.List) is
+      --  Append the actual parameter to New_Actuals, or its replacement
+         Actual : constant Optional_Tree := Lists.Nth_Element
+           (Invocation.Tree (Tree_Ptr_Of (Call).all).Operands, Index);
+         New_Actual : constant Optional_Tree :=
+           Strict_Ada.Unresolved_Copy (Actual);
+         Value : Optional_Tree := Actual;
+         Formal : Optional_Tree;
+         Sym : Sym_Ptr;
+         Copy_Name : constant Optional_Tree := Identifier.Make
+           ("X@Copy" & Integer'Image (-Index), Source_Pos => Pos);
+         Variable : Optional_Tree;
+
+         procedure Replace_Actual is
+         --  Declare the copy, and use it as the actual parameter
+            Value_Tree : Invocation.Tree renames
+              Invocation.Tree (Tree_Ptr_Of (Value).all);
+            Is_Slice : constant Boolean := Strict_Ada.Is_Interval
+              (Lists.Nth_Element (Value_Tree.Operands, 1));
+         begin
+            Append
+              (Obj_Decl.Make
+                 (Name => Identifier.Tree (Tree_Ptr_Of (Copy_Name).all),
+                  Is_Var => True,
+                  Is_Const => False,
+                  Is_Ref => False,
+                  Is_Optional => False,
+                  Obj_Type =>
+                    (if Is_Slice then Null_Optional_Tree
+                     else Copy_Tree (Value_Tree.Prefix)),
+                  Obj_Value =>
+                    (if not Is_Slice
+                       and then Param_Decl.Tree
+                         (Tree_Ptr_Of (Formal).all).Kind in
+                           Param_Decl.Out_Param | Param_Decl.Ref_Out_Param
+                       and then not Strict_Ada.Is_Array
+                         (Strict_Ada.Type_Symbol (Value_Tree.Prefix, Region))
+                     then Property.Make
+                       (Operand => Copy_Tree (Value_Tree.Prefix),
+                        Property_Id => Identifier.Make
+                          ("@Default", Source_Pos => Pos))
+                     else Strict_Ada.Unresolved_Copy (Value))),
+               To => Decls);
+            if Tree_Ptr_Of (Actual).all in Reference.Tree then
+               Reference.Tree (Tree_Ptr_Of (New_Actual).all).Referent :=
+                 Copy_Tree (Copy_Name);
+               Lists.Append (New_Actuals, New_Actual);
+            else
+               Lists.Append (New_Actuals, Copy_Tree (Copy_Name));
+            end if;
+         end Replace_Actual;
+
+      begin
+         if Tree_Ptr_Of (Actual).all in Reference.Tree then
+            Value := Reference.Tree (Tree_Ptr_Of (Actual).all).Referent;
+            for I in 1 .. Lists.Length (Inputs) loop
+               if Sem_Info (Lists.Nth_Element (Inputs, I)) /= null
+                 and then Sem_Ptr (Sem_Info (Lists.Nth_Element (Inputs, I)))
+                   .Associated_Symbol.Str = Identifier.Tree (Tree_Ptr_Of
+                     (Reference.Tree (Tree_Ptr_Of (Actual).all).Key).all).Str
+               then
+                  Formal := Lists.Nth_Element (Inputs, I);
+               end if;
+            end loop;
+         elsif Index <= Lists.Length (Inputs) then
+            Formal := Lists.Nth_Element (Inputs, Index);
+         end if;
+
+         if Is_Null (Formal) or else Is_Null (Value)
+           or else Sem_Info (Formal) = null
+           or else not Sem_Info_Is_For_Variable (Sem_Ptr (Sem_Info (Formal)))
+           or else Tree_Ptr_Of (Value).all not in Invocation.Tree
+         then
+            Lists.Append (New_Actuals, New_Actual);
+            return;
+         end if;
+
+         declare
+            Conv : Invocation.Tree renames
+              Invocation.Tree (Tree_Ptr_Of (Value).all);
+         begin
+            if Not_Null (Conv.Prefix)
+              and then Lists.Length (Conv.Operands) = 1
+              and then Strict_Ada.Is_Interval
+                (Lists.Nth_Element (Conv.Operands, 1))
+            then
+               --  A slice
+               Replace_Actual;
+               Append
+                 (Invocation.Make
+                    (Kind => Invocation.Operation_Call,
+                     Prefix => Identifier.Make
+                       ("Set_Slice", Source_Pos => Pos),
+                     Operands => Lists.Make
+                       ((Strict_Ada.Unresolved_Copy (Conv.Prefix),
+                         Strict_Ada.Unresolved_Copy
+                           (Lists.Nth_Element (Conv.Operands, 1)),
+                         Copy_Tree (Copy_Name))),
+                     Source_Pos => Pos),
+                  To => Copies);
+               return;
+            end if;
+
+            if Is_Null (Conv.Prefix)
+              or else Lists.Length (Conv.Operands) /= 1
+              or else Strict_Ada.Type_Symbol (Conv.Prefix, Region) = null
+              or else Not_Null (View_Of_Variable (Value))
+              or else Strict_Ada.Subtype_Of
+                (Lists.Nth_Element (Conv.Operands, 1), Region) = null
+            then
+               Lists.Append (New_Actuals, New_Actual);
+               return;
+            end if;
+            Variable := Lists.Nth_Element (Conv.Operands, 1);
+            Sym := Strict_Ada.Subtype_Of (Variable, Region);
+
+            Replace_Actual;
+            Append
+              (Assign_Stmt.Make
+                 (Assign_Stmt.Assign_Op,
+                  LHS => Strict_Ada.Unresolved_Copy (Variable),
+                  RHS => Invocation.Make
+                    (Kind => Invocation.General_Invocation,
+                     Prefix => Strict_Ada.Reference_To (Sym, Region, Pos),
+                     Operands => Lists.Make ((1 => Copy_Tree (Copy_Name))),
+                     Source_Pos => Pos)),
+               To => Copies);
+         end;
+      end Check_Actual;
+
+   begin  --  With_Copy_Back
+      if Is_Null (Call)
+        or else Tree_Ptr_Of (Call).all not in Invocation.Tree
+        or else Sem_Info (Call) = null
+        or else Underlying_Sem_Info (Resolved_Tree (Call)) = null
+        or else Underlying_Sem_Info (Resolved_Tree (Call)).all not in
+          Call_Semantic_Info'Class
+      then
+         return Null_Optional_Tree;
+      end if;
+      Call_Sem := Call_Sem_Ptr
+        (Underlying_Sem_Info (Resolved_Tree (Call)));
+      if Call_Sem.Op_Sem = null or else Is_Null (Call_Sem.Op_Sem.Definition)
+        or else Tree_Ptr_Of (Call_Sem.Op_Sem.Definition).all not in
+          Operation.Tree
+      then
+         return Null_Optional_Tree;
+      end if;
+
+      for I in 1 ..
+        Lists.Length (Invocation.Tree (Tree_Ptr_Of (Call).all).Operands)
+      loop
+         Check_Actual
+           (I, Operation.Tree
+              (Tree_Ptr_Of (Call_Sem.Op_Sem.Definition).all)
+                .Operation_Inputs);
+      end loop;
+      if Is_Null (Decls) then
+         return Null_Optional_Tree;
+      end if;
+      New_Call := Strict_Ada.Unresolved_Copy (Call);
+      Invocation.Tree (Tree_Ptr_Of (New_Call).all).Operands := New_Actuals;
+      Append (New_Call, To => Decls);
+      Append (Copies, To => Decls);
+      return Block_Stmt.Make
+        (Source_Pos => Pos, Block_Body => Decls, Check_Label => False);
+   end With_Copy_Back;
+
    procedure Visit_And_Resolve_Stmt
      (OT : in out Optional_Tree;
       Visitor : in out Sem_Second_Pass_Visitor'Class) is
@@ -16331,6 +17080,27 @@ package body PSC.Trees.Semantics.Static is
    begin
       Visit (OT, Visitor);
       Resolve_Expression (Visitor, OT, Resolved_Type, Stmt_Context => True);
+
+      if Languages.Language in Languages.Ada_Ish
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+      then
+         declare
+            Block : Optional_Tree :=
+              With_Copy_Back (OT, Visitor.Decl_Region);
+         begin
+            if Not_Null (Block) then
+               First_Pass (Visitor.Decl_Region, Block);
+               Visitor.Context := Statement_Context;
+               Visit (Block, Visitor);
+               Set_Sem_Info
+                 (OT, new Replaced_Call_Info'
+                    (Computation_Semantic_Info with Replacement => Block));
+               Sem_Info (OT).Definition := OT;
+               return;
+            end if;
+         end;
+      end if;
+
       if Resolved_Type /= null
         and then
         (Underlying_Sem_Info (OT).all not in Literal_Semantic_Info
@@ -16428,6 +17198,13 @@ package body PSC.Trees.Semantics.Static is
             Id_Sym : Symbols.Sym_Ptr;
             Interp : Optional_Tree := Null_Optional_Tree;
             Underlying_Sem_Info : Sem_Ptr;
+            Is_Direct : constant Boolean :=
+              Id'Length > 1 and then Id (Id'First .. Id'First + 1) = "!!";
+            --  True if this denotes one symbol; see Symbols.Direct_Name
+
+            Is_Local : Boolean := False;
+            --  True if selected from a package that is within a subprogram
+
             Prefix_Type_Region : Type_Region_Ptr :=
               U_Base_Type_Region (Prefix_Type);
             Prefix_To_Use : Optional_Tree := Prefix;
@@ -16658,6 +17435,8 @@ package body PSC.Trees.Semantics.Static is
                          Module_Parameter_And_Ancestry_Contexts
                        and then Underlying_Sem_Info.Context /=
                          Standalone_Item_Context
+                       and then Underlying_Sem_Info.Context /=
+                         Statement_Context  --  Package within a subprogram
                        and then
                          not Uninitialized_External_View (Underlying_Sem_Info)
                      then
@@ -16683,6 +17462,13 @@ package body PSC.Trees.Semantics.Static is
                         exit;
                      end if;
                   end loop;
+
+                  if Underlying_Sem_Info.Context = Statement_Context then
+                     --  This is declared in a package that is local to a
+                     --  subprogram, so it is an ordinary local entity.
+                     Prefix_Type_Region := null;
+                     Is_Local := Prefix_Type /= null;
+                  end if;
 
                   if Underlying_Sem_Info.all in Type_Semantic_Info
                     and then Underlying_Sem_Info.Context = No_Context
@@ -17174,17 +17960,26 @@ package body PSC.Trees.Semantics.Static is
                           Operation.Tree (Tree_Ptr_Of (Id_Sym.Definition).all);
                         Op_Sem : constant Operation_Sem_Ptr :=
                           Operation_Sem_Ptr (Op_Tree.Sem_Info);
+                        Is_Alias : constant Boolean :=
+                          Op_Sem.Associated_Symbol /= null
+                          and then Op_Sem.Associated_Symbol.Str /= Id_Sym.Str;
+                        --  Id_Sym is the name of an instance of a generic
+                        --  subprogram (see Finish_Instance).
+                        Real_Sym : constant Sym_Ptr :=
+                          (if Is_Alias then Op_Sem.Associated_Symbol
+                           else Id_Sym);
                         Is_In_Module : constant Boolean :=
-                          Id_Sym.Enclosing_Region.Associated_Symbol /= null
+                          Real_Sym.Enclosing_Region.Associated_Symbol /= null
                           and then
-                            Id_Sym.Enclosing_Region.Associated_Symbol.Kind =
+                            Real_Sym.Enclosing_Region.Associated_Symbol.Kind =
                             Module_Sym_Kind;
                         Is_Formal_Operation_Of_Operation : constant Boolean :=
                           Op_Sem.Context = Operation_Input_Context;
                         Is_Formal_Operation_Of_Module : constant Boolean :=
                           Op_Sem.Context = Module_Formal_Context;
                         pragma Assert
-                          (Prefix_Type = null or else Is_In_Module);
+                          (Prefix_Type = null or else Is_Local
+                           or else Is_In_Module);
                         --  Prefix_Type /= null ==> Is_In_Module
                      begin
                         if Op_Sem.Overridden_By /= null
@@ -17193,17 +17988,24 @@ package body PSC.Trees.Semantics.Static is
                            --  Ignore this one
                            null;
                         elsif
-                          (Prefix_Type = null
+                          ((Prefix_Type = null or else Is_Local)
                            and then
                            (not Is_In_Module
                             or else Op_Sem.Context = Local_Class_Item_Context)
-                           and then (Op_Tree.Is_Def or else Op_Tree.Is_Import))
+                           and then (Op_Tree.Is_Def or else Op_Tree.Is_Import
+                                     or else Is_Alias))
                           or else
                           (Is_In_Module
                            and then Op_Sem.Context in
                              Visible_Interface_Item_Contexts)
                           or else Op_Sem.Body_Region = null
                            --  This is a spec with body not yet analyzed
+
+                          or else Is_Direct
+                          or else
+                            (Id'Length > 5
+                             and then Id (Id'Last - 4 .. Id'Last) = "@Init")
+                           --  See Symbols.Direct_Name and Strict_Ada
 
                           or else Is_Formal_Operation_Of_Operation
                           or else Is_Formal_Operation_Of_Module
@@ -17217,11 +18019,12 @@ package body PSC.Trees.Semantics.Static is
                            declare
                               Id_Interp : Optional_Tree :=
                                 Identifier.Make
-                                  (Id_Sym.Str, Identifier.Find_Source_Pos (T));
+                                  (Real_Sym.Str,
+                                   Identifier.Find_Source_Pos (T));
                               New_Sem_Info : constant Root_Sem_Ptr :=
                                 new Sym_Reference_Info'
                                   (Root_Semantic_Info with
-                                   Associated_Symbol => Id_Sym,
+                                   Associated_Symbol => Real_Sym,
                                    Nested_Region => null, Context => Context,
                                    Interps => null, Resolved_Type => null,
                                    Resolved_Interp => Null_Optional_Tree,
@@ -17235,20 +18038,24 @@ package body PSC.Trees.Semantics.Static is
                            begin
                               Set_Sem_Info (Id_Interp, New_Sem_Info);
 
-                              if Is_In_Module and then Prefix_Type = null then
+                              if Is_In_Module
+                                and then (Prefix_Type = null or else Is_Alias)
+                              then
                                  --  We must have an operation of a module.
                                  --  Set Prefix_Type_Region to module's
                                  --  cur-inst-sem
                                  Prefix_Type_Region :=
                                    Type_Region_Ptr
                                      (Module_Sem_Ptr
-                                        (Id_Sym.Enclosing_Region
+                                        (Real_Sym.Enclosing_Region
                                            .Associated_Symbol
                                            .Sem_Info)
                                         .Cur_Inst_Sem);
                               end if;
 
-                              if Not_Null (Prefix_To_Use) then
+                              if Not_Null (Prefix_To_Use)
+                                and then not Is_Local and then not Is_Alias
+                              then
                                  --  Include prefix in interp
                                  Id_Interp :=
                                    Qualified_Name.Make
@@ -17279,11 +18086,18 @@ package body PSC.Trees.Semantics.Static is
                                   Lists.Length (Op_Tree.Operation_Inputs) = 0
                               then
                                  --  Add a parameterless invocation
-                                 Add_Param_Less_Invocation (Id_Interp);
+                                 Add_Param_Less_Invocation
+                                   (if Is_Local or else Is_Alias
+                                    then Identifier.Make
+                                      (Direct_Name (Real_Sym),
+                                       Identifier.Find_Source_Pos (T))
+                                    else Id_Interp);
                                  Param_Less_Added := True;
                               end if;
                            end;
                         end if;
+                        exit when Is_Direct;
+
                         --  Get next directly visible definition
                         if Prefix_Type /= null then
                            Id_Sym :=
@@ -20479,15 +21293,41 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Post_Visit;
 
+   type Postponed_Instance is record
+      Decl_Region : Symbols.Region_Ptr;
+      Unit : Optional_Tree;
+      Context : Context_Enum;
+   end record;
+
+   package Postponed_Instance_Vectors is new Ada.Containers.Vectors
+     (Positive, Postponed_Instance);
+   Postponed_Instances : Postponed_Instance_Vectors.Vector;
+   --  Bodies of instances of generic units
+
+   Is_Finishing_Second_Pass : Boolean := False;
+
+   procedure Finish_Second_Pass is
+   begin
+      Is_Finishing_Second_Pass := True;
+      for Next of Postponed_Instances loop
+         Second_Pass (Next.Decl_Region, Next.Unit, Context => Next.Context);
+      end loop;
+      Postponed_Instances.Clear;
+      Is_Finishing_Second_Pass := False;
+   end Finish_Second_Pass;
+
    procedure Module_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Module.Tree) is
       Mod_Sem : constant Module_Sem_Ptr := Module_Sem_Ptr (T.Sem_Info);
-      Mod_Region : constant Symbols.Region_Ptr := Mod_Sem.Nested_Region;
+      Mod_Region : constant Symbols.Region_Ptr :=
+        (if Mod_Sem = null then null else Mod_Sem.Nested_Region);
       Num_Formals : Natural := 0;
 
-      New_Mod : constant Symbols.Sym_Ptr := Mod_Sem.Associated_Symbol;
+      New_Mod : constant Symbols.Sym_Ptr :=
+        (if Mod_Sem = null then null else Mod_Sem.Associated_Symbol);
       Saved_Current_Module : constant Module_Sem_Ptr := Current_Module;
-      Parent_Module : constant Module_Sem_Ptr := Mod_Sem.Parent_Module;
+      Parent_Module : constant Module_Sem_Ptr :=
+        (if Mod_Sem = null then null else Mod_Sem.Parent_Module);
 
       use type Type_Sem_Vectors.Elem_Index;
 
@@ -20555,10 +21395,25 @@ package body PSC.Trees.Semantics.Static is
 
    begin  --  Module_Action
 
+      if Mod_Sem = null then
+         --  This is just a renaming of a package
+         return;
+      end if;
+
       if Visitor.Mode <= Decls_Only and then not T.Is_Interface
         and then not T.Treat_As_Type
       then
          --  "Decls_Only" means don't do module classes.
+         return;
+      end if;
+
+      if not T.Is_Interface and then Not_Null (T.Instance_Of)
+        and then not Is_Finishing_Second_Pass
+      then
+         --  It might use things declared in the body of the package that
+         --  contains the generic unit, which might come later.
+         Postponed_Instances.Append
+           ((Visitor.Decl_Region, Mod_Sem.Definition, Visitor.Context));
          return;
       end if;
 
@@ -23451,9 +24306,11 @@ package body PSC.Trees.Semantics.Static is
            (Strict_Ada.Member
               (Sym, (if Attribute = "@Base_First" then "@First" else "@Last"),
                Region, Pos), Lists.Empty_List, Pos);
-      elsif Attribute = "@Width" and then not Is_Array then
+      elsif Attribute in "@Width" | "@Fore" and then not Is_Array then
          return Strict_Ada.Call
-           (Strict_Ada.Member (Sym, """width""", Region, Pos),
+           (Strict_Ada.Member
+              (Sym, (if Attribute = "@Fore" then """fore""" else """width"""),
+               Region, Pos),
             Lists.Make
               ((Strict_Ada.Bound_Or_Base (Sym, "First", Region, Pos),
                 Strict_Ada.Bound_Or_Base (Sym, "Last", Region, Pos))), Pos);
@@ -23540,7 +24397,7 @@ package body PSC.Trees.Semantics.Static is
                end;
             elsif Opnd_Sem /= null and then Is_Strict (Visitor)
               and then Id_Str in "@First" | "@Last" | "@Length" | "@Default"
-                | "@Width" | "@Base_First" | "@Base_Last"
+                | "@Width" | "@Fore" | "@Base_First" | "@Base_Last"
               and then Strict_Ada.Type_Symbol
                 (T.Operand, Visitor.Decl_Region) /= null
               and then Not_Null
@@ -23575,6 +24432,36 @@ package body PSC.Trees.Semantics.Static is
                      Prefix => Identifier.Make
                        (Id_Str, Source_Pos => T.Source_Pos),
                      Operands => Lists.Make ((1 => T.Operand)),
+                     Source_Pos => T.Source_Pos);
+               begin
+                  Visitor.Context := Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  return; ---- all done ----
+               end;
+
+            elsif Opnd_Sem /= null and then Is_Strict (Visitor)
+              and then Context not in Operation_Name_Contexts
+              and then Id_Str = "@Image"
+              and then Get_Type
+                (Visitor.Decl_Region, Operand_Tree,
+                 Complain_If_Not_A_Type => False) = null
+            then
+               --  X'Image is Standard."string_image" (X.@Image ()).
+               --  The parser takes care of T'Image (X).
+               declare
+                  Equiv : Optional_Tree := Invocation.Make
+                    (Kind => Invocation.Operation_Call,
+                     Prefix => Qualified_Name.Make
+                       (Prefix => Identifier.Make
+                          ("Standard", Source_Pos => T.Source_Pos),
+                        Id => Identifier.Make
+                          ("""string_image""", Source_Pos => T.Source_Pos)),
+                     Operands => Lists.Make ((1 => Invocation.Make
+                       (Kind => Invocation.Operation_Call,
+                        Prefix => Selection.Make (T.Operand, T.Property_Id),
+                        Operands => Lists.Empty_List,
+                        Source_Pos => T.Source_Pos))),
                      Source_Pos => T.Source_Pos);
                begin
                   Visitor.Context := Context;
@@ -24816,6 +25703,9 @@ package body PSC.Trees.Semantics.Static is
          Op_Tree : Trees.Tree'Class renames Tree_Ptr_Of (T.Prefix).all;
          Prefix_Sem : Sem_Ptr := null;
          Call_Context : constant Context_Enum := Visitor.Context;
+         Use_Operand_Types : Boolean := True;
+         --  Whether to look for the operation where the types of the
+         --  operands are declared
       begin
          if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor) then
             Handle_Strict_Call (T);
@@ -25079,6 +25969,21 @@ package body PSC.Trees.Semantics.Static is
               (Visitor.Decl_Region, T.Operands,
                Context => Call_Operand_Context);
 
+            if Is_Strict (Visitor)
+              and then Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
+              and then Strings.To_String
+                (Identifier.Tree
+                   (Tree_Ptr_Of (T.Prefix).all).Str) (1) /= '"'
+              and then Sem_Info (T.Prefix) /= null
+              and then Sem_Info (T.Prefix).all in Operand_Semantic_Info'Class
+              and then Interpretations.Has_Interp
+                (Operand_Sem_Ptr (Sem_Info (T.Prefix)).Interps)
+            then
+               --  In Ada only a directly visible subprogram can be called by
+               --  its simple name.  (If there is none, then we are lenient.)
+               Use_Operand_Types := False;
+            end if;
+
             --  Iterate through the operands and do a lookup
             --  in each of their associated type's regions.
             for I in 1 .. Lists.Length (T.Operands) loop
@@ -25094,7 +25999,7 @@ package body PSC.Trees.Semantics.Static is
                      Interp_Type : constant Type_Sem_Ptr :=
                        Resolved_Type (Interp);
                   begin
-                     if Interp_Type /= null
+                     if Interp_Type /= null and then Use_Operand_Types
                        and then
                        (Call_Context /= Mutable_Context
                         or else Sem_Info_Is_For_Variable
@@ -25431,6 +26336,17 @@ package body PSC.Trees.Semantics.Static is
         Composite_Stmt_Sem_Ptr (T.Sem_Info);
       Context : constant Context_Enum := Visitor.Context;
    begin
+
+      if Not_Null (T.Package_Tree) then
+         --  Handle the empty package that stands for a local one
+         for Mode in Analysis_Mode loop
+            if Mode /= Decls_And_Exprs then
+               Second_Pass
+                 (Comp_Sem.Nested_Region.Enclosing_Region, T.Package_Tree,
+                  Context => Interface_Item_Context, Mode => Mode);
+            end if;
+         end loop;
+      end if;
 
       --  Set region for nested block
       Visitor.Decl_Region := Comp_Sem.Nested_Region;

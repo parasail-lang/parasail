@@ -1020,13 +1020,17 @@ package body PSC.Trees.Semantics.Dynamic is
    procedure Module_Action
      (Visitor : in out Pre_Cg_Visitor;
       T : in out Module.Tree) is
-      Mod_Sem : Module_Semantic_Info renames
-        Module_Semantic_Info (T.Sem_Info.all);
-      Mod_Region : constant Symbols.Region_Ptr := Mod_Sem.Nested_Region;
+      Mod_Sem : constant Module_Sem_Ptr := Module_Sem_Ptr (T.Sem_Info);
 
-      New_Mod : constant Symbols.Sym_Ptr := Mod_Sem.Associated_Symbol;
+      New_Mod : constant Symbols.Sym_Ptr :=
+        (if Mod_Sem = null then null else Mod_Sem.Associated_Symbol);
       Read_Write : Object_Access.Read_Write_Mapping;
    begin
+      if Mod_Sem = null then
+         --  This is just a renaming of a package
+         return;
+      end if;
+
       if Debug_Pre_Cg then
          Put_Line
            ("Pre codegen code for module " &
@@ -1168,7 +1172,19 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
       end Op_Conv_Desc;
 
+      Saved_Insert_Implicit_Parallel_Calls : constant Boolean :=
+        Insert_Implicit_Parallel_Calls;
+
    begin  --  Operation_Action
+
+      if Symbols.Is_Strict_Ada_Region (New_Op.Enclosing_Region)
+        or else
+          (Op_Sem.Nested_Region /= null
+            and then Symbols.Is_Strict_Ada_Region (Op_Sem.Nested_Region))
+      then
+         --  Expressions are sequential in Ada
+         Insert_Implicit_Parallel_Calls := False;
+      end if;
 
       --  Walk any annotations on the inputs (treated as preconditions)
       if Checking_Preconditions then
@@ -1451,7 +1467,12 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
 
       end if;  --  if we will be generating code for this operation
-
+      Insert_Implicit_Parallel_Calls := Saved_Insert_Implicit_Parallel_Calls;
+   exception
+      when others =>
+         Insert_Implicit_Parallel_Calls :=
+           Saved_Insert_Implicit_Parallel_Calls;
+         raise;
    end Operation_Action;
 
    procedure Obj_Decl_Action
@@ -2001,6 +2022,11 @@ package body PSC.Trees.Semantics.Dynamic is
       Num_Agg_Temps_Needed : Natural := 0;
       use Object_Access;
    begin
+      if T.Sem_Info.all in Replaced_Call_Info then
+         Pre_Cg
+           (Replaced_Call_Ptr (T.Sem_Info).Replacement, Visitor.Read_Write);
+         return;
+      end if;
       if T.Sem_Info.all in Call_Semantic_Info then
          declare
             Op_Sem : Operation_Sem_Ptr := Call_Sem_Ptr (T.Sem_Info).Op_Sem;
@@ -15499,10 +15525,17 @@ package body PSC.Trees.Semantics.Dynamic is
      (Visitor : in out Code_Gen_Visitor;
       T : in out Module.Tree) is
       Mod_Sem : constant Module_Sem_Ptr := Module_Sem_Ptr (T.Sem_Info);
-      Mod_Region : constant Symbols.Region_Ptr := Mod_Sem.Nested_Region;
+      Mod_Region : constant Symbols.Region_Ptr :=
+        (if Mod_Sem = null then null else Mod_Sem.Nested_Region);
 
-      New_Mod : constant Symbols.Sym_Ptr := Mod_Sem.Associated_Symbol;
+      New_Mod : constant Symbols.Sym_Ptr :=
+        (if Mod_Sem = null then null else Mod_Sem.Associated_Symbol);
    begin
+      if Mod_Sem = null then
+         --  This is just a renaming of a package
+         return;
+      end if;
+
       if Mod_Sem.Code_Has_Been_Generated then
          if Debug_Code_Gen then
             Put_Line
@@ -15581,9 +15614,12 @@ package body PSC.Trees.Semantics.Dynamic is
 
       if T.Is_Interface and then Mod_Sem.Other_Part /= null
         and then Visitor.Decl_Region = Symbols.Library_Region
+        and then not Symbols.Is_Strict_Ada_Region (Mod_Region)
       then
          --  Generate code for implementation of top-level module now.
          --  TBD: Not clear that this is particularly useful.
+         --  In strict Ada the body might use constants of other packages, so
+         --  do all of the package specs first.
          Module_Action
            (Visitor,
             Module.Tree (Tree_Ptr_Of (Mod_Sem.Other_Part.Definition).all));
@@ -17271,6 +17307,11 @@ package body PSC.Trees.Semantics.Dynamic is
       use Invocation;
       use Interpreter;
    begin
+      if T.Sem_Info /= null and then T.Sem_Info.all in Replaced_Call_Info
+      then
+         Code_Gen (Visitor, Replaced_Call_Ptr (T.Sem_Info).Replacement);
+         return;
+      end if;
       case T.Kind is
          when Operation_Call =>
             --  Emit code for a call
@@ -17498,7 +17539,12 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
 
       Visitor.Decl_Region := Block_Body_Region;
-      Emit_Code_And_Finalize_Resolved_Tree (T.Block_Body, Visitor);
+      if Comp_Sem.Is_Package then
+         --  Its objects are still needed after the "block"
+         Emit_Code_For_Resolved_Tree (T.Block_Body, Visitor);
+      else
+         Emit_Code_And_Finalize_Resolved_Tree (T.Block_Body, Visitor);
+      end if;
       Visitor.Decl_Region := Block_Body_Region.Enclosing_Region;
 
       if Visitor.Gen_Parallel_Invocations_Only then

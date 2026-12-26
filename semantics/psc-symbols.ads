@@ -115,6 +115,9 @@ package PSC.Symbols is
       --  Declarations of region, in order of declaration
       Local_Symbol_Table : Symbol_Table;
       --  Declarations of region, indexed by U_String
+      Num_Visible : Sym_Index := Sym_Index'Last;
+      --  For a package in strict Ada, the number of symbols declared in its
+      --  visible part.  Those declared later are not use-visible.
    end record;
 
    type Region_Symbols_Ptr is access Region_Symbols;
@@ -129,6 +132,12 @@ package PSC.Symbols is
       --  Symbol associated with this region, if any
       Enclosing_Region : Region_Ptr;
       --  Enclosing region, if any
+      Lookup_Parent : Region_Ptr;
+      --  If not null, this is the region of an instance of a generic unit,
+      --  and names that are not found in it are looked up next in
+      --  Lookup_Parent, the region of the generic unit, rather than in
+      --  Enclosing_Region.  A name that starts with '!' is looked up in
+      --  Enclosing_Region (and beyond) even so.
       Next_Sibling_Region : Region_Ptr;
       --  Next region at same level of multi-arm construct
       --  (such as an "if" or "case" statement).
@@ -222,6 +231,10 @@ package PSC.Symbols is
    --  Return next homonym if found, or null if no symbol found.
    --  Orig_Region is used to determine visibility of standalone items.
    --  If null, means all are visible.
+
+   function Direct_Name (Sym : Sym_Ptr) return Strings.U_String;
+   --  Return a special name, "!!" and a number, that Lookup_In_Region_Chain
+   --  always finds to denote Sym, whatever is visible
 
    function Lookup_In_Region_Chain
      (Starting_Region : Region_Ptr;

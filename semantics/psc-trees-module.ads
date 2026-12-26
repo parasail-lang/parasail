@@ -43,6 +43,18 @@ package PSC.Trees.Module is
       Module_Exports : List;
       Module_New_Exports : List;
       Module_Implements : List;
+
+      --  The following are used only for packages in strict Ada
+      --  (see PSC.Trees.Semantics.Instances):
+      Instance_Of : Optional_Tree;
+      --  Name of the generic unit, with any actual parameters
+      Renamed : Optional_Tree;
+      --  Name of the package, if this is a renaming
+      Subprogram : Optional_Tree;
+      --  If this contains an instance of a generic subprogram, then the name
+      --  of the instance.
+      Template : Natural := 0;
+      --  Index of this generic unit, once it has been recorded
    end record;
 
    function Make

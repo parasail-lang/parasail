@@ -149,7 +149,7 @@ compilation : unit_list context_clause ;
 
 unit_list : { null; }
   | unit_list context_clause library_item {
-        Add_Unit ($3.Tree, Imports => $2.List);
+        Add_Units ($3.List, Imports => $2.List);
     }
   | unit_list context_clause error ';' {
         Start_New_Unit;
@@ -210,14 +210,14 @@ library_item :
   | PRIVATE_kw library_unit { $$ := $2; }
   | SEPARATE_kw '(' name ')' proper_body {
         Not_Yet ("subunit", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_List, Lists.Empty_List);
     }
   ;
 
 library_unit :
-    subprogram_item { $$ := First ($1); }
-  | package_item { $$ := First ($1); }
-  | generic_item { $$ := First ($1); }
+    subprogram_item { $$ := $1; }
+  | package_item { $$ := $1; }
+  | generic_item { $$ := $1; }
   ;
 
 proper_body :
@@ -440,7 +440,8 @@ type_definition :
         end if;
         $$ := (Type_Def, Record_Def,
                Def_Flags => (Is_Abstract => True,
-                             Is_Limited => $1.Flag.Is_Limited,
+                             Is_Limited => False,
+                             --  See Make_Module for types
                              Is_Synchronized => $1.Flag.Is_Synchronized,
                              others => False),
                others => <>);
@@ -834,12 +835,11 @@ plain_subprogram_item :
     }
   | subprogram_spec opt_aspects IS_kw NEW_kw name opt_aspects ';' {
         --  This is for procedures.  For a function there is no "return".
-        Not_Yet ("instantiation of a generic subprogram", $4);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := Instantiate_Subprogram
+          (Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Name, $5);
     }
   | FUNCTION_kw designator IS_kw NEW_kw name opt_aspects ';' {
-        Not_Yet ("instantiation of a generic subprogram", $4);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := Instantiate_Subprogram ($2.Tree, $5);
     }
   ;
 
@@ -860,8 +860,7 @@ package_item :
         $$ := Instantiate_Package ($2.Tree, $6);
     }
   | PACKAGE_kw designator opt_aspects RENAMES_kw name opt_aspects ';' {
-        Not_Yet ("renaming of a package", $4);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := Rename_Unit ($2.Tree, $5.Tree);
     }
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw decl_part
       opt_package_statements opt_designator ';' {
@@ -890,8 +889,10 @@ opt_package_statements :
 
 generic_item :
     GENERIC_kw formal_part subprogram_spec opt_aspects ';' {
-        Not_Yet ("generic subprogram", $1);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := Declare_Package
+          (Operation.Tree (Tree_Ptr_Of ($3.Tree).all).Name,
+           Declare_Operation ($3, $4.List).List, Lists.Empty_List);
+        Add_Formals ($$, $2.List);
     }
   | GENERIC_kw formal_part package_item {
         $$ := $3;
@@ -899,13 +900,11 @@ generic_item :
     }
   | GENERIC_kw formal_part PROCEDURE_kw designator RENAMES_kw name
       opt_aspects ';' {
-        Not_Yet ("renaming of a generic unit", $5);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := Rename_Unit ($4.Tree, $6.Tree);
     }
   | GENERIC_kw formal_part FUNCTION_kw designator RENAMES_kw name
       opt_aspects ';' {
-        Not_Yet ("renaming of a generic unit", $5);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := Rename_Unit ($4.Tree, $6.Tree);
     }
   ;
 
@@ -921,28 +920,23 @@ formal_part : {
 formal_item :
     parameter ';' { $$ := $1; }
   | TYPE_kw id opt_discriminants IS_kw formal_type opt_aspects ';' {
-        $$ := (One_List, Lists.Make ((1 => Make_Formal_Type ($2.Tree, $5))));
+        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
-        $$ := (One_List, Lists.Make ((1 => Type_Decl.Make
-                 (Name => $2.Tree,
-                  Is_New_Type => False,
-                  Type_Definition => $5.Def_Tree))));
+        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
-        Not_Yet ("incomplete formal type", $1);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
     }
   | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
-        Not_Yet ("incomplete formal type", $1);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
-        $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree))));
+        $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
     }
   | WITH_kw PACKAGE_kw id IS_kw NEW_kw name opt_aspects ';' {
-        Not_Yet ("formal package", $2);
-        $$ := (One_List, Lists.Empty_List);
+        --  TBD: The actual is not compared with the parameters given here
+        $$ := Rename_Unit ($3.Tree, $6.Tree);
     }
   | use_clause {
         Note_Local_Use ($1.List);
@@ -952,56 +946,32 @@ formal_item :
   | error ';' { $$ := (One_List, Lists.Empty_List); }
   ;
 
---  TBD: Defaults are ignored, so an actual is always needed
-formal_default :
-  | IS_kw ABSTRACT_kw
-  | IS_kw ABSTRACT_kw formal_default_name
-  | IS_kw formal_default_name
+formal_default : { $$ := (One_Tree, Null_Optional_Tree); }
+  | IS_kw ABSTRACT_kw { $$ := (One_Tree, Null_Optional_Tree); }
+  | IS_kw ABSTRACT_kw formal_default_name { $$ := $3; }
+  | IS_kw formal_default_name { $$ := $2; }
   ;
 
 formal_default_name :
-    name
-  | BOX
-  | NULL_kw
+    name { $$ := As_Operator ($1); }
+  | BOX { $$ := (One_Tree, Id_Tree ("<>", $1.Source_Pos)); }
+  | NULL_kw { $$ := (One_Tree, Null_Statement ($1)); }
   ;
 
+--  The definition does not matter, since an instance uses the actual type.
+--  TBD: The actual is not checked against it.
 formal_type :
-    '(' BOX ')' {
-        $$ := Direct (Module_Instance
-          ("Countable_Range", Lists.Empty_List, $1.Source_Pos));
-        Not_Yet ("formal discrete type", $2);
-    }
-  | RANGE_kw BOX {
-        $$ := Direct (Numeric_Type ("Integers", "Integer",
-                                    Null_Optional_Tree, $1));
-    }
-  | MOD_kw BOX {
-        $$ := Direct (Numeric_Type ("Modulars", "Modular",
-                                    Null_Optional_Tree, $1));
-    }
-  | DIGITS_kw BOX {
-        $$ := Direct (Numeric_Type ("Floats", "Float",
-                                    Null_Optional_Tree, $1));
-    }
-  | DELTA_kw BOX {
-        $$ := Direct (Numeric_Type ("Fixeds", "Fixed",
-                                    Null_Optional_Tree, $1));
-    }
-  | DELTA_kw BOX DIGITS_kw BOX {
-        Not_Yet ("formal decimal type", $1);
-        $$ := (Type_Def, Unsupported_Def, others => <>);
-    }
-  | array_definition { $$ := Direct (Formal_Array ($1)); }
-  | access_definition { $$ := Direct ($1.Tree); }
-  | NOT_kw NULL_kw access_definition { $$ := Direct (Not_Null_Type ($3)); }
-  | record_qualifier PRIVATE_kw {
-        $$ := (Type_Def, Private_Def, Def_Flags => $1.Flag,
-               Def_Pos => $2.Source_Pos, others => <>);
-    }
-  | interface_qualifier INTERFACE_kw opt_interface_list {
-        Not_Yet ("formal interface type", $2);
-        $$ := (Type_Def, Unsupported_Def, others => <>);
-    }
+    '(' BOX ')'
+  | RANGE_kw BOX
+  | MOD_kw BOX
+  | DIGITS_kw BOX
+  | DELTA_kw BOX
+  | DELTA_kw BOX DIGITS_kw BOX
+  | array_definition
+  | access_definition
+  | NOT_kw NULL_kw access_definition
+  | record_qualifier PRIVATE_kw
+  | interface_qualifier INTERFACE_kw opt_interface_list
   ;
 
 ------------------ Tasks and protected units (RM 9) ------------------
@@ -1913,6 +1883,7 @@ with PSC.Trees.Annotation;
 with PSC.Trees.Property;
 with PSC.Trees.Compound_Stmt;
 with PSC.Trees.Semantics;
+with PSC.Trees.Semantics.Instances;
 
 package body Ada_Strict_Parser is
 
@@ -2005,12 +1976,6 @@ package body Ada_Strict_Parser is
 
    function As_List (T : Optional_Tree) return Lists.List is
      (if Is_Null (T) then Lists.Empty_List else Lists.Make ((1 => T)));
-
-   function First (Items : YYSType) return YYSType is
-   --  Return the only item of the list, or null if it is empty
-     (One_Tree,
-      (if Lists.Is_Empty (Items.List) then Null_Optional_Tree
-       else Lists.Nth_Element (Items.List, 1)));
 
    function Copy_If_Not_First (OT : Optional_Tree; Index : Positive)
      return Optional_Tree is
@@ -2271,8 +2236,9 @@ package body Ada_Strict_Parser is
       Local_Uses := Lists.Empty_List;
    end Start_New_Unit;
 
-   procedure Add_Unit (Unit : Optional_Tree; Imports : Lists.List) is
-   --  Add a library unit.  Unit is null if it could not be represented.
+   procedure Add_Units (Items : Lists.List; Imports : Lists.List) is
+   --  Add a library unit.  There are two items for an instance: its spec
+   --  and body.  There is none if the unit could not be represented.
       All_Imports : Lists.List := Lists.Make ((1 => Qualified_Name.Make
         (Prefix => Identifier.Make
            ("Standard", PSC.Source_Positions.Null_Source_Position),
@@ -2283,15 +2249,16 @@ package body Ada_Strict_Parser is
    begin
       Append_List (All_Imports, Imports);
       Append_List (All_Imports, Local_Uses);
-      if Not_Null (Unit) then
-         Semantics.Add_Top_Level_Tree (Unit, Imports => All_Imports);
+      for I in 1 .. Lists.Length (Items) loop
+         Semantics.Add_Top_Level_Tree
+           (Lists.Nth_Element (Items, I), Imports => All_Imports);
          if PSC.Syntax.Echo_Input then
             New_Line;
-            Dump_Subtree (Unit);
+            Dump_Subtree (Lists.Nth_Element (Items, I));
          end if;
-      end if;
+      end loop;
       Start_New_Unit;
-   end Add_Unit;
+   end Add_Units;
 
    function With_Use_Marker (Name : Optional_Tree) return Optional_Tree is
    --  Return the given name with "use@" added in front
@@ -2579,6 +2546,17 @@ package body Ada_Strict_Parser is
                Left_Operand => Bound ("First"),
                Right_Operand => Bound ("Last"),
                Source_Pos => Pos);
+         elsif Attr = "@identity" then
+            --  E."create" (); see lib/ada_rts/ada-exceptions.ads
+            --  TBD: T'Identity where T is a task
+            return Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Copy_Tree
+                    (Property.Tree (Tree_Ptr_Of (Prop).all).Operand),
+                  Id => Id_Tree ("""create""", Pos)),
+               Operands => Lists.Empty_List,
+               Source_Pos => Pos);
          elsif Attr = "@image" and then Lists.Length (Args) = 1 then
             return Invocation.Make
               (Kind => Invocation.Operation_Call,
@@ -2802,23 +2780,6 @@ package body Ada_Strict_Parser is
          Id => Id_Tree ("Array_Type", Def.Def_Pos))));
    end Declare_Array;
 
-   function Formal_Array (Def : YYSType) return Optional_Tree is
-   --  Return the type for a generic formal array type.
-   --  An array with several dimensions is treated as an array of arrays.
-   --  TBD: This has no hidden declarations, so aggregates do not work.
-      Result : Optional_Tree := Mark_Of (Def.Def_Tree);
-   begin
-      for I in reverse 1 .. Lists.Length (Def.Def_List) loop
-         Result := Qualified_Name.Make
-           (Prefix => Module_Instance
-              ("Array_Types",
-               Lists.Make
-                 ((Result, Mark_Of (Lists.Nth_Element (Def.Def_List, I)))),
-               Def.Def_Pos),
-            Id => Id_Tree ("Array_Type", Def.Def_Pos));
-      end loop;
-      return Result;
-   end Formal_Array;
 
    function With_Object_Type
      (Names : Lists.List; Obj_Type : YYSType; Objects : Lists.List)
@@ -2957,9 +2918,6 @@ package body Ada_Strict_Parser is
       if not Flags.Is_Limited and then not Flags.Is_Synchronized then
          Lists.Append (Exports, Predefined_Equality (Name));
       end if;
-      if Is_Private and then Discriminants.Kind = One_List then
-         Not_Yet ("private type with discriminants", (One_Tree, Name));
-      end if;
       return New_Type (Name, Invocation.Make
         (Kind => Invocation.Module_Instantiation,
          Prefix => Module.Make
@@ -2969,7 +2927,10 @@ package body Ada_Strict_Parser is
             Is_Abstract => Flags.Is_Abstract,
             Is_Private => Is_Private,
             Is_Concurrent => Flags.Is_Synchronized,
-            Is_Limited => Flags.Is_Limited,
+            Is_Limited => False,
+            --  The engine passes unassignable objects by value, even when
+            --  they are small, and within its package a limited private
+            --  type might well be assignable.
             Has_Formals => Has_Formals,
             Treat_As_Type => True,
             Module_Formals =>
@@ -3322,16 +3283,117 @@ package body Ada_Strict_Parser is
          Module_Implements => Implements))));
    end Make_Package;
 
+   procedure Complete_Private_Types
+     (Visible_Part, Private_Part : in out Lists.List) is
+   --  Remove the private types and the deferred constants from Visible_Part
+   --  and put their full declarations at its end instead, together with
+   --  everything that precedes these in Private_Part.
+   --  This means that a private type is not really private, but it can be
+   --  completed by any kind of type, and it can have discriminants.
+
+      function Is_Private_Type (Decl : Optional_Tree) return Boolean;
+
+      function Is_Partial (Decl : Optional_Tree) return Boolean is
+        (Not_Null (Decl)
+         and then
+           ((Tree_Ptr_Of (Decl).all in Obj_Decl.Tree
+             and then Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Is_Const
+             and then Is_Null
+               (Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Obj_Value))
+            or else Is_Private_Type (Decl)));
+
+      function Is_Private_Type (Decl : Optional_Tree) return Boolean is
+         Def : Optional_Tree;
+      begin
+         if Tree_Ptr_Of (Decl).all not in Type_Decl.Tree then
+            return False;
+         end if;
+         Def := Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Type_Definition;
+         if Is_Null (Def) or else Tree_Ptr_Of (Def).all not in Invocation.Tree
+         then
+            return False;
+         end if;
+         Def := Invocation.Tree (Tree_Ptr_Of (Def).all).Prefix;
+         return Not_Null (Def) and then Tree_Ptr_Of (Def).all in Module.Tree
+           and then Module.Tree (Tree_Ptr_Of (Def).all).Is_Private;
+      end Is_Private_Type;
+
+      function Name_Of (Decl : Optional_Tree) return String is
+        (if Is_Null (Decl) then ""
+         elsif Tree_Ptr_Of (Decl).all in Obj_Decl.Tree
+         then Lower (PSC.Strings.To_String
+           (Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Name.Str))
+         elsif Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+         then Lower (Subtree_Image
+           (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name))
+         elsif Tree_Ptr_Of (Decl).all in Operation.Tree
+         then Lower (Subtree_Image
+           (Operation.Tree (Tree_Ptr_Of (Decl).all).Name))
+         else "");
+
+      Last : Natural := 0;
+      --  The last item to move
+      New_Visible, New_Private : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Visible_Part) loop
+         declare
+            Decl : constant Optional_Tree := Lists.Nth_Element (Visible_Part, I);
+            Completion : Natural := 0;
+         begin
+            if Is_Partial (Decl) then
+               for J in 1 .. Lists.Length (Private_Part) loop
+                  if Name_Of (Lists.Nth_Element (Private_Part, J)) =
+                    Name_Of (Decl)
+                  then
+                     Completion := J;
+                     exit;
+                  end if;
+               end loop;
+            end if;
+            if Completion = 0 then
+               Lists.Append (New_Visible, Decl);
+            elsif Completion > Last then
+               Last := Completion;
+            end if;
+         end;
+      end loop;
+
+      if Last = 0 then
+         return;
+      end if;
+
+      --  Include hidden declarations that belong to the last one
+      while Last < Lists.Length (Private_Part)
+        and then (for some C of
+          Name_Of (Lists.Nth_Element (Private_Part, Last + 1)) => C = '@')
+      loop
+         Last := Last + 1;
+      end loop;
+
+      for I in 1 .. Lists.Length (Private_Part) loop
+         if I <= Last then
+            Lists.Append (New_Visible, Lists.Nth_Element (Private_Part, I));
+         else
+            Lists.Append (New_Private, Lists.Nth_Element (Private_Part, I));
+         end if;
+      end loop;
+      Visible_Part := New_Visible;
+      Private_Part := New_Private;
+   end Complete_Private_Types;
+
    function Declare_Package
      (Name : Optional_Tree; Visible_Part, Private_Part : Lists.List)
       return YYSType is
+      Exports : Lists.List := Visible_Part;
+      Implements : Lists.List := Private_Part;
    begin
-      Set_Globals (Visible_Part);
-      Set_Globals (Private_Part);
+      Complete_Private_Types (Exports, Implements);
+      Set_Globals (Exports);
+      Set_Globals (Implements);
       --  Module_Implements is used for the private part of a spec
       return Make_Package
         (Name, True, Null_Optional_Tree, Locals => Lists.Empty_List,
-         Exports => Visible_Part, Implements => Private_Part);
+         Exports => Exports, Implements => Implements);
    end Declare_Package;
 
    function Define_Package
@@ -3345,29 +3407,51 @@ package body Ada_Strict_Parser is
          Exports => Lists.Empty_List, Implements => As_List (Statements));
    end Define_Package;
 
+   function Instantiate (Name, Unit, Subprogram : Optional_Tree)
+     return YYSType is
+   --  Return the spec and body of an instance, which are filled in later by
+   --  PSC.Trees.Semantics.Instances.  Unit is the name of the generic, with
+   --  any actuals.
+      Result : YYSType := Make_Package
+        (Name, True, Null_Optional_Tree, Lists.Empty_List, Lists.Empty_List,
+         Lists.Empty_List);
+   begin
+      Append_List
+        (Result.List,
+         Make_Package
+           (Copy_Tree (Name), False, Null_Optional_Tree, Lists.Empty_List,
+            Lists.Empty_List, Lists.Empty_List).List);
+      for I in 1 .. 2 loop
+         declare
+            Item : Module.Tree renames Module.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Result.List, I)).all);
+         begin
+            Item.Instance_Of := Unit;
+            Item.Subprogram := Subprogram;
+         end;
+      end loop;
+      return Result;
+   end Instantiate;
+
    function Instantiate_Package (Name : Optional_Tree; Unit : YYSType)
      return YYSType is
-   --  Unit is the name of the generic, with any actuals
-      Prefix : Optional_Tree := Unit.Tree;
-      Actuals : Lists.List;
+     (Instantiate (Name, Unit.Tree, Null_Optional_Tree));
+
+   function Instantiate_Subprogram (Name : Optional_Tree; Unit : YYSType)
+     return YYSType is
+     (Instantiate (Hidden (Name, "Instance"), Unit.Tree, Name));
+   --  The subprogram is declared in a package of its own
+
+   function Rename_Unit (Name, Unit : Optional_Tree) return YYSType is
+      Result : constant YYSType := Make_Package
+        (Name, True, Null_Optional_Tree, Lists.Empty_List, Lists.Empty_List,
+         Lists.Empty_List);
    begin
-      if Tree_Ptr_Of (Unit.Tree).all in Invocation.Tree then
-         Prefix := Invocation.Tree (Tree_Ptr_Of (Unit.Tree).all).Prefix;
-         Actuals := Invocation.Tree (Tree_Ptr_Of (Unit.Tree).all).Operands;
-      end if;
-      return Make_Package
-        (Name, True,
-         Parent => Make_Parameter
-           (Null_Optional_Tree, Param_Decl.Default_Param,
-            Invocation.Make
-              (Kind => Invocation.Module_Instantiation,
-               Prefix => Prefix,
-               Operands => Actuals),
-            Null_Optional_Tree),
-         Locals => Lists.Empty_List,
-         Exports => Lists.Empty_List,
-         Implements => Lists.Empty_List);
-   end Instantiate_Package;
+      Module.Tree
+        (Tree_Ptr_Of (Lists.Nth_Element (Result.List, 1)).all).Renamed :=
+           Unit;
+      return Result;
+   end Rename_Unit;
 
    procedure Add_Formals (Items : YYSType; Formals : Lists.List) is
    --  Make a package into a generic one
@@ -3386,39 +3470,17 @@ package body Ada_Strict_Parser is
       end if;
    end Add_Formals;
 
-   function Make_Formal_Type (Name : Optional_Tree; Def : YYSType)
-     return Optional_Tree is
-   begin
-      if Def.Def_Kind = Private_Def then
-         --  A limited type is not necessarily Assignable
-         return New_Type (Name, Module_Instance
-           ((if Def.Def_Flags.Is_Limited then "Any" else "Assignable"),
-            Lists.Empty_List, Def.Def_Pos));
-      else
-         --  Not really a new type
-         return Type_Decl.Make
-           (Name => Name,
-            Is_New_Type => False,
-            Type_Definition =>
-              (if Def.Def_Kind = Unsupported_Def
-               then Core_Name ("Any", Def.Def_Pos) else Def.Def_Tree));
-      end if;
-   end Make_Formal_Type;
+   function Formal_Type (Name : Optional_Tree) return Optional_Tree is
+     (Type_Decl.Make
+        (Name => Name,
+         Is_New_Type => False,
+         Type_Definition => Null_Optional_Tree));
 
-   function Make_Formal_Operation (Spec : Optional_Tree)
+   function Make_Formal_Operation (Spec, Default : Optional_Tree)
      return Optional_Tree is
-   --  Represent a formal subprogram as a parameter of an operation type
-      use type Operation.Operation_Kind_Enum;
-      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Spec).all);
-      Name : constant Optional_Tree := Op.Name;
    begin
-      Op.Operation_Kind :=
-        (if Op.Operation_Kind = Operation.Procedure_Operation
-         then Operation.Proc_Type_Specifier
-         else Operation.Func_Type_Specifier);
-      Op.Name := Null_Optional_Tree;
-      return Make_Parameter
-        (Name, Param_Decl.Default_Param, Spec, Null_Optional_Tree);
+      Operation.Tree (Tree_Ptr_Of (Spec).all).Op_Equiv := Default;
+      return Spec;
    end Make_Formal_Operation;
 
    -------------- Expressions --------------
@@ -3551,20 +3613,8 @@ package body Ada_Strict_Parser is
 
    -------------- Statements --------------
 
-   function Sequence (Items : Lists.List) return Optional_Tree is
-   --  Return the items separated by the "Next_Stmt" operator
-      Result : Optional_Tree := Null_Optional_Tree;
-   begin
-      for I in 1 .. Lists.Length (Items) loop
-         Result :=
-           (if I = 1 then Lists.Nth_Element (Items, 1)
-            else Binary.Make
-              (Operator => Binary.Next_Stmt_Op,
-               Left_Operand => Result,
-               Right_Operand => Lists.Nth_Element (Items, I)));
-      end loop;
-      return Result;
-   end Sequence;
+   function Sequence (Items : Lists.List) return Optional_Tree
+     renames Semantics.Instances.Sequence;
 
    function Then_Statement
      (Decls : Lists.List; Statements : Optional_Tree; Token : YYSType)
@@ -3690,7 +3740,7 @@ package body Ada_Strict_Parser is
            (Kind => Invocation.Operation_Call,
             Prefix => Qualified_Name.Make
               (Prefix => Excep,
-               Id => Id_Tree ("Create", Token.Source_Pos)),
+               Id => Id_Tree ("""create""", Token.Source_Pos)),
             Operands => As_List (Message))))));
 
    function Make_Handler (Choice, Statements : Optional_Tree)

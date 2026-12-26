@@ -1,4 +1,4 @@
-RUN="a2xi ../aaa.a2i -I ../../../lib/acats"
+RUN="a2xi ../aaa.a2i -I ../../ACATS/support"
 
 #  The types and operations of package Standard, in strict Ada
 

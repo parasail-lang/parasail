@@ -1,0 +1,86 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2026, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public --
+-- License for  more details.  You should have  received  a copy of the GNU --
+-- General  Public  License  distributed  with  this  software;   see  file --
+-- COPYING3.  If not, go to http://www.gnu.org/licenses for a complete copy --
+-- of the license.                                                          --
+--                                                                          --
+-- The ParaSail language and implementation were originally developed by    --
+
+with PSC.Symbols;
+with PSC.Trees.Lists;
+with PSC.Trees.Module;
+with PSC.Trees.Operation;
+package PSC.Trees.Semantics.Instances is
+   --  Instantiation of generic units in strict Ada, by copying the trees of
+   --  the generic unit.  See "Generic units" in design/ada_rts_notes.md.
+   --
+   --  A generic unit is recorded here in the first pass, and its tree is
+   --  emptied, so that it is never analyzed itself.  A generic subprogram G
+   --  is represented by a generic package G that contains a subprogram G.
+   --  An instance becomes an ordinary package that starts with declarations
+   --  for the formal parameters, such as "subtype T is !Integer".
+   --
+   --  A name in the copy is looked up from where the generic unit was
+   --  declared (see Region.Lookup_Parent).  Actual parameters belong to the
+   --  place of the instance, so their names are marked with a '!'.
+
+   type Template_Index is new Natural;
+   No_Template : constant Template_Index := 0;
+
+   function Deep_Copy (OT : Optional_Tree; Mark : Boolean := False)
+     return Optional_Tree;
+   --  Return a copy of OT that has no semantic information.  Unlike
+   --  Copy_Tree, this covers statements and declarations.  If Mark is True,
+   --  put a '!' in front of each name that is directly visible.
+
+   function New_Template (Spec : in out Module.Tree; Region : Symbols.Region_Ptr)
+     return Template_Index;
+   --  Record a generic package, and make Spec the spec of an empty package
+   --  that is not generic.
+
+   procedure Add_Body
+     (Template : Template_Index; Unit : in out Module.Tree;
+      Region : Symbols.Region_Ptr);
+   --  Record the body of a generic package, and make Unit an empty body
+
+   procedure Add_Body
+     (Template : Template_Index; Unit : in out Operation.Tree;
+      Region : Symbols.Region_Ptr);
+   --  Record the body of a generic subprogram, and make Unit the body of a
+   --  procedure "Name@Body" that does nothing.
+
+   function Has_Body (Template : Template_Index) return Boolean;
+
+   procedure Expand_Spec
+     (Template : Template_Index; Unit : in out Module.Tree;
+      Parent : out Symbols.Region_Ptr);
+   --  Unit is an instance of the template.  Fill in its declarations.
+   --  Parent is where names in them are to be looked up.
+
+   procedure Expand_Body
+     (Template : Template_Index; Unit : in out Module.Tree;
+      Parent : out Symbols.Region_Ptr);
+
+   function As_Block_Body (Unit : Module.Tree) return Optional_Tree;
+   --  Return the declarations and statements of a package that is declared
+   --  within a subprogram, as a sequence of statements
+
+   procedure Move_Statements (Unit : in out Module.Tree);
+   --  Unit is the body of a package that is not within a subprogram.  Move
+   --  its statements into a function, and declare a constant that calls it.
+
+   function Sequence (Items : Lists.List) return Optional_Tree;
+   --  Return the declarations or statements separated by ";".  Any packages
+   --  among them are put into block statements.
+
+end PSC.Trees.Semantics.Instances;

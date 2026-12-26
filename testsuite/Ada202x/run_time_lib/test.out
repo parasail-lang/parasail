@@ -1,0 +1,80 @@
+*** numbers
+                  42
+   42-716#FF#
+GREENblue  |
+  99
+[     123]
+[ 2#1010#]
+-34  5
+BLUE  5
+data
+data
+end
+layout
+                  12RED                  13
+Exit status 0
+*** file_errors
+ADA.IO_EXCEPTIONS.MODE_ERROR 
+ADA.IO_EXCEPTIONS.STATUS_ERROR 
+ADA.IO_EXCEPTIONS.MODE_ERROR 
+mode
+  1.5  2.5
+ADA.IO_EXCEPTIONS.END_ERROR 
+open
+Exit status 0
+*** elements
+ 1abc 2.5
+ 2xyz 0.5
+end
+...
+ 9 4 5
+ 77
+GREEN
+mode
+Exit status 0
+*** elements2
+abcd
+data
+ 3.0
+ 7
+data
+Exit status 0
+*** dates
+ 2024 2 29
+3600.500
+ 2024 3 1
+86400.0
+ok
+ 1901 12 31
+ 2399 12 31
+ 2150 12 31
+time error
+time error
+Exit status 0
+*** occurrences
+   - NO_NAME ABCxTRUE: 255.
+   - NO_NAME OCCURRENCES.MY/hi.
+   - NO_NAME OCCURRENCES.MY: ho.
+   - NO_NAME CONSTRAINT_ERROR.
+   - NO_NAME same.
+   - NO_NAME via id.
+   - NO_NAME saved.
+Exit status 0
+*** system_etc
+   - NO_NAME  9223372036854775807 64TRUELOW_ORDER_FIRST 30.
+   - NO_NAME mode.
+   - NO_NAME assert.
+Exit status 0
+*** conversions
+ 6 7 77 3.0 4 77
+Exit status 0
+*** slices
+CDE 3
+abCDEfgh
+ 7CDEfgh
+FGH 6
+ 7CDEFGH
+. 12.
+Exit status 0
+*** A context clause that applies only to a body
+Exit status 0

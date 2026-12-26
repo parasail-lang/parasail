@@ -1,0 +1,65 @@
+*** packages
+   - NO_NAME  4 3.
+   - NO_NAME  5 3.
+   - NO_NAME  77 9.
+   - NO_NAME  5 8.
+   - NO_NAME  2 9.
+Exit status 0
+*** formals
+   - NO_NAME c:GREEN 1.
+   - NO_NAME c:RED 0.
+   - NO_NAME c:GREEN 1.
+   - NO_NAME c:BLUE 2.
+   - NO_NAME REDBLUE.
+   - NO_NAME c:GREEN 1.
+   - NO_NAME c:BLUE 2.
+   - NO_NAME GREENBLUE.
+   - NO_NAME i: 3 3.
+   - NO_NAME i: 4 4.
+   - NO_NAME i: 5 5.
+   - NO_NAME  3 5.
+   - NO_NAME  2 1BLUE.
+   - NO_NAME  10.
+   - NO_NAME  9.
+Exit status 0
+*** library
+   - NO_NAME f 42 3 2 1.
+   - NO_NAME direct 2.
+   - NO_NAME f 42 2 1 3.
+   - NO_NAME f 6 2 2 4.
+   - NO_NAME f 6 1 11 5.
+   - NO_NAME f 42 1 9 6.
+   - NO_NAME direct 7.
+   - NO_NAME f 42 2 9 8.
+   - NO_NAME direct 9.
+   - NO_NAME f 42 3 9 10.
+   - NO_NAME direct 11.
+   - NO_NAME f 42 77 4 12.
+   - NO_NAME direct 13.
+   - NO_NAME f 6 78 4 14.
+   - NO_NAME f 42 5 4 15.
+   - NO_NAME direct 16.
+Exit status 0
+*** local_package
+   - NO_NAME  4 11.
+   - NO_NAME  6 12.
+   - NO_NAME  10 13.
+   - NO_NAME  8B.
+   - NO_NAME ex.
+Exit status 0
+*** recursion
+   - NO_NAME  1 20 3 21 6.
+   - NO_NAME  2 20 4 22 7.
+   - NO_NAME  1 10 2 11 8.
+   - NO_NAME  2 10 3 12 9.
+   - NO_NAME  3 10 4 13 10.
+   - NO_NAME  4 0 5 14 11.
+   - NO_NAME  3 20 5 23 12.
+   - NO_NAME  4 0 6 24 13.
+Exit status 0
+*** used
+TRUE
+ 3 1 0 20 10
+      2.00000E+00      2.00000E+00TRUE
+  2.0
+Exit status 0

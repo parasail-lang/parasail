@@ -610,6 +610,26 @@ package body PSC.Syntax is
 
          Unresolved_Imports, Search_Might_Help : Boolean;
 
+         Run_Time_Dir : constant String :=
+           (if Strict_Ada_Parser = 0 or else Install_Directory = "" then ""
+            else Install_Directory & "/lib/ada_rts");
+         --  The units of the Ada run-time library
+
+         Names_Tried : LU.String_Vectors.Vector;
+         --  File names tried by Find_Files_By_Name
+
+         procedure Parse_Searched
+           (File_Name, Resolved : String;
+            Parser_Index : Positive; Dir_Index : Positive);
+         --  Parse a file found by searching
+
+         procedure Find_Files_By_Name;
+         --  Parse the files that, going by their names, hold units needed
+         --  by strict Ada units, until no more are found.  The unit
+         --  Ada.Text_IO, for example, is in ada-text_io.ads and
+         --  ada-text_io.adb.  The run-time library comes after the other
+         --  directories.
+
          function Might_Define_Needed_Unit (File_Name : String) return Boolean;
          --  Return True if the name of the file suggests that it was meant
          --  to define a unit used in a needed unit
@@ -658,6 +678,102 @@ package body PSC.Syntax is
                return Result;
          end Files_In;
 
+         procedure Parse_Searched
+           (File_Name, Resolved : String;
+            Parser_Index : Positive; Dir_Index : Positive)
+         is
+            Saved : PSC.Messages.Captured_Messages;
+         begin
+            Cur_Parser_Index := Parser_Index;
+            if Parsers (Parser_Index).Language /= PSC.Languages.Language then
+               PSC.Trees.Semantics.Set_Language
+                 (Parsers (Parser_Index).Language);
+            end if;
+
+            LU.Set_Origin
+              (LU.Search_File, File => File_Name, Dir_Index => Dir_Index,
+               Is_Strict_Ada => Parser_Index = Strict_Ada_Parser);
+            PSC.Messages.Begin_Capture;
+            Parse_One (File_Name, Quiet => True);
+            PSC.Messages.End_Capture (Saved);
+
+            Parsed_Files.Append (Resolved);
+            Searched.Append
+              ((File => PSC.Strings.String_Lookup (File_Name),
+                Errors => Last_Parse_Errors,
+                Saved => Saved));
+         end Parse_Searched;
+
+         procedure Find_Files_By_Name is
+
+            procedure Try
+              (Dir, Dir_Given, Name : String; Dir_Index : Positive;
+               Found : in out Boolean);
+            --  Parse the files for Name in Dir, if not already parsed, and
+            --  set Found if there are any
+
+            procedure Try
+              (Dir, Dir_Given, Name : String; Dir_Index : Positive;
+               Found : in out Boolean)
+            is
+               Files : constant array (1 .. 2) of String (1 .. 4) :=
+                 (".ads", ".adb");
+            begin
+               for Suffix of Files loop
+                  if Ada.Directories.Exists (Dir & "/" & Name & Suffix) then
+                     Found := True;
+                     declare
+                        Resolved : constant String :=
+                          Resolved_Name (Dir & "/" & Name & Suffix);
+                     begin
+                        if not Parsed_Files.Contains (Resolved) then
+                           Parse_Searched
+                             ((if Dir_Given = "." then Name & Suffix
+                               else Dir_Given & "/" & Name & Suffix),
+                              Resolved, Strict_Ada_Parser, Dir_Index);
+                        end if;
+                     end;
+                  end if;
+               end loop;
+            end Try;
+
+            Some_Tried : Boolean := True;
+         begin
+            if Strict_Ada_Parser = 0 then
+               return;
+            end if;
+
+            while Some_Tried loop
+               Some_Tried := False;
+               for Name of LU.File_Names_Needed loop
+                  if not Names_Tried.Contains (Name) then
+                     Names_Tried.Append (Name);
+                     Some_Tried := True;
+                     declare
+                        Is_Defined : constant Boolean := LU.Is_Defined (Name);
+                        Found : Boolean := False;
+                     begin
+                        for D in 1 .. Dirs.Last_Index loop
+                           Try (Dirs (D), Dirs_Given (D), Name, D, Found);
+                           exit when Found;
+                        end loop;
+                        if not Found and then not Is_Defined
+                          and then Run_Time_Dir /= ""
+                        then
+                           Try
+                             (Run_Time_Dir, Run_Time_Dir, Name,
+                              Dirs.Last_Index + 1, Found);
+                        end if;
+                     end;
+                  end if;
+               end loop;
+               if Some_Tried then
+                  LU.Compute_Needed_Units
+                    (Unresolved_Imports, Search_Might_Help);
+               end if;
+            end loop;
+         end Find_Files_By_Name;
+
       begin  --  Search_Directories
          Num_Errors := 0;
 
@@ -673,6 +789,7 @@ package body PSC.Syntax is
          end if;
 
          LU.Compute_Needed_Units (Unresolved_Imports, Search_Might_Help);
+         Find_Files_By_Name;
 
          for D in 1 .. Dirs.Last_Index loop
             exit when not Search_Might_Help;
@@ -686,38 +803,19 @@ package body PSC.Syntax is
                     Resolved_Name (Dirs (D) & "/" & Simple);
                   Parser_Index : constant Natural :=
                     Parser_For (Simple, Parsers, Strict_Ada_Parser);
-                  Saved : PSC.Messages.Captured_Messages;
                begin
                   if Parser_Index > 0
                     and then not Parsed_Files.Contains (Resolved)
                     and then not Is_Standard_Library_File (Simple, Parsers)
                   then
-                     Cur_Parser_Index := Parser_Index;
-                     if Parsers (Parser_Index).Language /=
-                       PSC.Languages.Language
-                     then
-                        PSC.Trees.Semantics.Set_Language
-                          (Parsers (Parser_Index).Language);
-                     end if;
-
-                     LU.Set_Origin
-                       (LU.Search_File, File => File_Name, Dir_Index => D,
-                        Is_Strict_Ada => Parser_Index = Strict_Ada_Parser);
-                     PSC.Messages.Begin_Capture;
-                     Parse_One (File_Name, Quiet => True);
-                     PSC.Messages.End_Capture (Saved);
-
-                     Parsed_Files.Append (Resolved);
-                     Searched.Append
-                       ((File => PSC.Strings.String_Lookup (File_Name),
-                         Errors => Last_Parse_Errors,
-                         Saved => Saved));
+                     Parse_Searched (File_Name, Resolved, Parser_Index, D);
                   end if;
                end;
             end loop;
 
             LU.Compute_Needed_Units (Unresolved_Imports, Search_Might_Help);
          end loop;
+         Find_Files_By_Name;
 
          --  Back to the parser in use before the search
          Cur_Parser_Index := Saved_Parser_Index;

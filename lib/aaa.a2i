@@ -3074,13 +3074,13 @@ package A2X.Core.Fixeds is
             with Import, External_Name => #fixed_real_mul;
     function "*"(Left : Univ_Real; Right : Fixed) return Fixed
             with Import, External_Name => #real_fixed_mul;
-    function "*"(Left : Fixed; Right : Univ_Integer) return Fixed
-            with Import, External_Name => "*";
-    function "*"(Left : Univ_Integer; Right : Fixed) return Fixed
-            with Import, External_Name => "*";
     function "/"(Left : Fixed; Right : Univ_Real) return Fixed
             with Import, External_Name => #fixed_real_div;
-    function "/"(Left : Fixed; Right : Univ_Integer) return Fixed
+    function "*"(Left : Fixed; Right : Integer) return Fixed
+            with Import, External_Name => "*";
+    function "*"(Left : Integer; Right : Fixed) return Fixed
+            with Import, External_Name => "*";
+    function "/"(Left : Fixed; Right : Integer) return Fixed
             with Import, External_Name => "/";
 
     function "check_range"(Value, First, Last : Fixed) return Fixed
@@ -3118,6 +3118,9 @@ package A2X.Core.Fixeds is
     function Fixed'Last return Fixed
     function Fixed'Delta return Univ_Real
     function Fixed'Small return Univ_Real
+    function Fixed'Aft return Univ_Integer
+    function "fore"(First, Last : Fixed) return Univ_Integer
+      -- Used by the front end for T'Fore in strict Ada
           
 end A2X.Core.Fixeds;
 
@@ -3141,6 +3144,29 @@ package body A2X.Core.Fixeds is
     function Fixed'Small return Univ_Real is
         return Delta
     end Fixed'Small
+
+    function Fixed'Aft return Univ_Integer is
+        Result : Univ_Integer := 1;
+        Scaled : Univ_Real := Delta * 10.0;
+        while Scaled < 1.0 loop
+            Result := Result + 1;
+            Scaled := Scaled * 10.0;
+        end loop
+        return Result
+    end Fixed'Aft
+
+    function "fore"(First, Last : Fixed) return Univ_Integer is
+        Result : Univ_Integer := 2;
+        Largest : Univ_Real := |"to_univ"(Last)|;
+        if |"to_univ"(First)| > Largest then
+            Largest := |"to_univ"(First)|;
+        end if
+        while Largest >= 10.0 loop
+            Result := Result + 1;
+            Largest := Largest / 10.0;
+        end loop
+        return Result
+    end "fore"
 
     function "from_univ"(Univ : Univ_Real) return Fixed is
         return (Value => Univ_Real.Round_To_Int(Univ/Delta))
@@ -3557,6 +3583,9 @@ package A2X.Core.Modulars is
 
     function ".."(Left, Right : Modular) return Countable_Ranges(Modular).Countable_Range;
 
+    function "width"(First, Last : Modular) return Univ_Integer;
+      -- Used by the front end for T'Width in strict Ada
+
 private
     -- for Countable
     -- These operations are needed so Modular satifies
@@ -3625,6 +3654,13 @@ package body A2X.Core.Modulars is
         return (Content => Modulus - 1 - M.Content)
     end "not"
 
+    function "width"(First, Last : Modular) return Univ_Integer is
+        if Last < First then
+            return 0
+        end if
+        return |Modular'Image(Last)| + 1
+    end "width"
+
     function Modular'First return Modular is
         return (Content => 0)
     end Modular'First
@@ -3691,6 +3727,8 @@ end A2X.Test.Test_Modular
 package A2X.Core.Exception_Type is
     type Exception_Type is private;
     function Create(Msg : Univ_String := "") return Exception_Type
+    function "create"(Msg : Univ_String := "") return Exception_Type
+      renames Create  --  for strict Ada, since the user might define Create
     function Exception_Message (Occurrence : Exception_Type'Class)
       return Univ_String
     function Exception_Name (Occurrence : Exception_Type'Class)
@@ -3698,6 +3736,11 @@ package A2X.Core.Exception_Type is
       with Import, External_Name => #exception_name;
     procedure Raise_Occurrence (Occurrence : Exception_Type'Class)
       with Import, External_Name => #raise_exception_occurrence;
+    procedure Set_Message
+      (Occurrence : in out Exception_Type; Msg : Univ_String)
+    function "=?" (Left, Right : Exception_Type'Class) return Ordering is
+      ("=?"(Exception_Name (Left), Exception_Name (Right)));
+      -- Tells whether these are occurrences of the same exception
     function "[..]" return Exception_Type'Class is (null);
 end A2X.Core.Exception_Type
 
@@ -3713,6 +3756,12 @@ package body A2X.Core.Exception_Type is
     function Exception_Message (Occurrence : Exception_Type'Class)
       return Univ_String is
         ((Occurrence.Msg));
+
+    procedure Set_Message
+      (Occurrence : in out Exception_Type; Msg : Univ_String) is
+    begin
+        Occurrence.Msg := Msg;
+    end procedure Set_Message
 
 end A2X.Core.Exception_Type
 
@@ -3984,6 +4033,17 @@ package A2X.Core.Array_Types is
     function "=?"(Left, Right : Array_Type) return Ordering
       --  Ignores the bounds, as in Ada
 
+    --  Used by the bodies of Ada.Sequential_IO and Ada.Direct_IO.  See
+    --  interpreter/psc-interpreter-element_io.adb.
+
+    function Write_Component_To_Host(File : Integer; Item : Component_Type;
+      Like : Array_Type) return Integer
+      with Import, External_Name => #host_write_element;
+    function Read_Component_From_Host(File, Index : Integer;
+      Like : Array_Type) return Component_Type
+      with Import, External_Name => #host_read_element;
+      --  Like is not used, except to find the operation
+
     --  The remaining operations are used by the front end for strict Ada
 
     function Put_Range(A : Array_Type; First, Last : Indexed_By;
@@ -4000,12 +4060,17 @@ package A2X.Core.Array_Types is
       --  Return A with the lower bound of Target
     function Slide(A : Array_Type; First, Last : Indexed_By) return Array_Type
       --  Return A with First as its lower bound.  Check its length.
+    function "create"(Bounds : Countable_Ranges(Indexed_By).Countable_Range;
+      Initial_Value : Component_Type) return Array_Type renames Create
+    function "put_range"(A : Array_Type; First, Last : Indexed_By;
+      Value : Component_Type) return Array_Type renames Put_Range
     function "slide_to"(A, Target : Array_Type) return Array_Type
       renames Slide_To
     function "slide"(A : Array_Type; First, Last : Indexed_By)
       return Array_Type renames Slide
       --  An operation with a quoted name is found through its operands, even
-      --  if the array type is derived from one in a nested package
+      --  if the array type is derived from one in a nested package, and an
+      --  operation of the user cannot hide it
     function "check_bounds"(A : Array_Type; First, Last : Indexed_By)
       return Array_Type
       --  Return A, or raise Constraint_Error if its bounds are not
@@ -4623,6 +4688,9 @@ package Standard is
     function "from_univ"(Lit : Univ_String) return String;
     function "to_univ"(Val : String) return Univ_String;
     function "&"(Left, Right : Character) return String;
+    function "real_to_univ"(Val : Float) return Univ_Real;
+      -- Used by Ada.Text_IO
+
     function "value_arg"(Val : String) return Univ_String;
       -- Used by the parser for T'Value (X).  Not overloaded, so that X can
       -- be a literal.
@@ -4750,6 +4818,10 @@ package body Standard is
            end loop;
         end return;
     end "to_univ"
+
+    function "real_to_univ"(Val : Float) return Univ_Real is
+        return [[Val]]
+    end "real_to_univ"
 
     function "value_arg"(Val : String) return Univ_String is
         return A2X.Core.Attributes.Value_Arg("to_univ"(Val))

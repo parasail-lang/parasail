@@ -826,6 +826,9 @@ package PSC.Trees.Semantics.Info is
 
          Exit_Effects_RW : Object_Access.Read_Write_Mapping;
          --  The combined effects of all exits from this composite statement.
+
+         Is_Package : Boolean := False;
+         --  True for a block that represents a local package in strict Ada
       end record;
 
    type Case_Construct_Semantic_Info is new Composite_Stmt_Semantic_Info with
@@ -1067,6 +1070,13 @@ package PSC.Trees.Semantics.Info is
    end record;
 
    type Call_Sem_Ptr is access all Call_Semantic_Info'Class;
+
+   type Replaced_Call_Info is new Computation_Semantic_Info with record
+   --  In strict Ada, a call that is a statement might be replaced by a block
+      Replacement : Optional_Tree := Null_Optional_Tree;
+   end record;
+
+   type Replaced_Call_Ptr is access all Replaced_Call_Info'Class;
 
    type Selection_Semantic_Info is new Computation_Semantic_Info with record
    --  This is created to represent a component selection

@@ -40,6 +40,8 @@
 --  the command line hide those found by search, and units in an earlier
 --  search directory hide those in a later one.
 
+with Ada.Containers.Indefinite_Vectors;
+
 package PSC.Trees.Semantics.Library_Units is
 
    type Unit_Origin is
@@ -79,6 +81,19 @@ package PSC.Trees.Semantics.Library_Units is
    --  some needed unit (other than in the standard library) is in a
    --  language where a unit can be used without naming it in an import
    --  clause, so that parsing more files might find more needed units.
+
+   package String_Vectors is
+     new Ada.Containers.Indefinite_Vectors (Positive, String);
+
+   function File_Names_Needed return String_Vectors.Vector;
+   --  Return, for each needed strict Ada unit, for each unit named in its
+   --  context clause, and for the ancestors of these, the name without a
+   --  suffix of the file expected to hold it, for example "ada-text_io".
+   --  Call after Compute_Needed_Units.
+
+   function Is_Defined (File_Name : String) return Boolean;
+   --  Return True if there is a unit (a declaration or a body) with the
+   --  name that corresponds to File_Name, as in File_Names_Needed
 
    procedure Report_Ambiguous_Units (Num_Errors : out Natural);
    --  Report an error for each needed module (interface or body) that is

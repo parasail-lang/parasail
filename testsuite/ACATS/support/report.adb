@@ -1,5 +1,6 @@
 --  See the comment in the specification.
 
+with Ada.Text_IO;  use Ada.Text_IO;
 package body Report is
 
    type Status is (Pass, Fail, Does_Not_Apply, Action_Required);
@@ -8,12 +9,6 @@ package body Report is
    Test_Status : Status := Fail;
    Test_Name : String (1 .. 20) := (others => ' ');
    Test_Name_Len : Natural := 0;
-
-   --  TBD: Use Ada.Text_IO, once it exists.
-   procedure Put_Line (Item : String) is
-   begin
-      A2X.Core.Univ_String.Println (Standard."to_univ" (Item));
-   end Put_Line;
 
    function Current_Name return String is
    begin

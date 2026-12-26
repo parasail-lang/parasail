@@ -1,7 +1,8 @@
---  Report, for running the ACATS with the Ada202x interpreter.
+--  Report, for the regression tests of the strict Ada support.
 --
---  This has the specification required by the ACATS.  The body differs from
---  the official one, since there is no Ada.Text_IO or Ada.Calendar yet.
+--  This has the specification required by the ACATS, and the body prints the
+--  same but for the date and time.  The ACATS runner uses the Report of the
+--  ACATS itself.
 
 package Report is
 

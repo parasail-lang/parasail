@@ -36,6 +36,9 @@ With `--out DIR`:
 second check.
 Add to them as more tests pass. Do not remove a test to hide a regression.
 
+The runner uses the `Report` and other support units of the suite. The directory
+`support` has a simple `Report` for the tests in `testsuite/Ada202x`.
+
 Limits: B and L tests, which must be rejected, are not graded; `.TST` tests,
 which need macro substitution, are not run; and foreign-language files that go
 with some CXB tests are ignored.

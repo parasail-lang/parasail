@@ -116,7 +116,10 @@ package body PSC.Trees.Module is
                       Class_Locals => Class_Locals,
                       Module_Exports => Module_Exports,
                       Module_New_Exports => Module_New_Exports,
-                      Module_Implements => Module_Implements));
+                      Module_Implements => Module_Implements,
+                      Instance_Of | Renamed | Subprogram =>
+                        Null_Optional_Tree,
+                      Template => 0));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

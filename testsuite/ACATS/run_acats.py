@@ -112,6 +112,15 @@ class Runner:
             for name in os.listdir(d):
                 if SOURCE.search(name):
                     self.support[stem(name)] = os.path.join(d, name)
+        # The support files that define each other unit, such as Report
+        self.units = collections.defaultdict(list)
+        for f in sorted(self.support, reverse=True):  # REPSPEC, REPBODY
+            if not re.match(r'F[0-9A-Z]\w{4}', f) or f == 'FCNDECL':
+                code = without_comments(read(self.support[f]))
+                for unit in set(re.findall(
+                        r'^(?:package|procedure|function)\s+(?:body\s+)?(\w+)',
+                        code, re.I | re.M)):
+                    self.units[unit.upper()].append(self.support[f])
 
     def copy(self, path, work):
         """Copy a source file, and return the name of the copy."""
@@ -189,7 +198,7 @@ class Runner:
             names = [self.copy(f, work) for f in order]
             start = datetime.datetime.now()
             status, output = self.execute(
-                work, ['-I', self.args.support] + names, ['-command', name])
+                work, names, ['-command', name])
             end = datetime.datetime.now()
             self.save_log(base, output)
         errors = self.errors(output)
@@ -225,17 +234,32 @@ class Runner:
         return 'semantic' if status == 1 else 'noresult'
 
     def foundations(self, files):
-        """The support files with the foundation units (F...) needed."""
+        """The support files needed, among them the suite's own Report."""
         needed, work = [], list(files)
+
+        def need(path):
+            if path in needed:
+                needed.remove(path)     # to put it before what needs it
+            elif path not in files:
+                work.append(path)
+            if path not in files:
+                needed.insert(0, path)
+
         while work:
             code = without_comments(read(work.pop()))
-            for unit in set(re.findall(r'\bf[a-z0-9]{5,}', code, re.I)):
+            for unit in sorted(set(re.findall(r'\bf[a-z0-9]{5,}', code,
+                                              re.I))):
                 for f in self.support:
                     if (re.match(r'F[0-9A-Z]\w{4}', f)
                             and unit.upper().startswith(f)
                             and self.support[f] not in needed):
-                        needed.insert(0, self.support[f])
-                        work.append(self.support[f])
+                        need(self.support[f])
+            for clause in re.findall(r'\bwith\s+([\w.,\s]+);', code, re.I):
+                for unit in clause.split(','):
+                    name = unit.strip().split('.')[0].upper()
+                    for path in self.units.get(name, []):
+                        if path not in needed:
+                            need(path)
         return needed
 
     @staticmethod
@@ -316,8 +340,6 @@ def main():
     p.add_argument('--suite', default=os.environ.get('ACATS_DIR'),
                    help='the ACATS directory (default $ACATS_DIR)')
     p.add_argument('--interp', default=os.path.join(ROOT, 'install/bin/a2xi'))
-    p.add_argument('--support', default=os.path.join(ROOT, 'lib/acats'),
-                   help='directory with our Report')
     p.add_argument('--parse', action='store_true',
                    help='only count syntax errors, file by file')
     p.add_argument('--dialect', choices=['raw', 'lower'],
@@ -335,7 +357,6 @@ def main():
     if not shutil.which(args.interp):
         p.error('no interpreter ' + args.interp)
     args.interp = os.path.abspath(shutil.which(args.interp))
-    args.support = os.path.abspath(args.support)
     if args.out:
         os.makedirs(os.path.join(args.out, 'logs'), exist_ok=True)
 

@@ -34,6 +34,8 @@ with PSC.Syntax;
 with PSC.Trees.Semantics;
 with PSC.Interpreter;
 with PSC.Interpreter.Ada202x_Builtins;  --  Pull in Ada202x builtins
+with PSC.Interpreter.Host_IO;           --  and those for Ada.Text_IO
+with PSC.Interpreter.Element_IO;        --  and Ada.Direct_IO
 with PSC.Interpreter.C_Builtins;        --  Pull in builtins based on C library
 with PSC.Interpreter.Math;
 with PSC.Interpreter.IO;  --  Pull in I/O builtins

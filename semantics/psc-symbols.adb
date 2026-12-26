@@ -30,7 +30,9 @@ with PSC.Trees.Invocation;
 with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Info;
 with PSC.Trees.Qualified_Name;
+with Ada.Containers.Hashed_Maps;
 package body PSC.Symbols is
+   use type Ada.Containers.Hash_Type;
 
    subtype Sym_Table_Entry_Ref is Symbol_Tables.Element_Ref;
    use type Sym_Table_Entry_Ref;
@@ -243,6 +245,61 @@ package body PSC.Symbols is
           (Sym, Package_Standard_Clauses);
    end Symbol_Included_In_Standard_Imports;
 
+   function Next_For_Lookup (Region : Region_Ptr) return Region_Ptr is
+     (if Region.Lookup_Parent /= null then Region.Lookup_Parent
+      else Region.Enclosing_Region);
+   --  Return the region in which to look for a name not found in Region
+
+   function Region_Is_In_Lookup_Chain
+     (Encloser : Region_Ptr; Enclosed : Region_Ptr) return Boolean is
+   --  Return True if names in Encloser are directly visible in Enclosed
+      Next : Region_Ptr := Enclosed;
+   begin
+      while Next /= null loop
+         if Next = Encloser
+           or else (Next.Syms /= null and then Encloser /= null
+                    and then Next.Syms = Encloser.Syms)
+         then
+            return True;
+         end if;
+         Next := Next_For_Lookup (Next);
+      end loop;
+      return False;
+   end Region_Is_In_Lookup_Chain;
+
+   package Direct_Symbols is new PSC.Vectors (Sym_Ptr);
+   use type Direct_Symbols.Elem_Index;
+   Direct_Table : Direct_Symbols.Vector;
+
+   function Hash_Sym (Sym : Sym_Ptr) return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type (Sym.Index)
+      + 31 * Ada.Containers.Hash_Type
+        (Strings.Index (Sym.Str)));
+
+   package Direct_Maps is new Ada.Containers.Hashed_Maps
+     (Key_Type => Sym_Ptr, Element_Type => Natural,
+      Hash => Hash_Sym, Equivalent_Keys => "=");
+   Direct_Map : Direct_Maps.Map;
+   --  The index of a symbol in Direct_Table
+
+   function Direct_Name (Sym : Sym_Ptr) return Strings.U_String is
+      Position : Direct_Maps.Cursor := Direct_Map.Find (Sym);
+      Index : Direct_Symbols.Elem_Index;
+      Inserted : Boolean;
+   begin
+      if not Direct_Maps.Has_Element (Position) then
+         Direct_Symbols.Add_Element (Direct_Table, Sym, Index);
+         Direct_Map.Insert (Sym, Natural (Index), Position, Inserted);
+      end if;
+      declare
+         Image : constant String :=
+           Natural'Image (Direct_Maps.Element (Position));
+      begin
+         return Strings.String_Lookup
+           ("!!" & Image (Image'First + 1 .. Image'Last));
+      end;
+   end Direct_Name;
+
    function Innermost_Import_Clauses (Starting_Region : Region_Ptr)
      return Trees.Lists.List is
    --  Return Import_Clauses from innermost standalone module
@@ -258,7 +315,7 @@ package body PSC.Symbols is
             --  Found a non-null list of import clauses
             return Next_Region.Associated_Symbol.Import_Clauses;
          end if;
-         Next_Region := Next_Region.Enclosing_Region;
+         Next_Region := Next_For_Lookup (Next_Region);
       end loop;
       --  No standalone enclosing module found (not expected!)
       pragma Assert (Starting_Region = null or else
@@ -353,7 +410,7 @@ package body PSC.Symbols is
    begin
       while Next /= null and then Result = null loop
          Result := Find_Module (Next, Names (Names'First + 1));
-         Next := Next.Enclosing_Region;
+         Next := Next_For_Lookup (Next);
       end loop;
       for I in Names'First + 2 .. Names'Last - 1 loop
          exit when Result = null;
@@ -455,6 +512,112 @@ package body PSC.Symbols is
       return Result;
    end Lookup_In_Import_Clauses;
 
+   type Region_Array is array (Positive range <>) of Region_Ptr;
+
+   function Used_Package
+     (Clause : Optional_Tree; Orig_Region : Region_Ptr) return Region_Ptr;
+   --  Return the region of the package named in Clause, if it is a use
+   --  clause ("X.Y.*") in strict Ada, or null.  Also return null if the
+   --  package encloses Orig_Region.
+
+   function Used_Package
+     (Clause : Optional_Tree; Orig_Region : Region_Ptr) return Region_Ptr is
+      Strs : constant Str_Array := Name_Strings (Clause);
+      Sym : Sym_Ptr;
+      use type Strings.U_String;
+   begin
+      if Strs'Length < 2 or else Strs (Strs'Last) /= Star_Str then
+         return null;
+      elsif Strs (Strs'First) = Local_Use_Str then
+         Sym := Used_Local_Package (Strs, Orig_Region);
+      else
+         Sym := Lookup_Standalone_Item
+           (Library_Region, Semantics.Prefix (Clause));
+         if Sym = null and then Strs'Length = 2 then
+            --  Might be a package within Standard, namely ASCII
+            Sym := Lookup_Standalone_Item
+              (Library_Region, Identifier.Make (Standard_Str));
+            if Sym /= null then
+               Sym := Lookup_In_Region
+                 (Sym.Nested_Region, Strs (Strs'First));
+            end if;
+         end if;
+      end if;
+      if Sym = null or else Sym.Nested_Region = null
+        or else Sym.Nested_Region.Syms = null
+        or else Region_Encloses_Region
+          (Encloser => Sym.Nested_Region, Enclosed => Orig_Region)
+      then
+         return null;
+      end if;
+      return Sym.Nested_Region;
+   end Used_Package;
+
+   function Lookup_In_Used_Packages
+     (Str : Strings.U_String; Import_Clauses : Lists.List;
+      Orig_Region : Region_Ptr; After : Sym_Ptr) return Sym_Ptr;
+   --  Return the first symbol named Str that the use clauses of a unit in
+   --  strict Ada make visible, or if After is not null, the one that
+   --  follows it.  The declarations of all of the packages are visible if
+   --  they are subprograms.  Otherwise only those of the first package are.
+   --  TBD: A use clause is treated as if it applied to the whole unit, so we
+   --       cannot tell whether two packages hide one another's declarations.
+
+   function Lookup_In_Used_Packages
+     (Str : Strings.U_String; Import_Clauses : Lists.List;
+      Orig_Region : Region_Ptr; After : Sym_Ptr) return Sym_Ptr is
+      Seen : Region_Array (1 .. Lists.Length (Import_Clauses)) :=
+        (others => null);
+      Found_After : Boolean := After = null;
+   begin
+      for I in Seen'Range loop
+         Seen (I) := Used_Package
+           (Lists.Nth_Element (Import_Clauses, I), Orig_Region);
+         if Seen (I) /= null
+           and then not (for some J in 1 .. I - 1 =>
+                           Seen (J) /= null
+                           and then Seen (J).Syms = Seen (I).Syms)
+         then
+            declare
+               First : constant Sym_Ptr := Lookup_In_Region (Seen (I), Str);
+               Sym : Sym_Ptr := First;
+               Oldest : Sym_Ptr := First;
+            begin
+               while Sym /= null loop
+                  Oldest := Sym;
+                  Sym := Next_Homonym_In_Region (Sym);
+               end loop;
+               if Oldest /= null
+                 and then Oldest.Index <= Seen (I).Syms.Num_Visible
+               then
+                  --  Declared (at least once) in the visible part
+                  if Found_After then
+                     if After /= null
+                       and then First.Kind /= Operation_Sym_Kind
+                     then
+                        --  Not overloadable
+                        return null;
+                     end if;
+                     return First;
+                  end if;
+                  Sym := First;
+                  while Sym /= null loop
+                     if Sym = After then
+                        Found_After := True;
+                        if Sym.Kind /= Operation_Sym_Kind then
+                           return null;
+                        end if;
+                        exit;
+                     end if;
+                     Sym := Next_Homonym_In_Region (Sym);
+                  end loop;
+               end if;
+            end;
+         end if;
+      end loop;
+      return null;
+   end Lookup_In_Used_Packages;
+
    function Is_Standard_Import (Import_Clause : Optional_Tree) return Boolean is
    --  Return True if Import_Clause is "Standard.*"
       Strs : constant Str_Array := Name_Strings (Import_Clause);
@@ -500,7 +663,8 @@ package body PSC.Symbols is
 
    function Lookup_In_Imports
      (Str : Strings.U_String;
-      Orig_Region : Region_Ptr)
+      Orig_Region : Region_Ptr;
+      After : Sym_Ptr := null)
       return Sym_Ptr
    is
    --  Lookup Str in symbols made directly visible by imports.
@@ -508,6 +672,8 @@ package body PSC.Symbols is
    --  and nothing else is directly visible.  Elsewhere, names in the core
    --  library hide those in package Standard, which the library itself
    --  does not see.
+   --  If After is not null, return the symbol that follows it, which can
+   --  exist only in strict Ada.
       Import_Clauses : constant Lists.List :=
         Innermost_Import_Clauses (Orig_Region);
       Is_Strict : constant Boolean := Is_Strict_Ada_Region (Orig_Region);
@@ -528,8 +694,12 @@ package body PSC.Symbols is
          end loop;
       end if;
 
-      Result := Lookup_In_Import_Clauses (Str, Used, Orig_Region);
-      if Result /= null then
+      if Is_Strict then
+         Result := Lookup_In_Used_Packages (Str, Used, Orig_Region, After);
+      elsif After = null then
+         Result := Lookup_In_Import_Clauses (Str, Used, Orig_Region);
+      end if;
+      if Result /= null or else After /= null then
          return Result;
       end if;
 
@@ -565,7 +735,30 @@ package body PSC.Symbols is
       --  imported region (as determined by whether or not it is in the
       --  chain of regions starting at Orig_Region).
       Next_Region : Region_Ptr := Starting_Region;
+      Name : constant String := Strings.To_String (Str);
    begin
+      if Name'Length > 1 and then Name (Name'First) = '!' then
+         if Name (Name'First + 1) = '!' then
+            return Direct_Symbols.Nth_Element (Direct_Table,
+              Direct_Symbols.Elem_Index'Value
+                (Name (Name'First + 2 .. Name'Last)));
+         end if;
+         --  Look it up from outside the innermost instance
+         while Next_Region /= null and then Next_Region.Lookup_Parent = null
+         loop
+            Next_Region := Next_Region.Enclosing_Region;
+         end loop;
+         if Next_Region = null then
+            return null;
+         end if;
+         Next_Region := Next_Region.Enclosing_Region;
+         return Lookup_Next_In_Region_Chain
+           (Next_Region, Strings.String_Lookup
+              (Name (Name'First + 1 .. Name'Last)),
+            Orig_Region => Next_Region,
+            Last_Region => Next_Region);
+      end if;
+
       while Next_Region /= null loop
          declare
             Result : constant Sym_Ptr := Lookup_In_Region
@@ -576,13 +769,13 @@ package body PSC.Symbols is
                return Result;
             end if;
 
-            Next_Region := Next_Region.Enclosing_Region;
+            Next_Region := Next_For_Lookup (Next_Region);
          end;
       end loop;
 
       --  Not found in chain of regions.
       if Orig_Region /= null
-        and then Region_Encloses_Region
+        and then Region_Is_In_Lookup_Chain
            (Encloser => Last_Region,
             Enclosed => Orig_Region)
       then
@@ -899,20 +1092,21 @@ package body PSC.Symbols is
          --  Special case of "implicit" module
          return null;
       elsif Orig_Region /= null
-        and then not Region_Encloses_Region
+        and then not Region_Is_In_Lookup_Chain
            (Encloser => This_Sym.Enclosing_Region,
             Enclosed => Orig_Region)
       then
          --  Stop now, because we must have been looking in an imported region
          --  and we only allow symbols to come from a single imported region
-         --  in a given lookup.
-         return null;
+         --  in a given lookup, except in strict Ada.
+         return Lookup_In_Imports
+           (This_Sym.Str, Orig_Region, After => This_Sym);
       else
          --  Look in enclosing region or imported regions.
          --  NOTE: We are relying on Lookup_Next_In_Region_Chain returning
          --       null if given a null Starting_Region
          return Lookup_Next_In_Region_Chain
-                  (This_Sym.Enclosing_Region.Enclosing_Region,
+                  (Next_For_Lookup (This_Sym.Enclosing_Region),
                    This_Sym.Str,
                    Orig_Region => Orig_Region,
                    Last_Region => This_Sym.Enclosing_Region);
@@ -1001,6 +1195,14 @@ package body PSC.Symbols is
                     and then Next_Outer.Syms /= null)
          then
             --  Found a match
+            return True;
+         end if;
+
+         if Next_Outer.Lookup_Parent /= null
+           and then Region_Encloses_Region
+             (Encloser, Next_Outer.Lookup_Parent)
+         then
+            --  This is an instance of a generic unit within Encloser
             return True;
          end if;
 

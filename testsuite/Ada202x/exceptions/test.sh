@@ -1,4 +1,4 @@
-RUN="a2xi ../aaa.a2i -I ../../../lib/acats"
+RUN="a2xi ../aaa.a2i -I ../../ACATS/support"
 
 echo "*** Test 1: Raising and handling exceptions"
 $RUN handlers.adb -run

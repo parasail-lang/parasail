@@ -72,6 +72,8 @@ package body PSC.Trees.Semantics.Library_Units is
       --  Not hidden by a unit with the same full name
       Needed : Boolean := False;
       Taken : Boolean := False;
+      Visited : Boolean := False;
+      --  Take_Bodies_Needed_By has been called for this declaration
    end record;
 
    package Unit_Vectors is new Ada.Containers.Vectors (Positive, Unit_Info);
@@ -238,9 +240,15 @@ package body PSC.Trees.Semantics.Library_Units is
 
       if Item in Module.Tree then
          Info.Is_Module := True;
-         Info.Name := To_Name (Module.Tree (Item).Name);
-         Info.Display_Name := Strings.String_Lookup
-           (Display_Image (Module.Tree (Item).Name));
+         declare
+            Name : constant Optional_Tree :=
+              (if Not_Null (Module.Tree (Item).Subprogram)
+               then Module.Tree (Item).Subprogram
+               else Module.Tree (Item).Name);
+         begin
+            Info.Name := To_Name (Name);
+            Info.Display_Name := Strings.String_Lookup (Display_Image (Name));
+         end;
          Import_Clauses := Module.Tree (Item).Import_Clauses;
       elsif Item in Operation.Tree then
          Info.Name := To_Name (Operation.Tree (Item).Name);
@@ -490,6 +498,67 @@ package body PSC.Trees.Semantics.Library_Units is
       end if;
    end Compute_Needed_Units;
 
+   function To_File_Name (Name : Name_Type) return String;
+   --  Return the components of Name with "-" between them
+
+   function To_File_Name (Name : Name_Type) return String is
+      use Ada.Strings.Unbounded;
+      Result : Unbounded_String;
+   begin
+      for Component of Name loop
+         if Length (Result) > 0 then
+            Append (Result, '-');
+         end if;
+         Append (Result, Component);
+      end loop;
+      return To_String (Result);
+   end To_File_Name;
+
+   -----------------------
+   -- File_Names_Needed --
+   -----------------------
+
+   function File_Names_Needed return String_Vectors.Vector is
+      Result : String_Vectors.Vector;
+
+      procedure Add (Name : Name_Type);
+      --  Add the file names for Name and its ancestors
+
+      procedure Add (Name : Name_Type) is
+         Ancestor : Name_Type;
+      begin
+         for Component of Name loop
+            exit when Component = Star;
+            Ancestor.Append (Component);
+            declare
+               File_Name : constant String := To_File_Name (Ancestor);
+            begin
+               if not Result.Contains (File_Name) then
+                  Result.Append (File_Name);
+               end if;
+            end;
+         end loop;
+      end Add;
+   begin
+      for U of Units loop
+         if U.Needed and then U.Is_Strict_Ada then
+            Add (U.Name);
+            for Import of U.Imports loop
+               Add (Import);
+            end loop;
+         end if;
+      end loop;
+      return Result;
+   end File_Names_Needed;
+
+   ----------------
+   -- Is_Defined --
+   ----------------
+
+   function Is_Defined (File_Name : String) return Boolean is
+     (for some U of Units => U.Is_Strict_Ada
+        and then To_File_Name (U.Name) = File_Name);
+
    ----------------------------
    -- Report_Ambiguous_Units --
    ----------------------------
@@ -579,7 +648,15 @@ package body PSC.Trees.Semantics.Library_Units is
       --  (if it is a body) and those of the declarations of its ancestors
 
       procedure Take (Index : Positive);
-      --  Take the unit, after any of its ancestors not yet taken
+      --  Take the unit, after any of its ancestors not yet taken.  In
+      --  strict Ada a declaration is also taken after those of the units
+      --  that it names in with clauses, and a body after the bodies of the
+      --  units that it and its declaration need.  This is the order that
+      --  instances of generic units require (and elaboration as well).
+
+      procedure Take_Bodies_Needed_By (Index : Positive);
+      --  Take the bodies of the units that the unit names in with clauses,
+      --  and of those that they need in turn
 
       procedure Inherit_Imports (Index : Positive) is
          U : Unit_Info renames Units (Index);
@@ -631,10 +708,62 @@ package body PSC.Trees.Semantics.Library_Units is
          end if;
       end Inherit_Imports;
 
+      procedure Take_Bodies_Needed_By (Index : Positive) is
+      begin
+         for Import of Name_Lists.Vector'(Units (Index).Imports) loop
+            for I in 1 .. Units.Last_Index loop
+               if Units (I).Needed and then Units (I).Is_Strict_Ada
+                 and then Units (I).Is_Interface_Like
+                 and then not Units (I).Visited
+                 and then not Units (I).Name.Is_Empty
+                 and then Included_In_Import (Units (I).Name, Import)
+               then
+                  Units (I).Visited := True;
+                  Take_Bodies_Needed_By (I);
+                  for J in 1 .. Units.Last_Index loop
+                     if Units (J).Needed and then not Units (J).Taken
+                       and then not Units (J).Is_Interface_Like
+                       and then Units (J).Name = Units (I).Name
+                     then
+                        Take (J);
+                     end if;
+                  end loop;
+               end if;
+            end loop;
+         end loop;
+      end Take_Bodies_Needed_By;
+
       procedure Take (Index : Positive) is
          U : Unit_Info renames Units (Index);
       begin
          U.Taken := True;
+
+         if U.Is_Strict_Ada and then U.Is_Interface_Like then
+            for Import of Name_Lists.Vector'(U.Imports) loop
+               for I in 1 .. Units.Last_Index loop
+                  if Units (I).Needed and then not Units (I).Taken
+                    and then Units (I).Is_Strict_Ada
+                    and then Units (I).Is_Interface_Like
+                    and then not Units (I).Name.Is_Empty
+                    and then Included_In_Import (Units (I).Name, Import)
+                  then
+                     Take (I);
+                  end if;
+               end loop;
+            end loop;
+
+         elsif U.Is_Strict_Ada then
+            for I in 1 .. Units.Last_Index loop
+               if Units (I).Needed and then Units (I).Is_Interface_Like
+                 and then not Units (I).Visited
+                 and then Units (I).Name = U.Name
+               then
+                  Units (I).Visited := True;
+                  Take_Bodies_Needed_By (I);
+               end if;
+            end loop;
+            Take_Bodies_Needed_By (Index);
+         end if;
 
          if U.Name.Length > 1 then
             for I in 1 .. Units.Last_Index loop

@@ -135,6 +135,14 @@ private package PSC.Trees.Semantics.Static is
       Resolve_Expr : Boolean := False);
    --  Second pass for Decl
 
+   procedure Finish_Second_Pass;
+   --  Do the second pass for the bodies of instances of generic units in
+   --  strict Ada, which are left until everything else has been done.
+
+   procedure Finish_First_Pass;
+   --  Do the first pass for the bodies of instances of generic units in
+   --  strict Ada that had to wait for the body of the generic unit.
+
    procedure Second_Pass_List
      (R : Symbols.Region_Ptr;
       Decl_List : Lists.List;

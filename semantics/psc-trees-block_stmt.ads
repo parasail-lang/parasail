@@ -24,6 +24,10 @@ package PSC.Trees.Block_Stmt is
 
    type Tree is new Compound_Stmt.Tree with record
       Block_Body : Optional_Tree;
+      Package_Tree : Optional_Tree;
+      --  If not null, then this represents a package declared within a
+      --  subprogram, or its body, and Block_Body is filled in from it in the
+      --  first pass.  What is declared in the block remains visible.
    end record;
 
    function Make

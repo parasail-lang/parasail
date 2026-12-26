@@ -748,6 +748,7 @@ package body PSC.Trees.Semantics is
 
       Static.First_Pass_List (Symbols.Library_Region, Library);
       Static.First_Pass_List (Symbols.Library_Region, Library_Bodies);
+      Static.Finish_First_Pass;
 
       if Verbose_Semantics then
          Ada.Text_IO.Put_Line ("Done with First pass.");
@@ -782,6 +783,7 @@ package body PSC.Trees.Semantics is
       --  Now process both decls and exprs of the bodies
       Static.Second_Pass_List (Symbols.Library_Region, Library_Bodies,
         Context => Standalone_Item_Context);
+      Static.Finish_Second_Pass;
 
       --  Now concatenate on the non-interface items
       Lists.Append (Library, Library_Bodies);

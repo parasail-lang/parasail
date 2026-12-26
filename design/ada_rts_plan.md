@@ -1,6 +1,6 @@
 # Plan: making the Ada2X interpreter usable as a regular Ada implementation
 
-Status: 2026-12-25: phases 0 to 3 are done; phase 4 is next. All decisions are
+Status: 2026-12-25: phases 0 to 4 are done; phase 5 is next. All decisions are
 recorded under "Decisions". Results, and what was learned, are in
 [ada_rts_notes.md](ada_rts_notes.md). "What works today" describes the state
 before phase 0.
@@ -239,14 +239,15 @@ This work is in shared interpreter code, so all five languages are retested.
 ```
 lib/aaa.a2i          A2X.* needed for desugaring, then package Standard
 lib/ada_rts/         Ada.*, System.*, Interfaces.*  (.ads / .adb)
-lib/acats/           Report, ImpDef, TCTouch and similar
+testsuite/ACATS/support/   our Report, for regression tests only
 testsuite/ACATS/     runner, and the list of tests expected to pass
 ```
 
 * File names follow GNAT's default for user units: `ada-text_io.ads`.
 * `<install>/lib/ada_rts` is searched automatically, after the user's
-  directories and `-I`. `lib/acats` needs an explicit `-I`.
-  `make local-install` copies both.
+  directories and `-I`. `testsuite/ACATS/support` needs an explicit
+  `-I`; the ACATS runner uses the units of the suite itself.
+  `make local-install` copies `lib/ada_rts`.
 * **Find files by name first.** The search now parses every file in a
   directory. For a strict `with Ada.Text_IO`, try `ada-text_io.ads` and
   `.adb`, then fall back to parsing the directory. Otherwise every run would
@@ -346,11 +347,13 @@ failed check can be caught, then the checks in section 3. Work through chapters
 expected-pass list to ACATS 4.2 during this phase.
 *Done when:* most of those tests pass, from the 4.2 suite.
 
-**Phase 4: core run-time library.** `ada_rts` lookup by file name, then:
+**Phase 4: core run-time library (done).** `ada_rts` lookup by file name, then:
 `Ada`, `System`, `Ada.IO_Exceptions`, `Ada.Exceptions`, `Ada.Text_IO` (with
 `Integer_IO`, `Enumeration_IO` and so on), `Ada.Calendar`,
 `Ada.Characters.Handling` and `Latin_1`, and the Ada 83 names `Text_IO` and
-`Calendar` as library-level renamings. File input and output can use built-ins
+`Calendar` as library-level renamings. (Generic units and local packages, from
+phase 5, had to come first; `Ada.Sequential_IO` and `Ada.Direct_IO` were added.)
+File input and output can use built-ins
 that already exist in `psc-interpreter-io.adb` but that `aaa.a2i` does not
 declare. `ada202x_examples/ada_bigtests` has an older `Ada.Text_IO` to draw on.
 *Done when:* the unmodified ACATS `Report` (2.6 has `REPSPEC.ADA` and
