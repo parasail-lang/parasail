@@ -1083,6 +1083,17 @@ package body PSC.Interpreter.Builtins is
       return Result;
    end Check_Overflow;
 
+   function Check_Value (Result : Word_Type; Is_Null : Boolean)
+     return Word_Type is
+   --  Return Result, or raise Constraint_Error in strict Ada if a string that
+   --  is not a number was converted to a number
+   begin
+      if Strict_Ada_Checks and then Is_Null then
+         raise Constraint_Error with "bad input for 'Value";
+      end if;
+      return Result;
+   end Check_Value;
+
    function Add_With_Check (Left, Right : Word_Type) return Word_Type is
      (Check_Overflow (Left + Right));
 
@@ -2466,10 +2477,10 @@ package body PSC.Interpreter.Builtins is
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
       use Univ_Strings;
+      Result : constant Word_Type :=
+        Integer_Value (Word_To_String (Fetch_Word (Params, 1)));
    begin
-      Store_Word
-        (Params, 0,
-         Integer_Value (Word_To_String (Fetch_Word (Params, 1))));
+      Store_Word (Params, 0, Check_Value (Result, Result = Null_Value));
    end From_String_Int;
 
    -----------------
@@ -2544,12 +2555,13 @@ package body PSC.Interpreter.Builtins is
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
       use Univ_Strings;
+      Result : constant Word_Type := From_Univ_Real
+        (Real_Value (Word_To_String (Fetch_Word (Params, 1))));
    begin
+      --  Compare the bits, since the null value is not equal to itself
       Store_Word
         (Params, 0,
-         From_Univ_Real
-            (Real_Value
-                (Word_To_String (Fetch_Word (Params, 1)))));
+         Check_Value (Result, Result = From_Univ_Real (Null_Real_Value)));
    end From_String_Real;
 
    -----------------

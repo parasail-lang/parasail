@@ -23,6 +23,7 @@ with PSC.Strings;
 with PSC.Trees.Visitor;
 
 with PSC.Trees.Assign_Stmt;
+with PSC.Trees.For_Loop_Construct;
 with PSC.Trees.Iterator;
 with PSC.Trees.Module;
 with PSC.Trees.Reference;
@@ -351,6 +352,10 @@ package body PSC.Trees.Invocation is
          begin
             if Operand_Tree not in Reference.Tree'Class
               and then Operand_Tree not in Assign_Stmt.Tree'Class
+              and then not
+                (Operand_Tree in For_Loop_Construct.Tree
+                 and then For_Loop_Construct.Tree (Operand_Tree).Kind in
+                   For_Loop_Construct.Container_Comprehension)
             then
 
                --  Presume is simple parentheses

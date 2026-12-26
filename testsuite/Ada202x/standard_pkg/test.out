@@ -60,12 +60,8 @@
    - LITERALS rec ne ok.
 ==== LITERALS PASSED ============================.
 *** Test 3: Things that must be rejected
-errors.adb:6:8: Error: Type Univ_String is not visible:
-errors.adb:6:8: Info:   Univ_String
-errors.adb:6:8: Error: Univ_String has no interpretation as a module or a type:
-errors.adb:10:4: Error: use of Println not resolved:
-errors.adb:10:4: Info:   Println("abc")
-errors.adb:10:4: Info: operation name Println has no interpretation
+errors.adb:6:8: Error: "Univ_String" is not visible
+errors.adb:10:4: Error: "Println" is not visible
 errors.adb:11:9: Error: not resolved:
 errors.adb:11:9: Info:   I
 errors.adb:11:9: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Standard<>.)Float is new # 1 Float<>

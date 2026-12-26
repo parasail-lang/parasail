@@ -225,6 +225,13 @@ package PSC.Symbols is
       return Sym_Ptr;
    --  Retrieve symbol of region at given index.
 
+   function Lookup_Declared
+     (Specified_Region : Region_Ptr;
+      Str : Strings.U_String;
+      Orig_Region : Region_Ptr := null)
+      return Sym_Ptr;
+   --  Same as Lookup_In_Region, but find "T@Base" only if it was declared
+
    function Lookup_In_Region
      (Specified_Region : Region_Ptr;
       Str : Strings.U_String;
@@ -322,6 +329,15 @@ package PSC.Symbols is
 
    function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean;
    --  Return True if Region is within a unit parsed as strict Ada
+
+   function Spelling_Hint
+     (Region : Region_Ptr; Str : Strings.U_String;
+      Is_Selector : Boolean := False) return String;
+   --  Str is a name that was not found in strict Ada source.  Return
+   --  "; did you mean ""XXX""?" if there is a similar one, or some other
+   --  advice.  Return an empty string if there is nothing to say.
+   --  If Is_Selector is True, look only in Region itself, and otherwise in
+   --  all that is directly visible there.
 
    procedure Reset_Standard_Imports;
    --  When we switch to a new language, we need to

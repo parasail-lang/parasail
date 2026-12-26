@@ -28,6 +28,7 @@ STRING_LITERAL  (\"([^\"\n]|\"\")*[\"\n])
 CHAR_LITERAL    (\'.\')
 
 IDENTIFIER      [a-z][_a-z0-9]*
+BAD_IDENTIFIER  [a-z][_a-z0-9]*([?#]|\$[_a-z0-9])[_a-z0-9?#]*
 
   -- The following are used to match all numeric literals.
   -- Note that double underscores are rejected.
@@ -146,6 +147,13 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 "]"  { ECHO_L; ENTER (TICK); yylval := Create_Token; return (']'); }
 "@"  { ECHO_L; ENTER (TICK); yylval := Create_Token; return ('@'); }
 
+{BAD_IDENTIFIER}  {
+        ECHO_L; ENTER (TICK);
+        yylval := Create_Token;
+        yyerror ("illegal character in an identifier", At_Token => yylval);
+        return Identifier;
+}
+
 {IDENTIFIER}  {
         ECHO_L; ENTER (TICK);
         declare
@@ -230,10 +238,10 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
            when Ada_Strict_Subunits.Position_Marker =>
               Ada_Strict_Subunits.Set_Position (yytext);
            when Ada_Strict_Subunits.With_Marker =>
-              Note_Subunit_Context
+              Ada_Strict_Recovery.Note_Subunit_Context
                 (Ada_Strict_Subunits.Name_Of (yytext), Is_Use => False);
            when Ada_Strict_Subunits.Use_Marker =>
-              Note_Subunit_Context
+              Ada_Strict_Recovery.Note_Subunit_Context
                 (Ada_Strict_Subunits.Name_Of (yytext), Is_Use => True);
         end case;
 }
@@ -264,15 +272,19 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
            then
               yylval := Create_Token (Tok);
               yyerror ("lexical error: '" & Tok & "'", At_Token => yylval);
+              PSC.Messages.Number_Of_Unrepaired_Errors :=
+                PSC.Messages.Number_Of_Unrepaired_Errors + 1;
            end if;
         end;
 }
 
 %%
 
+with PSC.Messages;
 with Ada_Strict_Tokens;
 use  Ada_Strict_Tokens;
 with Ada_Strict_Parser;
+with Ada_Strict_Recovery;
 with Ada_Strict_Subunits;
 use  Ada_Strict_Parser;
 with PSC.Source_Positions;
@@ -310,6 +322,7 @@ package body Ada_Strict_Lex is
 
    procedure Init is
    begin
+      Ada_Strict_Recovery.Init;
       Ada_Strict_Parser.Init;
    end Init;
 

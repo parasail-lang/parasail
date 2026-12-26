@@ -31,6 +31,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  match them.  N is the number of a dimension.
    --
    --    T@First, T@Last      Bounds of a scalar subtype with a range
+   --    T@Base               The unconstrained subtype, T'Base.  It is declared
+   --                         for a type only.  Symbols.Lookup_In_Region
+   --                         finds it for other subtypes as well.
    --    T@First_N, T@Last_N  Bounds of a constrained array subtype
    --    T@Index_1, T@Comp    Index and component subtypes of an array type
    --    T@Row                Type of the rows of a multidimensional array
@@ -87,6 +90,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Declared_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  If Sym is a subtype of strict Ada, then return the symbol of its type,
    --  else return Sym
+
+   function Base_Subtype (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the symbol of the unconstrained subtype of the type of subtype
+   --  Sym, which is what Sym'Base denotes
+
+   function Is_Base_Subtype (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for a symbol declared for T'Base, namely T@Base
 
    function Object_Type_Symbol (Name : Optional_Tree) return Symbols.Sym_Ptr;
    --  Return the symbol of the declared subtype of the object denoted by
@@ -270,12 +280,13 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Indexed_Container
      (Name : Optional_Tree; Operands : Lists.List;
-      From : Symbols.Region_Ptr; Want_Variable : Boolean; Pos : Position)
-      return Optional_Tree;
+      From : Symbols.Region_Ptr; Want_Variable : Boolean; Pos : Position;
+      Object : Optional_Tree := Null_Optional_Tree) return Optional_Tree;
    --  If Name denotes an object of a type with user-defined indexing (RM
    --  4.1.6), then return the call that Name (Operands) stands for, else a
    --  null tree.  Nothing has been visited.  Want_Variable is True if the
-   --  result might be updated.
+   --  result might be updated.  If Object is given, then it is the name of an
+   --  object with the value of the function call Name.
 
    function Is_Inherited_Operation
      (Name : Optional_Tree; From : Symbols.Region_Ptr;

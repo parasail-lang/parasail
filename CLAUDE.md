@@ -56,6 +56,8 @@ psli main.psl -I ../lib_dir -command main
   Sparkel find units through `with` clauses; ParaSail, Parython and
   Javallel also through any identifier naming a visible unit.
   See `design/directory_search_plan.md`.
+- `-all-errors` reports every semantic error in strict Ada, even those that are
+  probably due to an unknown name that was reported already.
 - `-run` means the same as `-command`. If nothing follows it, the main
   procedure of the last `.adb` file named is executed.
 - `a2xi` parses `.ads` and `.adb` files (and `.ada .a .am .au .dep`, if named
@@ -123,6 +125,8 @@ Source (.psl/.psi/.a2x/etc.)
 | `testsuite/` | Regression tests organized by language (ParaSail, Ada202x, Sparkel, etc.) |
 | `ada202x_parser/`, `sparkel_parser/`, `javallel_parser/`, `parython_parser/` | Language-variant parsers |
 | `ada_parser/` | Strict Ada parser (`.ads`, `.adb`), part of the Ada202x interpreter |
+| `testsuite/Ada2Y/` | Tests of strict Ada, by topic; correct programs print the same as with GNAT. `mutate.py` measures error recovery |
+| `ada_examples/` | Example programs in strict Ada, and `errors/` with deliberate mistakes |
 | `testsuite/ACATS/` | Runner for the Ada conformity tests (see its README) |
 | `design/` | Architecture design documents describing the execution model |
 | `documentation/` | Reference manuals, PDFs, white papers |

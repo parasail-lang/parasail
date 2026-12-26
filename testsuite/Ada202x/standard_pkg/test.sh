@@ -9,7 +9,7 @@ echo "*** Test 2: Literals, derived types, hiding and null arrays"
 $RUN literals.adb -run
 
 echo "*** Test 3: Things that must be rejected"
-$RUN errors.adb -run
+$RUN errors.adb -all-errors -run
 echo "Exit status $?"
 
 echo "*** Test 4: Standard hides declarations made visible by a use clause"

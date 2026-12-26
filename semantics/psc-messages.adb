@@ -130,6 +130,8 @@ package body PSC.Messages is
    end Open_Error_File;
 
    Capturing : Boolean := False;
+
+   function Is_Capturing return Boolean is (Capturing);
    Captured : Captured_Messages;
    --  Messages saved while Capturing
 
@@ -150,6 +152,10 @@ package body PSC.Messages is
       --  Suppress duplicate messages by default.
       use Ada.Text_IO;
    begin
+      if Skip_Info and then Message_Kind = "Info" then
+         return;
+      end if;
+
       if Capturing then
          --  Save the message to write out later, if at all
          Captured.Messages.Append

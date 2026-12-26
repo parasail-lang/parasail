@@ -16,6 +16,7 @@
 -- of the license.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Strings.Fixed;
 with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Text_IO; use Ada.Text_IO;
@@ -3418,6 +3419,12 @@ package body PSC.Trees.Semantics.Dynamic is
    --  True while evaluating the right-hand side of an assignment that names an
    --  existing object.  It is adjusted after the assignment.
 
+   View_Type : Type_Sem_Ptr := null;
+   --  The type of the object that is initialized or assigned by the name being
+   --  evaluated, if it is a specific tagged type.  The name might denote an
+   --  object of an extension that was converted to this type, but the copy is
+   --  an object of this type.
+
    Default_Ancestor : Call_Sem_Ptr := null;
    --  A call that computes the default value of the ancestor part of an
    --  extension, for which Initialize is not called
@@ -6461,16 +6468,16 @@ package body PSC.Trees.Semantics.Dynamic is
       if Num_Views > 0 then
          Type_Desc.Interface_Views :=
            new Interface_View_Array'(Views (1 .. Num_Views));
-
-         --  This is needed for a conversion back from the class of an
-         --  interface
-         Desc := Build_Polymorphic_Type_Desc
-           (Obj_Type,
-            Formal_Type => Obj_Type,
-            Source_Pos => Find_Source_Pos (Obj_Type.Definition),
-            Underlying_Type_Desc => Type_Desc);
-         pragma Assert (Desc.Is_Polymorphic);
       end if;
+
+      --  This is needed for a conversion back from the class of an interface,
+      --  and for T'Class (X), where X is a view of an object of this type.
+      Desc := Build_Polymorphic_Type_Desc
+        (Obj_Type,
+         Formal_Type => Obj_Type,
+         Source_Pos => Find_Source_Pos (Obj_Type.Definition),
+         Underlying_Type_Desc => Type_Desc);
+      pragma Assert (Desc.Is_Polymorphic);
    end Set_Interface_Views;
 
    function Get_Known_Type_Descriptor (Obj_Type : Type_Sem_Ptr)
@@ -8688,6 +8695,22 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
    end Emit_Scope_Finalization;
 
+   function Is_Tagged_Type (T : Type_Sem_Ptr) return Boolean is
+     (T /= null and then T.Associated_Module /= null
+      and then Static.Interface_Part (T.Associated_Module) /= null
+      and then Static.Interface_Part (T.Associated_Module).Is_Tagged);
+
+   function View_Type_For (Target : Type_Sem_Ptr; Value : Optional_Tree)
+     return Type_Sem_Ptr is
+   --  Return the value for View_Type while evaluating Value for an object of
+   --  type Target
+     (if Target /= null and then not Target.Is_Polymorphic
+        and then Is_Tagged_Type (Target)
+        and then Sem_Info (Resolved_Tree (Value)) /= null
+        and then Sem_Info (Resolved_Tree (Value)).all not in
+          Call_Semantic_Info'Class | Class_Aggregate_Semantic_Info'Class
+      then Target else null);
+
    function Is_New_Object (OT : Optional_Tree) return Boolean is
    begin
       if Is_Null (OT) then
@@ -8775,6 +8798,13 @@ package body PSC.Trees.Semantics.Dynamic is
             --  is False, so we must be copying a pre-computed
             --  polymorphic object.
             return Opnd_Sem.Target_Result_Type;
+         elsif View_Type /= null
+           and then not Visitor.Create_Polymorphic_Obj
+           and then not Type_Of_Obj.Is_Polymorphic
+           and then Is_Tagged_Type (Type_Of_Obj)
+         then
+            --  This is a conversion to an ancestor
+            return View_Type;
          else
             --  The normal case -- just use resolved type of operand.
             return Type_Of_Obj;
@@ -8782,6 +8812,15 @@ package body PSC.Trees.Semantics.Dynamic is
       end Possibly_Poly_Type_To_Use;
 
       Possibly_Poly_Type : constant Type_Sem_Ptr := Possibly_Poly_Type_To_Use;
+
+      Keeps_Tag : constant Boolean :=
+        Visitor.Create_Polymorphic_Obj
+        and then Opnd_Sem.Target_Result_Type /= null
+        and then Opnd_Sem.Target_Result_Type.Is_Polymorphic
+        and then Is_Tagged_Type (Type_Of_Obj);
+      --  Whether a class-wide object is initialized with a view of an object
+      --  of a tagged type.  All of it is copied, including any extension that
+      --  is hidden by the view.
 
       Enc_Module : constant Module_Sem_Ptr :=
         Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region);
@@ -8801,7 +8840,8 @@ package body PSC.Trees.Semantics.Dynamic is
              Might_Be_Null => Type_Of_Obj.Value_Is_Optional,
              Existing_Obj_In_Stg_Rgn => Target_Object,
              Type_Info => Run_Time_Type_Info
-                            (Possibly_Poly_Type,
+                            ((if Keeps_Tag then Opnd_Sem.Target_Result_Type
+                              else Possibly_Poly_Type),
                              Referring_Module => Enc_Module)));
          if not Suppress_Adjust
            and then Static.Has_Controlled_Part (Type_Of_Obj)
@@ -15093,7 +15133,9 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_Object := LHS_Location;
                Visitor.Target_VM_Info := RHS_VM_Info;
                Suppress_Adjust := Adjust_Later;
+               View_Type := View_Type_For (LHS_Type, RHS);
                Emit_Code_For_Resolved_Tree (RHS, Visitor);
+               View_Type := null;
                Suppress_Adjust := False;
                Visitor.Target_Object := Null_Object_Locator;
 
@@ -17143,7 +17185,9 @@ package body PSC.Trees.Semantics.Dynamic is
                      --  Set name for target
                      Visitor.Dest_Name := Dest_Name;
 
+                     View_Type := View_Type_For (Obj_Type, T.Obj_Value);
                      Emit_Code_For_Resolved_Tree (T.Obj_Value, Visitor);
+                     View_Type := null;
 
                      if Result_Offset /= Obj_Sem.Info.Obj_Location.Offset then
                         --  Move result to proper offset
@@ -17197,7 +17241,11 @@ package body PSC.Trees.Semantics.Dynamic is
                  (Visitor, Prior_Registrations,
                   Obj_Sem.Info.Obj_Location.Offset,
                   Construct => Optional (T'Access));
-               if Static.Has_Controlled_Part (Obj_Type) then
+               if Static.Has_Controlled_Part (Obj_Type)
+                 and then Ada.Strings.Fixed.Index
+                   (Sym_Name (New_Obj), "@Constraint") = 0
+               then
+                  --  T@Constraint only holds the discriminants of T
                   Emit_Lifetime
                     (Visitor, Register_Object, Obj_Sem.Info.Obj_Location,
                      Obj_Decl.Find_Source_Pos (T));
@@ -17954,6 +18002,7 @@ package body PSC.Trees.Semantics.Dynamic is
                       and then Implements_Interface
                         (Source, Tested.Associated_Module))
                 else Tested.Associated_Module = Source.Associated_Module)));
+         Check_And_Set_Local_Offset (Visitor, Offset + 1);
          return;
       end if;
 
@@ -17987,6 +18036,7 @@ package body PSC.Trees.Semantics.Dynamic is
           Might_Be_Null => True,
           Type_Info => Null_Object_Locator));
       Visitor.Target_VM_Info := Target_VM_Info;
+      Check_And_Set_Local_Offset (Visitor, Offset + 1);
    end Emit_Tag_Test;
 
    procedure Emit_Type_Conversion

@@ -1,0 +1,122 @@
+*** else_if.adb
+else_if.adb:6:4: Error: "else if" should be "elsif", or there is an "end if;" missing
+ 1 syntax errors found in else_if.adb
+
+ 1 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** end_of_file.adb
+end_of_file.adb:5:14: Error: missing "end if;" to match "if" at line 4
+end_of_file.adb:5:14: Error: missing "end End_Of_File;" to match "procedure" at line 1
+ 2 syntax errors found in end_of_file.adb
+
+ 2 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** extra_end.adb
+extra_end.adb:8:7: Error: extra "end if;"
+extra_end.adb:17:1: Error: extra "end Extra_End;"
+ 2 syntax errors found in extra_end.adb
+
+ 2 total syntax errors found
+extra_end.adb:1:14: Error: no package specification found for the body of Extra_End
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** late_declarations.adb
+late_declarations.adb:8:4: Error: a declaration is not allowed here; it should be before "begin", or in a block with "declare"
+late_declarations.adb:11:7: Error: a declaration is not allowed here; it should be before "begin", or in a block with "declare"
+late_declarations.adb:14:4: Error: a declaration is not allowed here; it should be before "begin", or in a block with "declare"
+late_declarations.adb:16:7: Error: a declaration is not allowed here; it should be before "begin", or in a block with "declare"
+ 4 syntax errors found in late_declarations.adb
+
+ 4 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** missing_begin.adb
+missing_begin.adb:6:7: Error: missing "begin"
+missing_begin.adb:12:7: Error: missing "begin"
+missing_begin.adb:17:7: Error: missing "begin"
+ 3 syntax errors found in missing_begin.adb
+
+ 3 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** missing_end.adb
+missing_end.adb:7:17: Error: missing "end if;" to match "if" at line 6
+missing_end.adb:15:20: Error: missing "end if;" to match "if" at line 14
+missing_end.adb:23:30: Error: missing "end case;" to match "case" at line 21
+ 3 syntax errors found in missing_end.adb
+
+ 3 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** missing_end_of_body.adb
+missing_end_of_body.adb:4:12: Error: missing "end One;" to match "procedure" at line 2
+missing_end_of_body.adb:13:16: Error: missing "end Three;" to match "function" at line 11
+ 2 syntax errors found in missing_end_of_body.adb
+
+ 2 total syntax errors found
+missing_end_of_body.adb:1:14: Error: no package specification found for the body of Missing_End_Of_Body
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** missing_inner_end.adb
+missing_inner_end.adb:14:11: Error: missing "end loop;" to match "while" at line 9
+missing_inner_end.adb:14:11: Error: missing "end if;" to match "if" at line 4
+ 2 syntax errors found in missing_inner_end.adb
+
+ 2 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** no_statements.adb
+no_statements.adb:6:4: Error: missing statement; use "null;" if there is nothing to do
+no_statements.adb:10:4: Error: missing statement; use "null;" if there is nothing to do
+no_statements.adb:12:4: Error: missing statement; use "null;" if there is nothing to do
+ 3 syntax errors found in no_statements.adb
+
+ 3 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** semicolon_for_is.adb
+semicolon_for_is.adb:4:19: Error: ";" should be "is"
+semicolon_for_is.adb:9:35: Error: ";" should be "is"
+semicolon_for_is.adb:15:33: Error: ";" should be "is"
+ 3 syntax errors found in semicolon_for_is.adb
+
+ 3 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** semicolon_for_is_pkg.adb
+semicolon_for_is_pkg.adb:2:19: Error: ";" should be "is"
+ 1 syntax errors found in semicolon_for_is_pkg.adb
+
+ 1 total syntax errors found
+semicolon_for_is_pkg.adb:1:14: Error: no package specification found for the body of Semicolon_For_Is_Pkg
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** wrong_end.adb
+wrong_end.adb:5:7: Error: missing "record"
+wrong_end.adb:8:7: Error: missing "record"
+wrong_end.adb:12:8: Error: "for" should be "loop"
+wrong_end.adb:15:7: Error: missing "loop"
+wrong_end.adb:18:7: Error: missing "if"
+wrong_end.adb:21:8: Error: "if" should be "loop"
+ 6 syntax errors found in wrong_end.adb
+
+ 6 total syntax errors found
+---- All done ----
+
+Exit status 1

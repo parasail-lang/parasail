@@ -1,0 +1,121 @@
+*** assignment.adb
+assignment.adb:2:16: Error: "=" should be ":="
+assignment.adb:3:25: Error: ": =" should be ":="
+assignment.adb:5:6: Error: "=" should be ":="
+assignment.adb:6:6: Error: ":" should be ":="
+assignment.adb:7:9: Error: ":=" should be "="
+ 5 syntax errors found in assignment.adb
+
+ 5 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** extra_tokens.adb
+extra_tokens.adb:2:21: Error: extra ";"
+extra_tokens.adb:4:17: Error: extra ";"
+extra_tokens.adb:6:8: Error: extra ";"
+extra_tokens.adb:9:24: Error: extra ";"
+extra_tokens.adb:10:16: Error: extra "+"
+extra_tokens.adb:12:11: Error: extra "X"
+ 6 syntax errors found in extra_tokens.adb
+
+ 6 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** missing_is.adb
+missing_is.adb:2:24: Error: missing "is"
+missing_is.adb:3:17: Error: missing "is"
+missing_is.adb:8:45: Error: missing "is"
+missing_is.adb:14:14: Error: missing "is"
+ 4 syntax errors found in missing_is.adb
+
+ 4 total syntax errors found
+missing_is.adb:2:14: Error: no package specification found for the body of Missing_Is
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** missing_semicolon.adb
+missing_semicolon.adb:3:20: Error: missing ";"
+missing_semicolon.adb:6:14: Error: missing ";"
+missing_semicolon.adb:7:40: Error: missing ";"
+missing_semicolon.adb:10:10: Error: missing ";"
+missing_semicolon.adb:11:10: Error: missing ";"
+ 5 syntax errors found in missing_semicolon.adb
+
+ 5 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** missing_then_loop.adb
+missing_then_loop.adb:4:12: Error: missing "then"
+missing_then_loop.adb:7:20: Error: missing "loop"
+missing_then_loop.adb:10:15: Error: missing "loop"
+missing_then_loop.adb:15:15: Error: missing "then"
+ 4 syntax errors found in missing_then_loop.adb
+
+ 4 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** no_repair.adb
+no_repair.adb:3:14: Error: unexpected "of"; "(" was expected
+no_repair.adb:6:11: Error: unexpected "2"; ";" was expected
+no_repair.adb:8:9: Error: unexpected ";"; a name or an expression is missing
+ 3 syntax errors found in no_repair.adb
+
+ 3 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** other_languages.adb
+other_languages.adb:4:9: Error: "==" should be "="
+other_languages.adb:7:9: Error: "!=" should be "/="
+other_languages.adb:7:14: Error: "&&" should be "and then"
+other_languages.adb:7:19: Error: "!=" should be "/="
+other_languages.adb:8:9: Error: "+=" should be ":= @ +"
+other_languages.adb:10:13: Error: "||" should be "or else"
+other_languages.adb:10:18: Error: "=<" should be "<="
+ 7 syntax errors found in other_languages.adb
+
+ 7 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** parentheses.adb
+parentheses.adb:3:32: Error: missing ")"
+parentheses.adb:4:26: Error: missing ")"
+parentheses.adb:7:32: Error: extra ")"
+parentheses.adb:8:31: Error: missing ")"
+parentheses.adb:9:21: Error: extra ")"
+parentheses.adb:10:13: Error: missing ")"
+ 6 syntax errors found in parentheses.adb
+
+ 6 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** unterminated_string.adb
+unterminated_string.adb:4:14: Error: unterminated string
+ 1 syntax errors found in unterminated_string.adb
+
+ 1 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** wrong_separators.adb
+wrong_separators.adb:2:38: Error: "," should be ";"
+wrong_separators.adb:8:20: Error: ":" should be ";"
+wrong_separators.adb:9:5: Error: ";" should be ","
+wrong_separators.adb:11:11: Error: ";" should be ","
+wrong_separators.adb:13:14: Error: "= >" should be "=>"
+wrong_separators.adb:14:14: Error: "=" should be "=>"
+wrong_separators.adb:15:13: Error: "," should be "|"
+wrong_separators.adb:16:19: Error: ":" should be "=>"
+ 8 syntax errors found in wrong_separators.adb
+
+ 8 total syntax errors found
+---- All done ----
+
+Exit status 1

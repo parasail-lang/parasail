@@ -20,13 +20,9 @@ syntax_rules.adb:35:4: Error: "terminate" is only allowed in a select statement
 Exit status 1
 5 6 7 8 9 10 13 21 28 31 32 34 35 36 38 
 *** literals
-<<< *** error: digit too large for the base
 literals.adb:4:24: Error: digit too large for the base
-<<< *** error: the base must be in the range 2 to 16
 literals.adb:5:22: Error: the base must be in the range 2 to 16
-<<< *** error: negative exponent in an integer literal
 literals.adb:6:22: Error: negative exponent in an integer literal
-<<< *** error: digit too large for the base
 literals.adb:7:22: Error: digit too large for the base
  4 syntax errors found in literals.adb
 

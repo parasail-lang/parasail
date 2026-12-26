@@ -19,6 +19,9 @@
 ------------------------------------------------------------------------------
 
 with Ada.Exceptions;
+with Ada.Strings.Fixed;
+with Ada.Containers.Hashed_Maps;
+with Ada.Containers.Hashed_Sets;
 with Ada.Text_IO; use Ada.Text_IO;
 
 with PSC.Command_Input;
@@ -26,6 +29,7 @@ with PSC.Interpreter;
 with PSC.Object_Access;
 with PSC.Languages;
 with PSC.Messages;
+with PSC.Source_Positions; use type PSC.Source_Positions.Source_Position;
 with PSC.Strings;       use type PSC.Strings.U_String;
 with PSC.Symbols;       use PSC.Symbols;
 
@@ -38,6 +42,7 @@ with PSC.Trees.Module;
 with PSC.Trees.Operation;
 with PSC.Trees.Property;
 with PSC.Trees.Qualified_Name;
+with PSC.Trees.Reference;
 with PSC.Trees.Selection;
 
 with PSC.Trees.Semantics.Debug;   use PSC.Trees.Semantics.Debug;
@@ -598,10 +603,280 @@ package body PSC.Trees.Semantics is
       New_Line (File);
    end Give_Copyright;
 
+   function Hash_Position (Pos : Source_Positions.Source_Position)
+     return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type'Mod
+        (Integer (Pos.Line) * 1031 + Integer (Pos.Col)));
+
+   function Hash_Str (Str : Strings.U_String)
+     return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type'Mod (Strings.Index (Str)));
+
+   function Undecorated_Name (Str : Strings.U_String)
+     return Strings.U_String;
+   --  Return Str without the "!" in front that is used in instances
+
+   function Undecorated_Name (Str : Strings.U_String)
+     return Strings.U_String is
+      Name : constant String := Strings.To_String (Str);
+   begin
+      if Name'Length > 1 and then Name (Name'First) = '!' then
+         return Strings.String_Lookup (Name (Name'First + 1 .. Name'Last));
+      end if;
+      return Str;
+   end Undecorated_Name;
+
+   type Unknown_Name is record
+      Region : Region_Ptr;
+      Str : Strings.U_String;
+   end record;
+
+   package Unknown_Name_Maps is new Ada.Containers.Hashed_Maps
+     (Source_Positions.Source_Position, Unknown_Name,
+      Hash => Hash_Position, Equivalent_Keys => Source_Positions."=");
+   Unknown_Names : Unknown_Name_Maps.Map;
+
+   package Line_Maps is new Ada.Containers.Hashed_Sets
+     (Source_Positions.Source_Position,
+      Hash => Hash_Position, Equivalent_Elements => Source_Positions."=",
+      "=" => Source_Positions."=");
+   Reported_Lines : Line_Maps.Set;
+   --  Lines that have an unknown name that was reported
+
+   Wrong_Lines : Line_Maps.Set;
+   --  Lines that have any error
+
+   function Line_Of (Pos : Source_Positions.Source_Position)
+     return Source_Positions.Source_Position is
+     (File => Pos.File, Line => Pos.Line, others => <>);
+
+   function Is_Reported_Line (Pos : Source_Positions.Source_Position)
+     return Boolean is
+     (Reported_Lines.Contains (Line_Of (Pos)));
+
+   procedure Note_Unknown_Name
+     (Pos : Source_Positions.Source_Position;
+      Region : Symbols.Region_Ptr; Str : Strings.U_String) is
+      Name : constant Strings.U_String := Undecorated_Name (Str);
+      Image : constant String := Strings.To_String (Name);
+   begin
+      if Image'Length > 0
+        and then (for all C of Image => C /= '@')
+        and then Image (Image'First) in 'a' .. 'z' | 'A' .. 'Z'
+        and then Image not in "True" | "False"
+      then
+         --  Not an operator or another special name.  Lookup does not find
+         --  True and False, which are treated specially elsewhere.
+         Unknown_Names.Include
+           ((Pos.File, Pos.Line, Pos.Col, 0, 0),
+            (Origin_Of_Lookup (Region, Str), Name));
+      end if;
+   end Note_Unknown_Name;
+
+   package Name_Sets is new Ada.Containers.Hashed_Sets
+     (Strings.U_String, Hash => Hash_Str,
+      Equivalent_Elements => Strings."=", "=" => Strings."=");
+   Reported_Names : Name_Sets.Set;
+   --  Names that were reported as unknown, and names that are declared
+   --  with the help of one that is
+
+   procedure Suppress_Errors_For (Str : Strings.U_String) is
+   begin
+      if not Messages.Is_Capturing and then not Report_All_Errors then
+         Reported_Names.Include (Str);
+      end if;
+   end Suppress_Errors_For;
+
+   Is_Declaration_Wrong : Boolean := False;
+   --  True if there was an unknown name in a declaration
+
+   Num_Suppressed : Natural := 0;
+   --  The number of messages that were not given for that reason
+
+   function Is_Vague (S : String) return Boolean is
+     (Ada.Strings.Fixed.Index (S, "not resolved") > 0
+        or else Ada.Strings.Fixed.Index (S, "does not resolve") > 0
+        or else Ada.Strings.Fixed.Index (S, "not defined") > 0
+        or else Ada.Strings.Fixed.Index (S, "requires ()") > 0
+        or else Ada.Strings.Fixed.Index (S, "Cannot resolve type") > 0
+        or else Ada.Strings.Fixed.Index (S, "Internal: ") > 0);
+   --  Return True for a message that something is wrong with an expression,
+   --  but not what.  This is often the case if a type is not known.
+
+   procedure Suppress_Declarations_At
+     (Pos : Source_Positions.Source_Position; Region : Region_Ptr);
+   --  Suppress the errors for the names declared on the line of Pos
+
+   procedure Suppress_Declarations_At
+     (Pos : Source_Positions.Source_Position; Region : Region_Ptr) is
+      Sym : Sym_Ptr;
+      R : Region_Ptr := Region;
+
+      procedure Suppress (Str : Strings.U_String);
+
+      procedure Suppress (Str : Strings.U_String) is
+      begin
+         Suppress_Errors_For (Str);
+         if not Messages.Is_Capturing and then not Report_All_Errors then
+            Is_Declaration_Wrong := True;
+         end if;
+      end Suppress;
+   begin
+      while R /= null and then R.Kind /= Library_Region_Kind loop
+         for I in 1 .. Num_Symbols_In_Region (R) loop
+            Sym := Nth_Symbol_In_Region (R, I);
+            if Line_Of (Sym.Source_Pos) = Line_Of (Pos) then
+               Suppress (Sym.Str);
+            end if;
+         end loop;
+         if R.Kind = Operation_Param_Region_Kind
+           and then R.Associated_Symbol /= null
+           and then (R = Region
+                     or else Line_Of (R.Associated_Symbol.Source_Pos)
+                               = Line_Of (Pos))
+         then
+            --  A subprogram with an unknown parameter type
+            Suppress (R.Associated_Symbol.Str);
+         end if;
+         R := R.Enclosing_Region;
+      end loop;
+   end Suppress_Declarations_At;
+
+   procedure Unknown_Name_Error
+     (S : String; Pos : Source_Positions.Source_Position;
+      Region : Symbols.Region_Ptr; Str : Strings.U_String) is
+   begin
+      if not Reported_Names.Contains (Str) and then not Is_Reported_Line (Pos)
+      then
+         Sem_Error (S, Pos);
+         Suppress_Errors_For (Str);
+         if not Messages.Is_Capturing and then not Report_All_Errors then
+            Reported_Lines.Include (Line_Of (Pos));
+         end if;
+      end if;
+      Suppress_Declarations_At (Pos, Region);
+      Messages.Skip_Info := True;
+   end Unknown_Name_Error;
+
+   function Is_Declared_On_Reported_Line
+     (T : Tree'Class; Pos : Source_Positions.Source_Position) return Boolean;
+   --  Return True if T, which is at Pos, denotes something declared on
+   --  another line, where there is an unknown name
+
+   function Is_Declared_On_Reported_Line
+     (T : Tree'Class; Pos : Source_Positions.Source_Position) return Boolean
+   is
+      Sym : Sym_Ptr;
+   begin
+      if T.Sem_Info = null or else T.Sem_Info.all not in Semantic_Info'Class
+      then
+         return False;
+      end if;
+      Sym := Sem_Ptr (T.Sem_Info).Associated_Symbol;
+      return Sym /= null
+        and then Line_Of (Sym.Source_Pos) /= Line_Of (Pos)
+        and then Is_Reported_Line (Sym.Source_Pos);
+   end Is_Declared_On_Reported_Line;
+
+   function Is_Made_Up_Name (T : Tree'Class) return Boolean;
+   --  Return True if T is an identifier that contains "@", other than an
+   --  attribute
+
+   function Is_Made_Up_Name (T : Tree'Class) return Boolean is
+      Name : constant String := Strings.To_String (Identifier.Tree (T).Str);
+   begin
+      return Name'Length > 1
+        and then Name (Name'First) /= '"'
+        and then (for some I in Name'First + 1 .. Name'Last =>
+                    Name (I) = '@');
+   end Is_Made_Up_Name;
+
+   function Is_Declaration_Suspect (T : Tree'Class) return Boolean;
+   --  Return True if the declaration of the made-up name T has an error, or
+   --  is not known although some other declaration has one
+
+   function Is_Declaration_Suspect (T : Tree'Class) return Boolean is
+      Sym : Sym_Ptr;
+   begin
+      if Report_All_Errors then
+         return False;
+      elsif T.Sem_Info /= null and then T.Sem_Info.all in Semantic_Info'Class
+      then
+         Sym := Sem_Ptr (T.Sem_Info).Associated_Symbol;
+      end if;
+      return Is_Declaration_Wrong
+        or else
+          (Sym /= null and then Wrong_Lines.Contains (Line_Of (Sym.Source_Pos))
+           and then Line_Of (Sym.Source_Pos) /= Line_Of (Find_Source_Pos (T)));
+   end Is_Declaration_Suspect;
+
+   procedure Report_Unknown_Name (T : Tree'Class; Found : in out Boolean) is
+   --  If there is an unknown name in T, or one that was declared with the
+   --  help of one, report it, unless that was done already, and set Found
+   --  to True.
+      Pos : Source_Positions.Source_Position;
+      Position : Unknown_Name_Maps.Cursor;
+   begin
+      if Found
+        or else (Unknown_Names.Is_Empty and then Reported_Names.Is_Empty)
+      then
+         return;
+      elsif T in Identifier.Tree then
+         Pos := Find_Source_Pos (T);
+         Position := Unknown_Names.Find
+           ((Pos.File, Pos.Line, Pos.Col, 0, 0));
+         if Is_Made_Up_Name (T) and then Is_Declaration_Suspect (T) then
+            --  Declared by the parser for a construct with an error in it
+            Found := True;
+         elsif Reported_Names.Contains
+              (Undecorated_Name (Identifier.Tree (T).Str))
+           or else Is_Declared_On_Reported_Line (T, Pos)
+         then
+            Found := True;
+            if not Messages.Is_Capturing and then not Report_All_Errors then
+               Reported_Lines.Include (Line_Of (Pos));
+            end if;
+            if Unknown_Name_Maps.Has_Element (Position) then
+               --  This may be a declaration
+               Suppress_Declarations_At
+                 (Pos, Unknown_Names (Position).Region);
+            end if;
+         elsif Unknown_Name_Maps.Has_Element (Position)
+           and then Undecorated_Name (Identifier.Tree (T).Str)
+                      = Unknown_Names (Position).Str
+         then
+            Found := True;
+            declare
+               Info : constant Unknown_Name := Unknown_Names (Position);
+            begin
+               Unknown_Name_Error
+                 ('"' & Strings.To_String (Info.Str) & '"' & " is not visible"
+                  & Spelling_Hint (Info.Region, Info.Str), Pos,
+                  Info.Region, Info.Str);
+            end;
+         end if;
+      else
+         for I in 1 .. Num_Operands (T) loop
+            if T in Selection.Tree and then I = 2 and then Is_Declaration_Wrong
+            then
+               --  The type of the prefix might not be known
+               Found := True;
+               Num_Suppressed := Num_Suppressed + 1;
+            elsif not (T in Reference.Tree and then I = 1)
+              and then Not_Null (Nth_Operand (T, I))
+            then
+               Report_Unknown_Name
+                 (Tree_Ptr_Of (Nth_Operand (T, I)).all, Found);
+            end if;
+         end loop;
+      end if;
+   end Report_Unknown_Name;
+
    procedure Legality_Error
      (S : String;
       Src_Pos : Source_Positions.Source_Position) is
    begin
+      Messages.Skip_Info := False;
       Messages.Put_Error (S, Src_Pos);
       Num_Legality_Errors := Num_Legality_Errors + 1;
    end Legality_Error;
@@ -612,6 +887,7 @@ package body PSC.Trees.Semantics is
         Source_Positions.Null_Source_Position) is
       --  Produce a warning message on the standard error output.
    begin
+      Messages.Skip_Info := False;
       Messages.Put_Warning (S, Src_Pos);
    end Sem_Warning;
 
@@ -622,15 +898,34 @@ package body PSC.Trees.Semantics is
       --  Produce an error message on the standard error output.
       use Ada.Text_IO;
    begin
-      Messages.Put_Error (S, Src_Pos);
-      Sem_Error_Count := Sem_Error_Count + 1;
+      Messages.Skip_Info := Is_Reported_Line (Src_Pos);
+      if Is_Declaration_Wrong and then not Messages.Skip_Info
+        and then Is_Vague (S)
+      then
+         Messages.Skip_Info := True;
+         Num_Suppressed := Num_Suppressed + 1;
+      end if;
+      if not Messages.Skip_Info then
+         Messages.Put_Error (S, Src_Pos);
+         Sem_Error_Count := Sem_Error_Count + 1;
+         if not Messages.Is_Capturing then
+            Wrong_Lines.Include (Line_Of (Src_Pos));
+         end if;
+      end if;
    end Sem_Error;
 
    procedure Sem_Error (OT : Optional_Tree; S : String) is
       --  Produce an error message on the Current_Error
       use Ada.Text_IO;
+      Found : Boolean := False;
    begin
       if Not_Null (OT) then
+         Report_Unknown_Name (Tree_Ptr_Of (OT).all, Found);
+         if Found then
+            --  This is due to the unknown name
+            Messages.Skip_Info := True;
+            return;
+         end if;
          Sem_Error (S & ':', Find_Source_Pos (OT));
          Messages.Put_Message
            ("  " & Subtree_Image (OT, Use_Short_Form => True),
@@ -643,7 +938,14 @@ package body PSC.Trees.Semantics is
    procedure Sem_Error (T : Trees.Tree'Class; S : String) is
       --  Produce an error message on the Current_Error
       use Ada.Text_IO;
+      Found : Boolean := False;
    begin
+      Report_Unknown_Name (T, Found);
+      if Found then
+         --  This is due to the unknown name
+         Messages.Skip_Info := True;
+         return;
+      end if;
       Sem_Error (S & ':', Find_Source_Pos (T));
       Messages.Put_Message ("  " & Subtree_Image (T, Use_Short_Form => True),
         Find_Source_Pos (T), Message_Kind => "Info");
@@ -750,6 +1052,12 @@ package body PSC.Trees.Semantics is
 
       --  Add the needed library units to the library
       Library_Units.Take_Needed_Units (Library, Library_Bodies);
+      if Library_Units.Is_Unit_Missing and then not Report_All_Errors then
+         --  Do not report the errors that are due to that
+         Put_Line (Current_Error, Integer'Image (Num_Legality_Errors)
+           & " semantic errors found");
+         return Num_Legality_Errors + Num_Syntax_Errors;
+      end if;
 
       if not Verbose_Semantics then
          --  If there is a command, only show statistics if debug-threading
@@ -778,8 +1086,11 @@ package body PSC.Trees.Semantics is
       if Sem_Error_Count > 0 then
          Put_Line
            (Current_Error,
-            Integer'Image (Sem_Error_Count) & " semantic errors found");
-         return Sem_Error_Count;
+            Integer'Image (Sem_Error_Count) & " semantic errors found"
+              & (if Num_Suppressed > 0
+                 then "; there may be more after correcting the names"
+                 else ""));
+         return Sem_Error_Count + Num_Syntax_Errors;
       end if;
 
       --  The errors found by the parser do not prevent the second pass
@@ -823,8 +1134,13 @@ package body PSC.Trees.Semantics is
       if Sem_Error_Count > 0 then
          Put_Line
            (Current_Error,
-            Integer'Image (Sem_Error_Count) & " semantic errors found");
-         return Sem_Error_Count;
+            Integer'Image (Sem_Error_Count) & " semantic errors found"
+              & (if Num_Suppressed > 0
+                 then "; there may be more after correcting the names"
+                 else ""));
+      end if;
+      if Sem_Error_Count + Num_Syntax_Errors > 0 then
+         return Sem_Error_Count + Num_Syntax_Errors;
       end if;
 
       Dynamic.Pre_Cg_List (Library, Read_Write, Object_Access.Not_Combined);

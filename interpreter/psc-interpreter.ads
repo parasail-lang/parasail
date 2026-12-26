@@ -556,7 +556,7 @@ package PSC.Interpreter is
    Thread_Control_Block_Size : constant Offset_Within_Area := 11;
 
    --  Unique indices for heavyweight server threads
-   Max_Thread_Servers : constant := 100;
+   Max_Thread_Servers : constant := 500;
 
    type Thread_Server_Index_Base is range 0 .. 2 * Max_Thread_Servers;
    subtype Thread_Server_Index is Thread_Server_Index_Base

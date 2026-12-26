@@ -19,9 +19,11 @@
 ------------------------------------------------------------------------------
 
 with System.Storage_Elements;
+with Ada.Characters.Handling;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 with PSC.Languages;
+with PSC.Spelling;
 with PSC.Strings; pragma Elaborate (PSC.Strings);
 with PSC.Trees;  use PSC.Trees;
 with PSC.Trees.Lists;
@@ -30,6 +32,7 @@ with PSC.Trees.Invocation;
 with PSC.Trees.Operation;
 with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Info;
+with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Qualified_Name;
 with Ada.Containers.Hashed_Maps;
 package body PSC.Symbols is
@@ -888,6 +891,136 @@ package body PSC.Symbols is
 
    ------- Visible Subprograms ----------
 
+   function Spelling_Hint
+     (Region : Region_Ptr; Str : Strings.U_String;
+      Is_Selector : Boolean := False) return String
+   is
+      function Lower (S : String) return String
+        renames Ada.Characters.Handling.To_Lower;
+
+      Name : constant String := Lower (Strings.To_String (Str));
+      Best : Strings.U_String := Strings.Null_U_String;
+      Best_Distance : Natural := Natural'Last;
+
+      procedure Try (S : String);
+      --  Note S if it is closer than any before
+
+      procedure Try (S : String) is
+         Distance : Natural;
+      begin
+         if Spelling.Is_Close (Name, Lower (S)) then
+            Distance := Spelling.Distance (Name, Lower (S));
+            if Distance < Best_Distance then
+               Best_Distance := Distance;
+               Best := Strings.String_Lookup (S);
+            end if;
+         end if;
+      end Try;
+
+      procedure Try_Region (R : Region_Ptr; Last : Sym_Index);
+      --  Look at the first symbols of the region, up to Last
+
+      procedure Try_Region (R : Region_Ptr; Last : Sym_Index) is
+      begin
+         if R = null or else R.Syms = null then
+            return;
+         end if;
+         for I in 1 .. Sym_Index'Min (Last, Num_Symbols_In_Region (R)) loop
+            declare
+               S : constant String :=
+                 Strings.To_String (Nth_Symbol_In_Region (R, I).Str);
+            begin
+               --  Skip the names that we made up
+               if S'Length > 0
+                 and then S (S'First) /= '_'
+                 and then (for all I in S'Range =>
+                             S (I) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
+                               | '_'
+                             or else (S (I) = '@' and then I = S'First))
+               then
+                  Try (S);
+               end if;
+            end;
+         end loop;
+      end Try_Region;
+
+      Clauses : constant Lists.List := Innermost_Import_Clauses (Region);
+      R : Region_Ptr := Region;
+      Sym : Sym_Ptr;
+      use type Strings.U_String;
+   begin
+      if Is_Selector then
+         Try_Region (Region, Sym_Index'Last);
+      else
+         while R /= null and then R.Kind /= Library_Region_Kind loop
+            Try_Region (R, Sym_Index'Last);
+            R := Next_For_Lookup (R);
+         end loop;
+
+         for I in 1 .. Lists.Length (Clauses) loop
+            declare
+               Clause : constant Optional_Tree :=
+                 Lists.Nth_Element (Clauses, I);
+               Strs : constant Str_Array := Name_Strings (Clause);
+            begin
+               if Strs'Length = 0 then
+                  null;
+               elsif Strs (Strs'Last) = Star_Str then
+                  R := Used_Package (Clause, Region);
+                  if R /= null and then R.Syms /= null then
+                     Try_Region (R, R.Syms.Num_Visible);
+                  end if;
+               else
+                  Try (Strings.To_String (Strs (Strs'First)));
+                  Sym := Lookup_Standalone_Item (Library_Region, Clause);
+                  if Sym /= null and then Sym.Kind = Module_Sym_Kind
+                    and then not Region_Encloses_Region
+                      (Encloser => Sym.Nested_Region, Enclosed => Region)
+                  then
+                     Sym := Lookup_In_Region (Sym.Nested_Region, Str);
+                     while Sym /= null
+                       and then Next_Homonym_In_Region (Sym) /= null
+                     loop
+                        --  Find the first declaration, not a body
+                        Sym := Next_Homonym_In_Region (Sym);
+                     end loop;
+                     if Sym /= null
+                       and then Sym.Index
+                                  <= Sym.Enclosing_Region.Syms.Num_Visible
+                     then
+                        --  The name is right
+                        return "; there is one in "
+                          & Subtree_Image (Clause)
+                          & ", but no use clause for it";
+                     end if;
+                  end if;
+               end if;
+            end;
+         end loop;
+
+         Sym := Lookup_Standalone_Item
+           (Library_Region, Identifier.Make (Standard_Str));
+         if Sym /= null then
+            Try_Region (Sym.Nested_Region, Sym_Index'Last);
+         end if;
+
+         Try ("True");
+         Try ("False");
+         for Word of Strings.Tokenize (Spelling.Ada_Reserved_Words) loop
+            Try (Strings.To_String (Word));
+         end loop;
+      end if;
+
+      if Best = Strings.Null_U_String then
+         return "";
+      end if;
+      return "; did you mean " & '"'
+        & (if Strings.To_String (Best) (1) = '@'
+           then Strings.To_String (Best)
+                  (2 .. Strings.To_String (Best)'Last)
+           else Strings.To_String (Best)) & '"' & "?";
+   end Spelling_Hint;
+
    function Enclosing_Module_Full_Name (Op_Sym : Sym_Ptr;
      Separator : String := Languages.Module_Name_Separator)
      return Strings.U_String is
@@ -1080,7 +1213,7 @@ package body PSC.Symbols is
       return Nth_Symbol (Specified_Region.Syms.Local_Symbols, Index);
    end Nth_Symbol_In_Region;
 
-   function Lookup_In_Region
+   function Lookup_Declared
      (Specified_Region : Region_Ptr;
       Str : Strings.U_String;
       Orig_Region : Region_Ptr := null)
@@ -1109,6 +1242,34 @@ package body PSC.Symbols is
       end if;
       --  Not found
       return null;
+   end Lookup_Declared;
+
+   function Lookup_In_Region
+     (Specified_Region : Region_Ptr;
+      Str : Strings.U_String;
+      Orig_Region : Region_Ptr := null)
+      return Sym_Ptr
+   is
+      Result : constant Sym_Ptr :=
+        Lookup_Declared (Specified_Region, Str, Orig_Region);
+      Name : constant String := Strings.To_String (Str);
+      Suffix : constant String := "@Base";
+      Sym : Sym_Ptr;
+   begin
+      if Result = null and then Name'Length > Suffix'Length
+        and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) = Suffix
+      then
+         --  The unconstrained subtype of a type
+         Sym := Lookup_Declared
+           (Specified_Region,
+            Strings.String_Lookup
+              (Name (Name'First .. Name'Last - Suffix'Length)),
+            Orig_Region);
+         if Sym /= null and then Sym.Kind = Type_Sym_Kind then
+            return Semantics.Strict_Ada.Base_Subtype (Sym);
+         end if;
+      end if;
+      return Result;
    end Lookup_In_Region;
 
    function Next_Homonym_In_Region

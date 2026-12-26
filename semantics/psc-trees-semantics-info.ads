@@ -922,6 +922,9 @@ package PSC.Trees.Semantics.Info is
          Element_Type : Type_Sem_Ptr := null;
          --  Element type for container (after substituting actuals)
 
+         Decl_Region : Symbols.Region_Ptr := null;
+         --  Region where the aggregate occurs, if in strict Ada
+
          Aggregate_Kind : Invocation.Aggregate_Kind_Enum :=
            Invocation.Container_Aggregate;
          --  Container_Aggregate vs. Map_Set_Aggregate

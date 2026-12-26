@@ -395,8 +395,58 @@ package body PSC.Trees.Semantics.Instances is
         (Id (Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
               (Lists.Nth_Element (Op.Operation_Inputs, N)).all).Name),
              Find_Source_Pos (Renamed)));
+
+      function Runtime_Call (Name : String; Arg : Optional_Tree)
+        return Optional_Tree is
+      --  Return Standard."Name" (Arg)
+        (Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Qualified_Name.Make
+              (Prefix => Id ("Standard", Find_Source_Pos (Renamed)),
+               Id => Id ('"' & Name & '"', Find_Source_Pos (Renamed))),
+            Operands => Lists.Make ((1 => Arg)),
+            Source_Pos => Find_Source_Pos (Renamed)));
+
+      function Attribute return String is
+        (if Tree_Ptr_Of (Renamed).all in Property.Tree
+         then Ada.Characters.Handling.To_Lower (Id_Str (Property.Tree
+           (Tree_Ptr_Of (Renamed).all).Property_Id))
+         else "");
    begin
-      if (Simple'Length > 0 and then
+      if Attribute'Length > 1 and then Attribute (Attribute'First) = '@'
+        and then not Lists.Is_Empty (Op.Operation_Outputs)
+      then
+         --  T'Image and T'Value convert between String and Univ_String, as in
+         --  the parser's Expand_Attribute; T'Succ has several interpretations
+         declare
+            Args : Lists.List;
+            Result : Optional_Tree;
+         begin
+            for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+               Lists.Append
+                 (Args, (if Attribute = "@value"
+                         then Runtime_Call ("value_arg", Param (I))
+                         else Param (I)));
+            end loop;
+            Result := Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Renamed,
+               Operands => Args,
+               Source_Pos => Find_Source_Pos (Renamed));
+            if Attribute = "@image" then
+               Result := Runtime_Call ("string_image", Result);
+            end if;
+            Op.Op_Equiv := Null_Optional_Tree;
+            Op.Is_Def := True;
+            Op.Is_Expression_Function := True;
+            Op.Statements := Invocation.Make
+              (Kind => Invocation.Class_Aggregate,
+               Prefix => Null_Optional_Tree,
+               Operands => Lists.Make ((1 => Result)),
+               Source_Pos => Find_Source_Pos (Renamed));
+            return Decl;
+         end;
+      elsif (Simple'Length > 0 and then
           Is_Relational
             (if Simple (Simple'First) = '!'
              then Simple (Simple'First + 1 .. Simple'Last) else Simple))

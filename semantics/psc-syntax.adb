@@ -366,6 +366,7 @@ package body PSC.Syntax is
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
       Usage_Errors : out Natural;
+      Unrepaired_Errors : out Natural;
       Main_File : out Strings.U_String;
       Used_Strict_Ada : out Boolean;
       Parsers : Parser_Array;
@@ -381,6 +382,8 @@ package body PSC.Syntax is
    --  argument loop never reached it.  The command is not executed here.
    --  Usage_Errors counts the errors (included in Total_Errors) that are
    --  due to a bad flag or flag argument, or a file that cannot be opened.
+   --  Unrepaired_Errors counts the syntax errors that prevent semantic
+   --  analysis.
    --  Main_File is set to the name of the last ".adb" file named on the
    --  command line, or null if there is none.
    --  Used_Strict_Ada is set True if any file was parsed as strict Ada.
@@ -389,6 +392,7 @@ package body PSC.Syntax is
      (Total_Errors : out Natural; Command_Given : out Boolean;
       Command_Index : out Natural;
       Usage_Errors : out Natural;
+      Unrepaired_Errors : out Natural;
       Main_File : out Strings.U_String;
       Used_Strict_Ada : out Boolean;
       Parsers : Parser_Array;
@@ -412,6 +416,10 @@ package body PSC.Syntax is
 
       Last_Parse_Errors : Natural := 0;
       --  The number of syntax errors found by the last Parse_One
+
+      Last_Unrepaired_Errors : Natural := 0;
+      --  The number of those that the parser could not repair with some
+      --  confidence.  These prevent semantic analysis.
 
       function Parser_Index_For (File_Name : String) return Positive is
         (if Strict_Ada_Parser > 0
@@ -441,7 +449,9 @@ package body PSC.Syntax is
          end if;
 
          PSC.Messages.Number_Of_Errors := 0;
+         PSC.Messages.Number_Of_Unrepaired_Errors := 0;
          Last_Parse_Errors := 0;
+         Last_Unrepaired_Errors := 0;
 
          if not Command_Given and then not Quiet then
             Ada.Text_IO.Put_Line ("Parsing " & File_Name);
@@ -455,6 +465,7 @@ package body PSC.Syntax is
                PSC.Trees.Semantics.Sem_Error ("Cannot open " & File_Name);
                Total_Errors := Total_Errors + 1;
                Usage_Errors := Usage_Errors + 1;
+               Unrepaired_Errors := Unrepaired_Errors + 1;
                return;
          end;
 
@@ -509,6 +520,8 @@ package body PSC.Syntax is
                   Message_Kind => "Fatal syntax error");
                PSC.Messages.Number_Of_Errors :=
                  PSC.Messages.Number_Of_Errors + 1;
+               PSC.Messages.Number_Of_Unrepaired_Errors :=
+                 PSC.Messages.Number_Of_Unrepaired_Errors + 1;
          end;
 
          Parser.Lexer_Close_Input.all;
@@ -520,6 +533,10 @@ package body PSC.Syntax is
          end if;
 
          Last_Parse_Errors := PSC.Messages.Number_Of_Errors;
+         Last_Unrepaired_Errors :=
+           (if Parser_Index = Strict_Ada_Parser
+            then PSC.Messages.Number_Of_Unrepaired_Errors
+            else Last_Parse_Errors);
          if not Quiet then
             if Last_Parse_Errors > 0 then
                Put (Standard_Error, Integer'Image (Last_Parse_Errors));
@@ -527,6 +544,7 @@ package body PSC.Syntax is
                  (Standard_Error, " syntax errors found in " & File_Name);
             end if;
             Total_Errors := Total_Errors + Last_Parse_Errors;
+            Unrepaired_Errors := Unrepaired_Errors + Last_Unrepaired_Errors;
          end if;
 
          --  Restore Echo_Input to its original state
@@ -605,6 +623,7 @@ package body PSC.Syntax is
          type Searched_File is record
             File : PSC.Strings.U_String;
             Errors : Natural;
+            Unrepaired_Errors : Natural;
             Legality_Errors : Natural;
             Saved : PSC.Messages.Captured_Messages;
          end record;
@@ -709,30 +728,38 @@ package body PSC.Syntax is
             Searched.Append
               ((File => PSC.Strings.String_Lookup (File_Name),
                 Errors => Last_Parse_Errors,
+                Unrepaired_Errors => Last_Unrepaired_Errors,
                 Legality_Errors => PSC.Trees.Semantics.Num_Legality_Errors,
                 Saved => Saved));
             PSC.Trees.Semantics.Num_Legality_Errors := Legality_Errors;
          end Parse_Searched;
 
+         type Found_Files is array (1 .. 2) of Boolean;
+         --  Whether the specification and the body were found
+
          procedure Find_Files_By_Name is
 
             procedure Try
               (Dir, Dir_Given, Name : String; Dir_Index : Positive;
-               Found : in out Boolean);
+               Found : in out Found_Files);
             --  Parse the files for Name in Dir, if not already parsed, and
-            --  set Found if there are any
+            --  not found in another directory, and record them in Found
 
             procedure Try
               (Dir, Dir_Given, Name : String; Dir_Index : Positive;
-               Found : in out Boolean)
+               Found : in out Found_Files)
             is
                Files : constant array (1 .. 2) of String (1 .. 4) :=
                  (".ads", ".adb");
             begin
-               for Suffix of Files loop
-                  if Ada.Directories.Exists (Dir & "/" & Name & Suffix) then
-                     Found := True;
+               for I in Files'Range loop
+                  if not Found (I)
+                    and then Ada.Directories.Exists
+                      (Dir & "/" & Name & Files (I))
+                  then
+                     Found (I) := True;
                      declare
+                        Suffix : String renames Files (I);
                         Resolved : constant String :=
                           Resolved_Name (Dir & "/" & Name & Suffix);
                      begin
@@ -761,13 +788,13 @@ package body PSC.Syntax is
                      Some_Tried := True;
                      declare
                         Is_Defined : constant Boolean := LU.Is_Defined (Name);
-                        Found : Boolean := False;
+                        Found : Found_Files := (others => False);
                      begin
                         for D in 1 .. Dirs.Last_Index loop
                            Try (Dirs (D), Dirs_Given (D), Name, D, Found);
-                           exit when Found;
+                           exit when Found = (1 .. 2 => True);
                         end loop;
-                        if not Found and then not Is_Defined
+                        if Found = (1 .. 2 => False) and then not Is_Defined
                           and then Run_Time_Dir /= ""
                         then
                            Try
@@ -796,6 +823,14 @@ package body PSC.Syntax is
 
          if Dirs.Is_Empty then
             return;
+         end if;
+
+         LU.Search_Directories := LU.String_Vectors.Empty_Vector;
+         for Dir of Dirs loop
+            LU.Search_Directories.Append (Dir);
+         end loop;
+         if Run_Time_Dir /= "" then
+            LU.Search_Directories.Append (Run_Time_Dir);
          end if;
 
          LU.Compute_Needed_Units (Unresolved_Imports, Search_Might_Help);
@@ -856,6 +891,8 @@ package body PSC.Syntax is
                        (Standard_Error,
                         " syntax errors found in " & File_Name);
                      Total_Errors := Total_Errors + S.Errors;
+                     Unrepaired_Errors :=
+                       Unrepaired_Errors + S.Unrepaired_Errors;
                   end if;
                end if;
             end;
@@ -867,6 +904,7 @@ package body PSC.Syntax is
    begin  --  Parse_Files
 
       Total_Errors := 0;
+      Unrepaired_Errors := 0;
       Command_Given := False;
       Command_Index := 0;
       Usage_Errors := 0;
@@ -1193,6 +1231,9 @@ package body PSC.Syntax is
                      Add_Directory (Include_Dirs, Include_Dirs_Given, Dir);
                   end;
 
+               elsif Command_Arg = "-all-errors" then
+                  PSC.Trees.Semantics.Report_All_Errors := True;
+
                elsif Is_Command_Flag (Command_Arg) then
                   --  Rest of line is a command, which is executed
                   --  by the caller after analysis.
@@ -1232,7 +1273,9 @@ package body PSC.Syntax is
          end;
       end loop;
 
-      if Arg_Count > 0 and then Total_Errors = 0 then
+      if Arg_Count > 0 and then Unrepaired_Errors = 0
+        and then Usage_Errors = 0
+      then
          --  Look for the other units that are needed
          declare
             Search_Errors : Natural;
@@ -1240,6 +1283,7 @@ package body PSC.Syntax is
             Search_Directories (Search_Errors);
             Syntax_Errors := Total_Errors;
             Total_Errors := Total_Errors + Search_Errors;
+            Unrepaired_Errors := Unrepaired_Errors + Search_Errors;
          end;
       end if;
 
@@ -1263,6 +1307,7 @@ package body PSC.Syntax is
       Command_Given : Boolean;
       Command_Index : Natural;
       Usage_Errors  : Natural;
+      Unrepaired_Errors : Natural;
       Main_File     : Strings.U_String;
       Used_Strict_Ada : Boolean;
 
@@ -1279,12 +1324,22 @@ package body PSC.Syntax is
       --  1) Parse all of the files
       Parse_Files
         (Total_Errors, Command_Given, Command_Index, Usage_Errors,
+         Unrepaired_Errors,
          Main_File, Used_Strict_Ada, Parsers, Strict_Ada_Parser);
 
       --  Failures detected at run time are exceptions in Ada
       PSC.Interpreter.Strict_Ada_Checks := Used_Strict_Ada;
 
-      if Total_Errors = 0 and then Command_Index = Argument_Count
+      if Total_Errors > 0 and then Unrepaired_Errors = 0
+        and then Usage_Errors = 0
+      then
+         --  Look for semantic errors as well, but execute nothing
+         PSC.Trees.Semantics.Num_Syntax_Errors := Total_Errors;
+         Total_Errors := 0;
+      end if;
+
+      if Total_Errors = 0 and then PSC.Trees.Semantics.Num_Syntax_Errors = 0
+        and then Command_Index = Argument_Count
         and then Command_Index > 0 and then Main_Procedure = ""
       then
          --  Nothing says what to execute

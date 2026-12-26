@@ -240,7 +240,8 @@ class Runner:
             is_b = group.startswith('B')
             # There is no operation Zzz, so nothing is executed
             status, output = self.execute(
-                work, names, ['-command', 'Zzz' if is_b else name])
+                work, (['-all-errors'] if is_b else []) + names,
+                ['-command', 'Zzz' if is_b else name])
             end = datetime.datetime.now()
             self.save_log(base, output)
             if is_b:

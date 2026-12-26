@@ -31,6 +31,14 @@ package PSC.Messages is
 
    Number_Of_Errors : Natural := 0;
 
+   Number_Of_Unrepaired_Errors : Natural := 0;
+   --  Set by a parser that repairs syntax errors: the number of those
+   --  in all files so far where the result should not be analyzed
+
+   Skip_Info : Boolean := False;
+   --  If True, do not write out messages of kind "Info".  This is set when an
+   --  error message needs no further explanation.
+
    Counting_Run_Time_Errors : Boolean := False;
    --  Set True just before the first command is executed.
    --  From then on, every message whose kind is not "Info" or "Warning"
@@ -96,6 +104,9 @@ package PSC.Messages is
       --  Number_Of_Errors is still counted.  Used while parsing a file
       --  found by a directory search, whose errors matter only if
       --  one of its units turns out to be needed.
+
+   function Is_Capturing return Boolean;
+   --  True between Begin_Capture and End_Capture
 
    procedure End_Capture (Saved : out Captured_Messages);
       --  Stop capturing, and return the messages saved since Begin_Capture

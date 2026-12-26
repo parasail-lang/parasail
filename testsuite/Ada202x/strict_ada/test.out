@@ -35,15 +35,10 @@ Error: -run must be followed by the name of an operation, unless a ".adb" file i
 
 Exit status 2
 *** Test 5: Syntax errors, and something not yet supported
-<<< *** error: Syntax Error
-errors.adb:3:4: Error: Syntax Error
-<<< *** error: misplaced underline in identifier
 errors.adb:4:4: Error: misplaced underline in identifier
-<<< *** error: Syntax Error
-errors.adb:7:13: Error: Syntax Error
-<<< *** error: must use parentheses in sequence of distinct logical operators
+errors.adb:2:20: Error: missing ";"
+errors.adb:7:13: Error: unexpected ";"; a name or an expression is missing
 errors.adb:8:23: Error: must use parentheses in sequence of distinct logical operators
-<<< *** error: Name after "end" should be Errors
 errors.adb:12:5: Error: Name after "end" should be Errors
  5 syntax errors found in errors.adb
 

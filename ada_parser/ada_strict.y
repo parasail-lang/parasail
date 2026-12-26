@@ -22,6 +22,10 @@
 -- there are no extensions.  All of the syntax is accepted, but a construct
 -- that cannot be turned into trees yet is reported, once, with the message
 -- "Not yet supported: ...".  See design/ada_rts_plan.md.
+--
+-- Ada_Strict_Recovery repairs syntax errors before the parser sees them.
+-- The "error" token below is one that it puts in place of a declaration or
+-- statement that it could not repair.
 ---------------------------------------------------------------------------
 
 -- Single-character delimiters --
@@ -907,6 +911,10 @@ plain_subprogram_item :
         $$ := (One_List, Lists.Empty_List);
     }
   | subprogram_spec opt_aspects IS_kw parenthesized opt_aspects ';' {
+        $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
+                                Is_Expression => True);
+    }
+  | subprogram_spec opt_aspects IS_kw container_aggregate opt_aspects ';' {
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
@@ -2102,10 +2110,10 @@ quantified_expression :
 
 
 with Ada_Strict_Tokens, Ada_Strict_Lex_IO, Ada_Strict_Goto;
-with Ada_Strict_Shift_Reduce, Ada_Strict_Lex, Text_IO;
+with Ada_Strict_Shift_Reduce, Ada_Strict_Recovery, Text_IO;
 
 use  Ada_Strict_Tokens, Ada_Strict_Lex_IO, Ada_Strict_Goto;
-use  Ada_Strict_Shift_Reduce, Ada_Strict_Lex, Text_IO;
+use  Ada_Strict_Shift_Reduce, Ada_Strict_Recovery, Text_IO;
 
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Maps;
@@ -2313,7 +2321,7 @@ package body Ada_Strict_Parser is
      At_Token : Ada_Strict_Tokens.YYSType :=
        (Ada_Strict_Tokens.Optional, Is_Present => False)) is
    begin
-      PSC.Messages.Parser_Error (S, Src_Pos => Token_Src_Pos (At_Token));
+      Report (S, Token_Src_Pos (At_Token));
    end Yyerror;
 
    procedure Complain
@@ -2869,8 +2877,30 @@ package body Ada_Strict_Parser is
         (Invocation.Tree (Tree_Ptr_Of (Indication).all).Prefix)
       else Indication);
 
+   function Hidden (Name : Optional_Tree; Suffix : String)
+     return Optional_Tree is
+   --  Return the name of an entity that belongs to the type Name.
+   --  See psc-trees-semantics-strict_ada.ads for these.
+     (Id_Tree (Id_Str (Name) & "@" & Suffix, Find_Source_Pos (Name)));
+
    Last_Base_Mark : Tree_Ptr;
    --  The latest T that was made from T'Base by Subtype_Mark
+
+   function Base_Mark (Name : Optional_Tree) return Optional_Tree is
+   --  Return the name of the unconstrained subtype of the type of Name,
+   --  T@Base.  Symbols.Lookup_In_Region finds it for any subtype T.
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+   begin
+      if T in Identifier.Tree then
+         return Hidden (Name, "Base");
+      elsif T in Selection.Tree then
+         return Selection.Make
+           (Prefix => Selection.Tree (T).Prefix,
+            Selector => Hidden (Selection.Tree (T).Selector, "Base"));
+      else
+         return Name;
+      end if;
+   end Base_Mark;
 
    function Subtype_Mark (Name : YYSType) return Optional_Tree is
    --  Return the tree for a name used as a subtype mark.
@@ -2888,9 +2918,11 @@ package body Ada_Strict_Parser is
                     (Qualifier.Is_Polymorphic => True, others => False),
                   Operand => Prop.Operand);
             elsif Attr = "@base" then
-               --  TBD: create unconstrained subtype
-               Last_Base_Mark := Tree_Ptr_Of (Prop.Operand);
-               return Prop.Operand;
+               return Result : constant Optional_Tree :=
+                 Base_Mark (Prop.Operand)
+               do
+                  Last_Base_Mark := Tree_Ptr_Of (Result);
+               end return;
             else
                Yyerror ("Only T'Class and T'Base are permitted as " &
                    "subtype marks",
@@ -2900,12 +2932,6 @@ package body Ada_Strict_Parser is
       end if;
       return Name.Tree;
    end Subtype_Mark;
-
-   function Hidden (Name : Optional_Tree; Suffix : String)
-     return Optional_Tree is
-   --  Return the name of an entity that belongs to the type Name.
-   --  See psc-trees-semantics-strict_ada.ads for these.
-     (Id_Tree (Id_Str (Name) & "@" & Suffix, Find_Source_Pos (Name)));
 
    function Is_Range (OT : Optional_Tree) return Boolean is
    --  Return True for "Low .. High"
@@ -2976,9 +3002,9 @@ package body Ada_Strict_Parser is
         and then Lower (Id_Str (Property.Tree
           (Tree_Ptr_Of (Prop).all).Property_Id)) = "@base"
       then
-         --  A conversion T'Base (X).  TBD: Do not check the range of T
+         --  A conversion T'Base (X)
          Invocation.Tree (T).Prefix :=
-           Property.Tree (Tree_Ptr_Of (Prop).all).Operand;
+           Base_Mark (Property.Tree (Tree_Ptr_Of (Prop).all).Operand);
          return Name;
       end if;
       if T in Invocation.Tree
@@ -4321,6 +4347,12 @@ package body Ada_Strict_Parser is
                  (Name, Name, Lists.Nth_Element (Def.Def_List, 1), "",
                   Result, To_New_Type => True);
             end if;
+            if Ada.Strings.Fixed.Index
+              (Lower (Subtree_Image (Def.Def_Tree)), "values<") = 0
+            then
+               --  Not an access type, which Defer_Access_Types might move
+               Declare_Alias (Hidden (Name, "Base"), Copy_Tree (Name), Result);
+            end if;
       end case;
       Annotation.Add_Annotation
         (Lists.Nth_Element
@@ -4350,6 +4382,7 @@ package body Ada_Strict_Parser is
          Declare_Bounds
            (Name, Name, Constraint_Of (Indication), "", Result,
             To_New_Type => True);
+         Declare_Alias (Hidden (Name, "Base"), Copy_Tree (Name), Result);
       end if;
       return Result;
    end Derived_Type;
@@ -6273,6 +6306,23 @@ package body Ada_Strict_Parser is
 
       function Task_Body_Params return Lists.List is
         (Lists.Make ((1 => Self_Param (Unit_Type, Is_Var => False))));
+
+      function Is_Protected_Operation (Item : Optional_Tree) return Boolean is
+      --  Return True for an entry or protected subprogram, and False for the
+      --  hidden functions of an anonymous type
+      begin
+         if Tree_Ptr_Of (Item).all not in Operation.Tree then
+            return False;
+         end if;
+         declare
+            Op_Name : constant String := Id_Str
+              (Operation.Tree (Tree_Ptr_Of (Item).all).Name);
+         begin
+            return (for all C of Op_Name => C /= '@')
+              or else (Op_Name'Length > 6 and then
+                Op_Name (Op_Name'Last - 5 .. Op_Name'Last) = "@Entry");
+         end;
+      end Is_Protected_Operation;
    begin
       if Is_Task then
          Add_Component
@@ -6296,8 +6346,7 @@ package body Ada_Strict_Parser is
          declare
             Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
          begin
-            if Is_Null (Item) or else Tree_Ptr_Of (Item).all in Operation.Tree
-            then
+            if Is_Null (Item) or else Is_Protected_Operation (Item) then
                null;
             elsif Tree_Ptr_Of (Item).all in Obj_Decl.Tree
               and then Obj_Decl.Tree (Tree_Ptr_Of (Item).all).Is_Var
@@ -6377,8 +6426,7 @@ package body Ada_Strict_Parser is
          declare
             Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
          begin
-            if Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
-            then
+            if Not_Null (Item) and then Is_Protected_Operation (Item) then
                declare
                   Op : Operation.Tree renames
                     Operation.Tree (Tree_Ptr_Of (Item).all);

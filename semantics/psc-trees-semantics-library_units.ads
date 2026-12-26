@@ -85,6 +85,10 @@ package PSC.Trees.Semantics.Library_Units is
    package String_Vectors is
      new Ada.Containers.Indefinite_Vectors (Positive, String);
 
+   Search_Directories : String_Vectors.Vector;
+   --  The directories that were searched, set by the driver.  They are used
+   --  to suggest a name for a unit that was not found.
+
    function File_Names_Needed return String_Vectors.Vector;
    --  Return, for each needed strict Ada unit, for each unit named in its
    --  context clause, and for the ancestors of these, the name without a
@@ -108,6 +112,10 @@ package PSC.Trees.Semantics.Library_Units is
    --  some needed unit other than one in the standard library.
    --  Used to decide whether a searched file whose syntax errors kept it
    --  from defining any needed unit might have been meant to define one.
+
+   Is_Unit_Missing : Boolean := False;
+   --  Set True by Take_Needed_Units if a unit named in a context clause of a
+   --  strict Ada unit does not exist
 
    procedure Take_Needed_Units (Interfaces, Bodies : in out Lists.List);
    --  Append each needed unit not already taken to Interfaces or to Bodies,

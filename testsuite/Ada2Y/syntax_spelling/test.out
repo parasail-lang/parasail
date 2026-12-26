@@ -1,0 +1,51 @@
+*** joined_words.adb
+joined_words.adb:6:4: Error: "elseif" should be "elsif"
+joined_words.adb:8:4: Error: "elif" should be "elsif"
+joined_words.adb:10:4: Error: "endif" should be "end if"
+joined_words.adb:13:4: Error: "endloop" should be "end loop"
+ 4 syntax errors found in joined_words.adb
+
+ 4 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** reserved_names.adb
+reserved_names.adb:2:4: Error: the reserved word "Range" cannot be used as a name
+reserved_names.adb:3:14: Error: the reserved word "Do" cannot be used as a name
+reserved_names.adb:3:18: Error: the reserved word "Entry" cannot be used as a name
+ 3 syntax errors found in reserved_names.adb
+
+ 3 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** reserved_words.adb
+reserved_words.adb:2:1: Error: "procedur" should be "procedure"
+reserved_words.adb:3:8: Error: "contant" should be "constant"
+reserved_words.adb:4:4: Error: "tpye" should be "type"
+reserved_words.adb:5:4: Error: "subtyp" should be "subtype"
+reserved_words.adb:5:28: Error: "rnage" should be "range"
+reserved_words.adb:6:18: Error: "recrod" should be "record"
+reserved_words.adb:10:4: Error: "funtion" should be "function"
+reserved_words.adb:10:32: Error: "retrun" should be "return"
+reserved_words.adb:11:4: Error: "bigin" should be "begin"
+reserved_words.adb:12:7: Error: "retrun" should be "return"
+reserved_words.adb:15:4: Error: "fro" should be "for"
+reserved_words.adb:16:16: Error: "thne" should be "then"
+reserved_words.adb:18:7: Error: "esle" should be "else"
+reserved_words.adb:21:8: Error: "lop" should be "loop"
+reserved_words.adb:22:4: Error: "whlie" should be "while"
+reserved_words.adb:25:4: Error: "caes" should be "case"
+reserved_words.adb:26:7: Error: "wehn" should be "when"
+reserved_words.adb:29:1: Error: "excpetion" should be "exception"
+reserved_words.adb:31:1: Error: "edn" should be "end"
+ 19 syntax errors found in reserved_words.adb
+
+ 19 total syntax errors found
+reserved_words.adb:23:7: Error: "eixt" is not visible; did you mean "exit"?
+reserved_words.adb:26:17: Error: "NUL" is not visible; did you mean "null"?
+reserved_words.adb:27:12: Error: "ohters" is not visible; did you mean "others"?
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1

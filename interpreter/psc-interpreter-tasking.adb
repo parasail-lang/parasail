@@ -586,31 +586,31 @@ package body PSC.Interpreter.Tasking is
       Monitor.Release;
    end Finish_Task;
 
+   type Runner;
+   type Runner_Ptr is access Runner;
    task type Runner is
       --  Executes one task body after the other
       pragma Storage_Size (Server_Stack_Size);
-      entry Start (T : Object_Ptr; Server : out Thread_Server_Index);
+      entry Start (T : Object_Ptr; Self : Runner_Ptr);
    end Runner;
-   type Runner_Ptr is access Runner;
 
    package Runner_Vectors is new Ada.Containers.Vectors
      (Positive, Runner_Ptr);
    Free_Runners : Runner_Vectors.Vector;
    Num_Runners : Natural := 0;
 
-   Runners : array (Thread_Server_Index) of Runner_Ptr;
-
    task body Runner is
       My_Index : Thread_Server_Index;
       My_Task  : Object_Ptr;
+      My_Runner : Runner_Ptr;
       Failed   : Boolean;
    begin
       Become_Server (My_Index);
       loop
          select
-            accept Start (T : Object_Ptr; Server : out Thread_Server_Index) do
+            accept Start (T : Object_Ptr; Self : Runner_Ptr) do
                My_Task := T;
-               Server := My_Index;
+               My_Runner := Self;
                T.Server := My_Index;
                Info (My_Index) :=
                  (Acting => (if T.Region = null then T else T.Creator),
@@ -666,7 +666,7 @@ package body PSC.Interpreter.Tasking is
          Finish_Task (My_Task, Failed);
 
          Monitor.Seize;
-         Free_Runners.Append (Runners (My_Index));
+         Free_Runners.Append (My_Runner);
          Monitor.Release;
       end loop;
    end Runner;
@@ -676,7 +676,6 @@ package body PSC.Interpreter.Tasking is
 
    procedure Start (Context : in out Exec_Context; T : Object_Ptr) is
       R : Runner_Ptr;
-      S : Thread_Server_Index;
       Is_New : Boolean := False;
    begin
       Monitor.Seize;
@@ -696,8 +695,7 @@ package body PSC.Interpreter.Tasking is
          Raise_Predefined_Exception
            (Context, Storage_Failure, "too many tasks");
       end if;
-      R.Start (T, S);
-      Runners (S) := R;
+      R.Start (T, Self => R);
    end Start;
 
    procedure Activate

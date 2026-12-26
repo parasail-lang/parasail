@@ -88,6 +88,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Prefix => Id ("Standard", Pos), Selector => Id ("Boolean", Pos)),
          Id ("#True", Pos), Pos));
 
+   function Is_Comprehension (OT : Optional_Tree) return Boolean is
+   --  Return True for "for I in S => Value" in an aggregate
+     (Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree
+      and then For_Loop_Construct."="
+        (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Kind,
+         For_Loop_Construct.Container_Comprehension));
+
    function Is_Aggregate (OT : Optional_Tree) return Boolean is
    begin
       if Is_Null (OT) or else Tree_Ptr_Of (OT).all not in Invocation.Tree then
@@ -100,7 +107,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
            and then
              (Lists.Length (T.Operands) /= 1
               or else Tree_Ptr_Of (Lists.Nth_Element (T.Operands, 1)).all
-                in Reference.Tree);
+                in Reference.Tree
+              or else Is_Comprehension (Lists.Nth_Element (T.Operands, 1)));
       end;
    end Is_Aggregate;
 
@@ -274,6 +282,35 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Declared_Type;
 
+   Base_Suffix : constant String := "@Base";
+
+   function Is_Base_Subtype (Sym : Sym_Ptr) return Boolean is
+      Name : constant String := Sym_Name (Sym);
+   begin
+      return Name'Length > Base_Suffix'Length
+        and then Name (Name'Last - Base_Suffix'Length + 1 .. Name'Last)
+                   = Base_Suffix;
+   end Is_Base_Subtype;
+
+   function Base_Subtype (Sym : Sym_Ptr) return Sym_Ptr is
+      Its_Type : constant Sym_Ptr := Declared_Type (Sym);
+      Result : Sym_Ptr := null;
+   begin
+      if Its_Type /= null and then Its_Type.Enclosing_Region /= null then
+         Result := Lookup_Declared
+           (Its_Type.Enclosing_Region,
+            Strings.String_Lookup (Sym_Name (Its_Type) & Base_Suffix));
+         if Result = null and then Sym_Name (Its_Type) in "Natural" | "Positive"
+         then
+            --  Subtypes that are declared in Standard, which is not strict
+            --  Ada
+            Result := Lookup_Declared
+              (Its_Type.Enclosing_Region, Strings.String_Lookup ("Integer"));
+         end if;
+      end if;
+      return (if Result = null then Its_Type else Result);
+   end Base_Subtype;
+
    function Array_Actual (Sym : Sym_Ptr; Suffix : String) return Sym_Ptr is
    --  If Sym is declared directly as an instance of Array_Types then return
    --  the symbol of its component or index subtype.  This is for a type
@@ -322,6 +359,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
    begin
       for I in 1 .. Max_Chain loop
          exit when Next = null or else Next.Enclosing_Region = null;
+         if Suffix in "First" | "Last" and then Is_Base_Subtype (Next) then
+            --  It has no constraint
+            return null;
+         end if;
          Result := Hidden (Next, Suffix);
          if Result = null and then Suffix in "Comp" | "Index_1" then
             Result := Array_Actual (Next, Suffix);
@@ -603,9 +644,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Fill
      (Sym : Sym_Ptr; Arr, First, Last, Value : Optional_Tree;
-      From : Region_Ptr; Pos : Position) return Optional_Tree is
+      From : Region_Ptr; Pos : Position; Index_Name : String := "@Index")
+      return Optional_Tree is
    --  Return a call that returns Arr with components First .. Last replaced
-   --  by Value, evaluated for each of them.  Sym is the array type.
+   --  by Value, evaluated for each of them.  Sym is the array type.  Value
+   --  can use Index_Name for the index.
      (Call
         (Member (Sym, """fill_range""", From, Pos),
          Lists.Make
@@ -615,7 +658,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                 Operation_Kind => Operation.Lambda_Operation,
                 Operation_Inputs => Lists.Make
                   ((1 => Param_Decl.Make
-                      (Name => Id ("@Index", Pos),
+                      (Name => Id (Index_Name, Pos),
                        Kind => Param_Decl.Default_Param,
                        Locking => Param_Decl.Not_Locked,
                        Is_Optional => False,
@@ -1410,6 +1453,40 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Tree_Ptr_Of (OT).all in Reference.Tree
          and then Is_Box (Reference.Tree (Tree_Ptr_Of (OT).all).Key));
 
+      function Is_Iterated (OT : Optional_Tree) return Boolean is
+      --  Return True for "for I in Low .. High => Value"
+        (Not_Null (OT)
+         and then Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree
+         and then Is_Null
+           (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Filter)
+         and then Is_Interval (Iterator.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (For_Loop_Construct.Tree
+              (Tree_Ptr_Of (OT).all).Iterators, 1)).all).Obj_Value));
+
+      function Iterated_Range (OT : Optional_Tree) return Optional_Tree is
+      --  Return the range Low .. High
+         Interval : constant Optional_Tree := Unresolved_Copy
+           (Iterator.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (For_Loop_Construct.Tree
+                 (Tree_Ptr_Of (OT).all).Iterators, 1)).all).Obj_Value);
+         Low : Optional_Tree renames
+           Binary.Tree (Tree_Ptr_Of (Interval).all).Left_Operand;
+      begin
+         --  The parser adds "Standard.Integer" to a range of literals, but
+         --  the index might have another type
+         while Tree_Ptr_Of (Low).all in Invocation.Tree
+           and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Low).all).Prefix)
+           and then Subtree_Image
+             (Invocation.Tree (Tree_Ptr_Of (Low).all).Prefix) in
+               "Standard.Integer" | "Standard'Integer"
+         loop
+            --  It is added again when the iterator is visited
+            Low := Unresolved_Copy (Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Low).all).Operands, 1));
+         end loop;
+         return Interval;
+      end Iterated_Range;
+
       procedure Put_Range (Low, High, Comp_Value : Optional_Tree) is
          Is_Fixed : constant Boolean := Is_Evaluated_Once (Comp_Value, From);
       begin
@@ -1483,6 +1560,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                elsif Tree_Ptr_Of (Opnd).all in Reference.Tree then
                   Add (Copy_Tree
                     (Reference.Tree (Tree_Ptr_Of (Opnd).all).Key));
+               elsif Is_Iterated (Opnd) then
+                  Add (Iterated_Range (Opnd));
                else
                   Num_Positional := Num_Positional + 1;
                end if;
@@ -1556,6 +1635,22 @@ package body PSC.Trees.Semantics.Strict_Ada is
                     Reference.Tree (Tree_Ptr_Of (Opnd).all);
                begin
                   Add_Choice (Ref.Key, Value (Ref.Referent));
+               end;
+            elsif Is_Iterated (Opnd) then
+               declare
+                  Loop_Tree : For_Loop_Construct.Tree renames
+                    For_Loop_Construct.Tree (Tree_Ptr_Of (Opnd).all);
+                  Bounds : constant Optional_Tree := Iterated_Range (Opnd);
+               begin
+                  Result := Fill
+                    (Sym, Result,
+                     Binary.Tree (Tree_Ptr_Of (Bounds).all).Left_Operand,
+                     Binary.Tree (Tree_Ptr_Of (Bounds).all).Right_Operand,
+                     Value (Unresolved_Copy (Loop_Tree.Loop_Body)), From, Pos,
+                     Index_Name => Strings.To_String (Identifier.Tree
+                       (Tree_Ptr_Of (Iterator.Tree (Tree_Ptr_Of
+                          (Lists.Nth_Element (Loop_Tree.Iterators, 1)).all)
+                             .Name).all).Str));
                end;
             else
                Num_Positional := Num_Positional + 1;
@@ -1776,6 +1871,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
          elsif Def in Param_Decl.Tree then
             return Type_Symbol
               (Param_Decl.Tree (Def).Param_Type, Sym.Enclosing_Region);
+         elsif Def in Iterator.Tree
+           and then Iterator."=" (Iterator.Tree (Def).Kind, Iterator.Each_Value)
+         then
+            --  for X of A loop
+            declare
+               Array_Type : constant Sym_Ptr := Subtype_Of
+                 (Iterator.Tree (Def).Obj_Value, Sym.Enclosing_Region);
+            begin
+               return
+                 (if Array_Type = null or else not Is_Array (Array_Type)
+                  then null else Find (Array_Type, "Comp"));
+            end;
          else
             return null;
          end if;
@@ -2029,6 +2136,80 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return null;
    end Operation_Of;
 
+   function Is_Prefixed_Function
+     (Name : Optional_Tree; From : Region_Ptr; Num_Params : Natural)
+      return Boolean;
+   --  Return True if Name is Object.Function, where some such function has
+   --  Num_Params parameters in addition to Object
+
+   function Is_Prefixed_Function
+     (Name : Optional_Tree; From : Region_Ptr; Num_Params : Natural)
+      return Boolean is
+      Sym, Op : Sym_Ptr;
+   begin
+      if Tree_Ptr_Of (Name).all not in Selection.Tree
+        or else Subtype_Of (Name, From) /= null
+      then
+         return False;
+      end if;
+      declare
+         Sel : Selection.Tree renames
+           Selection.Tree (Tree_Ptr_Of (Name).all);
+      begin
+         Sym := Extended_Type (Sel.Prefix, From);
+         if Sym = null or else Component (Sym, Sel.Selector) /= null
+           or else Tree_Ptr_Of (Sel.Selector).all not in Identifier.Tree
+         then
+            return False;
+         end if;
+         Op := Operation_Of
+           (Sym, Strings.To_String
+              (Identifier.Tree (Tree_Ptr_Of (Sel.Selector).all).Str));
+      end;
+      while Op /= null loop
+         if Op.Kind = Operation_Sym_Kind
+           and then Tree_Ptr_Of (Op.Definition).all in Operation.Tree
+           and then Lists.Length (Operation.Tree
+             (Tree_Ptr_Of (Op.Definition).all).Operation_Inputs)
+               = Num_Params + 1
+         then
+            return True;
+         end if;
+         Op := Next_Homonym_In_Region (Op);
+      end loop;
+      return False;
+   end Is_Prefixed_Function;
+
+   function Is_Function_Call (Name : Optional_Tree; From : Region_Ptr)
+     return Boolean;
+   --  Return True if Name is a call on a function
+
+   function Is_Function_Call (Name : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+      T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      Prefix : constant Optional_Tree :=
+        (if T in Invocation.Tree then Invocation.Tree (T).Prefix else Name);
+      Sym : Sym_Ptr;
+   begin
+      if Is_Null (Prefix)
+        or else Tree_Ptr_Of (Prefix).all not in
+          Identifier.Tree | Selection.Tree
+      then
+         return False;
+      elsif Tree_Ptr_Of (Prefix).all in Identifier.Tree
+        and then Strings.To_String (Identifier.Tree
+          (Tree_Ptr_Of (Prefix).all).Str) = """deref"""
+      then
+         return False;
+      end if;
+      Sym := Name_Symbol (Prefix, From);
+      return (Sym /= null and then Sym.Kind = Operation_Sym_Kind)
+        or else Is_Prefixed_Function
+          (Prefix, From,
+           (if T in Invocation.Tree
+            then Lists.Length (Invocation.Tree (T).Operands) else 0));
+   end Is_Function_Call;
+
    function Extended_Type (Name : Optional_Tree; From : Region_Ptr)
      return Sym_Ptr is
    --  Like Subtype_Of, but handle function calls and user-defined indexing.
@@ -2095,6 +2276,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Result := Extended_Type (Prefix, From);
                if Result = null then
                   return null;
+               elsif Is_Prefixed_Function
+                 (Prefix, From, Lists.Length (Invocation.Tree (T).Operands))
+               then
+                  return Dereferenced (Result);
                elsif Is_Array (Result) then
                   return Find (Result, "Comp");
                elsif Aspect_Name (Result, "Constant_Indexing") /= "" then
@@ -2179,13 +2364,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Indexed_Container
      (Name : Optional_Tree; Operands : Lists.List;
-      From : Region_Ptr; Want_Variable : Boolean; Pos : Position)
-      return Optional_Tree is
+      From : Region_Ptr; Want_Variable : Boolean; Pos : Position;
+      Object : Optional_Tree := Null_Optional_Tree) return Optional_Tree is
       Prefix_Sym : constant Sym_Ptr := Name_Symbol (Name, From);
       Sym : Sym_Ptr;
       Result : Optional_Tree;
    begin
-      if Prefix_Sym /= null
+      if Prefix_Sym /= null and then Is_Null (Object)
         and then Prefix_Sym.Kind in Operation_Sym_Kind | Type_Sym_Kind
           | Module_Sym_Kind
       then
@@ -2195,7 +2380,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
       if Sym = null then
          return Null_Optional_Tree;
       end if;
-      if Tree_Ptr_Of (Name).all in Selection.Tree
+      if Is_Null (Object)
+        and then Tree_Ptr_Of (Name).all in Selection.Tree
         and then Subtype_Of (Name, From) = null
         and then Component
           (Extended_Type (Selection.Tree (Tree_Ptr_Of (Name).all).Prefix,
@@ -2213,7 +2399,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Func : constant String :=
            (if For_Variable /= ""
               and then (For_Constant = ""
-                or else (Want_Variable and then Is_Variable (Name, From)))
+                or else (Want_Variable and then Is_Null (Object)
+                         and then Is_Variable (Name, From)))
             then For_Variable else For_Constant);
          Element : Sym_Ptr;
       begin
@@ -2221,7 +2408,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
             return Null_Optional_Tree;
          end if;
          Result := Call
-           (Selection.Make (Prefix => Name, Selector => Id (Func, Pos)),
+           (Selection.Make
+              (Prefix => (if Is_Null (Object) then Name else Object),
+               Selector => Id (Func, Pos)),
             Operands, Pos);
          Element := Result_Type (Operation_Of (Sym, Func));
          if Aspect_Name (Element, "Implicit_Dereference") /= "" then
@@ -2507,6 +2696,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Lists.Append (Actuals, Object);
       if Tree_Ptr_Of (Name).all in Invocation.Tree then
          Add (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands);
+      end if;
+      if Lists.Length (Actuals) = 1 and then not Lists.Is_Empty (Operands)
+        and then Next_Homonym_In_Region (Op) = null
+        and then Not_Null (Op.Definition)
+        and then Tree_Ptr_Of (Op.Definition).all in Operation.Tree
+        and then Lists.Length (Operation.Tree
+          (Tree_Ptr_Of (Op.Definition).all).Operation_Inputs) = 1
+      then
+         --  Obj.Func (I) is (Obj.Func) (I)
+         return Invocation.Make
+           (Kind => Invocation.General_Invocation,
+            Prefix => Call (Reference_To (Op, From, Pos), Actuals, Pos),
+            Operands => Operands,
+            Source_Pos => Pos);
       end if;
       Add (Operands);
       return Call (Reference_To (Op, From, Pos), Actuals, Pos);
@@ -3016,7 +3219,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Is_Reverse : constant Boolean :=
            Strings."=" (Iter.Direction, For_Loop_Construct.Reverse_Str);
          Container, Iterate_Type, Has_Element, Cursor : Sym_Ptr;
-         Iterate, Element, Loop_Param, Update : Optional_Tree;
+         Iterate, Element, Loop_Param, Update, Object : Optional_Tree;
+         Decls : Lists.List;
 
          function It return Optional_Tree is (Id ("@Iterator", Pos));
          function Cur return Optional_Tree is (Id ("@Cursor", Pos));
@@ -3042,8 +3246,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end if;
             Iterate_Type := Result_Type (Operation_Of
               (Container, Aspect_Name (Container, "Default_Iterator")));
+            if Is_Function_Call (Iter.Obj_Value, From) then
+               --  Call the function only once
+               Object := Id ("@Container", Pos);
+               Lists.Append
+                 (Decls, Declare_Object
+                    (Object, Reference_To (Container, From, Pos),
+                     Iter.Obj_Value, Is_Const => True));
+            else
+               Object := Iter.Obj_Value;
+            end if;
             Iterate := Selection.Make
-              (Prefix => Copy_Tree (Iter.Obj_Value),
+              (Prefix => Copy_Tree (Object),
                Selector => Id
                  (Aspect_Name (Container, "Default_Iterator"), Pos));
          else
@@ -3077,7 +3291,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Is_Of then
             Element := Indexed_Container
               (Copy_Tree (Iter.Obj_Value), Lists.Make ((1 => Cur)), From,
-               Want_Variable => True, Pos => Pos);
+               Want_Variable => True, Pos => Pos,
+               Object => Copy_Tree (Object));
             if Is_Null (Element) then
                return;
             end if;
@@ -3103,16 +3318,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
             RHS => Call
               (Of_It (if Is_Reverse then "Previous" else "Next"),
                Lists.Make ((1 => Cur)), Pos));
+         Lists.Append
+           (Decls, Declare_Object
+              (It, Qualifier.Qualify
+                 ((Qualifier.Is_Polymorphic => True, others => False),
+                  Reference_To (Iterate_Type, From, Pos)), Iterate,
+               Is_Const => True));
+         Lists.Append
+           (Decls, Declare_Object
+              (Cur, Reference_To (Cursor, From, Pos),
+               Of_It (if Is_Reverse then "Last" else "First")));
          T.Loop_Body := Block
-           (Lists.Make
-              ((Declare_Object
-                  (It, Qualifier.Qualify
-                     ((Qualifier.Is_Polymorphic => True, others => False),
-                      Reference_To (Iterate_Type, From, Pos)), Iterate,
-                   Is_Const => True),
-                Declare_Object
-                  (Cur, Reference_To (Cursor, From, Pos),
-                   Of_It (if Is_Reverse then "Last" else "First")))),
+           (Decls,
             While_Stmt.Make
               (Source_Pos => Pos,
                While_Cond => Call
@@ -3141,7 +3358,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Next : Sym_Ptr := Sym;
    begin
       for I in 1 .. Max_Chain loop
-         exit when Next = null or else Next.Enclosing_Region = null;
+         exit when Next = null or else Next.Enclosing_Region = null
+           or else Is_Base_Subtype (Next);
          if Sym_Name (Next) = "Short_Integer"
            and then Next.Enclosing_Region.Associated_Symbol /= null
            and then Sym_Name (Next.Enclosing_Region.Associated_Symbol) =

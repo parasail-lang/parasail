@@ -554,7 +554,14 @@ package body A2X.Core.Countable_Ranges is
       return Bound_Type is
         if S.First <= S.Last then
             return Result : Bound_Type := S.First do
-               S := (First => S.First+1, Last => S.Last)
+               if S.First = S.Last and then S.First = Bound_Type'Last
+                 and then Bound_Type'First /= Bound_Type'Last
+               then
+                   --  S.First+1 might wrap around or overflow
+                   S := []
+               else
+                   S := (First => S.First+1, Last => S.Last)
+               end if
             end return;
         else
             return null
@@ -565,7 +572,14 @@ package body A2X.Core.Countable_Ranges is
       return Bound_Type is
         if S.First <= S.Last then
             return Result : Bound_Type := S.Last do
-               S := (First => S.First, Last => S.Last-1)
+               if S.First = S.Last and then S.Last = Bound_Type'First
+                 and then Bound_Type'First /= Bound_Type'Last
+               then
+                   --  S.Last-1 might wrap around or overflow
+                   S := []
+               else
+                   S := (First => S.First, Last => S.Last-1)
+               end if
             end return;
         else
             return null
@@ -3716,6 +3730,10 @@ package A2X.Core.Modulars is
       -- Return the number of values in First .. Last.
       -- Used by the front end for strict Ada.
 
+    function "from_univ_checked"(Value : Univ_Integer) return Modular
+      -- Return Value, or raise Constraint_Error if not in 0 .. Modulus - 1.
+      -- Used by the front end for conversions in strict Ada.
+
     function "check_range"(Value, First, Last : Modular) return Modular
       with Import, External_Name => #check_modular_range;
       -- Return Value, or raise Constraint_Error if not in First .. Last.
@@ -3796,6 +3814,12 @@ package body A2X.Core.Modulars is
 
     function Bit_Xor(Left, Right : Univ_Integer) return Univ_Integer 
       with Import, External_Name => #univ_bit_xor;
+
+    function "from_univ_checked"(Value : Univ_Integer) return Modular is
+        return "check_range"((Content => Value), (Content => 0),
+          (Content => Modulus - 1))
+    end "from_univ_checked"
+
     function "-"(Right : Modular) return Modular is
         return (Content => (-Right.Content) mod Modulus)
     end "-"
@@ -3828,9 +3852,10 @@ package body A2X.Core.Modulars is
 
     function Modular'Value(Str : Univ_String) return Modular is
         Val : constant Univ_Integer := Univ_Integer'Value(Str)
-        if Val is null or else Val in 0..Modulus-1 then
+        if Val not null and then Val in 0..Modulus-1 then
             return (Content => Val)
         else
+            "check_failed"("not a modular value")
             return null
         end if
     end Modular'Value

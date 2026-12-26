@@ -1,0 +1,73 @@
+*** after_no_repair.adb
+after_no_repair.adb:7:13: Error: unexpected "of"; an expression was expected
+ 1 syntax errors found in after_no_repair.adb
+
+ 1 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** after_repair.adb
+after_repair.adb:6:23: Error: missing ";"
+after_repair.adb:9:16: Error: missing "then"
+after_repair.adb:12:14: Error: missing ";"
+ 3 syntax errors found in after_repair.adb
+
+ 3 total syntax errors found
+after_repair.adb:6:12: Error: "Integr" is not visible; did you mean "Integer"?
+after_repair.adb:10:7: Error: "Put_Lnie" is not visible; did you mean "Put_Line"?
+after_repair.adb:12:4: Error: "Toatl" is not visible; did you mean "Total"?
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** knock_on.adb
+knock_on.adb:7:61: Error: "Integr" is not visible; did you mean "Integer"?
+knock_on.adb:9:12: Error: "Natral" is not visible; did you mean "Natural"?
+knock_on.adb:11:14: Error: "Flaot" is not visible; did you mean "Float"?
+knock_on.adb:14:24: Error: "Intger" is not visible; did you mean "Integer"?
+knock_on.adb:28:4: Error: "Undeclared" is not visible
+ 5 semantic errors found; there may be more after correcting the names
+---- All done ----
+
+Exit status 1
+*** library_units.adb
+library_units.adb:3:10: Error: Library unit Ada.Text_Oi not found; did you mean "Ada.Text_IO"?
+library_units.adb:4:20: Error: Library unit Ada.Contaners.Vectors not found; did you mean "Ada.Containers.Vectors"?
+library_units.adb:5:19: Error: Library unit Interfaces.C.String not found; did you mean "Interfaces.C.Strings"?
+library_units.adb:6:6: Error: Library unit No_Such_Unit not found
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** misspelled.adb
+misspelled.adb:10:8: Error: "Pont" is not visible; did you mean "Point"?
+misspelled.adb:11:8: Error: "Integr" is not visible; did you mean "Integer"?
+misspelled.adb:16:19: Error: "Ture" is not visible; did you mean "True"?
+misspelled.adb:18:4: Error: "Conter" is not visible; did you mean "Counter"?
+misspelled.adb:19:15: Error: "Cuonter" is not visible; did you mean "Counter"?
+misspelled.adb:20:4: Error: "Incremnt" is not visible; did you mean "Increment"?
+misspelled.adb:21:6: Error: "Horizontl" is not declared in Point; did you mean "Horizontal"?
+misspelled.adb:22:4: Error: "Put_Lin" is not visible; did you mean "Put_Line"?
+misspelled.adb:23:16: Error: "Put_Lien" is not declared in Text_IO; did you mean "Put_Line"?
+misspelled.adb:24:22: Error: there is no attribute "Imgae"; did you mean "Image"?
+misspelled.adb:25:4: Error: "Zork" is not visible
+misspelled.adb:26:4: Error: "NUL" is not visible; did you mean "null"?
+misspelled.adb:27:4: Error: "exi" is not visible; did you mean "exit"?
+misspelled.adb:28:10: Error: "Constraint_Eror" is not visible; did you mean "Constraint_Error"?
+ 14 semantic errors found; there may be more after correcting the names
+---- All done ----
+
+Exit status 1
+*** not_used.adb
+not_used.adb:6:8: Error: "Unbounded_String" is not visible; there is one in Ada.Strings.Unbounded, but no use clause for it
+not_used.adb:8:4: Error: "Put_Line" is not visible; there is one in Ada.Text_IO, but no use clause for it
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** use_clauses.adb
+use_clauses.adb:3:27: Error: There is no with clause for Ada.Txet_IO; did you mean "Ada.Text_IO"?
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1

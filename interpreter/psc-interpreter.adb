@@ -251,6 +251,9 @@ package body PSC.Interpreter is
 
       Server_Stack_Size : constant := 10_000_000;
       --  Size of stack (in bytes, aka "storage elements")
+
+      Stack_Reserve : constant := 1_000_000;
+      --  In strict Ada, Storage_Error is raised if less than this is left
       --  for each work-stealing "server" task.
 
       Max_Bypassed_Init_Recursion : constant := 15;
@@ -504,6 +507,10 @@ package body PSC.Interpreter is
                                              Integer_Address :=
                                              System.Storage_Elements.
                                                Integer_Address'Last;
+         Stack_Base : System.Storage_Elements.Integer_Address := 0;
+         --  Where the stack of the server starts, or 0 if that is not known
+         Stack_Is_Used_Up : Boolean := False;
+         --  True after Storage_Error was raised, until there is room again
 
          Innermost_Stg_Rgn  : Stg_Rgn_Ptr := null;
          --  Innermost storage region of given server.
@@ -16303,15 +16310,30 @@ package body PSC.Interpreter is
          declare
             Orig_Type_Desc : constant Non_Op_Map_Type_Ptr :=
               To_Type_Desc (Large_Obj_Type_Info (Value_To_Copy));
+
+            function Is_Null_Extension return Boolean is
+            --  Return True if the object is of a tagged type that has no more
+            --  components than its ancestor Type_Desc
+              (Type_Desc.Is_Tagged and then Orig_Type_Desc.Is_Tagged
+               and then Type_Desc /= Orig_Type_Desc
+               and then Orig_Type_Desc.Corresponding_Polymorphic_Type_Desc
+                 /= null
+               and then
+                 (for some Ancestor of Orig_Type_Desc
+                    .Corresponding_Polymorphic_Type_Desc.Nested_Types.all =>
+                    Ancestor = Type_Desc));
+
             Is_View : constant Boolean :=
               not Type_Desc.Is_Wrapper
               and then not Type_Desc.Is_Polymorphic
               and then Type_Desc.Type_Kind = Normal_Kind
               and then not Orig_Type_Desc.Is_Polymorphic
               and then Orig_Type_Desc.Type_Kind = Normal_Kind
-              and then Type_Desc.Num_Components > 0
-              and then Orig_Type_Desc.Num_Components >
-                Type_Desc.Num_Components;
+              and then
+                ((Type_Desc.Num_Components > 0
+                  and then Orig_Type_Desc.Num_Components >
+                    Type_Desc.Num_Components)
+                 or else Is_Null_Extension);
             --  Whether this is a view of an object of an extension, in strict
             --  Ada.  The extra components are not copied.
 
@@ -16335,6 +16357,7 @@ package body PSC.Interpreter is
          begin
             pragma Assert
               (Type_Desc.Is_Wrapper
+              or else (Type_Desc.Is_Polymorphic and then Strict_Ada_Checks)
               or else Old_Type_Desc.Num_Components =
                       Type_Desc.Num_Components
               or else Type_Descriptor_Ptr'(Large_Obj_Type_Desc (Value_To_Copy))
@@ -17022,6 +17045,39 @@ package body PSC.Interpreter is
       end if;
       return null;
    end View_As_Interface;
+
+   function Class_Wide_Type_Of
+     (Value : Word_Type; Static_Type : Non_Op_Map_Type_Ptr)
+     return Non_Op_Map_Type_Ptr;
+   --  Return the class-wide type for a view of the object Value, given that
+   --  its type is known to be Static_Type at compile time.  In strict Ada, the
+   --  object keeps its tag when it is converted to an ancestor, so in
+   --  "Op (T'Class (X))" it might be a descendant of T.
+
+   function Class_Wide_Type_Of
+     (Value : Word_Type; Static_Type : Non_Op_Map_Type_Ptr)
+     return Non_Op_Map_Type_Ptr is
+      Known : constant Type_Descriptor_Ptr :=
+        Static_Type.Components (1).Type_Desc;
+      Actual : Type_Descriptor_Ptr;
+      View : Type_Descriptor_Ptr;
+   begin
+      if not Strict_Ada_Checks
+        or else not Skip_Over_Op_Map (Known).Is_Tagged
+        or else Is_Large_Null (Value)
+      then
+         return Static_Type;
+      end if;
+      Actual := Skip_Over_Op_Map (Large_Obj_Type_Desc (Value));
+      if Actual = Skip_Over_Op_Map (Known) or else not Actual.Is_Tagged then
+         return Static_Type;
+      end if;
+      View := View_As_Interface (Actual, Static_Type);
+      if View = null then
+         View := Actual.Corresponding_Polymorphic_Type_Desc;
+      end if;
+      return (if View = null then Static_Type else Skip_Over_Op_Map (View));
+   end Class_Wide_Type_Of;
 
    function Unwrapped_Polymorphic_Obj
      (Source_Type_Info : Type_Descriptor_Ptr;
@@ -18311,10 +18367,18 @@ package body PSC.Interpreter is
                      Existing_Obj := Fetch_Word (Context, Instr.Source);
                   end if;
 
-                  Create_Poly_Obj_Exported (Context,
-                     Existing_Obj,
-                     Locator_To_Physical_Address (Context, Instr.Destination),
-                     Get_Type_Desc (Context, Instr.Type_Info));
+                  declare
+                     Dest_Addr : constant Word_Ptr :=
+                       Locator_To_Physical_Address
+                         (Context, Instr.Destination);
+                  begin
+                     Create_Poly_Obj_Exported (Context,
+                        Existing_Obj,
+                        Dest_Addr,
+                        Class_Wide_Type_Of
+                          (Dest_Addr.all,
+                           Get_Type_Desc (Context, Instr.Type_Info)));
+                  end;
                end;
 
             when Unwrap_Polymorphic_Obj_Op =>
@@ -18631,6 +18695,22 @@ package body PSC.Interpreter is
         and then Abort_Checker /= null
       then
          Abort_Checker (Context);
+      end if;
+
+      if Strict_Ada_Checks
+        and then Info.Stack_Base > To_Integer (Stack_Check_Obj'Address)
+      then
+         if Info.Stack_Base - To_Integer (Stack_Check_Obj'Address)
+           <= Server_Stack_Size - Stack_Reserve
+         then
+            Info.Stack_Is_Used_Up := False;
+         elsif not Info.Stack_Is_Used_Up then
+            --  Do not wait until the stack really overflows, since handling
+            --  an exception needs some of it.
+            Info.Stack_Is_Used_Up := True;
+            Raise_Predefined_Exception
+              (Context, Storage_Failure, "stack overflow");
+         end if;
       end if;
 
       if Debug_Stack then
@@ -21819,9 +21899,12 @@ package body PSC.Interpreter is
    end Copy_To_Global;
 
    procedure Become_Server (Server_Index : out Thread_Server_Index) is
+      Here : aliased Word_Type := 0;
    begin
       Thread_Manager.Get_Server_Index (Server_Index);
       Server_Index_Attribute.Set_Value (Server_Index);
+      Server_Info_Array (Server_Index).Stack_Base :=
+        System.Storage_Elements.To_Integer (Here'Address);
    end Become_Server;
 
    ----------------------
@@ -23450,6 +23533,8 @@ package body PSC.Interpreter is
 
          --  Remember it as a task attribute
          Server_Index_Attribute.Set_Value (My_Index);
+         Server_Info_Array (My_Index).Stack_Base :=
+           System.Storage_Elements.To_Integer (My_Index'Address);
 
          --  Initialize beginning of chunk to ease debugging
          Chunk.Data (1 .. 40) := (others => 16#1BAD_BEEF_DEAD_BEEF#);

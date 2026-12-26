@@ -23,9 +23,11 @@ with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
+with Ada.Directories;
 with Ada.Strings.Unbounded;
 
 with PSC.Languages;
+with PSC.Spelling;
 with PSC.Symbols;
 with PSC.Trees.Identifier;
 with PSC.Trees.Module;
@@ -514,6 +516,62 @@ package body PSC.Trees.Semantics.Library_Units is
       return To_String (Result);
    end To_File_Name;
 
+   function Unit_Hint (Name : Name_Type) return String;
+   --  Return "; did you mean XXX?" if there is a library unit in the
+   --  directories that were searched with a name similar to Name
+
+   function Unit_Hint (Name : Name_Type) return String is
+      use Ada.Directories;
+      use Ada.Strings.Unbounded;
+      Wanted : constant String := To_File_Name (Name);
+      Best : Unbounded_String;
+      Best_Distance : Natural := Natural'Last;
+
+      procedure Try (Directory_Entry : Directory_Entry_Type);
+      --  Consider the unit in the file
+
+      procedure Try (Directory_Entry : Directory_Entry_Type) is
+         File : constant String := Ada.Characters.Handling.To_Lower
+           (Base_Name (Simple_Name (Directory_Entry)));
+      begin
+         if Spelling.Is_Close (Wanted, File)
+           and then Spelling.Distance (Wanted, File) < Best_Distance
+         then
+            Best := To_Unbounded_String (File);
+            Best_Distance := Spelling.Distance (Wanted, File);
+         end if;
+      end Try;
+
+      Starts_Word : Boolean := True;
+      Result : Unbounded_String;
+   begin
+      for Dir of Search_Directories loop
+         begin
+            Search (Dir, "*.ads",
+                    Filter => (Ordinary_File => True, others => False),
+                    Process => Try'Access);
+         exception
+            when Name_Error | Use_Error =>
+               null;
+         end;
+      end loop;
+      if Best_Distance = Natural'Last then
+         return "";
+      end if;
+      for C of To_String (Best) loop
+         Append
+           (Result,
+            (if C = '-' then '.'
+             elsif Starts_Word then Ada.Characters.Handling.To_Upper (C)
+             else C));
+         Starts_Word := C in '-' | '_';
+      end loop;
+      if Length (Result) >= 3 and then Tail (Result, 3) = "_Io" then
+         Result := Head (Result, Length (Result) - 2) & "IO";
+      end if;
+      return "; did you mean " & '"' & To_String (Result) & '"' & "?";
+   end Unit_Hint;
+
    -----------------------
    -- File_Names_Needed --
    -----------------------
@@ -813,8 +871,10 @@ package body PSC.Trees.Semantics.Library_Units is
                  and then (for all Other of Units => Other.Name /= Name)
                then
                   Legality_Error
-                    ("Library unit " & Display_Image (Clause) & " not found",
+                    ("Library unit " & Display_Image (Clause) & " not found"
+                       & Unit_Hint (Name),
                      Find_Source_Pos (Clause));
+                  Is_Unit_Missing := True;
                end if;
             end;
          end loop;
@@ -835,6 +895,27 @@ package body PSC.Trees.Semantics.Library_Units is
                    .Last_Element /= Star
                  and then To_Name (Lists.Nth_Element (Clauses, I))
                    .First_Element = Name));
+
+         function With_Hint (Name : String) return String;
+         --  Suggest one of the units named in a with clause, if possible
+
+         function With_Hint (Name : String) return String is
+         begin
+            for I in 1 .. Lists.Length (Clauses) loop
+               declare
+                  Other : constant Name_Type :=
+                    To_Name (Lists.Nth_Element (Clauses, I));
+               begin
+                  if not Other.Is_Empty and then Other.Last_Element /= Star
+                    and then Spelling.Is_Close (Name, Other.First_Element)
+                  then
+                     return "; did you mean " & '"' & Other.First_Element
+                       & '"' & "?";
+                  end if;
+               end;
+            end loop;
+            return "";
+         end With_Hint;
 
          function Is_Made_Visible (Name : String) return Boolean is
          --  Return True if another use clause might make Name visible
@@ -868,7 +949,7 @@ package body PSC.Trees.Semantics.Library_Units is
             declare
                Clause : constant Optional_Tree :=
                  Lists.Nth_Element (Clauses, I);
-               Name : constant Name_Type := To_Name (Clause);
+               Name : Name_Type := To_Name (Clause);
             begin
                if Name.Length > 1 and then Name.Last_Element = Star
                  and then Name.First_Element /= "use@"
@@ -876,8 +957,21 @@ package body PSC.Trees.Semantics.Library_Units is
                  and then not Is_Made_Visible (Name.First_Element)
                then
                   Legality_Error
-                    ("There is no with clause for " & Name.First_Element,
+                    ("There is no with clause for " & Name.First_Element
+                       & With_Hint (Name.First_Element),
                      Find_Source_Pos (Clause));
+                  Is_Unit_Missing := True;
+               elsif Name.Length > 2 and then Name.Last_Element = Star
+                 and then Name.First_Element in "ada" | "interfaces"
+               then
+                  Name.Delete_Last;
+                  if (for all Other of Units => Other.Name /= Name) then
+                     Legality_Error
+                       ("There is no with clause for "
+                        & Display_Image (Prefix (Clause)) & Unit_Hint (Name),
+                        Find_Source_Pos (Clause));
+                     Is_Unit_Missing := True;
+                  end if;
                end if;
             end;
          end loop;

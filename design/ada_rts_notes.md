@@ -150,7 +150,7 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * A sign applies to the first term, so `-7 mod 4` is `-(7 mod 4)`. The dialect
   still binds it to the operand.
 * Obsolescent replacements (RM J.2) `!`, `:` and `%` are accepted.
-* Known looseness: T'Base is T; the subtype in a discrete range
+* Known looseness: the subtype in a discrete range
   `T range A .. B` is dropped except in loops and array indexes; defaults of
   formal subprograms are ignored; most pragmas are ignored; `goto` labels are
   parsed and dropped. B tests (which must be rejected) have not been tried.
@@ -313,6 +313,14 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   even if the user declared another.
 * Type conversions have a type as prefix, not an operation. The pass before code
   generation must not visit it.
+
+* **Tags in conversions.** `A'Class (X)`, where `X` is a parameter of type `A`,
+  must dispatch on the tag of the object, not on `A`. The header of a tagged
+  object names its real type, and a class-wide value made from a view takes
+  the type from there (`Class_Wide_Type_Of`). Copying to an object of an
+  ancestor type gives it the tag of that type.
+* `T'Base` is a hidden subtype `T@Base` without the constraint
+  (`Strict_Ada.Base_Subtype`).
 
 ## Finalization (phase 5)
 
@@ -590,3 +598,9 @@ with the `.a2x` dialect too.
   on.
 * `testsuite/support/runtests.sh` asks before replacing an old `runtests.out`;
   without a terminal it cancels and runs nothing. Move the file away first.
+* The programs that `gnatmake` starts need `realpath` on macOS, or the script
+  that stands for the assembler waits forever.
+
+Error recovery, spelling, and the tests in `testsuite/Ada2Y` have their own
+notes: `ada_error_recovery_notes.md`. The plan for shared instances of generic
+units is `ada_generic_sharing_plan.md`.

@@ -3185,8 +3185,22 @@ package body PSC.Trees.Semantics.Static is
       Postponed := False;
       if Template = Instances.No_Template then
          if Unit.Is_Interface then
+            if Tree_Ptr_Of (Name).all in Identifier.Tree
+              and then Symbols.Lookup_In_Region_Chain
+                (Region, Identifier.Tree (Tree_Ptr_Of (Name).all).Str) = null
+            then
+               Note_Unknown_Name
+                 (Find_Source_Pos (Name), Region,
+                  Identifier.Tree (Tree_Ptr_Of (Name).all).Str);
+            end if;
             Sem_Error
               (Name, "Generic unit " & Subtree_Image (Name) & " not found");
+            --  The instance does not exist
+            Suppress_Errors_For
+              (Strings.String_Lookup
+                 (Subtree_Image
+                    (if Is_Null (Unit.Subprogram) then Unit.Name
+                     else Unit.Subprogram)));
          end if;
       elsif Unit.Is_Interface then
          Instances.Expand_Spec (Template, Unit, Parent);
@@ -3574,7 +3588,13 @@ package body PSC.Trees.Semantics.Static is
                --  Fill in the "Completion_Of" field of the symbol.
                New_Mod.Completion_Of := Mod_Interface;
             else
-               Sem_Error (T, "Cannot find interface for module");
+               if Languages.Language in Languages.Ada_Ish then
+                  Sem_Error
+                    ("no package specification found for the body of "
+                     & Sym_Name (New_Mod), Find_Source_Pos (T.Name));
+               else
+                  Sem_Error (T, "Cannot find interface for module");
+               end if;
             end if;
          end;
       end if;
@@ -6637,7 +6657,10 @@ package body PSC.Trees.Semantics.Static is
          Resolved_Param_Type : constant Type_Sem_Ptr :=
            Resolved_Type (Param.Param_Type);
       begin
-         if Resolved_Param_Type.Is_Polymorphic then
+         if Resolved_Param_Type = null then
+            --  There was an error in the declaration
+            return False;
+         elsif Resolved_Param_Type.Is_Polymorphic then
             --  Include operation if parameter type is polymorphic
             --  and current inst type implements that type,
             --  implicitly or explicitly.
@@ -7435,6 +7458,15 @@ package body PSC.Trees.Semantics.Static is
                   begin
                      if Op_Sem /= null and then Op_Sem.Overridden_By = null
                        and then Op_Sem.Context = Statement_Context
+                       and then
+                         (Op_Sem.Is_Def or else Op_Sem.Body_Region = null
+                          or else
+                            (Op_Sem.Associated_Symbol /= null
+                             and then Op_Sem.Associated_Symbol.Enclosing_Region
+                               .Syms /= Originating_Region.Syms))
+                       --  If its body has been seen, then that is used,
+                       --  unless this is an instance of a generic subprogram,
+                       --  whose body is in another region.
                        and then Is_Strict_Ada_Region (Originating_Region)
                        and then Is_Local_Package (Originating_Region)
                        and then Type_Region /= null
@@ -15476,8 +15508,12 @@ package body PSC.Trees.Semantics.Static is
               and then Prefix_Sem /= null
               and then Prefix_Sem.all in Sym_Reference_Info
               and then Prefix_Sem.Associated_Symbol /= null
-              and then Prefix_Sem.Associated_Symbol.Kind =
-                Object_Sym_Kind));
+              and then
+                (Prefix_Sem.Associated_Symbol.Kind = Object_Sym_Kind
+                 or else
+                   (Prefix_Sem.Associated_Symbol.Kind = Loop_Param_Sym_Kind
+                    and then Symbols.Is_Strict_Ada_Region
+                      (Prefix_Sem.Associated_Symbol.Enclosing_Region)))));
       --  See Is_Subprogram_Value
 
       procedure Create_Interps
@@ -16444,6 +16480,36 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if Target_Type /= null
+        and then Agg_Sem.Decl_Region /= null
+        and then Target_Type.Associated_Symbol /= null
+        and then Strict_Ada.Is_Array (Target_Type.Associated_Symbol)
+      then
+         --  In strict Ada, [X, Y] means the same as (X, Y) for an array
+         if not Interpretations.Has_Type_Region
+           (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
+         then
+            declare
+               Container_Agg : Invocation.Tree renames
+                 Invocation.Tree (Tree_Ptr_Of (Agg_Sem.Definition).all);
+               Operands : Lists.List;
+               Array_Agg_Sem : constant Class_Agg_Sem_Ptr :=
+                 new Class_Aggregate_Semantic_Info;
+            begin
+               for I in 1 .. Lists.Length (Container_Agg.Operands) loop
+                  Lists.Append (Operands, Strict_Ada.Unresolved_Copy
+                    (Lists.Nth_Element (Container_Agg.Operands, I)));
+               end loop;
+               Array_Agg_Sem.Definition := Invocation.Make
+                 (Kind => Invocation.Class_Aggregate,
+                  Prefix => Container_Agg.Prefix,
+                  Operands => Operands,
+                  Source_Pos => Find_Source_Pos (Agg_Sem.Definition));
+               Array_Agg_Sem.Decl_Region := Agg_Sem.Decl_Region;
+               Create_Array_Agg_Interp (Array_Agg_Sem, Target_Type);
+               Agg_Sem.Interps := Array_Agg_Sem.Interps;
+            end;
+         end if;
+      elsif Target_Type /= null
         and then
         (Diagnose
          or else not Interpretations.Has_Type_Region
@@ -17841,6 +17907,39 @@ package body PSC.Trees.Semantics.Static is
       Resolve_Expression (Visitor, Case_Alt_Key, Resolved_Type);
    end Resolve_Case_Alt_Key;
 
+   procedure Report_Unknown_Selector
+     (Pos : Source_Positions.Source_Position; Str : Strings.U_String;
+      Region, Decl_Region : Symbols.Region_Ptr);
+   --  Report that Str was not found after a dot, or as an attribute
+
+   procedure Report_Unknown_Selector
+     (Pos : Source_Positions.Source_Position; Str : Strings.U_String;
+      Region, Decl_Region : Symbols.Region_Ptr)
+   is
+      Name : constant String := Strings.To_String (Str);
+      Hint : constant String :=
+        Symbols.Spelling_Hint (Region, Str, Is_Selector => True);
+   begin
+      if Name'Length < 2 then
+         null;
+      elsif Sem_Error_Count > 0
+        and then Symbols.Sym_Name (Region.Associated_Symbol) = "Assignable"
+      then
+         --  The type of the prefix is not known
+         Suppress_Errors_For (Str);
+      elsif Name (Name'First) = '@' then
+         Unknown_Name_Error
+           ("there is no attribute " & '"'
+            & Name (Name'First + 1 .. Name'Last) & '"' & Hint, Pos,
+            Decl_Region, Str);
+      elsif Name (Name'First) in 'a' .. 'z' | 'A' .. 'Z' then
+         Unknown_Name_Error
+           ('"' & Name & '"' & " is not declared in "
+            & Symbols.Sym_Name (Region.Associated_Symbol) & Hint, Pos,
+            Decl_Region, Str);
+      end if;
+   end Report_Unknown_Selector;
+
    procedure Resolve_Operation_Name
      (Op_Name : Optional_Tree; Signature : Operation_Sem_Ptr;
       Chosen_Assoc_Type_Region : out Type_Region_Ptr;
@@ -18611,6 +18710,14 @@ package body PSC.Trees.Semantics.Static is
 
                if Id_Sym = null then
                   if not Ignore_Error then
+                     if Symbols.Is_Strict_Ada_Region (Decl_Region)
+                       and then Prefix_Type.Associated_Module /= null
+                     then
+                        Report_Unknown_Selector
+                          (Find_Source_Pos (Optional (T'Access)), T.Str,
+                           Prefix_Type.Associated_Module.Nested_Region,
+                           Decl_Region);
+                     end if;
                      Sem_Error
                        (T,
                         Subtree_Image (T) & " is not defined in " &
@@ -18779,6 +18886,11 @@ package body PSC.Trees.Semantics.Static is
                      end loop;
 
                      if Id_Sym = null then
+                        if Symbols.Is_Strict_Ada_Region (Decl_Region) then
+                           Note_Unknown_Name
+                             (Find_Source_Pos (Optional (T'Access)), Decl_Region,
+                     T.Str);
+                        end if;
                         Sem_Error (T, Sym_Name (T) & " is not visible");
                      end if;
 
@@ -18793,6 +18905,14 @@ package body PSC.Trees.Semantics.Static is
                             (Id_Sym, Orig_Region => Homonym_Region);
                      end loop;
                      if Id_Sym = null then
+                        if Symbols.Is_Strict_Ada_Region (Decl_Region)
+                          and then Symbols.Lookup_In_Region_Chain
+                                     (Decl_Region, T.Str) = null
+                        then
+                           Note_Unknown_Name
+                             (Find_Source_Pos (Optional (T'Access)),
+                              Decl_Region, T.Str);
+                        end if;
                         Sem_Error
                           (T, "Module " & Sym_Name (T) & " is not visible");
                      end if;
@@ -18833,6 +18953,14 @@ package body PSC.Trees.Semantics.Static is
                             (Id_Sym, Orig_Region => Homonym_Region);
                      end loop;
                      if Id_Sym = null then
+                        if Symbols.Is_Strict_Ada_Region (Decl_Region)
+                          and then Symbols.Lookup_In_Region_Chain
+                                     (Decl_Region, T.Str) = null
+                        then
+                           Note_Unknown_Name
+                             (Find_Source_Pos (Optional (T'Access)), Decl_Region,
+                     T.Str);
+                        end if;
                         Sem_Error
                           (T, "Type " & Sym_Name (T) & " is not visible");
                      end if;
@@ -19122,6 +19250,15 @@ package body PSC.Trees.Semantics.Static is
                   Put_Line
                     (" no sym found for: " & Sym_Name (T) & " in context " &
                      Context_Enum'Image (Context));
+               end if;
+               if Prefix_Type = null
+                 and then Symbols.Is_Strict_Ada_Region (Decl_Region)
+                 and then Symbols.Lookup_In_Region_Chain
+                            (Decl_Region, T.Str) = null
+               then
+                  Note_Unknown_Name
+                    (Find_Source_Pos (Optional (T'Access)), Decl_Region,
+                     T.Str);
                end if;
                if Context in Operand_Or_Agg_Contexts
                  and then Prefix_Type = null
@@ -22382,6 +22519,7 @@ package body PSC.Trees.Semantics.Static is
                   else
                      --  Resolve condition to boolean
                      --  TBD: Handle "ghost" declarations, etc.
+                     Annotation_Visitor.Context := Operand_Context;
                      Visit_And_Resolve_Expr
                        (Annotation, Annotation_Visitor,
                         Resolved_Type => Boolean_Type);
@@ -23458,7 +23596,14 @@ package body PSC.Trees.Semantics.Static is
                   May_Override => Must_Not_Override, Mode => Visitor.Mode);
                Second_Pass_List
                  (Mod_Region, T.Module_Implements,
-                  Context => Interface_Implements_Item_Context,
+                  Context =>
+                    (if not T.Treat_As_Type
+                       and then Symbols.Is_Strict_Ada_Region (Mod_Region)
+                     --  This is the private part of a package, which is
+                     --  visible to the rest of the package.  See also
+                     --  Set_Num_Visible.
+                     then Interface_Item_Context
+                     else Interface_Implements_Item_Context),
                   Mode => Visitor.Mode);
 
                if Debug_Second_Pass then
@@ -24041,6 +24186,27 @@ package body PSC.Trees.Semantics.Static is
 
       elsif Mod_Sem /= null then
          --  Process an operation immediately declared within a module.
+         if Visitor.Context = Interface_Item_Context
+           and then T.Is_Expression_Function
+           and then not Mod_Sem.Treat_As_Type
+           and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+         then
+            --  In Ada, an expression function in a package specification can
+            --  be the completion of a function declared earlier in it
+            declare
+               Earlier : constant Operation_Sem_Ptr :=
+                 Find_Prior_Matching_Operation
+                   (Op_Sem, Orig_Region => Visitor.Decl_Region,
+                    Complain_If_Different => False);
+            begin
+               if Earlier /= null and then Earlier /= Op_Sem
+                 and then not Earlier.Is_Def and then not Earlier.Is_Abstract
+                 and then Earlier.Context = Interface_Item_Context
+               then
+                  Visitor.Context := Exported_Class_Item_Context;
+               end if;
+            end;
+         end if;
          Op_Sem.Context := Visitor.Context;  --  Remember context of operation
          case Visitor.Context is
             when Ancestor_Item_Contexts =>
@@ -25710,6 +25876,28 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Is_Class_Wide;
 
+   function Is_Universal_Integer (Operand : Optional_Tree) return Boolean is
+   --  Return True if Operand, which has been visited but not resolved, is a
+   --  universal integer, like T'Pos (X)
+      Sem : constant Root_Sem_Ptr := Sem_Info (Operand);
+   begin
+      if Sem = null or else Sem.all not in Operand_Semantic_Info'Class
+        or else not Interpretations.Has_Interp (Operand_Sem_Ptr (Sem).Interps)
+      then
+         return False;
+      end if;
+      declare
+         Op_Type : constant Type_Sem_Ptr := Resolved_Type
+           (Interpretations.First_Interp (Operand_Sem_Ptr (Sem).Interps));
+      begin
+         --  There might be more than one descriptor for the type
+         return Op_Type /= null
+           and then Univ_Types (Integer_Literal) /= null
+           and then Op_Type.U_Base_Type =
+             Univ_Types (Integer_Literal).U_Base_Type;
+      end;
+   end Is_Universal_Integer;
+
    function Needs_Predefined_Equality (Call : Optional_Tree) return Boolean is
    --  Return True if Call, which might be null, is a call on the "=" that the
    --  user declared for a tagged type, but it is not all there is to it: the
@@ -26348,6 +26536,20 @@ package body PSC.Trees.Semantics.Static is
             Lists.Make
               ((Strict_Ada.Bound_Or_Base (Sym, "First", Region, Pos),
                 Strict_Ada.Bound_Or_Base (Sym, "Last", Region, Pos))), Pos);
+      elsif Attribute = "@Modulus" and then not Is_Array then
+         --  T'Pos (T'Base'Last) + 1
+         return Binary.Make
+           (Binary.Plus_Op,
+            Strict_Ada.Call
+              (Property.Make
+                 (Operand => Strict_Ada.Reference_To (Sym, Region, Pos),
+                  Property_Id => Identifier.Make ("@Pos", Pos),
+                  Source_Pos => Pos),
+               Lists.Make
+                 ((1 => Attribute_Of_Subtype
+                          (Visitor, Sym, "@Base_Last", 0, Pos))), Pos),
+            Identifier.Make ("1", Pos), Source_Pos => Pos,
+            Is_Predefined => True);
       elsif Attribute = "@Default" then
          Result := Strict_Ada.Default_Value (Sym, Region, Pos);
          return
@@ -26499,6 +26701,8 @@ package body PSC.Trees.Semantics.Static is
                Equiv : Optional_Tree;
             begin
                if Sym = null then
+                  --  P'Tag means P.all'Tag
+                  Add_Implicit_Dereference (T.Operand, Visitor.Decl_Region);
                   Visitor.Context := Operand_Context;
                   Visit (T.Operand, Visitor);
                   Its_Type := Resolved_Type (T.Operand);
@@ -26608,7 +26812,7 @@ package body PSC.Trees.Semantics.Static is
             elsif Opnd_Sem /= null and then Is_Strict (Visitor)
               and then Id_Str in "@First" | "@Last" | "@Length" | "@Default"
                 | "@Width" | "@Fore" | "@Base_First" | "@Base_Last"
-                | "@Base_Width"
+                | "@Base_Width" | "@Modulus"
               and then Strict_Ada.Type_Symbol
                 (T.Operand, Visitor.Decl_Region) /= null
               and then Not_Null
@@ -26676,6 +26880,7 @@ package body PSC.Trees.Semantics.Static is
                      Source_Pos => T.Source_Pos);
                begin
                   if Resolved_Type (T.Operand) = Univ_Types (Integer_Literal)
+                    or else Is_Universal_Integer (T.Operand)
                   then
                      --  A universal integer: Integer'Image (X)
                      Equiv := Invocation.Make
@@ -27032,6 +27237,12 @@ package body PSC.Trees.Semantics.Static is
          Pos);
    end Array_Check;
 
+   function Is_Modular (T : Type_Sem_Ptr) return Boolean is
+   --  Return True if T is a modular type
+     (T.Associated_Module /= null
+      and then T.Associated_Module.Associated_Symbol /= null
+      and then Sym_Name (T.Associated_Module.Associated_Symbol) = "Modular");
+
    function Type_Conversion
      (Visitor : in out Sem_Second_Pass_Visitor; Type_Name : Optional_Tree;
       Opnd : Optional_Tree; Pos : Source_Positions.Source_Position;
@@ -27183,7 +27394,21 @@ package body PSC.Trees.Semantics.Static is
                   Value := Core_Call ("As_Real", Value);
                end if;
             end if;
-            Value := Strict_Ada.Qualified (Copy_Tree (Type_Name), Value, Pos);
+            if Is_Modular (Target)
+              and then (not Source.Is_Universal
+                        or else Numeric_Class_Of (Source) = Real)
+              and then Strict_Ada.Type_Symbol (Type_Name, Visitor.Decl_Region)
+                         /= null
+            then
+               Value := Strict_Ada.Call
+                 (Strict_Ada.Member
+                    (Strict_Ada.Type_Symbol (Type_Name, Visitor.Decl_Region),
+                     """from_univ_checked""", Visitor.Decl_Region, Pos),
+                  Lists.Make ((1 => Value)), Pos);
+            else
+               Value := Strict_Ada.Qualified
+                 (Copy_Tree (Type_Name), Value, Pos);
+            end if;
          end if;
          return Value;
       end;
@@ -27423,7 +27648,9 @@ package body PSC.Trees.Semantics.Static is
       end if;
       --  This is called often, so check the common cases quickly
       Sym := Strict_Ada.Name_Symbol (Name, Region);
-      if Sym /= null and then Sym.Kind /= Object_Sym_Kind then
+      if Sym /= null
+        and then Sym.Kind not in Object_Sym_Kind | Loop_Param_Sym_Kind
+      then
          return False;
       elsif Sym = null and then Tree_Ptr_Of (Name).all in Identifier.Tree then
          return False;
@@ -29416,6 +29643,9 @@ package body PSC.Trees.Semantics.Static is
                begin
                   Agg_Sem.Definition := Optional (T'Access);
                   Agg_Sem.Aggregate_Kind := T.Kind;
+                  if Is_Strict (Visitor) then
+                     Agg_Sem.Decl_Region := Visitor.Decl_Region;
+                  end if;
                   T.Sem_Info := Root_Sem_Ptr (Agg_Sem);
                   --  Walk the prefix and operands
                   Visitor.Context := Type_Context;
@@ -29837,7 +30067,12 @@ package body PSC.Trees.Semantics.Static is
                  Find_Enclosing_Stmt (Visitor.Decl_Region, T.Applies_To, T.Id);
             begin
                if Is_Null (Stmt_To_Exit) then
-                  Sem_Error (T, "Target of exit statement not found");
+                  --  A loop is unknown if there is an error in its header
+                  if Sem_Error_Count = 0 or else Report_All_Errors
+                    or else Languages.Language not in Languages.Ada_Ish
+                  then
+                     Sem_Error (T, "Target of exit statement not found");
+                  end if;
                else
                   declare
                      Exited_Stmt_Sem : constant Composite_Stmt_Sem_Ptr :=
@@ -30928,6 +31163,30 @@ package body PSC.Trees.Semantics.Static is
                         end case;
                      else
                         --  Selector not meaningful
+                        if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+                          and then Prefix_Sem.Associated_Symbol /= null
+                          and then Prefix_Sem.Associated_Symbol.Sem_Info
+                                     /= null
+                          and then Prefix_Sem.Associated_Symbol.Sem_Info.all
+                                     in Object_Semantic_Info'Class
+                        then
+                           declare
+                              Obj_Type : constant Type_Sem_Ptr :=
+                                Object_Sem_Ptr
+                                  (Prefix_Sem.Associated_Symbol.Sem_Info)
+                                    .Resolved_Type;
+                           begin
+                              if Obj_Type /= null
+                                and then Obj_Type.Associated_Module /= null
+                              then
+                                 Report_Unknown_Selector
+                                   (Find_Source_Pos (T.Selector), Id_Tree.Str,
+                                    Obj_Type.Associated_Module
+                                      .Nested_Region,
+                                    Visitor.Decl_Region);
+                              end if;
+                           end;
+                        end if;
                         Sem_Error (T, "Specified component not defined");
                      end if;
                   end if;

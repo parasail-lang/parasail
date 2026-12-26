@@ -175,12 +175,40 @@ package PSC.Trees.Semantics is
    procedure Sem_Error (T : Trees.Tree'Class; S : String);
    --  Produce an error message on the Current_Error file
 
+   Report_All_Errors : Boolean := False;
+   --  If True, report even those errors that are probably due to an
+   --  unknown name that was reported already
+
+   procedure Note_Unknown_Name
+     (Pos : Source_Positions.Source_Position;
+      Region : Symbols.Region_Ptr; Str : Strings.U_String);
+   --  Note that a lookup in Region, for a name in strict Ada source, found
+   --  nothing at all.  This may not be an error, but if there is
+   --  one for an expression that includes the name, then it is
+   --  reported as an unknown name instead.
+
+   procedure Unknown_Name_Error
+     (S : String; Pos : Source_Positions.Source_Position;
+      Region : Symbols.Region_Ptr; Str : Strings.U_String);
+   --  Report an unknown name in strict Ada source.  Other errors that are
+   --  found on the same line afterward are not reported, since most
+   --  are due to this one, and neither are those for Str, or for the names
+   --  declared on that line in Region.
+
+   procedure Suppress_Errors_For (Str : Strings.U_String);
+   --  Do not report errors for expressions that include the name Str, since
+   --  there was an error in its declaration
+
    procedure Legality_Error
      (S : String;
       Src_Pos : Source_Positions.Source_Position);
    --  Report an error found by the strict Ada parser in a construct for which
    --  it can still make a tree.  Unlike for a syntax error, the semantic
    --  analysis goes on, but no code is generated.
+
+   Num_Syntax_Errors : Natural := 0;
+   --  The number of syntax errors, all of them repaired by the parser.  If
+   --  there are any, Analyze does semantic analysis, but nothing more.
 
    Num_Legality_Errors : Natural := 0;
    --  Number of calls of Legality_Error that matter.  The driver takes back
