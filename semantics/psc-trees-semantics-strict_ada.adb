@@ -4888,11 +4888,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    procedure Evaluate
      (OT : Optional_Tree; From : Region_Ptr; Value : out Long_Long_Integer;
-      Known : out Boolean; Depth : Natural := 0);
-   --  Set Known if OT is a static integer expression of a simple kind
-
-   procedure Evaluate
-     (OT : Optional_Tree; From : Region_Ptr; Value : out Long_Long_Integer;
       Known : out Boolean; Depth : Natural := 0)
    is
       Left, Right : Long_Long_Integer;
@@ -5154,54 +5149,150 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Not_Null (Concurrent_Call
         (Name, Lists.Empty_List, From, Find_Source_Pos (Name))));
 
+   function Concurrent_Aspects
+     (Name : Optional_Tree; From : Region_Ptr) return Lists.List
+   is
+      Call : constant Optional_Tree := Concurrent_Call
+        (Name, Lists.Empty_List, From, Find_Source_Pos (Name));
+      Sym : Sym_Ptr;
+   begin
+      if Not_Null (Call) then
+         Sym := Name_Symbol
+           (Invocation.Tree (Tree_Ptr_Of (Call).all).Prefix, From);
+         if Sym /= null and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
+         then
+            return Operation.Tree (Tree_Ptr_Of (Sym.Definition).all).Aspects;
+         end if;
+      end if;
+      return Lists.Empty_List;
+   end Concurrent_Aspects;
+
+   function Module_Of (Sym : Sym_Ptr) return Optional_Tree is
+   --  Return the declaration of the module for a type, or a null tree
+      Unit : Sym_Ptr;
+   begin
+      if Sym /= null and then Sym.Enclosing_Region /= null then
+         Unit := Lookup_In_Region (Sym.Enclosing_Region, Sym.Str);
+         while Unit /= null loop
+            if Unit.Kind = Module_Sym_Kind and then Not_Null (Unit.Definition)
+              and then Tree_Ptr_Of (Unit.Definition).all in Module.Tree
+              and then Module.Tree
+                (Tree_Ptr_Of (Unit.Definition).all).Treat_As_Type
+            then
+               return Unit.Definition;
+            end if;
+            Unit := Next_Homonym_In_Region (Unit);
+         end loop;
+      end if;
+      return Null_Optional_Tree;
+   end Module_Of;
+
+   function Param_Type (Param : Optional_Tree) return Optional_Tree is
+     (if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+      then Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type
+      else Null_Optional_Tree);
+
+   function Is_For (Op_Sym, Its_Type : Sym_Ptr) return Boolean is
+   --  Return True if a parameter of the operation is of the given type
+      Inputs : Lists.List;
+   begin
+      if Op_Sym.Kind /= Operation_Sym_Kind
+        or else Is_Null (Op_Sym.Definition)
+        or else Tree_Ptr_Of (Op_Sym.Definition).all not in Operation.Tree
+      then
+         return False;
+      end if;
+      Inputs := Operation.Tree
+        (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs;
+      return (for some I in 1 .. Lists.Length (Inputs) =>
+        Not_Null (Param_Type (Lists.Nth_Element (Inputs, I)))
+        and then Type_Symbol
+          (Param_Type (Lists.Nth_Element (Inputs, I)),
+           Op_Sym.Enclosing_Region) = Its_Type);
+   end Is_For;
+
+   procedure Visit_Overridden
+     (Op_Sym : Sym_Ptr;
+      Action : not null access procedure (Old : Sym_Ptr))
+   is
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Op_Sym.Definition).all);
+
+      procedure Visit_Ancestor (Sym : Sym_Ptr; Depth : Natural);
+      --  Visit the operations of Sym and of its ancestors
+
+      procedure Visit_Ancestors (Sym : Sym_Ptr; Depth : Natural) is
+         Mod_Tree : constant Optional_Tree := Module_Of (Sym);
+      begin
+         Visit_Ancestor (Declared_Type (Record_Parent (Sym)), Depth);
+         if Is_Null (Mod_Tree) then
+            return;
+         end if;
+         declare
+            Progenitors : constant Lists.List := Module.Tree
+              (Tree_Ptr_Of (Mod_Tree).all).Implements_Interfaces;
+         begin
+            for I in 1 .. Lists.Length (Progenitors) loop
+               declare
+                  Item : constant Optional_Tree :=
+                    Lists.Nth_Element (Progenitors, I);
+               begin
+                  Visit_Ancestor
+                    (Declared_Type (Type_Symbol
+                       ((if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+                         then Param_Type (Item) else Item),
+                        Sym.Enclosing_Region)), Depth);
+               end;
+            end loop;
+         end;
+      end Visit_Ancestors;
+
+      procedure Visit_Ancestor (Sym : Sym_Ptr; Depth : Natural) is
+         Next : Sym_Ptr;
+      begin
+         if Sym = null or else Sym.Enclosing_Region = null
+           or else Depth > 20
+         then
+            return;
+         end if;
+         Next := Lookup_In_Region (Sym.Enclosing_Region, Op_Sym.Str);
+         while Next /= null loop
+            if Next /= Op_Sym and then Is_For (Next, Sym)
+              and then Lists.Length (Operation.Tree
+                (Tree_Ptr_Of (Next.Definition).all).Operation_Inputs) =
+                  Lists.Length (Op.Operation_Inputs)
+            then
+               Action (Next);
+            end if;
+            Next := Next_Homonym_In_Region (Next);
+         end loop;
+         Visit_Ancestors (Sym, Depth + 1);
+      end Visit_Ancestor;
+
+   begin
+      for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+         declare
+            Mark : constant Optional_Tree :=
+              Param_Type (Lists.Nth_Element (Op.Operation_Inputs, I));
+            Sym : constant Sym_Ptr :=
+              (if Is_Null (Mark) then null
+               else Type_Symbol (Mark, Op_Sym.Enclosing_Region));
+         begin
+            if Sym /= null
+              and then Sym.Enclosing_Region = Op_Sym.Enclosing_Region
+            then
+               Visit_Ancestors (Sym, 0);
+               exit;
+            end if;
+         end;
+      end loop;
+   end Visit_Overridden;
+
    function Inherited_Null_Procedures
      (Decls : Lists.List; From : Region_Ptr) return Lists.List
    is
       Result : Lists.List;
-
-      function Module_Of (Sym : Sym_Ptr) return Optional_Tree is
-      --  Return the declaration of the module for a type, or a null tree
-         Unit : Sym_Ptr;
-      begin
-         if Sym /= null and then Sym.Enclosing_Region /= null then
-            Unit := Lookup_In_Region (Sym.Enclosing_Region, Sym.Str);
-            while Unit /= null loop
-               if Unit.Kind = Module_Sym_Kind and then Not_Null (Unit.Definition)
-                 and then Tree_Ptr_Of (Unit.Definition).all in Module.Tree
-                 and then Module.Tree
-                   (Tree_Ptr_Of (Unit.Definition).all).Treat_As_Type
-               then
-                  return Unit.Definition;
-               end if;
-               Unit := Next_Homonym_In_Region (Unit);
-            end loop;
-         end if;
-         return Null_Optional_Tree;
-      end Module_Of;
-
-      function Param_Type (Param : Optional_Tree) return Optional_Tree is
-        (if Tree_Ptr_Of (Param).all in Param_Decl.Tree
-         then Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type
-         else Null_Optional_Tree);
-
-      function Is_For (Op_Sym, Its_Type : Sym_Ptr) return Boolean is
-      --  Return True if a parameter of the operation is of the given type
-         Inputs : Lists.List;
-      begin
-         if Op_Sym.Kind /= Operation_Sym_Kind
-           or else Is_Null (Op_Sym.Definition)
-           or else Tree_Ptr_Of (Op_Sym.Definition).all not in Operation.Tree
-         then
-            return False;
-         end if;
-         Inputs := Operation.Tree
-           (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs;
-         return (for some I in 1 .. Lists.Length (Inputs) =>
-           Not_Null (Param_Type (Lists.Nth_Element (Inputs, I)))
-           and then Type_Symbol
-             (Param_Type (Lists.Nth_Element (Inputs, I)),
-              Op_Sym.Enclosing_Region) = Its_Type);
-      end Is_For;
 
       function Is_Declared
         (Its_Type : Sym_Ptr; Name : Strings.U_String; Num_Inputs : Natural)

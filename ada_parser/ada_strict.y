@@ -1267,11 +1267,11 @@ interface_names :
 entry_item :
     entry_heading opt_aspects ';' {
         Mark (Entry_Mark, Find_Source_Pos ($1.Def_Tree));
-        $$ := (One_List, Declare_Entry ($1));
+        $$ := (One_List, Declare_Entry ($1, $2.List));
     }
   | overriding_indicator entry_heading opt_aspects ';' {
         Mark (Entry_Mark, Find_Source_Pos ($2.Def_Tree));
-        $$ := (One_List, Declare_Entry ($2));
+        $$ := (One_List, Declare_Entry ($2, $3.List));
     }
   | entry_heading opt_aspects WHEN_kw expression IS_kw decl_part
       body_part opt_designator ';' {
@@ -4748,10 +4748,27 @@ package body Ada_Strict_Parser is
 
    -------------- Subprograms and packages --------------
 
+   function Semantic_Aspects (Aspects : Lists.List) return Lists.List is
+   --  Return the aspects that are checked by the semantic phase
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (Aspects, I)).all).Key)) in
+             "allows_exit" | "parallel_iterator" | "parallel_calls"
+         then
+            Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+         end if;
+      end loop;
+      return Result;
+   end Semantic_Aspects;
+
    function Declare_Operation (Spec : YYSType; Aspects : Lists.List)
      return YYSType is
    begin
       Annotation.Add_Annotation (Spec.Tree, Aspects);
+      Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Aspects :=
+        Semantic_Aspects (Aspects);
       return (One_List, Lists.Make ((1 => Spec.Tree)));
    end Declare_Operation;
 
@@ -6168,6 +6185,9 @@ package body Ada_Strict_Parser is
       and then Id_Str (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix) =
         """deref""");
 
+   procedure Check_No_Accepts (Start : Src_Pos);
+   --  Check the body of a loop with a procedural iterator
+
    function Make_Procedural_Iterator (Params : Lists.List; Name : YYSType)
      return Optional_Tree is
       Loop_Body : constant Optional_Tree := Make_Operation
@@ -6176,6 +6196,8 @@ package body Ada_Strict_Parser is
    begin
       Operation.Tree (Tree_Ptr_Of (Loop_Body).all).Loop_Part :=
         Operation.Unresolved_Loop_Body;
+      Operation.Tree (Tree_Ptr_Of (Loop_Body).all).Loop_Has_Parentheses :=
+        Tree_Ptr_Of (Name.Tree).all in Invocation.Tree;
       return Reference.Make
         (Key => Loop_Body,
          Referent =>
@@ -6446,6 +6468,7 @@ package body Ada_Strict_Parser is
       end Add_Loop_Body;
 
    begin
+      Check_No_Accepts (Pos);
       Op.Is_Def := True;
       Op.Statements := Replaced (Stmt.Loop_Body, False);
       if Not_Null (Stmt.Filter) then
@@ -6704,11 +6727,13 @@ package body Ada_Strict_Parser is
       return Null_Optional_Tree;
    end Type_Of_Range;
 
-   function Declare_Entry (Heading : YYSType) return Lists.List is
+   function Declare_Entry (Heading : YYSType; Aspects : Lists.List)
+     return Lists.List is
    --  Return a procedure Name@Entry, for Declare_Concurrent.  The first
    --  parameter gives the index subtype of a family.
       Pos : constant Src_Pos := Find_Source_Pos (Heading.Def_Tree);
       Params : Lists.List;
+      Result : Optional_Tree;
    begin
       if not Lists.Is_Empty (Heading.Def_Aspects) then
          Lists.Append (Params, Make_Parameter
@@ -6716,9 +6741,12 @@ package body Ada_Strict_Parser is
             Lists.Nth_Element (Heading.Def_Aspects, 1), Null_Optional_Tree));
       end if;
       Append_List (Params, Heading.Def_List);
-      return Lists.Make ((1 => Make_Operation
+      Result := Make_Operation
         (Hidden (Heading.Def_Tree, "Entry"), Operation.Procedure_Operation,
-         Params, Null_Optional_Tree)));
+         Params, Null_Optional_Tree);
+      Operation.Tree (Tree_Ptr_Of (Result).all).Aspects :=
+        Semantic_Aspects (Aspects);
+      return Lists.Make ((1 => Result));
    end Declare_Entry;
 
    function Self_Param
@@ -6727,6 +6755,17 @@ package body Ada_Strict_Parser is
         (Self_Name (Find_Source_Pos (Unit_Type)),
          (if Is_Var then Param_Decl.Var_Param else Param_Decl.Default_Param),
          Copy_Tree (Unit_Type), Null_Optional_Tree));
+
+   procedure Copy_Aspects
+     (Op : Operation.Tree; Result : Lists.List; Is_Entry : Boolean) is
+   --  Copy the aspects of a protected operation to the last one of Result,
+   --  which is the one that is called
+      Last : Operation.Tree renames Operation.Tree (Tree_Ptr_Of
+        (Lists.Nth_Element (Result, Lists.Length (Result))).all);
+   begin
+      Last.Aspects := Op.Aspects;
+      Last.Is_Entry := Is_Entry;
+   end Copy_Aspects;
 
    procedure Declare_Entry_Operations
      (Unit : String; Unit_Type : Optional_Tree; Is_Task : Boolean;
@@ -6849,6 +6888,7 @@ package body Ada_Strict_Parser is
                        Object_Id (Self_Name (Pos)), Entity ("Index"),
                        Family_Value, Self_Name (Pos), Family_Value))
                  & Param_Names (Params))))));
+      Copy_Aspects (Op, Result, Is_Entry => True);
 
       Lists.Append (Result, Built_In
         (Entity ("Do_Requeue"),
@@ -6936,6 +6976,7 @@ package body Ada_Strict_Parser is
              Null_Optional_Tree, Call,
              (One_Token, Pos, PSC.Strings.Null_U_String))
           else Call)));
+      Copy_Aspects (Op, Result, Is_Entry => False);
    end Declare_Protected_Operation;
 
    function Declare_Concurrent
@@ -7652,6 +7693,13 @@ package body Ada_Strict_Parser is
       end loop;
       Remove_After (Kind, Start);
    end Complain_After;
+
+   procedure Check_No_Accepts (Start : Src_Pos) is
+   begin
+      Complain_After (Accept_Mark, Start,
+        "an accept statement is not allowed in a loop with a procedural "
+        & "iterator, whose body is a subprogram");
+   end Check_No_Accepts;
 
    procedure End_Of_Body (Start : Src_Pos; Is_Task : Boolean := False) is
    --  Check what depends on the kind of body that directly contains it

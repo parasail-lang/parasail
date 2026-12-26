@@ -59,6 +59,8 @@ package PSC.Trees.Operation is
       Name : Optional_Tree; --  Qualified or Identifier
       Loop_Part : Loop_Body_Enum := Not_A_Loop_Body;
       Loop_Is_Parallel : Boolean := False;
+      Loop_Has_Parentheses : Boolean := False;
+      --  True if the name of the iterating procedure is not just a name
       Loop_Leaves : List;
       --  For a loop body, the statements that leave the loop.  These are used
       --  only for error messages, and are not operands.
@@ -76,6 +78,11 @@ package PSC.Trees.Operation is
       Is_Def : Boolean := False;
       Is_Expression_Function : Boolean := False;
       Is_Import : Boolean := False;
+      Is_Entry : Boolean := False;
+      --  True for the operation that calls an entry of strict Ada
+      Aspects : List;
+      --  The aspects of a subprogram or entry of strict Ada that are used by
+      --  the semantic phase, each a Reference.  These are not operands.
       Is_Formal : Boolean := False;
       --  True for the declaration, in an instance, of a formal subprogram,
       --  which is not visible outside the instance

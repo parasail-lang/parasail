@@ -174,3 +174,18 @@ Problems that had nothing to do with loops, now fixed:
   access-to-subprogram type raised `Constraint_Error` in the compiler.
 * `Operation.Set_Nth_Operand` changed too many operands: two `return`s were
   missing.
+
+**Step 4 is done**: `PSC.Trees.Semantics.Loop_Rules` has the checks, called when
+a procedure call has been resolved and when a subprogram is declared. B553001,
+B553002, B553003 and B553005 pass. B553004 is right except for its protected
+type that implements an interface, which strict Ada doesn't have yet: with that
+type removed, exactly the marked lines get errors. Our own tests of mistakes are
+in `testsuite/Ada2Y/procedural_iterator_errors`.
+
+* The parser keeps the aspects that matter in `Operation.Tree.Aspects`, with the
+  value as an unanalyzed tree. `Static_Boolean` evaluates it without resolving
+  it: constants, comparisons of integers, and logical operators.
+* The call of a loop may resolve to the *body* of the iterating procedure, which
+  has no aspects, so `Has_Aspect` first goes to its declaration.
+* An abstract procedure that isn't primitive for any type is now accepted in
+  strict Ada, as it should be.

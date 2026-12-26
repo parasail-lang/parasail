@@ -46,6 +46,7 @@ with Ada.Strings.Hash;
 with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Instances;
+with PSC.Trees.Semantics.Loop_Rules;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
 
@@ -4852,6 +4853,8 @@ package body PSC.Trees.Semantics.Static is
           (T.Op_Equiv, Visitor.Decl_Region)
       then
          --  An entry or protected subprogram that is renamed
+         T.Aspects := Strict_Ada.Concurrent_Aspects
+           (T.Op_Equiv, Visitor.Decl_Region);
          Instances.Make_Body_Of_Renaming (New_Op.Definition);
       elsif Not_Null (T.Op_Equiv)
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
@@ -18697,6 +18700,7 @@ package body PSC.Trees.Semantics.Static is
       if Languages.Language in Languages.Ada_Ish
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
       then
+         Loop_Rules.Check_Call (OT, Visitor.Decl_Region);
          declare
             Block : Optional_Tree :=
               With_Copy_Back (OT, Visitor.Decl_Region);
@@ -24906,6 +24910,8 @@ package body PSC.Trees.Semantics.Static is
                      end if;
                   else
                      if Op_Sem.Is_Abstract
+                       and then not Symbols.Is_Strict_Ada_Region
+                         (Visitor.Decl_Region)
                        and then
                          (Deferred_Operations = null
                           or else Deferred_Operations.Op_Sem /= Op_Sem)
@@ -25092,6 +25098,14 @@ package body PSC.Trees.Semantics.Static is
          begin
             Op_Sem.Is_Local_Primitive := Num_Types > 0;
          end;
+      end if;
+
+      if Op_Sem.Spec_Sem = null and then Not_Null (T.Name)
+        and then T.Operation_Kind in Operation.Operation_Specifier
+        and then Op_Sem.Context not in Ancestor_Item_Contexts
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+      then
+         Loop_Rules.Check_Aspects (Op_Sem, Visitor.Decl_Region);
       end if;
 
       if Not_Null (T.Op_Location) then

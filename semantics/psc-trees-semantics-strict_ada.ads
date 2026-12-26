@@ -436,10 +436,27 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the number of bytes that a value of a scalar type takes in a
    --  stream, negative if the type is signed, or zero if that is not known
 
+   procedure Visit_Overridden
+     (Op_Sym : Symbols.Sym_Ptr;
+      Action : not null access procedure (Old : Symbols.Sym_Ptr));
+   --  Call Action for each operation of an ancestor, a parent type or an
+   --  interface, that has the same name and number of parameters as the
+   --  primitive operation Op_Sym
+
+   procedure Evaluate
+     (OT : Optional_Tree; From : Symbols.Region_Ptr;
+      Value : out Long_Long_Integer; Known : out Boolean;
+      Depth : Natural := 0);
+   --  Set Known if OT is a static integer expression of a simple kind
+
    function Is_Concurrent_Operation
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
    --  Return True if Name, as in Object.Op or Object.Op (Index), is an entry
    --  or a protected subprogram
+
+   function Concurrent_Aspects
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Lists.List;
+   --  Return the aspects of the entry or protected subprogram Name
 
    function Inherited_Null_Procedures
      (Decls : Lists.List; From : Symbols.Region_Ptr) return Lists.List;

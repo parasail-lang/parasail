@@ -1,0 +1,54 @@
+*** aspects.adb
+aspects.adb:8:11: Error: Allows_Exit is only allowed for a subprogram or entry with exactly one parameter of an anonymous access-to-subprogram type:
+aspects.adb:8:11: Info:   Allows_Exit => #True
+aspects.adb:10:11: Error: Parallel_Iterator is only allowed for a subprogram or entry with exactly one parameter of an anonymous access-to-subprogram type:
+aspects.adb:10:11: Info:   Parallel_Iterator => #True
+aspects.adb:12:11: Error: The value of Allows_Exit must be static:
+aspects.adb:12:11: Info:   Allows_Exit => Yes
+aspects.adb:14:24: Error: Allows_Exit and Parallel_Iterator cannot both be True:
+aspects.adb:14:24: Info:   Parallel_Iterator => #True
+aspects.adb:18:14: Error: An entry cannot allow exit:
+aspects.adb:18:14: Info:   Allows_Exit => #True
+aspects.adb:33:28: Error: This overrides a subprogram for which Allows_Exit is True, so it must be True here:
+aspects.adb:33:28: Info:   procedure Search
+  (D : Small; 
+   P : access procedure (N : Integer)) is ...
+
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
+*** loops.adb
+loops.adb:33:10: Error: an accept statement is not allowed in a loop with a procedural iterator, whose body is a subprogram
+loops.adb:37:15: Error: The parameter for the loop body must be of an anonymous access-to-procedure type:
+loops.adb:37:15: Info:   Named(<>last => lambda (N) is null)
+loops.adb:38:15: Error: A procedural iterator must name a procedure:
+loops.adb:38:15: Info:   Total(<>last => lambda (N) is null)
+loops.adb:39:21: Error: A procedural iterator cannot name an entry; rename it as a procedure:
+loops.adb:39:21: Info:   Store.Each_Item(<>last => lambda (N) is null)
+loops.adb:40:15: Error: The name of an access object needs "(<>)" here, or "." and "all":
+loops.adb:40:15: Info:   Chosen(<>last => lambda (N) is null)
+loops.adb:42:18: Error: use of Each not resolved:
+loops.adb:42:18: Info:   Each(<>last => lambda (N, M) is null)
+loops.adb:42:9: Info: no interpretations for: lambda (N, M) is null
+loops.adb:42:4: Info: operand <>last => lambda (N, M) is null does not match P : access procedure (N : Integer)
+loops.adb:43:9: Error: The mode or type is not that of the parameter of the access-to-procedure type:
+loops.adb:43:9: Info:   N : Float
+loops.adb:44:9: Error: The mode or type is not that of the parameter of the access-to-procedure type:
+loops.adb:44:9: Info:   N : Integer
+loops.adb:46:7: Error: LHS not a variable:
+loops.adb:46:7: Info:   N
+loops.adb:48:15: Error: The loop must be "parallel", since the procedure has Parallel_Iterator => True:
+loops.adb:48:15: Info:   Each_In_Parallel(<>last => lambda (N) is null)
+loops.adb:49:24: Error: "parallel" is only allowed for a procedure with Parallel_Iterator => True:
+loops.adb:49:24: Info:   Each(<>last => lambda (N) is null)
+loops.adb:50:4: Error: Parallel_Calls must be True for Print, which might be called in parallel:
+loops.adb:50:4: Info:   Each_In_Parallel("access_to"(Print))
+loops.adb:52:7: Error: This statement leaves a loop whose procedure doesn't have Allows_Exit => True:
+loops.adb:52:7: Info:   exit loop
+loops.adb:58:10: Error: This statement leaves a loop whose procedure doesn't have Allows_Exit => True:
+loops.adb:58:10: Info:   exit loop Outer
+ 14 semantic errors found
+---- All done ----
+
+Exit status 1

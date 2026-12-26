@@ -56,3 +56,6 @@ exit from an inner loop only
   not left
   finalized
 Exit status 0
+*** parallel_loop.adb
+ 2870
+Exit status 0
