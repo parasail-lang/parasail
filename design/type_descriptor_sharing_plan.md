@@ -74,8 +74,15 @@ characters by "$", and does not keep them apart).
 The run-time procedures have new names, `_psc_init_strings` and
 `_psc_init_type_descriptors`, so that linking an old object file fails instead
 of producing a program that crashes.  **After getting this version, compile
-the libraries and the compiler again** (`bin/a2xc.csh -i -O2 -b3`; `-i` because
-the old compiler program cannot be linked with the new run-time).
+the libraries and the compiler again**, with the interpreter, since a compiler
+program of an older version writes the old format:
+
+    make build_ada202x DEBUG=off
+    bin/a2xc.csh -i -O2 -b3
+
+This took 7 minutes on a machine with 8 processors, starting from a copy of the
+sources without object files.  With an interpreter built for debugging it takes
+much longer.
 
 Result: 9,042 copies of 2,939 descriptors and 25,092 copies of 7,426 strings in
 the files of the libraries and the compiler, and all copies of each are the
@@ -146,7 +153,7 @@ before the main program starts, by one thread.
 | `word_count.exe` | before step 1 | step 2 | step 3 |
 |---|---|---|---|
 | descriptors read when it starts | 4,840 | 4,840 | 1,948 |
-| time to start (median) | 45 ms | 42 ms | 37 ms |
+| time to start (median) | 45 ms | 42 ms | 38 ms |
 | size | 17,796,912 | 14,801,504 | 15,079,424 |
 | size, without symbols | 12,421,072 | 9,563,632 | 9,629,696 |
 

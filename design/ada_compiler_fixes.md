@@ -66,6 +66,8 @@ link, and no strict Ada program could be compiled.
 - `Makefile`: `psc-link_names.ads` is chosen by operating system.
 - `testsuite/Ada2Y/compiled.py`: compares compiled programs with the
   interpreter.
+- `testsuite/Ada2Y/descriptors.py`: checks that all files have the same
+  descriptor for a type, so that the linker can keep one.
 
 ## 5. Tests
 

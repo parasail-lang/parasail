@@ -11871,6 +11871,9 @@ package body PSC.Interpreter is
       ---------------------
 
       function Without_Indices (Type_Desc : Type_Descriptor_Ptr)
+        return Type_Descriptor;
+
+      function Without_Indices (Type_Desc : Type_Descriptor_Ptr)
         return Type_Descriptor is
       --  Return a copy of the type descriptor without what has a meaning
       --  only in this run, so that compiling different files gives the
@@ -11984,7 +11987,8 @@ package body PSC.Interpreter is
             begin
                --  NOTE: Type_Desc.Stream_Rep is null at this point so
                --        won't be writing a non-null access value to stream.
-               Type_Descriptor'Output (Local_Stream'Access, Without_Indices (Type_Desc));
+               Type_Descriptor'Output
+                 (Local_Stream'Access, Without_Indices (Type_Desc));
 
                --  Retrieve the stream
                Stream_To_Basic_Array
@@ -11999,7 +12003,8 @@ package body PSC.Interpreter is
             begin
                --  NOTE: Type_Desc.Stream_Rep is null at this point so
                --        won't be writing a non-null access value to stream.
-               Type_Descriptor'Output (Local_Stream'Access, Without_Indices (Type_Desc));
+               Type_Descriptor'Output
+                 (Local_Stream'Access, Without_Indices (Type_Desc));
 
                --  Retrieve the stream
                Stream_To_Basic_Array
@@ -13026,7 +13031,8 @@ package body PSC.Interpreter is
 
       if Stream.all in Per_File_Strings.Buffered_Reader_With_Strings'Class then
          declare
-            Name : constant Strings.U_String := Strings.U_String'Input (Stream);
+            Name : constant Strings.U_String :=
+              Strings.U_String'Input (Stream);
             Has_Op_Map : constant Boolean := Boolean'Input (Stream);
          begin
             if Name /= Strings.Null_U_String
@@ -22393,7 +22399,8 @@ package body PSC.Interpreter is
    begin
       return To_Stream_Rep_Ptr
         (Object.all'Address +
-           Storage_Offset (Num_Words * (Word_Type'Size / System.Storage_Unit)));
+           Storage_Offset
+             (Num_Words * (Word_Type'Size / System.Storage_Unit)));
    end Stream_After;
 
    -----------------------

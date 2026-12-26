@@ -9,7 +9,8 @@ reflection interface and writes an LLVM file for each source file.
 Related notes:
 
 - `design/ada_compiler_fixes.md`: every fix made while preparing this plan
-- `design/type_descriptor_sharing_plan.md`: one copy of each type descriptor
+- `design/type_descriptor_sharing_plan.md`: one copy of each type descriptor;
+  its steps 1 to 3 are done
 
 ## 1. Where we are (2026-12-26)
 
@@ -46,13 +47,15 @@ How the pieces fit:
   `--closure=FILE`, so that the other units of the program are compiled too.
 - Each `.ll` file has an initialization routine that rebuilds strings, type
   descriptors and constants from streams, and registers compiled operations.
+  The linker keeps one object for each string and type descriptor.
 - The program is linked with `lib/ada_rts.o`, `lib/aaa.a2i.o`, `lib/aaa.psi.o`
   and the run-time.  With `-O1` and up the run-time is the optimized one in
   `build/fast_obj`, otherwise the one in `build/slow_obj`.
 - A handled block is a thread of its own master.  A compiled exception unwinds
   as the Ada exception `Raised_In_Program` to the boundary of the thread.
 - The run-time and compiled code depend on the same stream format.  After a
-  change of a streamed type in `psc-interpreter.ads`, redo `-b3`.
+  change of a streamed type in `psc-interpreter.ads`, redo `-b3` with the
+  interpreter (`-i`), since the old compiler program writes the old format.
 
 ## 2. Steps
 
@@ -164,9 +167,8 @@ Suggested order: get steps 1 and 2 right with 22, then:
 
 ## 3. Order
 
-Steps 1 and 2 first, since they are about correct results; then the type
-descriptor plan together with step 4 (both change what is linked); then 3, 6
-and 5.  Measuring `opt -O2` (step 6) is small and can be done at any time.
+Steps 1 and 2 first, since they are about correct results; then steps 4, 3, 6
+and 5.  (The type descriptor plan, steps 1 to 3, has been carried out.)  Measuring `opt -O2` (step 6) is small and can be done at any time.
 
 ## 4. Things to know
 

@@ -112,9 +112,11 @@ Ada; `-h` lists the options. It needs LLVM's `llc` on the PATH.
 bin/a2xc.csh -O2 -b3                 # once: compile the libraries and the compiler
 bin/a2xc.csh -O2 -o prog main.adb    # compile and link a program
 python3 testsuite/Ada2Y/compiled.py  # compare compiled code with the interpreter
+python3 testsuite/Ada2Y/descriptors.py  # check that files agree on type descriptors
 ```
-Redo `-b3` after changing `lib/aaa.*`, `lib/ada_rts`, or a type in
-`psc-interpreter.ads` that is streamed. Finalization is not supported in compiled
+Redo `-b3` after changing `lib/aaa.*` or `lib/ada_rts`. After changing a type in
+`psc-interpreter.ads` that is streamed, or how it is streamed, the old compiler
+program is of no use: `make build_ada202x DEBUG=off`, then `bin/a2xc.csh -i -O2 -b3`. Finalization is not supported in compiled
 code yet. See `design/ada_compiler_plan.md`.
 
 ## Architecture
