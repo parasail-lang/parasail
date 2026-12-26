@@ -1,0 +1,9 @@
+*** divide_and_conquer.adb
+TRUE
+Exit status 0
+*** rendezvous.adb
+ 60 1 1
+closed
+still closed
+server has gone
+Exit status 0

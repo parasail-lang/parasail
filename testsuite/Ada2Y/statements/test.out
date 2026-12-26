@@ -1,0 +1,18 @@
+*** choices.adb
+ 365 29
+vowel consonant digit other
+*.SSS*
+inner 365
+quantified
+Exit status 0
+*** loops.adb
+ 1 2 3 4 5
+ 5 4 3 2 1
+RED GREEN BLUE 
+BLUE GREEN 
+ 0 1 2 3 4
+ 3
+ 114
+ 2 3 5 7 11 13
+-29
+Exit status 0

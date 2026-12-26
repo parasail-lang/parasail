@@ -1,0 +1,24 @@
+*** cleanup.adb
++a-a 1
++a+b-b-a 2
++c+d-d-c oops
++1-1+2-2
+Exit status 0
+*** handlers.adb
+fine 5
+too big: value 500
+too small
+constraint 4
+constraint 5
+constraint 6
+constraint 7
+other 8
+end
+ 0 1 2 3
+ 6 77-1
+raised by a declaration
+HANDLERS.TOO_BIG
+Exit status 0
+*** stack_overflow.adb
+Storage_Error
+Exit status 0

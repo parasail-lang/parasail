@@ -1,0 +1,222 @@
+*** bottles_on_wall.adb
+3 bottles of beer on the wall, 3 bottles of beer.
+Take one down and pass it around, 2 bottles of beer on the wall.
+
+2 bottles of beer on the wall, 2 bottles of beer.
+Take one down and pass it around, 1 bottle of beer on the wall.
+
+1 bottle of beer on the wall, 1 bottle of beer.
+Take one down and pass it around, no more bottles of beer on the wall.
+
+No more bottles of beer on the wall, no more bottles of beer.
+Go to the store and buy some more, 99 bottles of beer on the wall.
+
+Exit status 0
+*** calculator.adb
+1 + 2 * 3 = 7
+(1 + 2) * 3 = 9
+2 * (3 + 4) * 5 - -6 / 3 = 72
+100 / 7 / 2 = 7
+7 / (4 - 2 * 2) =? division by zero
+(1 + 2 =? ')' expected at column 7
+1 + * 2 =? unexpected '*' at column 5
+3 4 =? unexpected '4' at column 3
+5 + =? operand missing at the end
+Exit status 0
+*** dining_philosophers.adb
+ARISTOTLE ate 20 times
+KANT ate 20 times
+SPINOZA ate 20 times
+MARX ate 20 times
+RUSSELL ate 20 times
+Never more than two at once: TRUE
+Exit status 0
+*** expression_tree.adb
+P (X)  = (((((2 * X) * X) * X) - (5 * X)) + 7)
+P'(X)  = (((((2 * X) + (2 * X)) * X) + ((2 * X) * X)) - 5)
+X = 0: P =   7.0, P' =  -5.0
+X = 1: P =   4.0, P' =   1.0
+X = 2: P =  13.0, P' =  19.0
+X = 3: P =  46.0, P' =  49.0
+Exit status 0
+*** game_of_life.adb
+Generation 0
+.#..........
+..#.........
+###.........
+............
+............
+............
+............
+............
+Generation 12
+............
+............
+............
+....#.......
+.....#......
+...###......
+............
+............
+Generation 24
+......###...
+............
+............
+............
+............
+............
+.......#....
+........#...
+Exit status 0
+*** linear_equations.adb
+x, y, z = 2 3 -1
+The inverse of a Hilbert matrix:
+ 9 -36 30
+ -36 192 -180
+ 30 -180 180
+With floating point: 0.0909 0.6364
+The last system has no unique solution
+Exit status 0
+*** map_reduce.adb
+Sum of squares: 338350
+The same, with 7 tasks: 338350
+Most digits: 3
+Nothing: 0
+Exit status 0
+*** n_queens.adb
+ . . Q .
+ Q . . .
+ . . . Q
+ . Q . .
+4 queens: 2 solutions
+ . . . Q . .
+ Q . . . . .
+ . . . . Q .
+ . Q . . . .
+ . . . . . Q
+ . . Q . . .
+6 queens: 4 solutions
+ Q . . . . . . .
+ . . . . . . Q .
+ . . . . Q . . .
+ . . . . . . . Q
+ . Q . . . . . .
+ . . . Q . . . .
+ . . . . . Q . .
+ . . Q . . . . .
+8 queens: 92 solutions
+Exit status 0
+*** parallel_qsort.adb
+Up: 1 1 2 3 3 4 5 5 5 6 9
+Down: 9 6 5 5 5 4 3 3 2 1 1
+Sorted: TRUE
+First ones: 3 4 6 10 20 22
+aaailprs
+Exit status 0
+*** pipeline.adb
+Divisors in all: 1098
+Most divisors: 180 has 18
+Exit status 0
+*** prime_sieve.adb
+Primes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59
+Exit status 0
+*** stable_marriage.adb
+ABE asks ABI
+BOB asks BEA
+COL asks ABI
+  who leaves ABE
+DAN asks BEA
+  who leaves BOB
+ABE asks BEA
+  who leaves DAN
+BOB asks ABI
+  who leaves COL
+COL asks DEE
+DAN asks CATH
+ABI marries BOB
+BEA marries ABE
+CATH marries DAN
+DEE marries COL
+Exit status 0
+*** topological_sort.adb
+shirt trousers belt tie jacket socks shoes 
+There is no order now
+Exit status 0
+*** tree_sort.adb
+Family: 5
+  Ada 1816
+  Barbara 1939
+  Byron 1788
+  Grace 1906
+  Jean 1928
+Nodes in use: 9
+Friends: 4, height 3
+  Ada 1816
+  Barbara 1939
+  Grace 1906
+  Jean 1928
+Nodes in use: 4
+Grace has 1906
+Byron is not in the book
+Nodes in use: 0
+Exit status 0
+*** word_count.adb
+ 12 different words; in order:
+ a 4 all 1 chuck 5 could 3 he 1 how 1 if 2 much 1 the 1 wood 4 woodchuck 4 would 2
+Most frequent:
+  chuck 5
+  a 4
+  wood 4
+  woodchuck 4
+Exit status 0
+*** lost_ends.adb
+lost_ends.adb:12:19: Error: missing "end loop;" to match "for" at line 10
+lost_ends.adb:18:7: Error: missing "begin"
+ 2 syntax errors found in lost_ends.adb
+
+ 2 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** missing_punctuation.adb
+missing_punctuation.adb:4:34: Error: missing ";"
+missing_punctuation.adb:8:48: Error: ";" should be "is"
+missing_punctuation.adb:13:31: Error: missing "is"
+missing_punctuation.adb:16:12: Error: "=" should be ":="
+missing_punctuation.adb:17:20: Error: missing "then"
+missing_punctuation.adb:24:13: Error: missing ")"
+missing_punctuation.adb:26:45: Error: missing ")"
+ 7 syntax errors found in missing_punctuation.adb
+
+ 7 total syntax errors found
+missing_punctuation.adb:27:4: Error: "Totl" is not visible; did you mean "Total"?
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** misspelled_words.adb
+misspelled_words.adb:3:1: Error: "porcedure" should be "procedure"
+misspelled_words.adb:7:4: Error: "funtion" should be "function"
+misspelled_words.adb:9:7: Error: "retrun" should be "return"
+misspelled_words.adb:12:4: Error: "whlie" should be "while"
+misspelled_words.adb:14:13: Error: "+=" should be ":= @ +"
+misspelled_words.adb:15:16: Error: "==" should be "="
+misspelled_words.adb:17:7: Error: "else if" should be "elsif", or there is an "end if;" missing
+misspelled_words.adb:17:21: Error: "!=" should be "/="
+ 8 syntax errors found in misspelled_words.adb
+
+ 8 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** unknown_names.adb
+unknown_names.adb:15:53: Error: "Intger" is not visible; did you mean "Integer"?
+unknown_names.adb:17:10: Error: "Balence" is not declared in Account; did you mean "Balance"?
+unknown_names.adb:18:7: Error: "Histroy" is not visible; did you mean "History"?
+unknown_names.adb:23:4: Error: "Put_Line" is not visible; there is one in Ada.Text_IO, but no use clause for it
+unknown_names.adb:24:16: Error: "Put_Lin" is not declared in Text_IO; did you mean "Put_Line"?
+unknown_names.adb:26:24: Error: "Itme" is not visible; did you mean "Item"?
+ 6 semantic errors found; there may be more after correcting the names
+---- All done ----
+
+Exit status 1

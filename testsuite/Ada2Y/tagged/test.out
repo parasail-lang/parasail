@@ -1,0 +1,24 @@
+*** dispatching.adb
+woof on 3 dog named Rex
+woof! 1 on 3 dog aged 1 named Rex
+tweet on 2
+Hello Rex
+Hello Rex
+TRUEFALSE
+not a dog
+Exit status 0
+*** implicit_dereference.adb
+ 10
+ 20
+ 1
+ 110
+ 130
+Exit status 0
+*** keeping_tags.adb
+ 4 3 2 1 2 1
+ 4 4 2
+ 3 1 4
+Exit status 0
+*** redispatching.adb
+ 103 103 103 103 103 103
+Exit status 0

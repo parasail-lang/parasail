@@ -1,0 +1,17 @@
+*** access_types.adb
+ 4 3 2 1 2 4 6 8
+ 21 384 4
+ 6
+TRUE
+null dereference
+Exit status 0
+*** record_basics.adb
+ 6 2 9 6 abc 0
+TRUE FALSE
+hello 5
+ab 2 FALSE
+ 12 25 0
+CIRCLE 300
+NOTHING 0 4
+not a square
+Exit status 0

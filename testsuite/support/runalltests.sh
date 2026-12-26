@@ -27,6 +27,7 @@ for J in *; do
          "ParaSail" | \
          "Sparkel"  | \
          "Ada202x"  | \
+         "Ada2Y"    | \
          "Parython" | \
          "Javallel")
                echo $J

@@ -1,0 +1,67 @@
+*** bad_values.adb
+ok
+ok
+ok
+ok
+ok
+ok
+Exit status 0
+*** enumerations.adb
+SAT SUN  40
+SUN, day SUN, MARS
+WED 5 MON FRI
+FRI SUN
+TRUE THU
+HIGH 2 MEDIUM 1 LOW 0 
+ 97By 'z'
+WEDthu   |
+Sun has no successor
+no such day
+yes
+Exit status 0
+*** integers.adb
+Small'First =-10
+Digit'Last = 9
+Octet'Modulus = 256
+Digit'Pos (7) = 7
+Small'Val (-3) =-3
+Small'Value =-8
+Small'Succ (4) = 5
+Integer'Min =-4
+Digit'Width = 2
+-7 / 2 =-3
+-7 rem 2 =-1
+-7 mod 2 = 1
+7 mod -4 =-1
+2 ** 10 = 1024
+abs = 5
+16#FF# = 255
+1_000 = 1000
+2#1010#E2 = 40
+ 11 0 1 2 3
+ 250 2 8 15 255
+Count = 37
+Up (10) = 11
+Next (8) = 9
+Next (9) is out of range
+not a Clock
+TRUETRUETRUE
+Exit status 0
+*** reals.adb
+   0.333
+  32.000
+   0.250
+   1.414
+   3.500
+   3.000
+  -2.000
+  -3.000
+   3.000
+ 3-3 3
+   37.50
+    9.37
+   1.750
+   3.063
+not a percentage
+TRUE
+Exit status 0

@@ -209,7 +209,7 @@ case $LANGUAGE in
                   ln -s ../../sparkel_examples/aaa.ski
                fi
                ;;
-    "Ada202x") if ! test -L aaa.a2i; then
+    "Ada202x" | "Ada2Y") if ! test -L aaa.a2i; then
                   ln -s ../../lib/aaa.a2i
                fi
                ;;
@@ -227,6 +227,7 @@ case $LANGUAGE in
                echo "   - testsuite/ParaSail"
                echo "   - testsuite/Sparkel"
                echo "   - testsuite/Ada202x"
+               echo "   - testsuite/Ada2Y"
                echo "   - testsuite/Parython"
                echo "   - testsuite/Javallel"
                exit -1
@@ -276,7 +277,7 @@ case $USE_COMPILER in
                        ;;
             "Sparkel") echo "error: compiler for Sparkel not available"
                        ;;
-            "Ada202x") echo "error: compiler for Ada202x not available"
+            "Ada202x" | "Ada2Y") echo "error: compiler for Ada not available"
                        ;;
            "Parython") echo "error: compiler for Parython not available"
                        ;;
@@ -303,6 +304,9 @@ case $USE_COMPILER in
                        TOOL="skli"
                        ;;
             "Ada202x") echo "*** Ada202x Testsuite"
+                       TOOL="a2xi"
+                       ;;
+              "Ada2Y") echo "*** Ada2Y Testsuite"
                        TOOL="a2xi"
                        ;;
            "Parython") echo "*** Parython Testsuite"

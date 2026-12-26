@@ -1,0 +1,26 @@
+*** access_to_functions.adb
+ 9
+ 9
+ 9
+ 9
+ 9
+ 9
+ 9
+ 9
+ 9
+ 9
+Exit status 0
+*** operators.adb
+ 5 7 9
+-6-9-12
+ 32 14
+It costs 25 dollars
+Exit status 0
+*** parameters.adb
+ 5 17
+ 3 2
+...4200042..7.1yes
+ 9TRUETRUE
+ 144 9-12-3
+ 55
+Exit status 0
