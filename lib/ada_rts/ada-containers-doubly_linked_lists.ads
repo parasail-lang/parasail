@@ -118,10 +118,12 @@ package Ada.Containers.Doubly_Linked_Lists is
 
    procedure Iterate
      (Container : List;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    procedure Reverse_Iterate
      (Container : List;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
 
    function Iterate (Container : List)
      return List_Iterator_Interfaces.Reversible_Iterator'Class;

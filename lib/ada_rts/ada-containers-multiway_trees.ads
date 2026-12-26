@@ -1,0 +1,211 @@
+--  Ada.Containers.Multiway_Trees (RM A.18.10)
+--
+--  Element_Type can be indefinite, so that Indefinite_Multiway_Trees is the
+--  same package.  As for the other containers, a tree refers to a separate
+--  object, which cursors refer to as well.
+--  TBD: There are no checks for tampering with cursors or elements, the
+--  operations of Ada 2022 that have both a tree and a cursor as parameters are
+--  missing, and so is package Stable.
+
+with Ada.Finalization;
+with Ada.Iterator_Interfaces;
+
+generic
+   type Element_Type (<>) is private;
+   with function "=" (Left, Right : Element_Type) return Boolean is <>;
+package Ada.Containers.Multiway_Trees is
+   pragma Preelaborate;
+
+   type Tree is tagged private
+     with Constant_Indexing => Constant_Reference,
+          Variable_Indexing => Reference,
+          Default_Iterator  => Iterate,
+          Iterator_Element  => Element_Type;
+
+   type Cursor is private;
+   No_Element : constant Cursor;
+
+   function Has_Element (Position : Cursor) return Boolean;
+
+   package Tree_Iterator_Interfaces is new
+     Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+   function Equal_Subtree
+     (Left_Position : Cursor; Right_Position : Cursor) return Boolean;
+   overriding function "=" (Left, Right : Tree) return Boolean;
+
+   function Empty_Tree return Tree;
+   --  This is a constant in the RM
+
+   function Is_Empty (Container : Tree) return Boolean;
+   function Node_Count (Container : Tree) return Count_Type;
+   function Subtree_Node_Count (Position : Cursor) return Count_Type;
+   function Depth (Position : Cursor) return Count_Type;
+   function Is_Root (Position : Cursor) return Boolean;
+   function Is_Leaf (Position : Cursor) return Boolean;
+   function Root (Container : Tree) return Cursor;
+   procedure Clear (Container : in out Tree);
+
+   function Element (Position : Cursor) return Element_Type;
+   procedure Replace_Element
+     (Container : in out Tree; Position : Cursor; New_Item : Element_Type);
+   procedure Query_Element
+     (Position : Cursor;
+      Process : not null access procedure (Element : Element_Type));
+   procedure Update_Element
+     (Container : in out Tree; Position : Cursor;
+      Process : not null access procedure (Element : in out Element_Type));
+
+   type Element_Access is access all Element_Type;
+
+   type Constant_Reference_Type is record
+      Element : Element_Access;
+   end record with Implicit_Dereference => Element;
+   type Reference_Type is record
+      Element : Element_Access;
+   end record with Implicit_Dereference => Element;
+
+   function Constant_Reference
+     (Container : Tree; Position : Cursor) return Constant_Reference_Type;
+   function Reference
+     (Container : in out Tree; Position : Cursor) return Reference_Type;
+
+   procedure Assign (Target : in out Tree; Source : Tree);
+   function Copy (Source : Tree) return Tree;
+   procedure Move (Target : in out Tree; Source : in out Tree);
+
+   procedure Delete_Leaf (Container : in out Tree; Position : in out Cursor);
+   procedure Delete_Subtree
+     (Container : in out Tree; Position : in out Cursor);
+   procedure Swap (Container : in out Tree; I, J : Cursor);
+
+   function Find (Container : Tree; Item : Element_Type) return Cursor;
+   function Find_In_Subtree
+     (Position : Cursor; Item : Element_Type) return Cursor;
+   function Ancestor_Find
+     (Position : Cursor; Item : Element_Type) return Cursor;
+   function Contains (Container : Tree; Item : Element_Type) return Boolean;
+
+   procedure Iterate
+     (Container : Tree;
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
+   procedure Iterate_Subtree
+     (Position : Cursor;
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
+
+   function Iterate (Container : Tree)
+     return Tree_Iterator_Interfaces.Forward_Iterator'Class;
+   function Iterate_Subtree (Position : Cursor)
+     return Tree_Iterator_Interfaces.Forward_Iterator'Class;
+
+   function Child_Count (Parent : Cursor) return Count_Type;
+   function Child_Depth (Parent, Child : Cursor) return Count_Type;
+
+   procedure Insert_Child
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      New_Item : Element_Type; Count : Count_Type := 1);
+   procedure Insert_Child
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      New_Item : Element_Type; Position : out Cursor;
+      Count : Count_Type := 1);
+   procedure Prepend_Child
+     (Container : in out Tree; Parent : Cursor; New_Item : Element_Type;
+      Count : Count_Type := 1);
+   procedure Append_Child
+     (Container : in out Tree; Parent : Cursor; New_Item : Element_Type;
+      Count : Count_Type := 1);
+   procedure Delete_Children (Container : in out Tree; Parent : Cursor);
+
+   procedure Copy_Subtree
+     (Target : in out Tree; Parent : Cursor; Before : Cursor;
+      Source : Cursor);
+   procedure Splice_Subtree
+     (Target : in out Tree; Parent : Cursor; Before : Cursor;
+      Source : in out Tree; Position : in out Cursor);
+   procedure Splice_Subtree
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      Position : Cursor);
+   procedure Splice_Children
+     (Target : in out Tree; Target_Parent : Cursor; Before : Cursor;
+      Source : in out Tree; Source_Parent : Cursor);
+   procedure Splice_Children
+     (Container : in out Tree; Target_Parent : Cursor; Before : Cursor;
+      Source_Parent : Cursor);
+
+   function Parent (Position : Cursor) return Cursor;
+   function First_Child (Parent : Cursor) return Cursor;
+   function First_Child_Element (Parent : Cursor) return Element_Type;
+   function Last_Child (Parent : Cursor) return Cursor;
+   function Last_Child_Element (Parent : Cursor) return Element_Type;
+   function Next_Sibling (Position : Cursor) return Cursor;
+   function Previous_Sibling (Position : Cursor) return Cursor;
+   procedure Next_Sibling (Position : in out Cursor);
+   procedure Previous_Sibling (Position : in out Cursor);
+
+   procedure Iterate_Children
+     (Parent : Cursor;
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
+   procedure Reverse_Iterate_Children
+     (Parent : Cursor;
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
+
+   function Iterate_Children (Container : Tree; Parent : Cursor)
+     return Tree_Iterator_Interfaces.Reversible_Iterator'Class;
+
+private
+
+   type Node;
+   type Node_Access is access Node;
+   type Node is record
+      Item        : Element_Access;  --  Null for the root node
+      Parent      : Node_Access;     --  Null for the root node
+      First, Last : Node_Access;     --  The children
+      Next, Prev  : Node_Access;     --  The siblings
+      Is_Deleted  : Boolean := False;
+   end record;
+
+   type Tree_Data is record
+      Root  : Node_Access;
+      Count : Count_Type := 0;  --  The number of elements
+   end record;
+   type Data_Access is access Tree_Data;
+
+   type Tree is new Ada.Finalization.Controlled with record
+      Data : Data_Access;
+   end record;
+   overriding procedure Initialize (Container : in out Tree);
+   overriding procedure Adjust (Container : in out Tree);
+   overriding procedure Finalize (Container : in out Tree);
+
+   type Cursor is record
+      Data : Data_Access;
+      Ptr  : Node_Access;
+   end record;
+   No_Element : constant Cursor := (Data => null, Ptr => null);
+
+   type Subtree_Iterator is
+     new Tree_Iterator_Interfaces.Forward_Iterator with
+   record
+      Top : Cursor;
+   end record;
+   overriding function First (Object : Subtree_Iterator) return Cursor;
+   overriding function Next
+     (Object : Subtree_Iterator; Position : Cursor) return Cursor;
+
+   type Child_Iterator is
+     new Tree_Iterator_Interfaces.Reversible_Iterator with
+   record
+      Parent : Cursor;
+   end record;
+   overriding function First (Object : Child_Iterator) return Cursor;
+   overriding function Last (Object : Child_Iterator) return Cursor;
+   overriding function Next
+     (Object : Child_Iterator; Position : Cursor) return Cursor;
+   overriding function Previous
+     (Object : Child_Iterator; Position : Cursor) return Cursor;
+
+end Ada.Containers.Multiway_Trees;

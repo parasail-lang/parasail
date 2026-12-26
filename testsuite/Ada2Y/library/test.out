@@ -1,0 +1,50 @@
+*** environment.adb
+FALSE none
+Constraint_Error
+a=b, c
+a=b, c
+ 1
+TRUE 0
+FALSE
+Exit status 0
+*** trees.adb
+TRUETRUEFALSE
+    Ann 2
+      Bob 2
+        Eve 0
+        Fay 0
+      Dan 0
+    Cat 0
+Nodes: 7
+Ann Bob Eve Fay Dan Cat 
+Eve Fay 
+Bob 3TRUEFALSE
+TRUE
+FALSE
+    Ann 1
+      Dan 0
+    Cat 1
+      Bob 2
+        Eve 0
+        Fay 0
+Nodes: 7
+Cat is above Bob
+Cat is not a leaf
+The root has no element
+    Ann 1
+      Dan 0
+Nodes: 3
+    Cat 1
+      Bob 2
+        Eve 0
+        Fay 0
+    Ann 2
+      Bob 2
+        Eve 0
+        Fay 0
+      Dan 0
+    Cat 0
+Nodes: 11
+ 1 13
+TRUE
+Exit status 0

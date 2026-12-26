@@ -173,10 +173,12 @@ package Ada.Containers.Vectors is
 
    procedure Iterate
      (Container : Vector;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    procedure Reverse_Iterate
      (Container : Vector;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    function Iterate (Container : Vector)
      return Vector_Iterator_Interfaces.Reversible_Iterator'Class;
    function Iterate (Container : Vector; Start : Cursor)

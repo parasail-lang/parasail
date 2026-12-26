@@ -136,4 +136,18 @@ package Host_IO is
      with Import, External_Name => "#host_local_clock";
    --  The local time in nanoseconds since the start of 2150
 
+   --  Operations on environment variables
+   Env_Value     : constant := 0;
+   Env_Set       : constant := 1;
+   Env_Clear     : constant := 2;
+   Env_Clear_All : constant := 3;
+   Env_All       : constant := 4;
+
+   function Host_Environment (Op : Integer; Name, Value : Univ_String)
+     return Univ_String
+     with Import, External_Name => "#host_environment";
+   --  Return '0' if the variable doesn't exist or can't be set.  Otherwise
+   --  return '1', followed by the value for Env_Value, or by Name=Value and a
+   --  null character for each variable for Env_All.
+
 end Host_IO;

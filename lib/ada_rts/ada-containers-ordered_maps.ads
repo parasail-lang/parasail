@@ -116,10 +116,12 @@ package Ada.Containers.Ordered_Maps is
 
    procedure Iterate
      (Container : Map;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    procedure Reverse_Iterate
      (Container : Map;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    function Iterate (Container : Map)
      return Map_Iterator_Interfaces.Reversible_Iterator'Class;
    function Iterate (Container : Map; Start : Cursor)

@@ -1,0 +1,752 @@
+with Ada.Unchecked_Deallocation;
+
+package body Ada.Containers.Multiway_Trees is
+
+   procedure Free is new
+     Ada.Unchecked_Deallocation (Element_Type, Element_Access);
+   procedure Free is new
+     Ada.Unchecked_Deallocation (Tree_Data, Data_Access);
+
+   ----------------------- Checks -----------------------
+
+   procedure Check_Node (Position : Cursor) is
+   --  Check that Position designates a node, which might be the root
+   begin
+      if Position.Ptr = null then
+         raise Constraint_Error with "Position cursor has no element";
+      elsif Position.Ptr.Is_Deleted then
+         raise Program_Error with "Position cursor is invalid";
+      end if;
+   end Check_Node;
+
+   procedure Check_Node (Container : Tree; Position : Cursor) is
+   begin
+      Check_Node (Position);
+      if Position.Data /= Container.Data then
+         raise Program_Error with
+           "Position cursor denotes wrong container";
+      end if;
+   end Check_Node;
+
+   procedure Check_Element (Position : Cursor) is
+   --  Check that Position designates an element
+   begin
+      Check_Node (Position);
+      if Position.Ptr.Parent = null then
+         raise Program_Error with "Position cursor designates the root";
+      end if;
+   end Check_Element;
+
+   procedure Check_Element (Container : Tree; Position : Cursor) is
+   begin
+      Check_Node (Container, Position);
+      Check_Element (Position);
+   end Check_Element;
+
+   procedure Check_Place (Container : Tree; Parent, Before : Cursor) is
+   --  Check that a child can be inserted there
+   begin
+      Check_Node (Container, Parent);
+      if Before.Ptr /= null then
+         Check_Node (Container, Before);
+         if Before.Ptr.Parent /= Parent.Ptr then
+            raise Constraint_Error with
+              "Before cursor does not designate a child of Parent";
+         end if;
+      end if;
+   end Check_Place;
+
+   ----------------------- Nodes -----------------------
+
+   function Cursor_To (Data : Data_Access; Item : Node_Access)
+     return Cursor is
+     (if Item = null then No_Element else (Data, Item));
+
+   procedure Link (Parent, Before, Item : Node_Access) is
+   --  Add Item to the children of Parent, in front of Before, or at the end
+   --  if that is null
+      After : Node_Access;
+   begin
+      if Before = null then
+         After := Parent.Last;
+         Parent.Last := Item;
+      else
+         After := Before.Prev;
+         Before.Prev := Item;
+      end if;
+      Item.Parent := Parent;
+      Item.Next := Before;
+      Item.Prev := After;
+      if After = null then
+         Parent.First := Item;
+      else
+         After.Next := Item;
+      end if;
+   end Link;
+
+   procedure Unlink (Item : Node_Access) is
+   --  Remove Item from the children of its parent
+   begin
+      if Item.Prev = null then
+         Item.Parent.First := Item.Next;
+      else
+         Item.Prev.Next := Item.Next;
+      end if;
+      if Item.Next = null then
+         Item.Parent.Last := Item.Prev;
+      else
+         Item.Next.Prev := Item.Prev;
+      end if;
+   end Unlink;
+
+   procedure Copy_Children
+     (From, To : Node_Access; Count : in out Count_Type) is
+   --  Add copies of the subtrees below From to the children of To, and add
+   --  the number of them to Count
+      Child : Node_Access := From.First;
+      Item  : Node_Access;
+   begin
+      while Child /= null loop
+         Item := new Node'
+           (Item => new Element_Type'(Child.Item.all), others => <>);
+         Link (To, null, Item);
+         Count := Count + 1;
+         Copy_Children (Child, Item, Count);
+         Child := Child.Next;
+      end loop;
+   end Copy_Children;
+
+   procedure Remove_Children (Item : Node_Access; Count : in out Count_Type) is
+   --  Delete everything below Item, and subtract the number from Count
+      Child : Node_Access := Item.First;
+   begin
+      while Child /= null loop
+         Remove_Children (Child, Count);
+         Free (Child.Item);
+         Child.Is_Deleted := True;
+         Count := Count - 1;
+         Child := Child.Next;
+      end loop;
+      Item.First := null;
+      Item.Last := null;
+   end Remove_Children;
+
+   function Size (Item : Node_Access) return Count_Type is
+   --  Return the number of nodes in the subtree
+      Child  : Node_Access := Item.First;
+      Result : Count_Type := 1;
+   begin
+      while Child /= null loop
+         Result := Result + Size (Child);
+         Child := Child.Next;
+      end loop;
+      return Result;
+   end Size;
+
+   function Next_In (Top, Item : Node_Access) return Node_Access is
+   --  Return the node after Item, in depth-first order, in the subtree of
+   --  which Top is the root, or null if there is none
+      Position : Node_Access := Item;
+   begin
+      if Position.First /= null then
+         return Position.First;
+      end if;
+      while Position /= Top loop
+         if Position.Next /= null then
+            return Position.Next;
+         end if;
+         Position := Position.Parent;
+      end loop;
+      return null;
+   end Next_In;
+
+   function First_In (Top : Node_Access) return Node_Access is
+   --  Return the first node of the subtree that has an element
+     (if Top.Parent = null then Top.First else Top);
+
+   function Is_Within (Item, Top : Node_Access) return Boolean is
+   --  Return True if Top is Item or an ancestor of it
+      Position : Node_Access := Item;
+   begin
+      while Position /= null loop
+         if Position = Top then
+            return True;
+         end if;
+         Position := Position.Parent;
+      end loop;
+      return False;
+   end Is_Within;
+
+   function Same_Children (Left, Right : Node_Access) return Boolean is
+      L : Node_Access := Left.First;
+      R : Node_Access := Right.First;
+   begin
+      while L /= null and then R /= null loop
+         if not (L.Item.all = R.Item.all) or else not Same_Children (L, R) then
+            return False;
+         end if;
+         L := L.Next;
+         R := R.Next;
+      end loop;
+      return L = null and then R = null;
+   end Same_Children;
+
+   ----------------------- Trees -----------------------
+
+   overriding procedure Initialize (Container : in out Tree) is
+   begin
+      Container.Data := new Tree_Data;
+      Container.Data.Root := new Node;
+   end Initialize;
+
+   overriding procedure Adjust (Container : in out Tree) is
+      Source : constant Data_Access := Container.Data;
+   begin
+      Initialize (Container);
+      if Source /= null then
+         Copy_Children
+           (Source.Root, Container.Data.Root, Container.Data.Count);
+      end if;
+   end Adjust;
+
+   overriding procedure Finalize (Container : in out Tree) is
+   begin
+      if Container.Data /= null then
+         Clear (Container);
+         Container.Data.Root.Is_Deleted := True;
+         Free (Container.Data);
+      end if;
+   end Finalize;
+
+   function Has_Element (Position : Cursor) return Boolean is
+     (Position.Ptr /= null and then Position.Ptr.Parent /= null);
+
+   function Equal_Subtree
+     (Left_Position : Cursor; Right_Position : Cursor) return Boolean is
+   begin
+      Check_Node (Left_Position);
+      Check_Node (Right_Position);
+      if Is_Root (Left_Position) /= Is_Root (Right_Position) then
+         return False;
+      end if;
+      return
+        (Is_Root (Left_Position)
+         or else Left_Position.Ptr.Item.all = Right_Position.Ptr.Item.all)
+        and then Same_Children (Left_Position.Ptr, Right_Position.Ptr);
+   end Equal_Subtree;
+
+   overriding function "=" (Left, Right : Tree) return Boolean is
+     (Left.Data.Count = Right.Data.Count
+      and then Same_Children (Left.Data.Root, Right.Data.Root));
+
+   function Empty_Tree return Tree is
+      Result : Tree;
+   begin
+      return Result;
+   end Empty_Tree;
+
+   function Is_Empty (Container : Tree) return Boolean is
+     (Container.Data.Count = 0);
+
+   function Node_Count (Container : Tree) return Count_Type is
+     (Container.Data.Count + 1);
+
+   function Subtree_Node_Count (Position : Cursor) return Count_Type is
+     (if Position.Ptr = null then 0 else Size (Position.Ptr));
+
+   function Depth (Position : Cursor) return Count_Type is
+      Item   : Node_Access := Position.Ptr;
+      Result : Count_Type := 0;
+   begin
+      while Item /= null loop
+         Result := Result + 1;
+         Item := Item.Parent;
+      end loop;
+      return Result;
+   end Depth;
+
+   function Is_Root (Position : Cursor) return Boolean is
+     (Position.Ptr /= null and then Position.Ptr.Parent = null);
+
+   function Is_Leaf (Position : Cursor) return Boolean is
+     (Position.Ptr /= null and then Position.Ptr.First = null);
+
+   function Root (Container : Tree) return Cursor is
+     ((Container.Data, Container.Data.Root));
+
+   procedure Clear (Container : in out Tree) is
+   begin
+      Remove_Children (Container.Data.Root, Container.Data.Count);
+   end Clear;
+
+   function Element (Position : Cursor) return Element_Type is
+   begin
+      Check_Element (Position);
+      return Position.Ptr.Item.all;
+   end Element;
+
+   procedure Replace_Element
+     (Container : in out Tree; Position : Cursor; New_Item : Element_Type) is
+   begin
+      Check_Element (Container, Position);
+      Free (Position.Ptr.Item);
+      Position.Ptr.Item := new Element_Type'(New_Item);
+   end Replace_Element;
+
+   procedure Query_Element
+     (Position : Cursor;
+      Process : not null access procedure (Element : Element_Type)) is
+   begin
+      Check_Element (Position);
+      Process (Position.Ptr.Item.all);
+   end Query_Element;
+
+   procedure Update_Element
+     (Container : in out Tree; Position : Cursor;
+      Process : not null access procedure (Element : in out Element_Type)) is
+   begin
+      Check_Element (Container, Position);
+      Process (Position.Ptr.Item.all);
+   end Update_Element;
+
+   function Constant_Reference
+     (Container : Tree; Position : Cursor) return Constant_Reference_Type is
+   begin
+      Check_Element (Container, Position);
+      return (Element => Position.Ptr.Item);
+   end Constant_Reference;
+
+   function Reference
+     (Container : in out Tree; Position : Cursor) return Reference_Type is
+   begin
+      Check_Element (Container, Position);
+      return (Element => Position.Ptr.Item);
+   end Reference;
+
+   procedure Assign (Target : in out Tree; Source : Tree) is
+   begin
+      if Target.Data /= Source.Data then
+         Target := Source;
+      end if;
+   end Assign;
+
+   function Copy (Source : Tree) return Tree is (Source);
+
+   procedure Move (Target : in out Tree; Source : in out Tree) is
+   begin
+      if Target.Data /= Source.Data then
+         Finalize (Target);
+         Target.Data := Source.Data;
+         Initialize (Source);
+      end if;
+   end Move;
+
+   procedure Delete_Leaf
+     (Container : in out Tree; Position : in out Cursor) is
+   begin
+      Check_Element (Container, Position);
+      if not Is_Leaf (Position) then
+         raise Constraint_Error with
+           "Position cursor does not designate a leaf";
+      end if;
+      Delete_Subtree (Container, Position);
+   end Delete_Leaf;
+
+   procedure Delete_Subtree
+     (Container : in out Tree; Position : in out Cursor) is
+   begin
+      Check_Element (Container, Position);
+      Remove_Children (Position.Ptr, Container.Data.Count);
+      Unlink (Position.Ptr);
+      Free (Position.Ptr.Item);
+      Position.Ptr.Is_Deleted := True;
+      Container.Data.Count := Container.Data.Count - 1;
+      Position := No_Element;
+   end Delete_Subtree;
+
+   procedure Swap (Container : in out Tree; I, J : Cursor) is
+      Item : Element_Access;
+   begin
+      Check_Element (Container, I);
+      Check_Element (Container, J);
+      Item := I.Ptr.Item;
+      I.Ptr.Item := J.Ptr.Item;
+      J.Ptr.Item := Item;
+   end Swap;
+
+   ----------------------- Searches -----------------------
+
+   function Find_In_Subtree
+     (Position : Cursor; Item : Element_Type) return Cursor
+   is
+      Next : Node_Access;
+   begin
+      Check_Node (Position);
+      Next := First_In (Position.Ptr);
+      while Next /= null loop
+         if Next.Item.all = Item then
+            return (Position.Data, Next);
+         end if;
+         Next := Next_In (Position.Ptr, Next);
+      end loop;
+      return No_Element;
+   end Find_In_Subtree;
+
+   function Find (Container : Tree; Item : Element_Type) return Cursor is
+     (Find_In_Subtree (Root (Container), Item));
+
+   function Ancestor_Find
+     (Position : Cursor; Item : Element_Type) return Cursor
+   is
+      Next : Node_Access := Position.Ptr;
+   begin
+      Check_Node (Position);
+      while Next.Parent /= null loop
+         if Next.Item.all = Item then
+            return (Position.Data, Next);
+         end if;
+         Next := Next.Parent;
+      end loop;
+      return No_Element;
+   end Ancestor_Find;
+
+   function Contains (Container : Tree; Item : Element_Type) return Boolean is
+     (Has_Element (Find (Container, Item)));
+
+   ----------------------- Iteration -----------------------
+
+   procedure Iterate
+     (Container : Tree;
+      Process : not null access procedure (Position : Cursor)) is
+   begin
+      Iterate_Subtree (Root (Container), Process);
+   end Iterate;
+
+   procedure Iterate_Subtree
+     (Position : Cursor;
+      Process : not null access procedure (Position : Cursor))
+   is
+      Next : Node_Access;
+   begin
+      if Position.Ptr = null then
+         return;
+      end if;
+      Check_Node (Position);
+      Next := First_In (Position.Ptr);
+      while Next /= null loop
+         Process ((Position.Data, Next));
+         Next := Next_In (Position.Ptr, Next);
+      end loop;
+   end Iterate_Subtree;
+
+   function Iterate (Container : Tree)
+     return Tree_Iterator_Interfaces.Forward_Iterator'Class is
+     (Iterate_Subtree (Root (Container)));
+
+   function Iterate_Subtree (Position : Cursor)
+     return Tree_Iterator_Interfaces.Forward_Iterator'Class
+   is
+      Result : Subtree_Iterator;
+   begin
+      Check_Node (Position);
+      Result.Top := Position;
+      return Result;
+   end Iterate_Subtree;
+
+   overriding function First (Object : Subtree_Iterator) return Cursor is
+     (Cursor_To (Object.Top.Data, First_In (Object.Top.Ptr)));
+
+   overriding function Next
+     (Object : Subtree_Iterator; Position : Cursor) return Cursor is
+   begin
+      if Position.Ptr = null then
+         return No_Element;
+      end if;
+      Check_Node (Position);
+      return Cursor_To
+        (Position.Data, Next_In (Object.Top.Ptr, Position.Ptr));
+   end Next;
+
+   procedure Iterate_Children
+     (Parent : Cursor;
+      Process : not null access procedure (Position : Cursor))
+   is
+      Child : Node_Access;
+   begin
+      Check_Node (Parent);
+      Child := Parent.Ptr.First;
+      while Child /= null loop
+         Process ((Parent.Data, Child));
+         Child := Child.Next;
+      end loop;
+   end Iterate_Children;
+
+   procedure Reverse_Iterate_Children
+     (Parent : Cursor;
+      Process : not null access procedure (Position : Cursor))
+   is
+      Child : Node_Access;
+   begin
+      Check_Node (Parent);
+      Child := Parent.Ptr.Last;
+      while Child /= null loop
+         Process ((Parent.Data, Child));
+         Child := Child.Prev;
+      end loop;
+   end Reverse_Iterate_Children;
+
+   function Iterate_Children (Container : Tree; Parent : Cursor)
+     return Tree_Iterator_Interfaces.Reversible_Iterator'Class
+   is
+      Result : Child_Iterator;
+   begin
+      Check_Node (Container, Parent);
+      Result.Parent := Parent;
+      return Result;
+   end Iterate_Children;
+
+   overriding function First (Object : Child_Iterator) return Cursor is
+     (First_Child (Object.Parent));
+
+   overriding function Last (Object : Child_Iterator) return Cursor is
+     (Last_Child (Object.Parent));
+
+   overriding function Next
+     (Object : Child_Iterator; Position : Cursor) return Cursor is
+     (Next_Sibling (Position));
+
+   overriding function Previous
+     (Object : Child_Iterator; Position : Cursor) return Cursor is
+     (Previous_Sibling (Position));
+
+   ----------------------- Children -----------------------
+
+   function Child_Count (Parent : Cursor) return Count_Type is
+      Child  : Node_Access;
+      Result : Count_Type := 0;
+   begin
+      if Parent.Ptr /= null then
+         Child := Parent.Ptr.First;
+      end if;
+      while Child /= null loop
+         Result := Result + 1;
+         Child := Child.Next;
+      end loop;
+      return Result;
+   end Child_Count;
+
+   function Child_Depth (Parent, Child : Cursor) return Count_Type is
+      Item   : Node_Access := Child.Ptr;
+      Result : Count_Type := 0;
+   begin
+      Check_Node (Parent);
+      Check_Node (Child);
+      while Item /= Parent.Ptr loop
+         Result := Result + 1;
+         Item := Item.Parent;
+         if Item = null then
+            raise Program_Error with "Parent is not an ancestor of Child";
+         end if;
+      end loop;
+      return Result;
+   end Child_Depth;
+
+   procedure Insert_Child
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      New_Item : Element_Type; Count : Count_Type := 1)
+   is
+      Position : Cursor;
+   begin
+      Insert_Child (Container, Parent, Before, New_Item, Position, Count);
+   end Insert_Child;
+
+   procedure Insert_Child
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      New_Item : Element_Type; Position : out Cursor;
+      Count : Count_Type := 1)
+   is
+      Item, First : Node_Access;
+   begin
+      Check_Place (Container, Parent, Before);
+      if Count = 0 then
+         Position := Before;
+         return;
+      end if;
+      for I in 1 .. Count loop
+         Item := new Node'
+           (Item => new Element_Type'(New_Item), others => <>);
+         Link (Parent.Ptr, Before.Ptr, Item);
+         if First = null then
+            First := Item;
+         end if;
+      end loop;
+      Container.Data.Count := Container.Data.Count + Count;
+      Position := (Container.Data, First);
+   end Insert_Child;
+
+   procedure Prepend_Child
+     (Container : in out Tree; Parent : Cursor; New_Item : Element_Type;
+      Count : Count_Type := 1) is
+   begin
+      Insert_Child
+        (Container, Parent, First_Child (Parent), New_Item, Count);
+   end Prepend_Child;
+
+   procedure Append_Child
+     (Container : in out Tree; Parent : Cursor; New_Item : Element_Type;
+      Count : Count_Type := 1) is
+   begin
+      Insert_Child (Container, Parent, No_Element, New_Item, Count);
+   end Append_Child;
+
+   procedure Delete_Children (Container : in out Tree; Parent : Cursor) is
+   begin
+      Check_Node (Container, Parent);
+      Remove_Children (Parent.Ptr, Container.Data.Count);
+   end Delete_Children;
+
+   procedure Copy_Subtree
+     (Target : in out Tree; Parent : Cursor; Before : Cursor;
+      Source : Cursor)
+   is
+      Item : Node_Access;
+   begin
+      Check_Place (Target, Parent, Before);
+      if Source.Ptr = null then
+         return;
+      elsif Is_Root (Source) then
+         raise Constraint_Error with "Source cursor designates the root";
+      end if;
+      --  The copy is complete before it is added, in case it is added to
+      --  the subtree itself
+      Item := new Node'
+        (Item => new Element_Type'(Source.Ptr.Item.all), others => <>);
+      Target.Data.Count := Target.Data.Count + 1;
+      Copy_Children (Source.Ptr, Item, Target.Data.Count);
+      Link (Parent.Ptr, Before.Ptr, Item);
+   end Copy_Subtree;
+
+   procedure Splice_Subtree
+     (Target : in out Tree; Parent : Cursor; Before : Cursor;
+      Source : in out Tree; Position : in out Cursor)
+   is
+      Moved : Count_Type;
+   begin
+      if Target.Data = Source.Data then
+         Splice_Subtree (Target, Parent, Before, Position);
+         return;
+      end if;
+      Check_Place (Target, Parent, Before);
+      Check_Element (Source, Position);
+      Moved := Size (Position.Ptr);
+      Unlink (Position.Ptr);
+      Link (Parent.Ptr, Before.Ptr, Position.Ptr);
+      Source.Data.Count := Source.Data.Count - Moved;
+      Target.Data.Count := Target.Data.Count + Moved;
+      Position := (Target.Data, Position.Ptr);
+   end Splice_Subtree;
+
+   procedure Splice_Subtree
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      Position : Cursor) is
+   begin
+      Check_Place (Container, Parent, Before);
+      Check_Element (Container, Position);
+      if Position.Ptr.Parent = Parent.Ptr
+        and then (Position.Ptr = Before.Ptr
+                  or else Position.Ptr.Next = Before.Ptr)
+      then
+         return;
+      elsif Is_Within (Parent.Ptr, Position.Ptr) then
+         raise Constraint_Error with "Position is an ancestor of Parent";
+      end if;
+      Unlink (Position.Ptr);
+      Link (Parent.Ptr, Before.Ptr, Position.Ptr);
+   end Splice_Subtree;
+
+   procedure Move_Children (From, To, Before : Node_Access) is
+      Child : Node_Access := From.First;
+      Next  : Node_Access;
+   begin
+      while Child /= null loop
+         Next := Child.Next;
+         Unlink (Child);
+         Link (To, Before, Child);
+         Child := Next;
+      end loop;
+   end Move_Children;
+
+   procedure Splice_Children
+     (Target : in out Tree; Target_Parent : Cursor; Before : Cursor;
+      Source : in out Tree; Source_Parent : Cursor)
+   is
+      Moved : Count_Type;
+   begin
+      if Target.Data = Source.Data then
+         Splice_Children (Target, Target_Parent, Before, Source_Parent);
+         return;
+      end if;
+      Check_Place (Target, Target_Parent, Before);
+      Check_Node (Source, Source_Parent);
+      Moved := Size (Source_Parent.Ptr) - 1;
+      Move_Children (Source_Parent.Ptr, Target_Parent.Ptr, Before.Ptr);
+      Source.Data.Count := Source.Data.Count - Moved;
+      Target.Data.Count := Target.Data.Count + Moved;
+   end Splice_Children;
+
+   procedure Splice_Children
+     (Container : in out Tree; Target_Parent : Cursor; Before : Cursor;
+      Source_Parent : Cursor) is
+   begin
+      Check_Place (Container, Target_Parent, Before);
+      Check_Node (Container, Source_Parent);
+      if Target_Parent.Ptr = Source_Parent.Ptr then
+         return;
+      elsif Is_Within (Target_Parent.Ptr, Source_Parent.Ptr) then
+         raise Constraint_Error with
+           "Source_Parent is an ancestor of Target_Parent";
+      end if;
+      Move_Children (Source_Parent.Ptr, Target_Parent.Ptr, Before.Ptr);
+   end Splice_Children;
+
+   function Parent (Position : Cursor) return Cursor is
+     (if Position.Ptr = null then No_Element
+      else Cursor_To (Position.Data, Position.Ptr.Parent));
+
+   function First_Child (Parent : Cursor) return Cursor is
+   begin
+      Check_Node (Parent);
+      return Cursor_To (Parent.Data, Parent.Ptr.First);
+   end First_Child;
+
+   function First_Child_Element (Parent : Cursor) return Element_Type is
+     (Element (First_Child (Parent)));
+
+   function Last_Child (Parent : Cursor) return Cursor is
+   begin
+      Check_Node (Parent);
+      return Cursor_To (Parent.Data, Parent.Ptr.Last);
+   end Last_Child;
+
+   function Last_Child_Element (Parent : Cursor) return Element_Type is
+     (Element (Last_Child (Parent)));
+
+   function Next_Sibling (Position : Cursor) return Cursor is
+     (if Position.Ptr = null then No_Element
+      else Cursor_To (Position.Data, Position.Ptr.Next));
+
+   function Previous_Sibling (Position : Cursor) return Cursor is
+     (if Position.Ptr = null then No_Element
+      else Cursor_To (Position.Data, Position.Ptr.Prev));
+
+   procedure Next_Sibling (Position : in out Cursor) is
+   begin
+      Position := Next_Sibling (Position);
+   end Next_Sibling;
+
+   procedure Previous_Sibling (Position : in out Cursor) is
+   begin
+      Position := Previous_Sibling (Position);
+   end Previous_Sibling;
+
+end Ada.Containers.Multiway_Trees;

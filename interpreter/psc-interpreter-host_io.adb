@@ -28,7 +28,9 @@ with Ada.Calendar;
 with Ada.Characters.Conversions;
 with Ada.Characters.Handling;  use Ada.Characters.Handling;
 with Ada.Containers.Vectors;
+with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;              use Ada.Text_IO;
 with GNAT.Task_Lock;
 with Interfaces;
@@ -775,8 +777,74 @@ package body PSC.Interpreter.Host_IO is
             + Long_Long_Integer (Long_Long_Float (Second) * 1.0E9)));
    end Local_Clock;
 
+   -----------------
+   -- Environment --
+   -----------------
+
+   procedure Environment
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Environment (Op : Integer; Name, Value : Univ_String)
+   --    return Univ_String
+   --  See Host_IO in lib/ada_rts
+   pragma Export (Ada, Environment, "_psc_host_environment");
+
+   procedure Environment
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      package Env renames Ada.Environment_Variables;
+      type Env_Operation is (Get_Value, Set, Clear, Clear_All, Get_All);
+      Op    : constant Env_Operation :=
+        Env_Operation'Val (Fetch_Word (Params, 1));
+      Name  : constant String := Text_Param (Params, 2);
+      Value : constant String := Text_Param (Params, 3);
+      All_Variables : Ada.Strings.Unbounded.Unbounded_String;
+
+      procedure Add (Name, Value : String) is
+      begin
+         Ada.Strings.Unbounded.Append
+           (All_Variables, Name & '=' & Value & ASCII.NUL);
+      end Add;
+   begin
+      GNAT.Task_Lock.Lock;
+      case Op is
+         when Get_Value =>
+            Return_Text
+              (Params, (if Env.Exists (Name) then '1' & Env.Value (Name)
+                        else "0"));
+         when Set =>
+            if Name = "" or else (for some C of Name => C = '=') then
+               Return_Text (Params, "0");
+            else
+               Env.Set (Name, Value);
+               Return_Text (Params, "1");
+            end if;
+         when Clear =>
+            Env.Clear (Name);
+            Return_Text (Params, "1");
+         when Clear_All =>
+            Env.Clear;
+            Return_Text (Params, "1");
+         when Get_All =>
+            Env.Iterate (Add'Access);
+            Return_Text
+              (Params,
+               '1' & Ada.Strings.Unbounded.To_String (All_Variables));
+      end case;
+      GNAT.Task_Lock.Unlock;
+   exception
+      when others =>
+         Return_Text (Params, "0");
+         GNAT.Task_Lock.Unlock;
+   end Environment;
+
    use PSC.Strings;
 begin
+   Builtins.Register_Builtin
+     (String_Lookup ("#host_environment"), Environment'Access);
    Builtins.Register_Builtin
      (String_Lookup ("#host_local_clock"), Local_Clock'Access);
    Builtins.Register_Builtin

@@ -189,3 +189,13 @@ in `testsuite/Ada2Y/procedural_iterator_errors`.
   has no aspects, so `Has_Aspect` first goes to its declaration.
 * An abstract procedure that isn't primitive for any type is now accepted in
   strict Ada, as it should be.
+
+**Step 5 is done**: C553004 passes, so all of the run-time tests do.
+
+* `Iterate` and `Reverse_Iterate` of the containers have `Allows_Exit`.
+* New units: `Ada.Containers.Multiway_Trees` (the operations of Ada 2012, not
+  those of Ada 2022 with both a tree and a cursor, nor `Stable`),
+  `Ada.Containers.Indefinite_Multiway_Trees` and `Ada.Environment_Variables`.
+  The tests in `testsuite/Ada2Y/library` print the same as with GNAT.
+* `"<>last"` can be the same parameter as a named one of a candidate that isn't
+  the right one, as for the function `Iterate_Children`. That is no error.

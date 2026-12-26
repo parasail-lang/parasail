@@ -106,7 +106,8 @@ package Ada.Containers.Hashed_Maps is
 
    procedure Iterate
      (Container : Map;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    function Iterate (Container : Map)
      return Map_Iterator_Interfaces.Forward_Iterator'Class;
 

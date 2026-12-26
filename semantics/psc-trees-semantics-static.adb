@@ -15498,7 +15498,11 @@ package body PSC.Trees.Semantics.Static is
                         if Resolved_Operands (Formal_Index) /=
                           Null_Optional_Tree
                         then
-                           if Formal_Index > Last_Positional then
+                           if Formal_Index > Last_Positional
+                             and then Strings.To_String (Operand_Name_Str) /=
+                               "<>last"
+                             --  Another procedure might match
+                           then
                               Sem_Error
                                 (Operand, "Duplicate name in operand list");
                            else

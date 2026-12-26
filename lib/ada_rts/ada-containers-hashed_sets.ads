@@ -103,7 +103,8 @@ package Ada.Containers.Hashed_Sets is
 
    procedure Iterate
      (Container : Set;
-      Process : not null access procedure (Position : Cursor));
+      Process : not null access procedure (Position : Cursor))
+     with Allows_Exit;
    function Iterate (Container : Set)
      return Set_Iterator_Interfaces.Forward_Iterator'Class;
 
