@@ -314,6 +314,21 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * Type conversions have a type as prefix, not an operation. The pass before code
   generation must not visit it.
 
+* **Private part of a package.** Its operations are analyzed like those of the
+  visible part, so that the rest of the package can use them. `Num_Visible`
+  tells them apart (`Is_In_Private_Part`). The copy in the module of a tagged
+  type must be an ordinary one, to override an inherited operation. For another
+  type it is hidden, except for `"="`.
+* **Equality.** Since Ada 2012, the `"="` that is declared for a record type is
+  used for components of that type even if it is not tagged, and for a private
+  type that it completes, even if it is declared in the private part (RM 4.5.2).
+  `Equality_Op` in the type descriptor records it. C452001 of ACATS 2.6 expects
+  the older rule and now fails; that of 4.2 passes. GNAT agrees with 4.2.
+  Two cases are still wrong. A record type declared directly in a subprogram
+  uses the predefined `"="` when it is a component. For a package declared
+  within a subprogram, a private `"="` of a type that is *not* a record is
+  used by clients, and should not be. The simple changes for these two broke
+  `Ada202x/derived_types` and `Ada2Y/generics`.
 * **Tags in conversions.** `A'Class (X)`, where `X` is a parameter of type `A`,
   must dispatch on the tag of the object, not on `A`. The header of a tagged
   object names its real type, and a class-wide value made from a view takes
@@ -486,9 +501,12 @@ task packages; `Ada.Tags`; `Interfaces`, `.C`, `.C.Strings` and `.Fortran`; and
 
 ## Known gaps after phase 6
 
-* **Intermittent.** C954015 hung in about one run of six, and CXD3003 ran out of
-  tasks once. Neither is in the list of expected passes. C93005C passed in
-  the middle of phase 6 and no longer does.
+* **"Large object has null region chunk"** stops about two tests in each full
+  run of the ACATS, never the same ones, and never when they are run alone. It
+  has happened since phase 6, so it is a race in the management of storage.
+* **Intermittent.** C93005C and C93005E pass in some runs only.
+  C954015 hung in about one run of six, and CXD3003 ran out of
+  tasks once. Neither is in the list of expected passes.
 * **Address clauses** (`for X use at A`) are accepted and have no effect, since
   there are no machine addresses. About 50 CD50* tests fail for this reason, on
   purpose: making `'Address` echo the clause would pass them without

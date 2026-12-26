@@ -1,6 +1,6 @@
 # Plan: making the Ada2X interpreter usable as a regular Ada implementation
 
-Status: 2026-12-25: phases 0 to 5 are done; phase 6 is next. All decisions are
+Status: 2026-12-26: phases 0 to 6 are done, but streams are missing. All decisions are
 recorded under "Decisions". Results, and what was learned, are in
 [ada_rts_notes.md](ada_rts_notes.md). "What works today" describes the state
 before phase 0.

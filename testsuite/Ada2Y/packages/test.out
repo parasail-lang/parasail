@@ -1,7 +1,19 @@
+*** private_equality.adb
+TRUEFALSE
+Exit status 0
 *** private_types.adb
  5/ 6
 -2/ 6TRUE
 TRUE
+Exit status 0
+*** record_equality.adb
+The new one: TRUE
+The predefined one: FALSE
+A private type: TRUE
+Components: TRUE
+Components that differ: FALSE
+An array: TRUE
+Another array: TRUE
 Exit status 0
 *** state.adb
 [ready]

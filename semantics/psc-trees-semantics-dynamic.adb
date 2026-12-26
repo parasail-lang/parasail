@@ -5894,7 +5894,12 @@ package body PSC.Trees.Semantics.Dynamic is
                end;
             end loop;
 
-            if Type_Desc.Is_Tagged then
+            if Type_Desc.Is_Tagged
+              or else
+                (Symbols.Is_Strict_Ada_Region (Module_Region)
+                 and then Static.Interface_Part (Assoc_Module).Treat_As_Type)
+            then
+               --  The "=" of a record type is used for components of the type
                for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region) loop
                   declare
                      Sym : constant Symbols.Sym_Ptr :=

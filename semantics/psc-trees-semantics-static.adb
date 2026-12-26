@@ -7280,6 +7280,13 @@ package body PSC.Trees.Semantics.Static is
    --  Return True if Region is a package within a subprogram (see
    --  Local_Package)
 
+   function Is_In_Private_Part (Sym : Symbols.Sym_Ptr) return Boolean is
+   --  Return True if Sym is declared in the private part of a package of
+   --  strict Ada
+     (Is_Strict_Ada_Region (Sym.Enclosing_Region)
+      and then Symbols.Sym_Index'Pos (Sym.Index)
+        > Symbols.Sym_Index'Pos (Sym.Enclosing_Region.Syms.Num_Visible));
+
    procedure Add_Operation_Interps
      (Interps : in out Interpretations.Interp_Tree;
       Type_Region : Interpretations.Type_Region_Ptr;
@@ -7485,8 +7492,14 @@ package body PSC.Trees.Semantics.Static is
                        (Implementing_Module = null
                         and then Op_Sem.Context not in
                           Visible_Interface_Item_Contexts)
+                       or else
+                       (Op_Sem.Context = Interface_Item_Context
+                        and then Is_In_Private_Part (Id_Sym))
                      then
-                        --  Not a visible declaration from an interface
+                        --  Not a visible declaration from an interface.
+                        --  In strict Ada, the private part of a package has
+                        --  the same context as the visible part.  Within the
+                        --  package, its operations are directly visible.
                         --  NOTE: Although ops in the "implements" section
                         --       are in some sense visible, they can only
                         --       be referenced indirectly through some other
@@ -22156,7 +22169,8 @@ package body PSC.Trees.Semantics.Static is
       --  the types of the same region, and unless that is a package, it must
       --  override an inherited operation.
       Context : constant Context_Enum :=
-        (if Is_Local then Interface_Item_Context else Op_Context);
+        (if Is_Local then Interface_Item_Context
+         else Op_Context);
 
       function Is_Declared_Here (T : Type_Sem_Ptr) return Boolean is
       --  Return True if T and Op_Sem are declared in the same place
@@ -22296,7 +22310,19 @@ package body PSC.Trees.Semantics.Static is
                Local_Type_Module_Tree :
                  Module.Tree renames
                  Module.Tree (Tree_Ptr_Of (Local_Type_Module.Definition).all);
-               Context_To_Pass : Context_Enum := Context;
+               Copy_Context : constant Context_Enum :=
+                 (if Context = Interface_Item_Context
+                    and then Is_In_Private_Part (Op_Sem.Associated_Symbol)
+                    and then not Interface_Part (Local_Type_Module).Is_Tagged
+                    and then Strings.To_String (Op_Sem.Associated_Symbol.Str)
+                      /= """="""
+                  then Interface_Implements_Item_Context else Context);
+               --  In strict Ada, an operation in the private part of a package
+               --  is not visible where the type is used outside the package,
+               --  but it can override an inherited operation of a tagged type,
+               --  and the "=" of a record type is also used for a private type
+               --  that it completes (RM 4.5.2).
+               Context_To_Pass : Context_Enum := Copy_Context;
             begin
                if Op_Tree.Is_Def then
                   --  Turn off all of the "def" stuff
@@ -22320,7 +22346,7 @@ package body PSC.Trees.Semantics.Static is
                Current_Module := Local_Type_Module;
 
                --  Add copy of op to proper list
-               case Context is
+               case Copy_Context is
                   when Interface_Item_Context =>
                      if May_Override = Must_Not_Override then
                         --  Followed a "new"

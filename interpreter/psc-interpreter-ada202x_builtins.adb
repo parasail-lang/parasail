@@ -1214,16 +1214,20 @@ package body PSC.Interpreter.Ada202x_Builtins is
 
    function Compare_Records
      (Context : in out Exec_Context; Left, Right : Word_Type;
-      Type_Desc : Non_Op_Map_Type_Ptr) return Ordering;
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Use_Equality_Op : Boolean := True) return Ordering;
    --  Compare two records, looking only at the components of Type_Desc, which
    --  is their type or an ancestor of it.  An "=" that the user declared for
-   --  a tagged type is used for the components of that type (RM 4.5.2(14)).
+   --  a record type is used for components of that type (RM 4.5.2(14)), and
+   --  for the type itself if Use_Equality_Op is True.
 
    function Compare_Values
      (Context : in out Exec_Context; Left, Right : Word_Type;
-      Type_Desc : Non_Op_Map_Type_Ptr)
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Is_Component : Boolean := True)
       return Ordering is
-   --  Compare two values of the type described by Type_Desc.
+   --  Compare two values of the type described by Type_Desc.  Is_Component is
+   --  False if they are the operands of the predefined "=".
    --  Return Unordered if they are different but have no order, which is
    --  the case for records and for anything that is null.
       Left_Type, Right_Type : Non_Op_Map_Type_Ptr;
@@ -1308,13 +1312,16 @@ package body PSC.Interpreter.Ada202x_Builtins is
            (Context, Component (Left, 2), Component (Right, 2),
             Skip_Over_Op_Map (Left_Type.Components (2).Type_Desc));
       else
-         return Compare_Records (Context, Left, Right, Left_Type);
+         return Compare_Records
+           (Context, Left, Right, Left_Type,
+            Use_Equality_Op => Is_Component or else Left_Type.Is_Tagged);
       end if;
    end Compare_Values;
 
    function Compare_Records
      (Context : in out Exec_Context; Left, Right : Word_Type;
-      Type_Desc : Non_Op_Map_Type_Ptr) return Ordering
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Use_Equality_Op : Boolean := True) return Ordering
    is
       function To_Desc is new Ada.Unchecked_Conversion
         (Non_Op_Map_Type_Ptr, Type_Descriptor_Ptr);
@@ -1323,7 +1330,7 @@ package body PSC.Interpreter.Ada202x_Builtins is
 
       First : Positive := 1;
    begin
-      if Type_Desc.Equality_Op /= 0 then
+      if Type_Desc.Equality_Op /= 0 and then Use_Equality_Op then
          declare
             Params : array (0 .. 2) of aliased Word_Type := (0, Left, Right);
          begin
@@ -1363,7 +1370,8 @@ package body PSC.Interpreter.Ada202x_Builtins is
       --  conversions.
    begin
       Store_Word (Params, 0, Ordering'Pos (Compare_Values
-        (Context, Fetch_Word (Params, 1), Fetch_Word (Params, 2), Static_Link)));
+        (Context, Fetch_Word (Params, 1), Fetch_Word (Params, 2), Static_Link,
+         Is_Component => False)));
    end Structural_Compare;
 
    procedure Class_Compare

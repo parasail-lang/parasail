@@ -16,6 +16,11 @@ is exactly one message and it is near the mistake.
 | those in this repository (1026 trials) | 96% |
 | ACATS programs | about 95% |
 
+The kind that does worst is a missing `begin`: 15 to 17 of 20 are good, and it
+varies with the sample. In the others the message was a few lines away from the
+mistake, or the recovery chose another repair, such as adding parentheses, and
+then had more to complain about.
+
 ## How it works
 
 * `ada_strict_recovery.adb` reads all tokens first. It then runs the tables of
@@ -120,7 +125,7 @@ these are fixed:
   string literals.
 * Priorities have no effect.
 
-## Two regressions, and what they show
+## Regressions, and what they show
 
 * **Storage_Error.** Endless recursion used to overflow the stack of the
   server, and whether the program survived depended on the sizes of the frames
@@ -131,6 +136,11 @@ these are fixed:
   kept back those of the parser, which were then never shown. Two tests in
   `testsuite/Ada202x` found it, but none of the new ones, which all have
   mistakes that the repairs report.
+
+* **Private `"="`.** Making private operations visible in their own package made
+  them visible to clients too, which only the 2.6 version of C452001 noticed. It
+  turned out that the 4.2 version wants the opposite for a record type, because
+  Ada 2012 changed the rule. See "Equality" in `ada_rts_notes.md`.
 
 ## Tests
 
