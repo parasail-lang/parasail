@@ -37,6 +37,12 @@ package body PSC.Interpreter.Sparkel_Builtins is
    procedure Bool_From_Univ
      (Context : in out Exec_Context;
       Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Bool_From_Univ, "_psc_sparkel_bool_from_univ");
+
+   procedure Bool_From_Univ
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
       --  "from_univ"(Univ_Enumeration) -> Boolean
       Index : constant Strings.U_String_Index :=
@@ -61,6 +67,12 @@ package body PSC.Interpreter.Sparkel_Builtins is
 
       Store_Word (Params, 0, Boolean'Pos (Result));
    end Bool_From_Univ;
+
+   procedure Bool_To_Univ
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Bool_To_Univ, "_psc_sparkel_bool_to_univ");
 
    procedure Bool_To_Univ
      (Context : in out Exec_Context;

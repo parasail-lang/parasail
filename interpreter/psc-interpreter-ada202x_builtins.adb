@@ -290,13 +290,24 @@ package body PSC.Interpreter.Ada202x_Builtins is
      (To_Univ_Real (Left) < To_Univ_Real (Right));
 
    procedure Check_Range is new Generic_Check_Range ("<");
+   pragma Export (Ada, Check_Range, "_psc_check_range");
    procedure Check_Modular_Range is new Generic_Check_Range (Modular_Less);
+   pragma Export (Ada, Check_Modular_Range, "_psc_check_modular_range");
    procedure Check_Real_Range is new Generic_Check_Range (Real_Less);
+   pragma Export (Ada, Check_Real_Range, "_psc_check_real_range");
 
    procedure Check_Last is new Generic_Check_Last ("<");
+   pragma Export (Ada, Check_Last, "_psc_check_last");
    procedure Check_Modular_Last is new Generic_Check_Last (Modular_Less);
+   pragma Export (Ada, Check_Modular_Last, "_psc_check_modular_last");
    procedure Check_Real_Last is new Generic_Check_Last (Real_Less);
+   pragma Export (Ada, Check_Real_Last, "_psc_check_real_last");
 
+   procedure Range_Length
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Range_Length, "_psc_range_length");
    procedure Range_Length
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -310,6 +321,12 @@ package body PSC.Interpreter.Ada202x_Builtins is
          else Word_Type'(Last - First) + Word_Type'(1)));
    end Range_Length;
 
+
+   procedure Modular_Range_Length
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Modular_Range_Length, "_psc_modular_range_length");
    procedure Modular_Range_Length
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -323,6 +340,7 @@ package body PSC.Interpreter.Ada202x_Builtins is
         (Params, 0,
          To_Word (if Last < First then Zero else Last - First + One));
    end Modular_Range_Length;
+
 
    generic
       with function Combine (Left, Right : Unsigned_Word_Type)
@@ -349,9 +367,17 @@ package body PSC.Interpreter.Ada202x_Builtins is
    end Univ_Bit_Op;
 
    procedure Univ_Bit_And is new Univ_Bit_Op ("and");
+   pragma Export (Ada, Univ_Bit_And, "_psc_univ_bit_and");
    procedure Univ_Bit_Or  is new Univ_Bit_Op ("or");
+   pragma Export (Ada, Univ_Bit_Or, "_psc_univ_bit_or");
    procedure Univ_Bit_Xor is new Univ_Bit_Op ("xor");
+   pragma Export (Ada, Univ_Bit_Xor, "_psc_univ_bit_xor");
 
+   procedure Boolean_Combine
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Boolean_Combine, "_psc_boolean_combine");
    procedure Boolean_Combine
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -371,6 +397,12 @@ package body PSC.Interpreter.Ada202x_Builtins is
                when others => not Left));
    end Boolean_Combine;
 
+
+   procedure Strict_Ada_Check_Failed
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Strict_Ada_Check_Failed, "_psc_strict_ada_check_failed");
    procedure Strict_Ada_Check_Failed
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -383,6 +415,12 @@ package body PSC.Interpreter.Ada202x_Builtins is
       end if;
    end Strict_Ada_Check_Failed;
 
+
+   procedure Strict_Ada_Growth_Check
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Strict_Ada_Growth_Check, "_psc_strict_ada_growth_check");
    procedure Strict_Ada_Growth_Check
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -395,6 +433,7 @@ package body PSC.Interpreter.Ada202x_Builtins is
          Strict_Ada_Check_Failed (Context, Params, Static_Link);
       end if;
    end Strict_Ada_Growth_Check;
+
 
    procedure Exception_Name
      (Context : in out Exec_Context;

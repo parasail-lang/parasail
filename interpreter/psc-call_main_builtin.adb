@@ -33,6 +33,12 @@ package body PSC.Call_Main_Builtin is
    procedure Call_Compiled_Main
      (Context : in out Exec_Context;
       Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Call_Compiled_Main, "_psc_call_compiled_main");
+
+   procedure Call_Compiled_Main
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
    begin
       --  Then call the main routine

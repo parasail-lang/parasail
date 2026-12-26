@@ -5372,3 +5372,11 @@ package A2X.Core.Stream_Support is
       return Its_Type
       with Import, External_Name => #stream_input;
 end A2X.Core.Stream_Support;
+
+procedure A2X.Test.Test_Operation_Descriptor is
+   --  For this type to have a descriptor in a compiled program, there must
+   --  be a use of it that is always linked in.  Don't delete this procedure.
+   OD : constant A2X.Core.Operation_Descriptor := (0, 0, 0, 0);
+begin
+   Print (Univ_Integer'Image (OD.Static_Link));
+end A2X.Test.Test_Operation_Descriptor

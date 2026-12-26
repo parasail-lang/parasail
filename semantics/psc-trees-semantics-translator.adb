@@ -29,6 +29,7 @@ with PSC.Strings;
 with PSC.String_Streams;
 with PSC.Symbols;
 with PSC.Trees.Lists;
+with PSC.Trees.Module;
 with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Info;
 with PSC.Trees.Semantics.Static;
@@ -225,6 +226,19 @@ package body PSC.Trees.Semantics.Translator is
       Static_Link : Non_Op_Map_Type_Ptr);
    pragma Export (Ada, Decl_Source_Pos, "_psc_decl_source_pos");
 
+   procedure Decl_Compile_Pos
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Decl_Compile_Pos(Decl) -> Source_Position
+   --    is import(#decl_compile_pos);
+   --  Position that determines the file with which the declaration is to be
+   --  compiled.  This is its own position, unless it is part of an instance of
+   --  a generic unit, in which case it is the position of the (outermost)
+   --  instance.  The position is null for a sample instance (see
+   --  Module.Tree.Is_Sample), which need not be compiled at all.
+   pragma Export (Ada, Decl_Compile_Pos, "_psc_decl_compile_pos");
+
    procedure Operation_Equiv_To
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -281,6 +295,19 @@ package body PSC.Trees.Semantics.Translator is
       Static_Link : Non_Op_Map_Type_Ptr);
    pragma Export (Ada, Const_Value_Init_Stream,
       "_psc_const_value_init_stream");
+
+   procedure Nth_Type_In_Value
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Nth_Type_In_Value, "_psc_nth_type_in_value");
+
+   procedure Nth_Interface_View_Type
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export
+     (Ada, Nth_Interface_View_Type, "_psc_nth_interface_view_type");
 
    procedure Global_Const_Value
      (Context : in out Exec_Context;
@@ -2150,6 +2177,73 @@ package body PSC.Trees.Semantics.Translator is
          Word_Type (Source_Pos.Col));
    end Decl_Source_Pos;
 
+   procedure Decl_Compile_Pos
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Decl_Compile_Pos(Decl) -> Source_Position
+      --    is import(#decl_compile_pos);
+      use type Symbols.Sym_Ptr;
+      use type Symbols.Region_Ptr;
+      Decl_Sem : Semantic_Info'Class renames Semantic_Info'Class
+        (To_Root_Sem_Ptr (Fetch_Word (Params, 1)).all);
+      Source_Pos : Source_Positions.Source_Position :=
+        Find_Source_Pos (Decl_Sem.Definition);
+      Sym : Symbols.Sym_Ptr := Decl_Sem.Associated_Symbol;
+      Region : Symbols.Region_Ptr :=
+        (if Sym = null then null else Sym.Enclosing_Region);
+      Is_Sample : Boolean := False;
+
+      procedure Look_At (Def : Optional_Tree);
+      --  Update Source_Pos if Def is an instance
+
+      procedure Look_At (Def : Optional_Tree) is
+      begin
+         if Not_Null (Def) and then Tree_Ptr_Of (Def).all in Module.Tree then
+            declare
+               Unit : Module.Tree renames
+                 Module.Tree (Tree_Ptr_Of (Def).all);
+            begin
+               if Unit.Is_Sample then
+                  Is_Sample := True;
+                  Source_Pos := Source_Positions.Null_Source_Position;
+               elsif Not_Null (Unit.Instance_Of) then
+                  Source_Pos := Find_Source_Pos (Unit.Instance_Of);
+               end if;
+            end;
+         end if;
+      end Look_At;
+   begin
+      loop
+         if Sym /= null and then Sym.Sem_Info /= null
+           and then Sym.Sem_Info.all in Semantic_Info'Class
+         then
+            Look_At
+              (Semantic_Info'Class (Sym.Sem_Info.all).Definition);
+
+            if Sym.Sem_Info.all in Module_Semantic_Info'Class
+              and then Module_Semantic_Info
+                (Sym.Sem_Info.all).Other_Part /= null
+            then
+               --  The body of an instance is not marked as such
+               Look_At
+                 (Module_Semantic_Info
+                    (Sym.Sem_Info.all).Other_Part.Definition);
+            end if;
+            exit when Is_Sample;
+         end if;
+         exit when Region = null;
+         Sym := Region.Associated_Symbol;
+         Region := Region.Enclosing_Region;
+      end loop;
+
+      Store_Word
+        (Params, 0,
+         Word_Type (Source_Pos.File) * 2**32 +
+         Word_Type (Source_Pos.Line) * 2**10 +
+         Word_Type (Source_Pos.Col));
+   end Decl_Compile_Pos;
+
    procedure Operation_Equiv_To
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -2169,14 +2263,19 @@ package body PSC.Trees.Semantics.Translator is
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
       --  func Routine_For_Operation(Decl {Kind(Decl) == #operation})
-      --    -> Routine
+      --    -> optional Routine
       --    is import(#routine_for_operation);
       Op_Sem : constant Operation_Sem_Ptr := Operation_Sem_Ptr
         (To_Root_Sem_Ptr (Fetch_Word (Params, 1)));
    begin
-      Store_Word
-        (Params, 0,
-         To_Word_Type (Routine_Ptr (Op_Sem.Routine)));
+      if Op_Sem = null or else Op_Sem.Routine = null then
+         --  No code, e.g. because it is part of a generic unit
+         Store_Word (Params, 0, Null_Value);
+      else
+         Store_Word
+           (Params, 0,
+            To_Word_Type (Routine_Ptr (Op_Sem.Routine)));
+      end if;
    end Routine_For_Operation;
 
    procedure Descriptor_For_Type
@@ -2391,6 +2490,66 @@ package body PSC.Trees.Semantics.Translator is
         Interpreter.Generate_Value_Stream_Rep
           (Info, Unsigned_64_Array_Type, Target, Context.Server_Index, PFST));
    end Const_Value_Init_Stream;
+
+   procedure Nth_Type_In_Value
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Nth_Type_In_Value (Streamable_Value; N : Univ_Integer)
+      --    -> optional Type_Descriptor
+      --    is import (#nth_type_in_value)
+      Info : Const_Info renames
+        Nth_Element (Compile_Time_Known_Consts,
+                     CTK_Info_Index (Fetch_Word (Params, 1))).Info;
+      N : constant Natural := Natural (Word_Type'(Fetch_Word (Params, 2)));
+      Count : Natural := 0;
+      Result : Type_Descriptor_Ptr := null;
+
+      procedure Process (Type_Desc : Type_Descriptor_Ptr);
+
+      procedure Process (Type_Desc : Type_Descriptor_Ptr) is
+      begin
+         Count := Count + 1;
+         if Count = N then
+            Result := Type_Desc;
+         end if;
+      end Process;
+   begin
+      Process (Info.Data.Type_Desc);
+      Find_Types_In_Object
+        (Info.Data.Type_Desc, Info.Data.Value, Process'Access);
+      Store_Word
+        (Params, 0,
+         (if Result = null then Null_Value else To_Word_Type (Result)));
+   end Nth_Type_In_Value;
+
+   procedure Nth_Interface_View_Type
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Nth_Interface_View_Type (Type_Descriptor; N : Univ_Integer)
+      --    -> optional Type_Descriptor
+      --    is import (#nth_interface_view_type)
+      Type_Desc : constant Type_Descriptor_Ptr :=
+        To_Type_Desc_Or_Op_Map (Fetch_Word (Params, 1));
+      N : constant Natural := Natural (Word_Type'(Fetch_Word (Params, 2)));
+      Result : Type_Descriptor_Ptr := null;
+   begin
+      if not Type_Desc.Has_Op_Map and then Type_Desc.Interface_Views /= null
+        and then N in 1 .. 2 * Type_Desc.Interface_Views'Length
+      then
+         declare
+            View : Interface_View renames
+              Type_Desc.Interface_Views ((N + 1) / 2);
+         begin
+            Result :=
+              (if N mod 2 = 1 then View.Interface_Desc else View.View);
+         end;
+      end if;
+      Store_Word
+        (Params, 0,
+         (if Result = null then Null_Value else To_Word_Type (Result)));
+   end Nth_Interface_View_Type;
 
    procedure Global_Const_Value
      (Context : in out Exec_Context;
@@ -7275,6 +7434,14 @@ begin  --  PSC.Trees.Semantics.Translator;
       Const_Info_For_Value'Access);
 
    Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#nth_interface_view_type"),
+      Nth_Interface_View_Type'Access);
+
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#nth_type_in_value"),
+      Nth_Type_In_Value'Access);
+
+   Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#const_value_init_stream"),
       Const_Value_Init_Stream'Access);
 
@@ -7526,6 +7693,9 @@ begin  --  PSC.Trees.Semantics.Translator;
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#decl_source_pos"),
       Decl_Source_Pos'Access);
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#decl_compile_pos"),
+      Decl_Compile_Pos'Access);
 
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#name_for_object_locator"),

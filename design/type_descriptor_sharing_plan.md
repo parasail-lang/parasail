@@ -1,0 +1,152 @@
+# Plan: one copy of each type descriptor in an executable
+
+## 1. The problem
+
+Every LLVM file contains the descriptor of each type that it uses, as a stream
+of bytes with `internal` linkage, so the linker keeps all of them.
+`Reconstruct_Type_Descriptors` (`interpreter/psc-interpreter.adb`) then reads
+every copy when the program starts, and keeps the first one of each name.
+
+Measured with `word_count.adb` and everything that is linked with it (168
+files):
+
+| | In the executable | One copy each |
+|---|---|---|
+| Type descriptor streams | 4,840 | 1,948 |
+| their size | 2,016,234 bytes | 761,189 bytes |
+| String streams | 16,121 | 4,873 |
+| their size | 657,013 bytes | 297,417 bytes |
+
+`Univ_Integer` alone is there 67 times.  Within the 165 files of the Ada
+library the ratio is 5.3: 1,437,476 bytes against 271,924.
+
+The linker cannot merge the copies as they are.  416 names occur in more than
+one file, and only one of them has the same bytes everywhere.  But the copies
+seem to agree in substance: for every one of the 416 names they have the *same
+length*, and only 10% of the byte positions vary.  Two kinds of numbers have a
+meaning only in one file or one run of the compiler, and explain this:
+
+- the index of a string in the table of the file (`Local_String_Index`)
+- the index of a type in the run of the compiler (`Type_Index`), by which
+  descriptors refer to one another
+
+## 2. Which linkage
+
+`common` does not fit the descriptors themselves.  LLVM accepts it only for
+variables that are initialized with zeros (`'common' global must have a zero
+initializer!`).  What does the same for constants is `linkonce_odr`: the linker
+keeps one of all definitions with the same name.  Tested with LLVM 22 on macOS:
+
+- two files defining the same `linkonce_odr constant` give one copy and one
+  address, also after `ld -r`, which we use for `ada_rts.o`
+- for ELF, add `comdat any`; `llc` then puts the constant in a section group of
+  its own, which the linker can drop as a whole.  Without it only the *symbol*
+  is shared, and the bytes stay.  (Seen in the object file; not linked, since
+  there was no Linux system at hand.)
+
+`common` does fit the variable that holds the address of the descriptor at run
+time.  See step 3.
+
+ODR ("one definition rule") is a promise that all definitions are equivalent.
+Section 4 is about keeping it.
+
+## 3. Steps
+
+### Step 1: streams that mean the same in every file
+
+Replace the two kinds of numbers.  Each descriptor gets its own small tables:
+
+    @"T$Desc" = linkonce_odr constant { header, strings, types, stream }
+
+- `strings`: pointers to the string constants that the stream uses; an index
+  in the stream is an index in this table
+- `types`: pointers to the `$Desc` of the other types that it uses
+
+Number both by first use while writing the stream.  The result then depends
+only on the descriptor.  The `Type_Index` of the compiler's run is no longer
+written (`Index` and `Location` are filled in at run time already).
+
+A pointer also makes the linker bring in what a descriptor needs, and finds
+errors when linking that now show up as "Type descriptor for X is missing".
+
+Check: compare the copies in all files of the libraries, which must be the
+same byte for byte.  Keep this check as a test (see section 4).
+
+### Step 2: linkage
+
+Descriptors `linkonce_odr`, with `comdat` except on macOS.  Strings the same,
+named by a hash of their contents, since they have no other name.  A constant
+of a large type likewise.  This gives the savings in the table above.
+
+`internal` remains for the tables that say what a file uses.
+
+### Step 3: one cell for each descriptor
+
+Now each file has a table `@$Types`, and code that needs a descriptor loads
+the address of the table, then the entry.  Instead:
+
+    @"T$Cell" = common global ptr null
+
+Code loads the cell of the type directly: one load instead of two, and one
+cell in the program instead of one entry for each file.  Initialization walks
+the list of the file, skips a type whose cell is not null, and fills the
+others.  A descriptor is thus read once instead of up to 67 times.
+
+The three passes stay, since types refer to one another; they work on the
+types that were new in this file.  Because `types` lists what a descriptor
+needs, the set can be completed before the first pass, so a file never depends
+on another one having been initialized first.
+
+The cells must be filled before any code runs that uses them, and by one
+thread.  Both hold now for the tables.
+
+### Step 4: one copy of the code of an instance
+
+The code of an instance is now in the file with the instantiation
+(`Decl_Compile_Pos`).  With descriptors shared, operations of structurally
+equal instances can be shared too: `linkonce_odr` functions, named by the full
+type name.  This goes together with the "structural instantiations" that are
+planned for generics (`design/ada_generic_sharing_plan.md`).
+
+### Step 5: no reconstruction at all (later)
+
+Lay out the descriptor as an LLVM constant of the type that the run-time uses,
+with real pointers, so that nothing is read when a program starts.  Starting a
+program takes 0.04 s at present, so this is not urgent.  It ties the compiler
+to the layout of `Type_Descriptor` (`lib/type_desc_llvm_utils.psl` has a
+start); strings, which are unique by table lookup at run time, and storage
+regions are the difficult parts.
+
+## 4. Risks
+
+- **Two different descriptors with the same name.**  The linker would keep one
+  silently.  Known causes: homonyms (fixed: types and operations in overloaded
+  subprograms now have distinct names), and files compiled with different
+  versions of the library or of the compiler.  Remedies: a hash of the stream
+  format and of the libraries in the symbol names, so that old objects do not
+  merge with new ones; and an option that keeps `internal` copies, and compares
+  them when the program starts.
+- **Spelling.**  Names in strict Ada must be folded (`-fold-case`, done).
+- **Order.**  If the front end finds the operations or nested types of a type
+  in a different order in two files, the streams differ.  The equal lengths
+  suggest that this does not happen, but do not prove it; the check of step 1
+  will show it.
+- **Limits.**  `Stream_Rep_Type` allows 2**16 bytes, and a local string index
+  has 16 bits.  Tables for each descriptor make the second one harmless.
+- **Libraries as archives.**  From a `.a` file the linker takes only members
+  that are referenced.  Operations found by name at run time would be missing,
+  so the libraries remain single object files made with `ld -r`.
+- **ParaSail and Sparkel** use the same compiler; `pslc.csh` must keep working.
+
+## 5. Order, and how to know that it works
+
+Step 1 comes with its check and can be put in alone, with `internal` linkage
+kept.  Then step 2, then step 3.  Each change of the format means compiling the
+libraries and the compiler again (about 3 minutes).  After step 3:
+
+- number of copies of each name in the executable: 1
+- `word_count.exe` smaller by about 1.6 MB of 20 MB.  Most of the rest is the
+  run-time, so the size of a small program improves less than the ratio in the
+  table suggests; reading each descriptor once is the other gain.
+- `testsuite/Ada2Y/compiled.py` as before, and a sample of
+  `testsuite/ParaSail/*/test-c.sh`

@@ -1,7 +1,14 @@
 abstract project Shared_Compiled is
 
-   --  for Object_Dir use "fast_obj";
-   for Object_Dir use "slow_obj";
+   type Yes_No is ("no", "yes");
+   Optimized : Yes_No := external ("PSC_OPTIMIZED", "no");
+   --  Set by "make DEBUG=off".  Optimized objects have their own directory,
+   --  since gprbuild is told here to ignore a change of the switches.
+
+   case Optimized is
+      when "yes" => for Object_Dir use "fast_obj";
+      when "no"  => for Object_Dir use "slow_obj";
+   end case;
    -- for Exec_Dir use "..";
 
    package Builder is
@@ -9,9 +16,16 @@ abstract project Shared_Compiled is
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use
-           ("-gnatE", "-fstack-check",
-            "-O0", "-g", "-gnatU", "-gnatN");
+      case Optimized is
+         when "yes" =>
+            for Default_Switches ("ada") use
+              ("-gnatE", "-fstack-check",
+               "-O2", "-fno-strict-aliasing", "-g", "-gnatU", "-gnatn");
+         when "no" =>
+            for Default_Switches ("ada") use
+              ("-gnatE", "-fstack-check",
+               "-O0", "-g", "-gnatU", "-gnatN");
+      end case;
    end Compiler;
 
    package Linker is

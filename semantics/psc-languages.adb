@@ -484,7 +484,7 @@ package body PSC.Languages is
              "<SSL.Core.Unsigned_64.Unsigned_64>.Basic_Array";
          when Ada202x  => return
            "A2X.Containers.Basic_Array" &
-             "<SSL.Core.Unsigned_64.Unsigned_64>.Basic_Array";
+             "<A2X.Core.Unsigned_64.Unsigned_64>.Basic_Array";
          when Parython => return
            "PSL.Containers.Basic_Array<PSL.Core.Unsigned_64>";
          when Javallel => return

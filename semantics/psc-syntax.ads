@@ -44,7 +44,8 @@ package PSC.Syntax is
 
    function Canonical_Spelling (Id : String) return Strings.U_String;
    --  Return the spelling used for all identifiers that differ from Id
-   --  only in case, namely the first one seen (here or in Note_Spelling).
+   --  only in case, namely the first one seen (here or in Note_Spelling),
+   --  or one in lower case if "-fold-case" was given.
    --  Used by the strict Ada parser, since names are case sensitive in the
    --  rest of the system.
 

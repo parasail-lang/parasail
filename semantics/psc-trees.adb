@@ -52,6 +52,25 @@ package body PSC.Trees is
       Item := null;
    end Root_Sem_Ptr_Read;
 
+   procedure Optional_Tree_Write
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : Optional_Tree) is
+   --  Write out nothing
+      pragma Unreferenced (Stream);
+      pragma Unreferenced (Item);
+   begin
+      null;
+   end Optional_Tree_Write;
+
+   procedure Optional_Tree_Read
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : out Optional_Tree) is
+   --  Read in nothing, set Item to null
+      pragma Unreferenced (Stream);
+   begin
+      Item := Null_Optional_Tree;
+   end Optional_Tree_Read;
+
    function Num_Operands (T : Tree) return Natural is
    --  Return number of operands of given Tree
    begin

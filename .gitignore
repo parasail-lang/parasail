@@ -20,6 +20,7 @@ tags
 build/bin/**
 build/obj/**
 build/slow_obj/**
+build/fast_obj/**
 parser/gen/**
 ada202x_parser/gen/**
 ada_parser/gen/**

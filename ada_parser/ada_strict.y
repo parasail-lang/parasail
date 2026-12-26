@@ -7078,7 +7078,9 @@ package body Ada_Strict_Parser is
    end Add_Select_Alternative;
 
    function Make_Select (Token : YYSType) return Optional_Tree is
-      Info : Select_Info renames Selects (Selects.Last_Index);
+      Info : constant Select_Info := Selects.Last_Element;
+      --  Not a renaming, here and below, since with -gnatn GNAT finalizes
+      --  the reference to the element of a renaming wrongly (GNAT 15)
       Pos : constant Src_Pos := Token.Source_Pos;
 
       function Statements (List : Lists.List) return Optional_Tree is
@@ -7096,7 +7098,8 @@ package body Ada_Strict_Parser is
            (Stmts, Tasking_Call ("Begin_Select", Lists.Empty_List, Pos));
          for I in 1 .. Info.Alternatives.Last_Index loop
             declare
-               Alt : Select_Alternative renames Info.Alternatives (I);
+               Alt : constant Select_Alternative :=
+                 Info.Alternatives.Element (I);
                Open : Optional_Tree;
             begin
                case Alt.First.Kind is
@@ -7133,13 +7136,13 @@ package body Ada_Strict_Parser is
                       else "#False"), Pos)))), Pos),
             Choice);
          for I in reverse 1 .. Info.Alternatives.Last_Index loop
-            if Info.Alternatives (I).First.Kind /= Terminate_Stmt then
+            if Info.Alternatives.Element (I).First.Kind /= Terminate_Stmt then
                Chain := Make_If
                  (Tasking_Call
                     ("Is_Equal",
                      Lists.Make ((Id_Tree ("Choice@", Pos), Number (I))),
                      Pos),
-                  Statements (Info.Alternatives (I).Rest), Chain, Pos);
+                  Statements (Info.Alternatives.Element (I).Rest), Chain, Pos);
             end if;
          end loop;
          Lists.Append (Stmts, Make_Block (Choice, Chain, Pos));
@@ -7158,7 +7161,8 @@ package body Ada_Strict_Parser is
          return Null_Optional_Tree;
       end if;
       declare
-         First : Select_Alternative renames Info.Alternatives (1);
+         First : constant Select_Alternative :=
+           Info.Alternatives.First_Element;
       begin
          if Info.Ending = Abortable_Part then
             return Make_Block
@@ -7177,7 +7181,7 @@ package body Ada_Strict_Parser is
             return Selective_Accept;
          elsif Info.Ending = Else_Part
            or else (Info.Alternatives.Last_Index = 2
-                    and then Info.Alternatives (2).First.Kind = Delay_Stmt)
+                    and then Info.Alternatives.Element (2).First.Kind = Delay_Stmt)
          then
             return Sequence (Lists.Make
               ((Tasking_Call
@@ -7185,14 +7189,14 @@ package body Ada_Strict_Parser is
                     else "Begin_Timed_Call"),
                    (if Info.Ending = Else_Part then Lists.Empty_List
                     else Lists.Make
-                      ((1 => Info.Alternatives (2).First.Expr))), Pos),
+                      ((1 => Info.Alternatives.Element (2).First.Expr))), Pos),
                 First.First.Tree,
                 Make_If
                   (Tasking_Call ("Call_Completed", Lists.Empty_List, Pos),
                    Statements (First.Rest),
                    Statements
                      (if Info.Ending = Else_Part then Info.Ending_List
-                      else Info.Alternatives (2).Rest), Pos))));
+                      else Info.Alternatives.Element (2).Rest), Pos))));
          else
             Yyerror ("Invalid select statement", Token);
             return Null_Optional_Tree;

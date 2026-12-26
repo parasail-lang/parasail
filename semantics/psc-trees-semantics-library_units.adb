@@ -345,7 +345,12 @@ package body PSC.Trees.Semantics.Library_Units is
                then
                   Found := True;
                end if;
-               Need (I);
+               if Names_Unit or else Import.Last_Element /= Star then
+                  Need (I);
+               end if;
+               --  Otherwise, as for "import *", "import A::*" just makes
+               --  the units visible; those that are named are needed (see
+               --  Is_Visible).
             end if;
          end loop;
          if not Found then

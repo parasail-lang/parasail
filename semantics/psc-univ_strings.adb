@@ -170,15 +170,22 @@ package body PSC.Univ_Strings is
    --  Make sure Univ_String_Type_Desc is initialized
    pragma Inline (Check_Univ_String_Type_Desc);
 
+   Types_When_Searched : Type_Index := 0;
+   --  The number of type descriptors when Init_Univ_String_Type_Desc last
+   --  looked for the types.  A program need not have all of them, so it is
+   --  only worth looking again once there are more type descriptors.
+
    procedure Init_Univ_String_Type_Desc;
    --  Initialize Univ_String_Type_Desc and other type descriptors
    --  (this is not inlined).
 
    procedure Check_Univ_String_Type_Desc is
    begin
-      if Univ_String_Type_Desc = null
-        or else Underlying_Array_Type_Desc = null
-        or else Array_Substr_Type_Desc = null
+      if (Univ_String_Type_Desc = null
+          or else Underlying_Array_Type_Desc = null
+          or else Array_Substr_Type_Desc = null)
+        and then
+          Types_When_Searched /= Type_Descriptor_Ops.Num_Type_Descriptors
       then
          --  Call out-of-line routine to do the work.
          Init_Univ_String_Type_Desc;
@@ -192,10 +199,13 @@ package body PSC.Univ_Strings is
       Univ_String_Type_Desc := null;
       Underlying_Array_Type_Desc := null;
       Array_Substr_Type_Desc := null;
+      Types_When_Searched := 0;
    end Reset_Univ_String_Type_Desc;
 
    procedure Init_Univ_String_Type_Desc is
    --  Initialize Univ_String_Type_Desc and other type descriptors
+      Num_Types : constant Type_Index :=
+        Type_Descriptor_Ops.Num_Type_Descriptors;
    begin
       if Univ_String_Type_Desc = null then
          --  Do one-time lookup of Univ_String_Type_Name,
@@ -218,6 +228,8 @@ package body PSC.Univ_Strings is
              (Strings.String_Lookup
                (Languages.Univ_String_Basic_Array_Type_Name));
       end if;
+
+      Types_When_Searched := Num_Types;
    end Init_Univ_String_Type_Desc;
 
    function String_Indicator (Str : Univ_String) return Indicator_Type is

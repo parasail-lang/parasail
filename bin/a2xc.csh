@@ -1,458 +1,400 @@
 #! /bin/tcsh
 
-# compile ada202x files
-# call with "-h" for help
+# compile Ada files; call with "-h" for help
+#
+# The compiler proper is written in ParaSail (lib/compiler.ps? etc.).  It is
+# run by the Ada interpreter, or it is itself compiled into
+# bin/a2x_compiler.exe (see -b2).  It writes an LLVM file <file>.ll for each
+# source file <file>.  See design/ada_compiler_plan.md.
 
-# a2xc.csh must be in your path
-set dir_called_from = $cwd
-set script_loc = "$0"
-set bin_dir = $script_loc:h
+set dir_called_from = "$cwd"
+set bin_dir = "$0:h"
+cd "$bin_dir"
+set bin_dir = "$cwd"
+cd "$dir_called_from"
 
-cd $bin_dir
-set bin_dir = $cwd
-cd $dir_called_from
-
-set psl_dir = $bin_dir:h
-if ("$psl_dir:t" == "install") then
-   set psl_dir = $psl_dir:h
+set root = "$bin_dir:h"
+if ("$root:t" == "install") then
+   set root = "$root:h"
 endif
 
-# TODO: version
-set version_string = "Ada202X LLVM-Based Compiler version 2.0"
-# n = 5 compile the standard library in pieces (aaa/aaa*.ps?)
+set version_string = "Ada LLVM-Based Compiler version 3.0"
+set lib = "$root/lib"
+set rts = "$lib/ada_rts"
+set interpreter = "$root/build/bin/ada202x_main"
+set native = "$root/bin/a2x_compiler.exe"
 
-# Now the default:
-#   echo "  -s         Try to use the stack for large local objects (beta)."
-
-set exit_stat = 0
-
-# Give help if no parameters
 if ("$#argv" == 0) then
-   echo $version_string
+   set exit_stat = 0
    goto print_help
-   exit
 endif
 
 # a ':' following a letter means that letter takes an argument
-set valid_flags = "o:O:cm:gikb:lvwdhtxspan:"
-set argv = `getopt $valid_flags $*`
-set exit_stat = "$status"
-# TODO: full word arguments with --.
-# get opt puts all the options before a -- and all the operands after
-
-# if getopt failed then $status would be nonzero
-# if getopt failed then we should fail as well
-if ("$exit_stat" != 0) then
-   echo $version_string
+set argv = `getopt "o:O:cm:gikb:lvwdhtxspaun:I:" $*`
+if ("$status" != 0) then
+   set exit_stat = 2
    goto print_help
 endif
 
-# default values:
-# output executable name (will be "a2x.exe" if not otherwise set)
+# default values
 set exe = ""
-
-# clang flags
-set debug_asm = "-g"
-
-# compiler Flags
-set a2xc_flags = ""
-set sequential = 0
-
-# interpreter flags
-set a2xi_flags = ""
-
-# llc (ll -> .s) flags
-set llc_flags = "-asm-verbose -O=0"
-
-# whether or not to link with Ada
+set flags = ()           # flags for the compiler
+set front_flags = (-fold-case)   # flags for the front end
+set optim = 0
 set link = 1
-
-# interpret the compiler or use the compiled compiler
+set checks = 1
 set use_interpreter = 0
-
-# whether or not to delete .ll and .s
-set delete_intermediate = 1
-
-# bootstrap = 1 -> compile std library
-# bootstrap = 2 -> compile the compiler
-# bootstrap = 3 -> compile std library and compiler
-set compile_parascope = 0
-
+set keep = 0
 set bootstrap = 0
-set verbose_flg = ""
-
-# main_name = <name-of-main-routine> -> create file <main_name>__main.psl
+set chatty = 0
 set main_name = ""
 set do_time = ""
+set parcalls = ""
 
-set optim = 0
-set parallelize_flag = 0
-set explicit_par_only_flag = 0
-set inlining = -1
-
-# loop over all command line arguments
 while ("$1" != "--")
-   switch ($1)
+   switch ("$1")
       case "-o":
-         # set output file name
          set exe = "$2"
-         if ("$exe" !~ "/*") then
-            # a relative path
-            set exe = "$dir_called_from/$2"
-         endif
          shift
          breaksw
       case "-O":
-         # set optimization level
-         set a2xc_flags = ($a2xc_flags "-O$2")
-         set llc_flags = "-asm-verbose -O=$2"
          set optim = "$2"
+         set flags = ($flags "-O$2")
          shift
          breaksw
       case "-c":
-         # don't link
          set link = 0
          breaksw
       case "-m":
-         # set name of main routine
          set main_name = "$2"
          shift
          breaksw
+      case "-I":
+         set front_flags = ($front_flags -I "$2")
+         shift
+         breaksw
       case "-g":
-         # set debug
-         # TODO: debug levels
-         set debug_asm = ""
-         set a2xc_flags = ($a2xc_flags '"'"-g"'"')
+         set flags = ($flags "-g")
          breaksw
       case "-i":
-         # use the interpreted compiler
-         # instead of the compiled compiler
          set use_interpreter = 1
          breaksw
       case "-k":
-         # keep the .ll and the .s
-         set delete_intermediate = 0
+         set keep = 1
          breaksw
       case "-n":
-         # control inlining
-         set inlining = "$2"
-         shift
-         switch ($inlining)
+         switch ("$2")
            case "0":
-             set a2xc_flags = ($a2xc_flags "--inline=0")
+             set flags = ($flags "--inline=0")
              breaksw
            case "1":
-             set a2xc_flags = ($a2xc_flags "--inline=20")
+             set flags = ($flags "--inline=20")
              breaksw
            case "2":
-             set a2xc_flags = ($a2xc_flags "--inline=30")
+             set flags = ($flags "--inline=30")
              breaksw
            default:
              echo "inlining flag -n$2 not recognized"
-             set exit_stat = -1
+             set exit_stat = 2
              goto print_help
          endsw
-
+         shift
          breaksw
       case "-b":
-         # bootstrap the chunks and compiler itself
          set bootstrap = "$2"
          shift
          breaksw
       case "-a":
-         # tell compiler to leave in assertions even when optimizing
-         set a2xc_flags = ($a2xc_flags '"'"--checks"'"')
+         set checks = 1
+         breaksw
+      case "-u":
+         set checks = 0
          breaksw
       case "-l":
-         # tell compiler to run loop forward instead of concurrent
-         set a2xc_flags = ($a2xc_flags '"'"--forward"'"')
-         set sequential = 1
+         set flags = ($flags "--forward")
          breaksw
       case "-x":
-         # tell front end to not insert implicit parallelism
-         set a2xi_flags = ($a2xi_flags "-parcalls off")
-         set explicit_par_only_flag = 1
+         set parcalls = "off"
          breaksw
       case "-p":
-         # tell front end to not insert implicit parallelism
-         set a2xi_flags = ($a2xi_flags "-parcalls on")
-         set parallelize_flag = 1
+         set parcalls = "on"
          breaksw
       case "-w":
-         # tell front end to dump ParaSail VM instructions
-         set a2xi_flags = ($a2xi_flags "-listing on")
+         set front_flags = ($front_flags -listing on)
          breaksw
       case "-s":
-         # try to use stack for large local objects (beta)
-         set a2xc_flags = ($a2xc_flags "--stack")
+         set flags = ($flags "--stack")
          breaksw
       case "-t":
-         # tell compiler to run loop forward instead of concurrent
-         set do_time = "time "
+         set do_time = "time"
          breaksw
-      # TODO: case "--verbose":
       case "-v":
-         # print version info and set verbose
-         echo $version_string
-         set verbose_flg = "--verbose"
+         echo "$version_string"
+         set chatty = 1
+         set flags = ($flags "--verbose")
          breaksw
       case "-d":
-         echo $version_string
-         set verbose_flg = "--debug"
+         echo "$version_string"
+         set chatty = 1
+         set flags = ($flags "--debug")
          breaksw
-      # TODO: case "--help":
       case "-h":
-         # print help info and quit
-         echo $version_string
+         set exit_stat = 0
          goto print_help
-         exit
    endsw
    shift
 end
 shift # ignore the -- that separates arguments and files
-# now, $* only contains files, not arguments
 
-if (! -e $psl_dir/bin/a2x_compiler.exe) then
+#  With -On, the compiler suppresses checks unless told otherwise.  That is
+#  not proper for Ada, where the failure of a check raises an exception.
+if ($checks == 1) set flags = ($flags "--checks")
+
+if (! -x "$native") then
    set use_interpreter = 1
 endif
 
-if ("$parallelize_flag" == 0 && \
-    "$explicit_par_only_flag" == 0) then
-   if ("$optim" > 0 || "$use_interpreter" == 1) then
-      #  When optimizing or using the interpreter, turn off automatic
-      #  parallelization unless explicitly requested.
-      #  NOTE: We turn it off when interpreting to reduce the stack usage
-      #        within the interpreter.
-      set a2xi_flags = ($a2xi_flags "-parcalls off")
-   endif
-endif
+#  Automatic parallelization of calls makes most programs, the compiler
+#  included, slower, so it is used only if requested.
+if ("$parcalls" == "") set parcalls = "off"
+set front_flags = ($front_flags -parcalls $parcalls)
 
-set a2xc_flags = ($a2xc_flags "$verbose_flg")
+# what to load to run the compiler
+set compiler_srcs = ($lib/reflection.psi $lib/reflection.psl \
+  $lib/llvm_printer.psi $lib/llvm_printer.psl $lib/psvm_debugging.psl \
+  $lib/type_desc_llvm_utils.psi $lib/type_desc_llvm_utils.psl \
+  $lib/compiler.psi $lib/compiler.psl)
 
-set comp_lib = ""
-
-set standard_library = "$psl_dir/lib/aaa.a2i"
-set parasail_std_lib = "$psl_dir/lib/aaa.psi"
-
-if ($bootstrap % 2 == 1) then
-   # compiling the standard library (bootstrap == 1 or == 3 or == 5)
-   set comp_lib = ""
-   set delete_intermediate = 0
+if ("$use_interpreter" == 1) then
+   set compile = ("$interpreter" $front_flags $lib/aaa.a2i \
+     -lang parasail $lib/aaa.psi $compiler_srcs $lib/debugger_console.psl \
+     -lang ada202x -I "$rts")
+   set command = "Compile"
 else
-   # not compiling std library
-   set comp_lib = "$standard_library"
+   #  One server thread, since more of them make the compiler slower:
+   #  they spend their time waiting for locks of the run-time.
+   set compile = ("$native" -servers 1 $front_flags $lib/aaa.a2i \
+     -lang parasail $lib/aaa.psi $lib/compiled_main.psl \
+     -lang ada202x -I "$rts")
+   set command = "Compiled_Main"
 endif
 
-set compiler_srcs = "-lang parasail $psl_dir/lib/aaa.psi"
-set compiler_srcs = ($compiler_srcs $psl_dir/lib/reflection.ps?)
-set compiler_srcs = ($compiler_srcs $psl_dir/lib/llvm_printer.ps?)
-set compiler_srcs = ($compiler_srcs $psl_dir/lib/psvm_debugging.ps?)
-set compiler_srcs = ($compiler_srcs $psl_dir/lib/type_desc_llvm_utils.ps?)
-set compiler_srcs = ($compiler_srcs $psl_dir/lib/compiler.ps?)
+# optimized programs use an optimized run-time
+set debug = "on"
+if ("$optim" != "0") set debug = "off"
 
-set debugger_console = "$psl_dir/lib/debugger_console.psl"
+# scratch files
+set tmp = "/tmp/a2xc.$$"
+onintr clean_up
+set exit_stat = 0
+mkdir -p "$tmp"
 
-set compiler_main = "$psl_dir/lib/compiler_main.psl"
+if ("$bootstrap" != 0) goto do_bootstrap
 
-set compiler_and_deps = "$compiler_srcs"
-
-# depending on the level of bootstrapping,
-# add standard library and/or compiler and its dependencies
-
-# "files" are the filenames of the Ada 202X code that need to be
-# parsed in addition to the sources for the compiler itself.
-set files = ""
-
-# "to_be_compiled" are the Ada 202x files for which we want to generate
-# code
-set to_be_compiled = ""
-# "psl_to_be_compiled" are the ParaSail files for which we want to generate
-# code
-set psl_to_be_compiled = ""
-
-set objs = ""
+# separate the object files from the source files
+set srcs = ()
+set objs = ()
+set last_body = ""
 foreach i ($*)
-   if ("$i:r.o" == "$i") then
-      # already compiled
-      if ("$i" =~ "/*") then
-         set objs = ($objs "$i")
-      else
-         set objs = ($objs "$dir_called_from/$i")
-      endif
+   if ("$i:e" == "o") then
+      if ("$i" !~ /*) set i = "$dir_called_from/$i"
+      set objs = ($objs "$i")
+   else if ("$i" =~ -*) then
+      echo "switch not understood: $i"
+      set exit_stat = 2
+      goto print_help
+   else if (! -e "$i") then
+      echo "File not found: $i"
+      set exit_stat = 2
+      goto clean_up
    else
-      if ("$i" =~ "-*") then
-         echo "switch not understood: ${i}"
-         set exit_stat = -1
-         goto print_help
-      endif
-
-      set files = ($files "$i")
+      set srcs = ($srcs "$i")
+      if ("$i:e" == "adb") set last_body = "$i"
    endif
 end
 
-if ("$main_name" != "") then
-   set main_file = "${main_name}__main.a2x"
-   rm -rf $main_file
-
-   echo "with $main_name;" > $main_file
-   echo "procedure main(Args : Basic_Array<Univ_String>) is" >> $main_file
-
-   if (`egrep -c "procedure ${main_name} *(is|;)" "$files"` == "0") then
-      echo "   ${main_name}(Args);" >> $main_file
-   else
-      echo "   ${main_name};" >> $main_file
+if ($#srcs > 0) then
+   if ("$main_name" != "") then
+      set flags = ($flags "--main=$main_name")
+   else if ("$last_body" != "" && $link == 1) then
+      #  The main procedure is in the last body named
+      set flags = ($flags "--main-file=$last_body")
    endif
+   if ($link == 1) then
+      #  Compile the other units of the program as well, but not the library
+      set flags = ($flags "--closure=$tmp/closure" "--exclude=$lib/")
+   endif
+   if ($chatty == 1) echo $compile $srcs -command $command $flags $srcs
+   $do_time $compile $srcs -command $command $flags $srcs < /dev/null >& "$tmp/log"
+   set exit_stat = $status
+   grep -v '^Parsing \|^Starting up\|Installing Debugging Console\|^ *$' "$tmp/log"
+   if ($exit_stat != 0) goto clean_up
 
-   echo "end main;" >> $main_file
-
-   set files = ($files $main_file)
+   if (-e "$tmp/closure") set srcs = ($srcs `cat "$tmp/closure"`)
 endif
 
-set to_be_compiled = ($files)
-
-set make_target = "compiled_a2x_main"
-
-if ($bootstrap == 1) then
-   # compile the a2x and parasail standard library sources
-   set to_be_compiled = ($standard_library $files)
-   set psl_to_be_compiled = ($parasail_std_lib)
-   set link = 0
-endif
-if ($bootstrap == 2) then
-   # compile the compiler sources
-   set to_be_compiled = ($files)
-   set psl_to_be_compiled = ($compiler_srcs $compiler_main)
-   set make_target = "compiled_a2x_main_with_interp"
-   set files = ($files -lang parasail $compiler_main)
-endif
-if ($bootstrap == 3) then
-   # compile the standard library and compiler sources
-   set to_be_compiled = ($standard_library $files)
-   set psl_to_be_compiled = ($compiler_and_deps $compiler_main)
-   set make_target = "compiled_a2x_main_with_interp"
-   set files = ($files -lang parasail $compiler_main)
-endif
-
-if ("$exe" == "") then
-   # this is the default executable
-   set exe = $dir_called_from/a2x.exe
-   if ($bootstrap == 2 || $bootstrap == 3) then
-      # this is where the compiled-compiler resides
-      set exe = $psl_dir/bin/a2x_compiler.exe
+foreach i ($srcs)
+   if (! -e "$i.ll") then
+      echo "$i was not compiled"
+      set exit_stat = 1
+      goto clean_up
    endif
-endif
-
-# run the a2x compiler, if necessary
-if ("$to_be_compiled$psl_to_be_compiled" != "") then
-   if ($use_interpreter == 1) then
-      if ("$verbose_flg" != "") then
-         echo $do_time $psl_dir/build/bin/ada202x_main $a2xi_flags $standard_library -lang parasail $compiler_and_deps $debugger_console -lang ada202x $files -command Compile $a2xc_flags $to_be_compiled $psl_to_be_compiled
-      endif
-      $do_time $psl_dir/build/bin/ada202x_main $a2xi_flags $standard_library -lang parasail $compiler_and_deps $debugger_console -lang ada202x $files -command Compile $a2xc_flags $to_be_compiled $psl_to_be_compiled
-      if ("$status" != 0) then
-         exit "$status"
-      endif
-   else
-      if ("$verbose_flg" != "") then
-         echo $do_time $psl_dir/bin/a2x_compiler.exe $a2xi_flags $to_be_compiled -lang parasail $comp_lib $psl_to_be_compiled $psl_dir/lib/compiled_main.psl -command Compiled_Main $a2xc_flags $to_be_compiled $psl_to_be_compiled
-      endif
-      $do_time $psl_dir/bin/a2x_compiler.exe $a2xi_flags $to_be_compiled -lang parasail $comp_lib $psl_to_be_compiled $psl_dir/lib/compiled_main.psl -command Compiled_Main $a2xc_flags $to_be_compiled $psl_to_be_compiled
-      if ("$status" != 0) then
-         exit "$status"
-      endif
-   endif
-endif
-
-if ("$status" != 0) then
-   exit "$status"
-endif
-
-# the compiler spits out *.a2x.ll files
-# compile them down to '*.a2x.o's
-foreach i ($to_be_compiled)
-   if ($sequential == 1) then
-      #  Be more verbose when compiling sequentially
-      echo "   [llc $i.ll]"
-   endif
-   llc $llc_flags $i.ll
-   if ("$status" != 0) then
-      exit "$status"
-   endif
-
-   clang -c $debug_asm $i.s -o $i.o
-   if ("$status" != 0) then
-      exit "$status"
-   endif
-
-   # optionally delete intermediate representations
-   if ($delete_intermediate == 1) then
-      rm -f $i.ll
-      if ("$debug_asm" == "") then
-         # delete asm unless using it for debugging
-         rm -f $i.s
-      endif
-   endif
-
-   if ("$i" =~ "/*") then
+   grep -q "Lifetime_Op omitted" "$i.ll"
+   if ($status == 0) echo "${i}: Warning: finalization is not supported in compiled code yet"
+   if ($chatty == 1) echo llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+   llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+   set exit_stat = $status
+   if ($exit_stat != 0) goto clean_up
+   if ($keep == 0) rm -f "$i.ll"
+   if ("$i" =~ /*) then
       set objs = ($objs "$i.o")
    else
       set objs = ($objs "$dir_called_from/$i.o")
    endif
 end
 
-if ($link == 1 && "$to_be_compiled" != "") then
-   # link objs together and with Ada
-   if ($bootstrap != 3) then
-      set objs = ($objs "$psl_dir/lib/aaa.a2i.o" "$psl_dir/lib/aaa.psi.o")
+if ($link == 1 && $#objs > 0) then
+   if ("$exe" == "") then
+      set exe = "a2x.exe"
+      if ("$last_body" != "") set exe = "$last_body:t:r.exe"
    endif
+   if ("$exe" !~ /*) set exe = "$dir_called_from/$exe"
 
-   if ($sequential == 1) then
-      echo "   [build $make_target]"
-      set silent = ""
+   foreach i ($lib/aaa.psi.o $lib/aaa.a2i.o $lib/ada_rts.o)
+      if (! -e "$i") then
+         echo "$i is missing; first compile the library with $bin_dir/a2xc.csh -b1"
+         set exit_stat = 1
+         goto clean_up
+      endif
+   end
+   set objs = ($objs $lib/ada_rts.o $lib/aaa.a2i.o $lib/aaa.psi.o)
+   cd "$root"
+   #  Links share an object directory, so do one at a time
+   set lock = ()
+   mkdir -p build/slow_obj
+   if (-x /usr/bin/lockf) then
+      set lock = (/usr/bin/lockf -k build/slow_obj/link.lock)
+   else if (-x /usr/bin/flock) then
+      set lock = (/usr/bin/flock build/slow_obj/link.lock)
+   endif
+   if ($chatty == 1) then
+      $lock make --no-print-directory compiled_a2x_main DEBUG=$debug OBJS="$objs" A2X_EXE="$exe"
+      set exit_stat = $status
    else
-      set silent = "SILENT=1"
+      $lock make --silent --no-print-directory compiled_a2x_main DEBUG=$debug OBJS="$objs" A2X_EXE="$exe" SILENT=1 >& "$tmp/link"
+      set exit_stat = $status
+      grep -v "failed command was\|^make: \|^collect2" "$tmp/link"
    endif
-
-   cd $psl_dir; make --silent $make_target OBJS="$objs" A2X_EXE="$exe" $silent
+   if ($exit_stat != 0) set exit_stat = 1
 endif
 
-exit
+clean_up:
+rm -rf "/tmp/a2xc.$$"
+exit $exit_stat
+
+do_bootstrap:
+#  1: compile the library; 2: compile the compiler; 3: both
+@ do_library = $bootstrap % 2
+@ do_compiler = $bootstrap / 2
+
+if ($do_library == 1) then
+   #  The standard libraries of the two languages
+   echo "Compiling $lib/aaa.a2i and $lib/aaa.psi"
+   set libs = ($lib/aaa.a2i $lib/aaa.psi)
+   echo "exec $compile -command $command $flags "'"$1" < /dev/null > part.$$.log 2>&1' > $tmp/one
+   (echo "$libs[1]"; echo "$libs[2]") | (cd $tmp; xargs -P 2 -n 1 sh $tmp/one)
+   set exit_stat = $status
+   if ($exit_stat != 0) then
+      grep -h -i "error" $tmp/part.*.log
+      goto clean_up
+   endif
+   foreach i ($libs)
+      llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+      set exit_stat = $status
+      if ($exit_stat != 0) goto clean_up
+   end
+
+   #  The Ada library.  Load all of it, and then compile a few files at a time.
+   echo "Compiling $rts"
+   set all = "$tmp/all_units.adb"
+   ls $rts | sed -n -e '/wide/d' -e 's/\.ads$//p' | tr '-' '.' | sed -e 's/.*/with &;/' > $all
+   echo "procedure All_Units is begin null; end All_Units;" >> $all
+   echo "cd $tmp" > $tmp/part
+   echo "exec $compile $all -command $command $flags "'"$@" < /dev/null > part.$$.log 2>&1' >> $tmp/part
+   ls $rts/*.ad[sb] | grep -v wide > $tmp/files
+   xargs -P 4 -n 12 sh $tmp/part < $tmp/files
+   set exit_stat = $status
+   if ($exit_stat != 0) then
+      grep -h -i "error" $tmp/part.*.log
+      goto clean_up
+   endif
+   sed -e 's/$/.ll/' $tmp/files | xargs -P 4 -n 1 llc -O=$optim -filetype=obj
+   set exit_stat = $status
+   if ($exit_stat != 0) goto clean_up
+   #  Make one object file, so that all of it will be linked in
+   sed -e 's/$/.o/' $tmp/files | xargs ld -r -o $lib/ada_rts.o
+   set exit_stat = $status
+   if ($exit_stat != 0) goto clean_up
+   sed -e 's/$/.o/' $tmp/files | xargs rm -f
+   if ($keep == 0) sed -e 's/$/.ll/' $tmp/files | xargs rm -f
+endif
+
+if ($do_compiler == 1) then
+   echo "Compiling the compiler"
+   set to_compile = ($compiler_srcs $lib/compiler_main.psl)
+   if ($checks == 1 && "$optim" != "0") then
+      set flags = ($flags:gs/--checks//)    # the compiler is not in Ada
+   endif
+   if ("$use_interpreter" == 0) then
+      set compile = ("$native" -servers 1 $front_flags $lib/aaa.a2i \
+        -lang parasail $lib/aaa.psi $compiler_srcs $lib/compiled_main.psl)
+   endif
+   $do_time $compile -lang parasail $lib/compiler_main.psl -command $command $flags $to_compile < /dev/null
+   set exit_stat = $status
+   if ($exit_stat != 0) goto clean_up
+   set objs = ()
+   foreach i ($to_compile)
+      llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+      set exit_stat = $status
+      if ($exit_stat != 0) goto clean_up
+      set objs = ($objs "$i.o")
+   end
+   cd "$root"
+   make --silent --no-print-directory compiled_a2x_main_with_interp DEBUG=off OBJS="$objs $lib/aaa.a2i.o $lib/aaa.psi.o" A2X_EXE="$native" SILENT=1
+   set exit_stat = $status
+endif
+goto clean_up
 
 print_help:
-echo "valid flags are"
-echo "  -o <file_name> Set executable output file name"
+echo "$version_string"
+echo "Usage: a2xc.csh [flags] file.adb ..."
+echo "Compile and link the program whose main procedure is in the last .adb file"
+echo "named.  The other units it needs are found as by the interpreter, and"
+echo "compiled as well.  Valid flags are"
+echo "  -o <file_name> Set executable output file name (default <main>.exe)"
+echo "  -m <name>      Set the name of the main procedure"
+echo "  -c             Compile only the files named, do not link"
+echo "  -I <dir>       Search this directory for other units"
 echo "  -On            Optimization level, where n is in 0 .. 3."
-echo "  -a             Include assertions even when optimizing."
+echo "  -a             Include run-time checks even when optimizing (the default)."
+echo "  -u             Unchecked: with -O1 or more, leave out run-time checks."
 echo "  -n0            Turn off implicit inlining."
 echo "  -n1            Turn on implicit inlining of small routines."
 echo "  -n2            Turn on implicit inlining of larger routines."
-echo "  -c             Compile only, do not link"
-echo "                 If -c is *not* supplied, then -m *must* be supplied or"
-echo "                 one of the files must contain a"
-echo "                 procedure main [(Args : Basic_Array<Univ_String>)]"
-echo "  -m <name>      Specify the name of the main routine which must"
-echo "                 be declared procedure <name>(Basic_Array<Univ_String>)"
-echo "                 or simply procedure <name>()"
-echo "  -g             Generate A2X debug information."
-echo "                 If -g is not supplied,"
-echo "                 assembly debug information is generated"
+echo "  -g             Generate source-level debug information."
 echo "  -i             Use the interpreter to execute the compiler,"
 echo "                 even if bin/a2x_compiler.exe exists."
-echo "  -k             Keep .ll and .s intermediate representatations"
-echo "  -bn            Where n is in 1 .. 4."
-echo "                 n = 1 Compile the standard library (10 mins)."
-echo "                 n = 2 Compile (i.e. bootstrap) the compiler (10 mins)."
-echo "                 n = 3 Compile the standard library and bootstrap the compiler."
-echo "                   This may take a long time -- about 20 cpu mins."
+echo "  -k             Keep the LLVM files (.ll)"
+echo "  -b1            Compile the library.  This is needed once, before linking"
+echo "  -b2            Compile the compiler into bin/a2x_compiler.exe"
+echo "  -b3            Both"
 echo "  -l             Linear: do not compile files in parallel."
 echo "  -x             eXplicit parallelism only: do not add implicit parallelism."
 echo "  -p             Parallelize automatically certain out-of-line calls."
+echo "  -s             Use the stack for large local objects."
 echo "  -t             Time: Display the execution time for the compiler."
 echo "  -v             Print version and other verbose output."
 echo "  -d             Print very verbose (debug) output."
-echo "  -w             Print ParaSail virtual machine instructions."
+echo "  -w             Write the virtual machine instructions to <file>.lst."
 echo "  -h             Print this help message"
-echo "Before anything else, you must run: bin/a2xc.csh -b3"
-echo "(it will take 20+ minutes of CPU time, about 6 mins on a 4-core machine)"
-
 exit $exit_stat

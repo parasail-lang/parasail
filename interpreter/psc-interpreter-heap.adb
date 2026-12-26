@@ -471,6 +471,7 @@ package body PSC.Interpreter.Heap is
      (Context     : in out Exec_Context;
       Params      : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Address_Of, "_psc_heap_address_of");
    --  func "address_of" (ref var Obj : Desig_Type) -> Integer
 
    procedure Address_Of
@@ -485,6 +486,7 @@ package body PSC.Interpreter.Heap is
      (Context     : in out Exec_Context;
       Params      : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Same_Word, "_psc_same_word");
    --  func Same_Word (Value : Source) -> Target
    --  Used for unchecked conversions between types that take one word
 

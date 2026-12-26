@@ -605,11 +605,18 @@ interface PSC::Reflection<> is
           is import(#body_region)
         func Decl_Source_Pos(Decl) -> Source_Position
           is import(#decl_source_pos)
+        func Decl_Compile_Pos(Decl) -> Source_Position
+          //  Like Decl_Source_Pos, except that it is the position of the
+          //  instance if Decl is part of an instance of an Ada generic unit
+          is import(#decl_compile_pos)
         func Operation_Equiv_To(Decl {Kind(Decl) == #operation})
           -> optional Decl
           is import(#operation_equiv_to)
-        func Routine_For_Operation(Decl {Kind(Decl) == #operation}) -> Routine
+        func Routine_For_Operation(Decl {Kind(Decl) == #operation})
+          -> optional Routine
           is import(#routine_for_operation)
+          //  Return null if there is no code for the operation,
+          //  for example because it is nested within a generic unit
         func Descriptor_For_Type(Decl)
           // Return type descriptor for fully-defined type
           {Kind(Decl) == #type} 
@@ -672,7 +679,7 @@ interface PSC::Reflection<> is
           #Select_Polymorphic_Ancestor_Part_Op, #Select_Ancestor_Part_Op,
           #If_Op, #Call_Nested_Block_Op, #Check_Nested_Block_Op, #Exit_Op, 
           #Begin_Nested_Block_Op, #Check_Not_Null_Op, #Case_Op, #Loop_Op,
-          #Declare_Obj_Op]> 
+          #Declare_Obj_Op, #Lifetime_Op]> 
             // TBD: These last two are not used yet
             // The various op codes in the instruction set
 
@@ -1093,6 +1100,14 @@ interface PSC::Reflection<> is
           -> optional Type_Descriptor
           is import(#type_desc_at_index)
 
+        func Nth_Interface_View_Type
+          (Desc : Type_Descriptor; N : Univ_Integer)
+          -> optional Type_Descriptor
+          is import(#nth_interface_view_type)
+          //  Return one of the types that are used to view an object of the
+          //  given type as an object of an interface type,
+          //  or null if there are fewer than N.
+
         func Has_Op_Map(Desc : Type_Descriptor) -> Boolean
           is import(#type_desc_has_op_map)
         func Corresponding_Polymorphic_Type(Desc : Type_Descriptor)
@@ -1207,6 +1222,14 @@ interface PSC::Reflection<> is
           -> Streamable_Value
           is import(#const_value_at_locator)
           //  Return streamable value corresponding to given const-area locator
+
+        func Nth_Type_In_Value(Streamable_Value; N : Univ_Integer)
+          -> optional Type_Descriptor
+          is import(#nth_type_in_value)
+          //  Return a type whose descriptor is needed at run time to
+          //  reconstruct the value, or null if there are fewer than N.
+          //  The first is the type of the value; the others are the actual
+          //  types of the polymorphic objects within it.
 
         func Const_Value_Locator (Streamable_Value) -> Object_Locator
           is in Object_Locator

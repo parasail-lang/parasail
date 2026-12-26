@@ -12,6 +12,8 @@
 
 ifeq ($(DEBUG),off)
   ADAFLAGS=-p -g -O2 -gnatn -gnata -gnatE
+#  Compiled programs, and the run-time linked with them, use build/fast_obj
+  COMPILED_FLAGS=-XPSC_OPTIMIZED=yes
 else
   ADAFLAGS=-p -g -O0 -gnato -gnata -gnatE
 endif
@@ -70,8 +72,15 @@ config: interpreter/psc-interpreter-locks.ads semantics/psc-link_names.ads
 interpreter/psc-interpreter-locks.ads : interpreter/config.sh
 	cd interpreter; ./config.sh $(OMP)
 
-semantics/psc-link_names.ads : semantics/psc-link_names-common.ads
-	cp semantics/psc-link_names-common.ads semantics/psc-link_names.ads
+# On macOS a link name needs an extra "_"
+ifeq ($(shell uname -s),Darwin)
+LINK_NAMES_VERSION=macosx
+else
+LINK_NAMES_VERSION=common
+endif
+
+semantics/psc-link_names.ads : semantics/psc-link_names-$(LINK_NAMES_VERSION).ads
+	cp semantics/psc-link_names-$(LINK_NAMES_VERSION).ads semantics/psc-link_names.ads
 
 build_with_gtk: parser parasail check_compiled_main parasail_gtk
 
@@ -180,11 +189,11 @@ check_compiled_a2x_main:
 
 compiled_a2x_main:
 	rm -f $(A2X_EXE)
-	$(GPRBUILD) $(ADAFLAGS) -P build/compiled_a2x_main -o $(A2X_EXE) -largs $(OBJS) $(A2X_COMPLIBS)
+	$(GPRBUILD) $(ADAFLAGS) $(COMPILED_FLAGS) -P build/compiled_a2x_main -o $(A2X_EXE) -largs $(OBJS) $(A2X_COMPLIBS)
 
 compiled_a2x_main_with_interp:
 	rm -f $(A2X_EXE)
-	$(GPRBUILD) $(ADAFLAGS) -P build/compiled_a2x_main_with_interp -o $(A2X_EXE) -largs $(OBJS) $(A2X_COMPLIBS)
+	$(GPRBUILD) $(ADAFLAGS) $(COMPILED_FLAGS) -P build/compiled_a2x_main_with_interp -o $(A2X_EXE) -largs $(OBJS) $(A2X_COMPLIBS)
 
 local-install:
 	$(RM) install/share/examples/parasail

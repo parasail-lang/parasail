@@ -1085,6 +1085,41 @@ package body PSC.Symbols is
       return Strings.Null_U_String;
    end Enclosing_Module_Full_Name;
 
+   function Name_And_Index (Sym : Sym_Ptr) return String is
+   --  Return the name of Sym.  If it is the definition of an operation,
+   --  add "#2" for the second definition in the region with that name,
+   --  "#3" for the third, etc.
+
+      function Is_Operation_Def (S : Sym_Ptr) return Boolean is
+        (Not_Null (S.Definition)
+         and then Tree_Ptr_Of (S.Definition).all in Operation.Tree'Class
+         and then Operation.Tree (Tree_Ptr_Of (S.Definition).all).Is_Def);
+
+      Name : constant String := Sym_Name (Sym);
+      Prior_Sym : Sym_Ptr;
+      Index : Positive := 1;
+   begin
+      if Sym /= null and then Is_Operation_Def (Sym) then
+         Prior_Sym := Next_Homonym_In_Region (Sym);
+         while Prior_Sym /= null loop
+            if Is_Operation_Def (Prior_Sym) then
+               Index := Index + 1;
+            end if;
+            Prior_Sym := Next_Homonym_In_Region (Prior_Sym);
+         end loop;
+      end if;
+
+      if Index = 1 then
+         return Name;
+      end if;
+
+      declare
+         Image : constant String := Positive'Image (Index);
+      begin
+         return Name & '#' & Image (Image'First + 1 .. Image'Last);
+      end;
+   end Name_And_Index;
+
    function Sym_Full_Name (Sym : Sym_Ptr;
      Separator : String := Languages.Module_Name_Separator)
      return String is
@@ -1103,14 +1138,14 @@ package body PSC.Symbols is
            and then Reg.Associated_Symbol.Str /= Strings.Null_U_String
          then
             return Sym_Full_Name (Reg.Associated_Symbol, Separator) &
-              Separator & Strings.To_String (Sym.Str);
+              Separator & Name_And_Index (Sym);
          end if;
          --  Ignore unnamed region
          Reg := Reg.Enclosing_Region;
       end loop;
 
       --  No named enclosing region
-      return Strings.To_String (Sym.Str);
+      return Name_And_Index (Sym);
    end Sym_Full_Name;
 
    procedure Compute_Sym_Full_Name (Sym : Sym_Ptr;

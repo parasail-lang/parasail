@@ -11,6 +11,7 @@ interface PSC::Translate<> is
    func Compile(File_Name : String;
                 LLVM_Debug, Doing_Run_Time_Checks, Sequential : Bool;
                 Verbose, More_Verbose : Bool; Max_Instrs_For_Inlining : Int;
-                Use_Stack_For_Objects : Bool)
+                Use_Stack_For_Objects : Bool;
+                Main_Name : Univ_String := "")
 
 end interface PSC::Translate

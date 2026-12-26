@@ -138,8 +138,8 @@ begin
          --  This should never be invoked, but we include the reference
          --  so we will get a link-time error if the operation descriptor
          --  type descriptor is not included.
-         null;  --  tbd:stt Test_Operation_Descriptor
-         --  (Context.all, Null_Args'Unchecked_Access, null);
+         Test_Operation_Descriptor
+           (Context.all, Null_Args'Unchecked_Access, null);
       end if;
    end;
 

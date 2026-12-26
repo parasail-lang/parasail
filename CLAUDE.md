@@ -68,6 +68,8 @@ psli main.psl -I ../lib_dir -command main
   on the command line) with the strict Ada parser in `ada_parser/`: layout has
   no meaning and case does not matter. `.a2i` and `.a2x` files use the
   indentation-sensitive dialect in `ada202x_parser/`.
+- `-fold-case` makes names first seen in strict Ada lower case. `bin/a2xc.csh`
+  uses it, so that names in object files do not depend on the user's capitals.
 - In strict Ada, a `with` clause for a unit that is not found is an error, and so
   is a `use` clause for a package without a `with` clause.
 - Exit status: 0 success, 1 compile-time errors, 2 usage errors (bad flag,
@@ -101,6 +103,19 @@ cp tmp/tmp.out apply_op/test.out
 ```
 
 Each test in `testsuite/ParaSail/<testname>/` contains `test.sh` (execution script) and optionally `test.out` (expected output).
+
+## Compiling Strict Ada
+
+`bin/a2xc.csh` runs the LLVM-generating compiler (`lib/compiler.psl`) on strict
+Ada; `-h` lists the options. It needs LLVM's `llc` on the PATH.
+```bash
+bin/a2xc.csh -O2 -b3                 # once: compile the libraries and the compiler
+bin/a2xc.csh -O2 -o prog main.adb    # compile and link a program
+python3 testsuite/Ada2Y/compiled.py  # compare compiled code with the interpreter
+```
+Redo `-b3` after changing `lib/aaa.*`, `lib/ada_rts`, or a type in
+`psc-interpreter.ads` that is streamed. Finalization is not supported in compiled
+code yet. See `design/ada_compiler_plan.md`.
 
 ## Architecture
 

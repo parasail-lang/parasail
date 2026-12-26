@@ -324,6 +324,12 @@ class PSC::Reflection is
                  //Println(Name(Routine));
                  Add_If_Not_Null (Op.Type_Desc)
               end loop
+
+              //  Add the views as interface types, if any
+              for N := 1 then N + 1
+                while Nth_Interface_View_Type(TD, N) not null loop
+                 Add_If_Not_Null (Nth_Interface_View_Type(TD, N))
+              end loop
            end if
            if Debug then
               Println("Compute Dependent_Globals(" | TD.Name() | "=" |

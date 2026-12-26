@@ -1268,7 +1268,7 @@ package body PSC.Trees.Semantics.Info is
             end loop;
 
             return Non_Module_Encloser_Names (Enclosing_Region) &
-              Sym_Name (Decl_Region.Associated_Symbol) &
+              Name_And_Index (Decl_Region.Associated_Symbol) &
               Languages.Module_Name_Separator;
          end;
       end if;

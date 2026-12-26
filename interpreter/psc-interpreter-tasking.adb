@@ -1360,6 +1360,7 @@ package body PSC.Interpreter.Tasking is
    procedure New_Protected
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, New_Protected, "_psc_new_protected");
    --  func New_Protected() -> Integer
 
    procedure New_Protected
@@ -1375,6 +1376,7 @@ package body PSC.Interpreter.Tasking is
    procedure New_Master
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, New_Master, "_psc_new_task_master");
    --  func New_Master() -> Integer
 
    procedure New_Master
@@ -1389,6 +1391,7 @@ package body PSC.Interpreter.Tasking is
    procedure New_Task
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, New_Task, "_psc_new_task");
    --  func New_Task(Code : func(Self : T)) -> Integer
 
    procedure New_Task
@@ -1414,6 +1417,7 @@ package body PSC.Interpreter.Tasking is
    procedure Set_Self
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Set_Self, "_psc_task_set_self");
    --  proc Set_Self(Id : Integer; Self : T)
 
    procedure Set_Self
@@ -1430,6 +1434,7 @@ package body PSC.Interpreter.Tasking is
    procedure Get_Mark
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Get_Mark, "_psc_task_mark");
    --  func Mark() -> Integer
    --  Return the number of tasks created so far
 
@@ -1443,6 +1448,7 @@ package body PSC.Interpreter.Tasking is
    procedure Activate_Tasks
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Activate_Tasks, "_psc_task_activate");
    --  proc Activate(Mark : Integer)
    --  Activate the tasks that were created after the given mark was obtained
 
@@ -1471,6 +1477,7 @@ package body PSC.Interpreter.Tasking is
    procedure Activated
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Activated, "_psc_task_activated");
    --  proc Activated()
    --  The declarations of the task body have been elaborated
 
@@ -1492,6 +1499,7 @@ package body PSC.Interpreter.Tasking is
    procedure Task_Entry_Call
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Task_Entry_Call, "_psc_task_entry_call");
    --  proc (Count, Id, Index, Family : Integer; Self : T; X ...)
    --  Count is the number of parameters from Self on
 
@@ -1521,6 +1529,7 @@ package body PSC.Interpreter.Tasking is
    procedure Protected_Entry_Call
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Protected_Entry_Call, "_psc_protected_entry_call");
    --  proc (Code; Barrier; Count, Id, Index, Family : Integer; Self; X ...)
 
    procedure Protected_Entry_Call
@@ -1578,6 +1587,7 @@ package body PSC.Interpreter.Tasking is
    procedure Protected_Call
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Protected_Call, "_psc_protected_call");
    --  proc (Code; Count, Id : Integer; Self; X ...)
 
    procedure Protected_Call
@@ -1599,6 +1609,7 @@ package body PSC.Interpreter.Tasking is
    procedure Protected_Function
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Protected_Function, "_psc_protected_function");
    --  func (Code; Count, Id : Integer; Self; X ...) -> Result
 
    procedure Protected_Function
@@ -1622,6 +1633,7 @@ package body PSC.Interpreter.Tasking is
    procedure Requeue_Call
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Requeue_Call, "_psc_protected_requeue");
    --  proc (Code; Barrier; Id, Index, Family : Integer;
    --        With_Abort : Boolean; Self)
    --  The current entry body has to return after this
@@ -1650,6 +1662,7 @@ package body PSC.Interpreter.Tasking is
    procedure Requeue_On_Task
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Requeue_On_Task, "_psc_task_requeue");
    --  proc (Id, Index, Family : Integer; With_Abort : Boolean; Self)
 
    procedure Requeue_On_Task
@@ -1670,6 +1683,7 @@ package body PSC.Interpreter.Tasking is
    procedure Accept_Only
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Accept_Only, "_psc_task_accept_one");
    --  proc Accept_One()
 
    procedure Accept_Only
@@ -1684,6 +1698,7 @@ package body PSC.Interpreter.Tasking is
    procedure Begin_Select
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Begin_Select, "_psc_task_begin_select");
    --  proc Begin_Select()
 
    procedure Begin_Select
@@ -1696,6 +1711,7 @@ package body PSC.Interpreter.Tasking is
    procedure Open_Accept
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Open_Accept, "_psc_task_open_accept");
    --  proc (Code; Index, Family, Number : Integer)
 
    procedure Open_Accept
@@ -1714,6 +1730,7 @@ package body PSC.Interpreter.Tasking is
    procedure Open_Delay
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Open_Delay, "_psc_task_open_delay");
    --  proc Open_Delay(D : Duration; Number : Integer)
 
    procedure Open_Delay
@@ -1734,6 +1751,7 @@ package body PSC.Interpreter.Tasking is
    procedure Open_Terminate
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Open_Terminate, "_psc_task_open_terminate");
    --  proc Open_Terminate()
 
    procedure Open_Terminate
@@ -1746,6 +1764,7 @@ package body PSC.Interpreter.Tasking is
    procedure Accept_One
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Accept_One, "_psc_task_accept_call");
    --  func Accept_Call(Has_Else : Boolean) -> Integer
 
    procedure Accept_One
@@ -1760,6 +1779,7 @@ package body PSC.Interpreter.Tasking is
    procedure Delay_For
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Delay_For, "_psc_task_delay");
    --  proc Delay_For(D : Duration)
 
    procedure Delay_For
@@ -1788,6 +1808,7 @@ package body PSC.Interpreter.Tasking is
    procedure Begin_Timed_Call
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Begin_Timed_Call, "_psc_task_begin_timed_call");
    --  proc Begin_Timed_Call(D : Duration)
 
    procedure Begin_Timed_Call
@@ -1805,6 +1826,7 @@ package body PSC.Interpreter.Tasking is
    procedure Begin_Conditional_Call
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Begin_Conditional_Call, "_psc_task_begin_conditional_call");
    --  proc Begin_Conditional_Call()
 
    procedure Begin_Conditional_Call
@@ -1820,6 +1842,7 @@ package body PSC.Interpreter.Tasking is
    procedure Call_Completed
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Call_Completed, "_psc_task_call_completed");
    --  func Call_Completed() -> Boolean
 
    procedure Call_Completed
@@ -1836,6 +1859,7 @@ package body PSC.Interpreter.Tasking is
    procedure Asynchronous
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Asynchronous, "_psc_task_asynchronous");
    --  func Asynchronous(Trigger, Abortable : func()) -> Boolean
 
    procedure Asynchronous
@@ -1853,6 +1877,7 @@ package body PSC.Interpreter.Tasking is
    procedure Count_Calls
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Count_Calls, "_psc_task_count");
    --  func Count(Id, Index, Family : Integer) -> Integer
 
    procedure Count_Calls
@@ -1878,6 +1903,7 @@ package body PSC.Interpreter.Tasking is
    procedure Is_Callable
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Is_Callable, "_psc_task_callable");
    --  func Callable(Id : Integer) -> Boolean
 
    procedure Is_Callable
@@ -1895,6 +1921,7 @@ package body PSC.Interpreter.Tasking is
    procedure Is_Terminated
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Is_Terminated, "_psc_task_terminated");
    --  func Terminated(Id : Integer) -> Boolean
 
    procedure Is_Terminated
@@ -1910,6 +1937,7 @@ package body PSC.Interpreter.Tasking is
    procedure Current_Task
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Current_Task, "_psc_task_current");
    --  func Current() -> Integer
 
    procedure Current_Task
@@ -1922,6 +1950,7 @@ package body PSC.Interpreter.Tasking is
    procedure Entry_Caller
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Entry_Caller, "_psc_task_caller");
    --  func Caller() -> Integer
 
    procedure Entry_Caller
@@ -1975,6 +2004,7 @@ package body PSC.Interpreter.Tasking is
    procedure Abort_Task
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Abort_Task, "_psc_task_abort");
    --  proc Abort_Task(Id : Integer)
 
    procedure Abort_Task
@@ -1993,6 +2023,7 @@ package body PSC.Interpreter.Tasking is
    procedure Is_Active
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Is_Active, "_psc_task_is_active");
    --  func Is_Active(Id : Integer) -> Boolean
 
    procedure Is_Active
@@ -2009,6 +2040,7 @@ package body PSC.Interpreter.Tasking is
    procedure Set_Priority
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Set_Priority, "_psc_task_set_priority");
    --  proc Set(Id, Priority : Integer)
 
    procedure Set_Priority
@@ -2022,6 +2054,7 @@ package body PSC.Interpreter.Tasking is
    procedure Get_Priority
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Get_Priority, "_psc_task_get_priority");
    --  func Get(Id : Integer) -> Integer
 
    procedure Get_Priority
@@ -2037,6 +2070,7 @@ package body PSC.Interpreter.Tasking is
    procedure Get_Clock
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
+   pragma Export (Ada, Get_Clock, "_psc_task_clock");
    --  func Clock() -> Integer
    --  Return the time of Ada.Real_Time.Clock in nanoseconds
 

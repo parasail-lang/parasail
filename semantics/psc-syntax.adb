@@ -117,6 +117,13 @@ package body PSC.Syntax is
    --  The first spelling seen of each identifier, indexed by the
    --  identifier in lower case
 
+   Fold_Case : Boolean := False;
+   --  Set by "-fold-case".  True means that the spelling of an identifier
+   --  that is first seen in strict Ada is all lower case.  The compiler needs
+   --  this, because names of link symbols and of type descriptors must be the
+   --  same in all files of a program, even if one of them has
+   --  "with ada.text_io;" and another one "with Ada.Text_IO;".
+
    function Canonical_Spelling (Id : String) return Strings.U_String is
       Key : constant String := Lower (Id);
       Position : Spelling_Maps.Cursor := Spellings.Find (Key);
@@ -124,15 +131,18 @@ package body PSC.Syntax is
    begin
       if not Spelling_Maps.Has_Element (Position) then
          Spellings.Insert
-           (Key, Strings.String_Lookup (Id), Position, Inserted);
+           (Key, Strings.String_Lookup (if Fold_Case then Key else Id),
+            Position, Inserted);
       end if;
       return Spelling_Maps.Element (Position);
    end Canonical_Spelling;
 
    procedure Note_Spelling (Id : String) is
-      Ignore : constant Strings.U_String := Canonical_Spelling (Id);
+      Key : constant String := Lower (Id);
    begin
-      null;
+      if not Spellings.Contains (Key) then
+         Spellings.Insert (Key, Strings.String_Lookup (Id));
+      end if;
    end Note_Spelling;
 
    procedure Note_Attribute_Spellings;
@@ -161,6 +171,23 @@ package body PSC.Syntax is
       Note_Spelling ("System");
       Note_Spelling ("Address");
       Note_Spelling ("Value");
+
+      --  The front end also builds trees that use the following names, so
+      --  "with ada.streams;" must not be what determines their spelling.
+      --  The same goes for names that it compares with, such as "Finalize".
+      for Name of Strings.U_String_Array'(Strings.Tokenize
+        ("Ada Streams Root_Stream_Type Stream Item Exceptions Finalization "
+         & "Controlled Limited_Controlled Tags Task_Identification Task_Id "
+         & "Initialize Adjust Finalize Cursor Has_Element Left Right "
+         & "Constant_Indexing Variable_Indexing Default_Iterator "
+         & "Iterator_Element Implicit_Dereference Forward_Iterator "
+         & "Reversible_Iterator Convention Import External_Name Link_Name "
+         & "Pre Post Precondition Postcondition Standard Interfaces "
+         & "Next Previous "
+         & "A2X_Put_Bytes A2X_Get_Bytes A2X_Put_Tag A2X_Get_Tag"))
+      loop
+         Note_Spelling (Strings.To_String (Name));
+      end loop;
    end Note_Attribute_Spellings;
 
    function Fold_Name (Name : String) return String;
@@ -1263,6 +1290,9 @@ package body PSC.Syntax is
 
                elsif Command_Arg = "-all-errors" then
                   PSC.Trees.Semantics.Report_All_Errors := True;
+
+               elsif Command_Arg = "-fold-case" then
+                  Fold_Case := True;
 
                elsif Is_Command_Flag (Command_Arg) then
                   --  Rest of line is a command, which is executed

@@ -373,11 +373,10 @@ package body PSC.Interpreter is
             when Compiled_Handler =>
                Handler_Desc     : Convention_Descriptor := Null_Conv_Desc;
                Handler_Addr     : Routine_Code_Address := null;
+               Handler_Static_Link : Word_Ptr := null;
+               --  Frame of the routine enclosing the handler
          end case;
       end record;
-
-      --  Exception used to climb up to a compiled handler.
-      Propagate_To_Compiled_Handler : exception;
 
       ---- Layout of "extra" info for each master ----
       type Master_Extra_Rec is record
@@ -998,6 +997,7 @@ package body PSC.Interpreter is
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Exit_Program, "_psc_exit_program");
       --  Exit the ParaSail program
 
    procedure Find_Routine_Context
@@ -1135,6 +1135,17 @@ package body PSC.Interpreter is
    --  NOTE: A ref is produced by taking a physical address and converting
    --        it to Word_Type using Word_Ptr_To_Word.
    pragma Export (Ada, Select_Ancestor_Part, "_psc_select_ancestor_part");
+
+   function Select_Ancestor_Of_Poly_Obj
+     (Context            : in out Exec_Context;
+      Poly_Obj           : Word_Type;
+      Ancestor_Type_Desc : Type_Descriptor_Ptr;
+      Want_Ref           : Word_Type) return Word_Type;
+   --  Select the part of type Ancestor_Type_Desc of the polymorphic object
+   --  Poly_Obj, and return its value, or a ref to it if Want_Ref is not zero.
+   --  The result is always a ref if Ancestor_Type_Desc is polymorphic.
+   pragma Export
+     (Ada, Select_Ancestor_Of_Poly_Obj, "_psc_select_ancestor_of_poly_obj");
 
    procedure Select_Polymorphic_Ancestor_Part
      (Context     : in out Exec_Context;
@@ -1453,6 +1464,11 @@ package body PSC.Interpreter is
       --  as complete. If Thread_Was_Queued upon return, then thread is
       --  *not* complete and instead is waiting for a dequeue condition to
       --  be satisfied.
+
+      procedure Note_Exception_In_Thread
+        (New_Tcb : Word_Ptr; Server_Index : Thread_Server_Index);
+      --  Tell the master of the given thread about the exception in
+      --  Server_Info.Cur_Excep, and stop the other threads of the master.
 
       procedure Execute_Compiled_Code_Immediately
         (Context : in out Exec_Context; New_Tcb : Word_Ptr);
@@ -1925,7 +1941,8 @@ package body PSC.Interpreter is
         (Master_Address : Word_Ptr;
          Routine        : Routine_Ptr;
          Handler_Block  : Code_Block_Ptr;
-         Handler_Start  : Code_Index);
+         Handler_Start  : Code_Index;
+         Static_Link    : Word_Ptr);
       --  Initialize master that has an exception handler
 
       procedure Release_Master
@@ -3331,7 +3348,8 @@ package body PSC.Interpreter is
       Existing_Obj : Word_Ptr)
    is
       Stg_Region : Stg_Rgn_Ptr := null;
-      Type_Desc  : Non_Op_Map_Type_Ptr := Skip_Over_Op_Map (Type_Info);
+      Type_Desc  : constant Type_Descriptor_Ptr :=
+                     Unwrapped_Type_Desc (Type_Info);
    begin
       if Is_Small (Type_Desc) then
          --  Store appropriate kind of "null"
@@ -4026,8 +4044,11 @@ package body PSC.Interpreter is
                        Get_Static_Link (Context, Info.Type_Desc.Location);
                   end if;
 
-                  if Code.Nesting_Level > 0
-                    and then Code.Enclosing_Frame /= null
+                  if Code.Enclosing_Frame /= null
+                    and then
+                      (Code.Nesting_Level > 0 or else not Code.Is_PSVM_Routine)
+                      --  The nesting level of compiled routines is not known,
+                      --  but a frame is recorded only for the nested ones.
                   then
                      Static_Link_Addr := Code.Enclosing_Frame;
                   end if;
@@ -4961,6 +4982,43 @@ package body PSC.Interpreter is
       end if;
    end Op_Map_Type_Array_Ptr_Write;
 
+   -----------------------------------
+   -- Interface_View_Array_Ptr_Read --
+   -----------------------------------
+
+   procedure Interface_View_Array_Ptr_Read
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : out Interface_View_Array_Ptr) is
+   --  Read in the contents of the array
+      Len   : constant Natural := Natural'Input (Stream);
+      Views : Interface_View_Array (1 .. Len);
+   begin
+      Interface_View_Array'Read (Stream, Views);
+      if Len > 0 and then Stream.all in Buffered_Desc_Reader then
+         --  We have a map, these are worth saving
+         Item := new Interface_View_Array'(Views);
+      else
+         Item := null;
+      end if;
+   end Interface_View_Array_Ptr_Read;
+
+   ------------------------------------
+   -- Interface_View_Array_Ptr_Write --
+   ------------------------------------
+
+   procedure Interface_View_Array_Ptr_Write
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : Interface_View_Array_Ptr) is
+   --  Write out the contents of the array
+   begin
+      if Item /= null then
+         Natural'Write (Stream, Item'Length);
+         Interface_View_Array'Write (Stream, Item.all);
+      else
+         Natural'Write (Stream, 0);
+      end if;
+   end Interface_View_Array_Ptr_Write;
+
    ------------------------
    -- Phys_Base_Register --
    ------------------------
@@ -5153,25 +5211,22 @@ package body PSC.Interpreter is
               Buffered_Reader_With_Strings'Class (Stream.all).Strings.all;
             Routine_Local_Id : constant Operation_Id :=
               Operation_Id'Input (Stream);
-            --  Convert local str index for module name to global index
-            Mod_Index : constant Strings.U_String_Index :=
-              Strings.U_String_Index
-                (String_Tab (Routine_Local_Id.Module_Name) mod 2**32);
-            --  Convert local str index for operation name to global index
-            Op_Index : constant Strings.U_String_Index :=
-              Strings.U_String_Index
-                (String_Tab (abs Routine_Local_Id.Operation_Name) mod 2**32);
-            Is_Builtin : constant Boolean :=
-                              Routine_Local_Id.Operation_Name < 0;
-            --  Get routine, given its global op id
-            Routine : constant Routine_RW_Ptr :=
-              Get_Routine_By_Global_Id
-                ((Module_Name => Mod_Index,
-                  Operation_Name => Op_Index,
-                  Is_Builtin => Routine_Local_Id.Operation_Name < 0));
          begin
-            --  And return its index
-            Item := Routine.Index;
+            if Routine_Local_Id.Operation_Name = 0 then
+               --  There is no routine; see Routine_Index_Write
+               Item := 0;
+               return;
+            end if;
+
+            Item := Get_Routine_By_Global_Id
+              ((Module_Name    => Strings.U_String_Index
+                  (String_Tab (Routine_Local_Id.Module_Name) mod 2**32),
+                Operation_Name => Strings.U_String_Index
+                  (String_Tab (abs Routine_Local_Id.Operation_Name)
+                     mod 2**32),
+                Is_Builtin     => Routine_Local_Id.Operation_Name < 0)).Index;
+               --  Convert the local string indices to global ones,
+               --  and return the index of the routine with that global id
          end;
       else
          --  No string table, so just do default read of routine index
@@ -5189,7 +5244,19 @@ package body PSC.Interpreter is
    --  Write out a Routine_Index as a pair (module-id, operation-id)
       use Per_File_Strings;
    begin
-      if Stream.all in Buffered_Stream_With_PFS'Class then
+      if Stream.all in Buffered_Stream_With_PFS'Class and then Item <= 0 then
+         --  No routine, such as for a primitive that could not be compiled;
+         --  indicated by an operation index of zero.
+         Operation_Id'Write
+           (Stream,
+            (Module_Name =>
+               Get_Local_Index
+                 (Buffered_Stream_With_PFS'Class
+                    (Stream.all).PFS.all'Unchecked_Access,
+                  Strings.Index (Strings.String_Lookup (""))),
+             Operation_Name => 0));
+
+      elsif Stream.all in Buffered_Stream_With_PFS'Class then
          --  We have a per-file stream, so convert to module-id/op-id pair
          declare
             PFST : constant Per_File_String_Table_Ptr :=
@@ -5447,17 +5514,12 @@ package body PSC.Interpreter is
    -- Select_Polymorphic_Ancestor_Part --
    --------------------------------------
 
-   procedure Select_Polymorphic_Ancestor_Part
-     (Context     : in out Exec_Context;
-      Destination : Object_Locator;
-      Source      : Object_Locator;
-      Type_Info   : Object_Locator;
-      Polymorphic_Ancestor_Lvalue : Boolean)
+   function Select_Ancestor_Of_Poly_Obj
+     (Context            : in out Exec_Context;
+      Poly_Obj           : Word_Type;
+      Ancestor_Type_Desc : Type_Descriptor_Ptr;
+      Want_Ref           : Word_Type) return Word_Type
    is
-      Ancestor_Type_Desc : constant Type_Descriptor_Ptr :=
-                             Get_Type_Desc (Context, Type_Info);
-
-      Poly_Obj   : constant Word_Type := Fetch_Word (Context, Source);
       Poly_Type  : constant Type_Descriptor_Ptr :=
                      Large_Obj_Type_Desc (Poly_Obj);
       pragma Assert (Poly_Type.Is_Polymorphic);
@@ -5487,24 +5549,34 @@ package body PSC.Interpreter is
                  (Context, Local_Stg_Rgn (Context),
                   Holder'Unchecked_Access, View);
             end loop;
-            Store_Word
-              (Context, Destination,
-               Word_Ptr_To_Word
-                 (Virtual_To_Physical_Address
-                    (Holder + Large_Obj_Header_Size)));
-            return;
+            return Word_Ptr_To_Word
+              (Virtual_To_Physical_Address (Holder + Large_Obj_Header_Size));
          end;
       end if;
 
       --  Pass the buck to Select_Ancestor_Part which checks
       --  for Is_Polymorphic case.
+      return Select_Ancestor_Part
+        (Context,
+         Source_Obj => Poly_Obj,
+         Ancestor_Type_Desc => Ancestor_Type_Desc,
+         Source_Type_Desc => Poly_Type,
+         Is_Passed_By_Ref => Want_Ref /= 0);
+   end Select_Ancestor_Of_Poly_Obj;
+
+   procedure Select_Polymorphic_Ancestor_Part
+     (Context     : in out Exec_Context;
+      Destination : Object_Locator;
+      Source      : Object_Locator;
+      Type_Info   : Object_Locator;
+      Polymorphic_Ancestor_Lvalue : Boolean) is
+   begin
       Store_Word (Context, Destination,
-         Select_Ancestor_Part
+         Select_Ancestor_Of_Poly_Obj
            (Context,
-            Source_Obj => Poly_Obj,
-            Ancestor_Type_Desc => Ancestor_Type_Desc,
-            Source_Type_Desc => Poly_Type,
-            Is_Passed_By_Ref => Polymorphic_Ancestor_Lvalue));
+            Poly_Obj => Fetch_Word (Context, Source),
+            Ancestor_Type_Desc => Get_Type_Desc (Context, Type_Info),
+            Want_Ref => Boolean'Pos (Polymorphic_Ancestor_Lvalue)));
    end Select_Polymorphic_Ancestor_Part;
 
    function Get_Large_Obj_Type_Descriptor (Obj : Word_Type)
@@ -9862,27 +9934,13 @@ package body PSC.Interpreter is
                  Thread_Server_Index'Image (Server_Index));
             end if;
 
-            begin  --  exception handler
-               --  do a convention-specific call on compiled code
-               Call_Compiled_Routine
-                 (Context     => New_Context,
-                  Params      => New_Context.Params,
-                  Static_Link => To_Non_Op_Map_Type_Desc (Static_Link),
-                  Code_Addr   => Tcb_Code_Addr (New_Tcb),
-                  Conv_Desc   => Tcb_Conv_Desc (New_Tcb));
-            exception
-               when Propagate_To_Compiled_Handler =>
-                  declare
-                     Handler_Info : Handler_Info_Rec renames
-                       Master_Extras (Index_Of_Master
-                         (Tcb_Master_Ptr (New_Tcb))).Handler_Info;
-                  begin
-                     if Handler_Info.Kind = Not_A_Handler then
-                        raise;
-                     end if;
-                     --  This exception has served its purpose.
-                  end;
-            end;
+            --  do a convention-specific call on compiled code
+            Call_Compiled_Routine
+              (Context     => New_Context,
+               Params      => New_Context.Params,
+               Static_Link => To_Non_Op_Map_Type_Desc (Static_Link),
+               Code_Addr   => Tcb_Code_Addr (New_Tcb),
+               Conv_Desc   => Tcb_Conv_Desc (New_Tcb));
          else
             Execute
               (Instructions      => Target_Routine,
@@ -9914,29 +9972,36 @@ package body PSC.Interpreter is
                Release_Stg_Rgn (New_Context.Local_Stg_Rgn);
             end if;
 
-            if not Tcb_Exit_Requested (New_Tcb) then
-               declare
-                  Master_Extra : Master_Extra_Rec renames
-                    Master_Extras (Thread_Master_Index);
-                  Ignore : Boolean;
-               begin
-                  if not Master_Extra.Excep_Raised then
-                     Master_Extra.Excep_Occurrence := Info.Cur_Excep;
-                     Master_Extra.Excep_Raised := True;
-                  end if;
-                  --  Stop the other threads of the master
-                  Ignore := Prepare_To_Exit
-                    (Thread_Master, Server_Index,
-                     Large_Obj_Lock_Obj (New_Tcb),
-                     Exiting_Tcb => New_Tcb,
-                     Raising_Excep => True);
-               end;
-            end if;
+            Note_Exception_In_Thread (New_Tcb, Server_Index);
 
          when E : others =>
 
             --  Restore thread depth
             Info.Num_Threads_In_Process := Orig_Depth;
+
+            if Is_Compiled and then Strict_Ada_Checks
+              and then Predefined_Raiser /= null
+            then
+               --  A failure of a run-time routine called by compiled code is
+               --  an exception of the program.  (In the case of PSVM code
+               --  this was handled by "Execute" already.)
+               New_Context.Local_Stg_Rgn := Get_New_Local_Stg_Rgn
+                 (New_Local_Area => New_Local_Area,
+                  Server_Index => Server_Index);
+               New_Context.Local_Null := New_Context.Local_Stg_Rgn.Null_Value;
+
+               begin
+                  Raise_Failure_In_Program (New_Context, E);
+               exception
+                  when Raised_In_Program =>
+                     null;
+               end;
+
+               Thread_Was_Queued := False;
+               Release_Stg_Rgn (New_Context.Local_Stg_Rgn);
+               Note_Exception_In_Thread (New_Tcb, Server_Index);
+               return;
+            end if;
 
             Messages.Put_RT_Error
               ("Execute_For_Thread: " &
@@ -9952,6 +10017,33 @@ package body PSC.Interpreter is
 
             raise;
       end Execute_For_Thread;
+
+      procedure Note_Exception_In_Thread
+        (New_Tcb : Word_Ptr; Server_Index : Thread_Server_Index) is
+      --  Tell the master of the given thread about the exception in
+      --  Server_Info.Cur_Excep, and stop the other threads of the master.
+      begin
+         if not Tcb_Exit_Requested (New_Tcb) then
+            declare
+               Thread_Master : constant Word_Ptr := Tcb_Master_Ptr (New_Tcb);
+               Master_Extra : Master_Extra_Rec renames
+                 Master_Extras (Index_Of_Master (Thread_Master));
+               Ignore : Boolean;
+            begin
+               if not Master_Extra.Excep_Raised then
+                  Master_Extra.Excep_Occurrence :=
+                    Server_Info_Array (Server_Index).Cur_Excep;
+                  Master_Extra.Excep_Raised := True;
+               end if;
+               --  Stop the other threads of the master
+               Ignore := Prepare_To_Exit
+                 (Thread_Master, Server_Index,
+                  Large_Obj_Lock_Obj (New_Tcb),
+                  Exiting_Tcb => New_Tcb,
+                  Raising_Excep => True);
+            end;
+         end if;
+      end Note_Exception_In_Thread;
 
       procedure Execute_Compiled_Code_Immediately
         (Context : in out Exec_Context; New_Tcb : Word_Ptr) is
@@ -9993,10 +10085,26 @@ package body PSC.Interpreter is
          end if;
 
       exception
-         when others =>
-            --  Restore Control_Area and re-raise
+         when Raised_In_Program =>
             Context.Control_Area := Old_Tcb;
-            raise;
+            Note_Exception_In_Thread (New_Tcb, Context.Server_Index);
+
+         when E : others =>
+            if Strict_Ada_Checks and then Predefined_Raiser /= null then
+               --  See Execute_For_Thread
+               begin
+                  Raise_Failure_In_Program (Context, E);
+               exception
+                  when Raised_In_Program =>
+                     null;
+               end;
+               Context.Control_Area := Old_Tcb;
+               Note_Exception_In_Thread (New_Tcb, Context.Server_Index);
+            else
+               --  Restore Control_Area and re-raise
+               Context.Control_Area := Old_Tcb;
+               raise;
+            end if;
 
       end Execute_Compiled_Code_Immediately;
 
@@ -10522,7 +10630,8 @@ package body PSC.Interpreter is
                         Params      =>
                           Master_Extra.Excep_Occurrence'Access,
                         Static_Link =>
-                          To_Non_Op_Map_Type_Desc (Context.Local_Area),
+                          To_Non_Op_Map_Type_Desc
+                            (Handler.Handler_Static_Link),
                         Code_Addr   =>
                           Handler.Handler_Addr,
                         Conv_Desc   =>
@@ -10552,6 +10661,21 @@ package body PSC.Interpreter is
                   --  Raised by the handler
                   Propagate := True;
                   Cur_Excep := Server_Info_Array (Server_Index).Cur_Excep;
+
+               when E : others =>
+                  if Strict_Ada_Checks and then Predefined_Raiser /= null then
+                     --  Failure of a run-time routine in a compiled handler
+                     begin
+                        Raise_Failure_In_Program (Context, E);
+                     exception
+                        when Raised_In_Program =>
+                           null;
+                     end;
+                     Propagate := True;
+                     Cur_Excep := Server_Info_Array (Server_Index).Cur_Excep;
+                  else
+                     raise;
+                  end if;
             end;
 
             --  Restore the master of this thread
@@ -11399,7 +11523,8 @@ package body PSC.Interpreter is
         (Master_Address : Word_Ptr;
          Routine        : Routine_Ptr;
          Handler_Block  : Code_Block_Ptr;
-         Handler_Start  : Code_Index)
+         Handler_Start  : Code_Index;
+         Static_Link    : Word_Ptr)
       is
          Master_Ptr   : constant Thread_Master_Ptr :=
                           To_Master_Ptr (Master_Address);
@@ -11411,7 +11536,8 @@ package body PSC.Interpreter is
          if Handler_Block = null then
             --  Compiled handler
             Master_Extra.Handler_Info :=
-              (Compiled_Handler, Routine.Conv_Desc, Routine.Routine_Addr);
+              (Compiled_Handler, Routine.Conv_Desc, Routine.Routine_Addr,
+               Static_Link);
             if Debug_Threading then
                Put_Line
                  (" Initialize_Handler" & Master_Index'Image (Index) & " at " &
@@ -17176,6 +17302,60 @@ package body PSC.Interpreter is
       return Result;
    end Unwrapped_Polymorphic_Obj;
 
+   function Unwrapped_Polymorphic_Value
+     (Context          : in out Exec_Context;
+      Source_Type_Info : Type_Descriptor_Ptr;
+      Dest_Type_Info   : Type_Descriptor_Ptr;
+      Poly_Obj         : Word_Type;
+      Want_Ref         : Word_Type)
+     return Word_Type is
+   --  Do all that the Unwrap_Polymorphic_Obj instruction does, except for
+   --  storing the result.
+      Result : Word_Type :=
+        Unwrapped_Polymorphic_Obj
+          (Source_Type_Info, Dest_Type_Info, Poly_Obj);
+      Dest_Desc : constant Non_Op_Map_Type_Ptr :=
+        Skip_Over_Op_Map (Dest_Type_Info);
+   begin
+      if Result = Null_Virtual_Address
+        and then Dest_Desc.Is_Polymorphic
+      then
+         --  See whether the object implements the interface
+         declare
+            View : constant Type_Descriptor_Ptr :=
+              View_As_Interface
+                (Skip_Over_Op_Map
+                   (Large_Obj_Type_Desc (Poly_Obj).Components (1).Type_Desc),
+                 Dest_Desc);
+            New_Obj : aliased Word_Type;
+         begin
+            if View /= null then
+               --  Create another object that holds the same part
+               New_Obj := Fetch_Word (Poly_Obj + Large_Obj_Header_Size);
+               Create_Polymorphic_Obj
+                 (Context, Local_Stg_Rgn (Context),
+                  New_Obj'Unchecked_Access, View);
+               Result := New_Obj;
+            end if;
+         end;
+      end if;
+
+      if Want_Ref = 0 then
+         --  We want a "value" rather than a "ref"/"lvalue"
+         if Result = 0 then
+            --  Compiled code recognizes only the proper kind of null
+            Result := Null_For_Type_Or_Stg_Rgn
+              (Dest_Desc, Local_Stg_Rgn (Context), Is_By_Ref => False);
+         elsif not Dest_Desc.Is_Polymorphic then
+            --  Fetch the word at Result
+            --  (a polymorphic result is already a value)
+            Result := Fetch_Word (Result, 0);
+         end if;
+      end if;
+
+      return Result;
+   end Unwrapped_Polymorphic_Value;
+
    -------------
    -- Execute --
    -------------
@@ -17746,21 +17926,6 @@ package body PSC.Interpreter is
          Cur_State := Prev_State;
          raise Propagating_Exception;
       end Report_Failure;
-
-      function Failure_Message (Msg : String) return String;
-      --  Remove the name and line of the interpreter's source file, if any
-
-      function Failure_Message (Msg : String) return String is
-         Blank : constant Natural := Ada.Strings.Fixed.Index (Msg, " ");
-      begin
-         if Msg'Length > 4 and then Msg (Msg'First .. Msg'First + 3) = "psc-"
-           and then Blank > 0
-         then
-            return Msg (Blank + 1 .. Msg'Last);
-         else
-            return Msg;
-         end if;
-      end Failure_Message;
 
       use type Strings.U_String_Index;
 
@@ -18375,9 +18540,7 @@ package body PSC.Interpreter is
                      Create_Poly_Obj_Exported (Context,
                         Existing_Obj,
                         Dest_Addr,
-                        Class_Wide_Type_Of
-                          (Dest_Addr.all,
-                           Get_Type_Desc (Context, Instr.Type_Info)));
+                        Get_Type_Desc (Context, Instr.Type_Info));
                   end;
                end;
 
@@ -18391,65 +18554,15 @@ package body PSC.Interpreter is
                --  Source : Object_Locator;
                --  Type_Info : Object_Locator;
                --  Source_Type_Info : Object_Locator;
-               declare
-                  Result : Word_Type :=
-                    Unwrapped_Polymorphic_Obj
-                      (Get_Type_Desc (Context, Instr.Source_Type_Info),
-                       Get_Type_Desc (Context, Instr.Type_Info),
-                       Fetch_Word (Context, Instr.Source));
-                  Dest_Desc : constant Non_Op_Map_Type_Ptr :=
-                    Skip_Over_Op_Map
-                      (Get_Type_Desc (Context, Instr.Type_Info));
-               begin
-                  if Result = Null_Virtual_Address
-                    and then Dest_Desc.Is_Polymorphic
-                  then
-                     --  See whether the object implements the interface
-                     declare
-                        Poly_Obj : constant Word_Type :=
-                          Fetch_Word (Context, Instr.Source);
-                        View : constant Type_Descriptor_Ptr :=
-                          View_As_Interface
-                            (Skip_Over_Op_Map
-                               (Large_Obj_Type_Desc (Poly_Obj).Components (1)
-                                  .Type_Desc),
-                             Dest_Desc);
-                        New_Obj : aliased Word_Type;
-                     begin
-                        if View /= null then
-                           --  Create another object that holds the same part
-                           New_Obj := Fetch_Word
-                             (Poly_Obj + Large_Obj_Header_Size);
-                           Create_Polymorphic_Obj
-                             (Context, Local_Stg_Rgn (Context),
-                              New_Obj'Unchecked_Access, View);
-                           Result := New_Obj;
-                        end if;
-                     end;
-                  end if;
-
-                  if not Instr.Unwrap_Lvalue then
-                     --  We want a "value" rather than a "ref"/"lvalue"
-                     if Result = 0 then
-                        --  Really want a "large" null here
-                        --  but this works just as well.
-                        Result := Null_Value;
-                     elsif not Skip_Over_Op_Map
-                       (Get_Type_Desc
-                         (Context, Instr.Type_Info)).Is_Polymorphic
-                     then
-                        --  Fetch the word at Result
-                        --  (a polymorphic result is already a value)
-                        Result := Fetch_Word (Result, 0);
-                     end if;
-                  end if;
-
-                  Store_Word
-                    (Locator_To_Physical_Address
-                       (Context, Instr.Destination),
-                     0,
-                     Result);
-               end;
+               Store_Word
+                 (Context,
+                  Instr.Destination,
+                  Unwrapped_Polymorphic_Value
+                    (Context,
+                     Get_Type_Desc (Context, Instr.Source_Type_Info),
+                     Get_Type_Desc (Context, Instr.Type_Info),
+                     Fetch_Word (Context, Instr.Source),
+                     Want_Ref => Boolean'Pos (Instr.Unwrap_Lvalue)));
 
             when If_Op =>
                declare
@@ -18611,28 +18724,14 @@ package body PSC.Interpreter is
 
          --  Reset the Cur_State in case it comes from lower on the stack.
          declare
-            use type Ada.Exceptions.Exception_Id;
             Failed_At : constant Source_Positions.Source_Position :=
               Cur_State.Src_Pos;
-            Id : constant Ada.Exceptions.Exception_Id :=
-              Ada.Exceptions.Exception_Identity (E);
-            Kind : constant Predefined_Exception :=
-              (if Id = Constraint_Error'Identity
-                 or else Id = Ada.Assertions.Assertion_Error'Identity
-               then Constraint_Failure
-               elsif Id = Storage_Error'Identity
-               then Storage_Failure
-               elsif Id = Program_Assertion_Failure'Identity
-               then Failed_Assertion
-               else Program_Failure);
          begin
             Set_Cur_State;
             Cur_State.Src_Pos := Failed_At;
             Abandon_Open_Master;
             Finalize_After_Failure;
-            Raise_Predefined_Exception
-              (Context, Kind,
-               Failure_Message (Ada.Exceptions.Exception_Message (E)));
+            Raise_Failure_In_Program (Context, E);
          exception
             when Raised_In_Program =>
                Cur_State := Prev_State;
@@ -19059,6 +19158,7 @@ package body PSC.Interpreter is
          begin
             if not Code.Is_PSVM_Routine
               and then Info.Action = No_Action
+              and then Code.Enclosing_Frame = null
             then
                --  Fast path
                if Info.Use_Static_Link_For_Type then
@@ -19410,7 +19510,9 @@ package body PSC.Interpreter is
       end if;
       --  Pass the buck to routine that takes storage region
       Create_Polymorphic_Obj
-        (Context, Stg_Rgn_For_Creation, Dest_Addr, Poly_Type_Desc);
+        (Context, Stg_Rgn_For_Creation, Dest_Addr,
+         Class_Wide_Type_Of
+           (Content_Of_Physical_Address (Dest_Addr), Poly_Type_Desc));
    end Create_Poly_Obj_Exported;
 
    -------------------------
@@ -21008,7 +21110,8 @@ package body PSC.Interpreter is
       Existing_Obj : Word_Type) return Word_Type is
    --  Create new object in region based on Existing_Obj, unless is 0.
       Stg_Region : Stg_Rgn_Ptr := null;
-      Type_Desc  : Non_Op_Map_Type_Ptr := Skip_Over_Op_Map (Type_Info);
+      Type_Desc  : constant Type_Descriptor_Ptr :=
+                     Unwrapped_Type_Desc (Type_Info);
    begin
       if Is_Small (Type_Desc) then
          --  Return appropriate kind of "null"
@@ -21515,8 +21618,8 @@ package body PSC.Interpreter is
       Type_Desc := Get_Type_Desc_By_Name (Type_Name);
       if Type_Desc = null then
          --  Oops, type-descriptor unknown
-         Object := Null_Value;
-         return;
+         raise Program_Error with "Type descriptor for "
+           & Strings.To_String (Type_Name) & " is missing";
       end if;
 
       --  Now pass the buck to the "Read" routine where Type is an *input*
@@ -21795,6 +21898,56 @@ package body PSC.Interpreter is
       end if;
    end PSVM_Object_Write;
 
+   --------------------------
+   -- Find_Types_In_Object --
+   --------------------------
+
+   procedure Find_Types_In_Object
+     (Type_Desc : Type_Descriptor_Ptr;
+      Object    : Word_Type;
+      Process   : access procedure (Type_Desc : Type_Descriptor_Ptr))
+   is
+      U_Type_Desc : Type_Descriptor_Ptr := Unwrapped_Type_Desc (Type_Desc);
+   begin
+      if U_Type_Desc.Is_Small
+        or else U_Type_Desc.Type_Kind = Univ_String_Kind
+        or else Is_Large_Null (Object)
+      then
+         --  Nothing inside
+         return;
+      elsif U_Type_Desc.Type_Kind = Basic_Array_Kind then
+         for I in 1 .. Large_Obj_Size (Object) - Large_Obj_Header_Size - 1 loop
+            Find_Types_In_Object
+              (Basic_Array_Comp_Type (U_Type_Desc),
+               Fetch_Word (Object + Large_Obj_Header_Size + I),
+               Process);
+         end loop;
+      else
+         if U_Type_Desc.Is_Polymorphic then
+            --  Get the "true" (polymorphic) type of the object
+            U_Type_Desc := Large_Obj_Type_Desc (Object);
+            Process (U_Type_Desc);
+         end if;
+
+         for I in 1 .. U_Type_Desc.Num_Components loop
+            declare
+               Comp_Type : constant Non_Op_Map_Type_Ptr :=
+                 Skip_Over_Op_Map (U_Type_Desc.Components (I).Type_Desc);
+            begin
+               if U_Type_Desc.Is_Polymorphic then
+                  Process (Comp_Type);
+               end if;
+               Find_Types_In_Object
+                 (Comp_Type,
+                  Fetch_Word
+                    (Object + Large_Obj_Header_Size +
+                     Offset_Within_Area (I - 1)),
+                  Process);
+            end;
+         end loop;
+      end if;
+   end Find_Types_In_Object;
+
    --------------------------------
    -- Raise_Exception_Occurrence --
    --------------------------------
@@ -21841,21 +21994,6 @@ package body PSC.Interpreter is
             Stg_Rgn_Of_Large_Obj
               (Master_Extras (Excep_Master_Index).Master_Address),
             Server_Index);
-
-         if Handler_Kind = Compiled_Handler
-           and then Prepare_To_Exit
-             (Master_Extras (Excep_Master_Index).Master_Address,
-              Server_Index,
-              Large_Obj_Lock_Obj (Cur_Tcb),
-              Exiting_Tcb => Cur_Tcb,
-              Raising_Excep => True)
-         then
-            --  This exception is caught in the code that invoked the code
-            --  covered by the compiled handler.
-            Master_Extras (Excep_Master_Index).Excep_Occurrence :=
-              Info.Cur_Excep;
-            raise Propagate_To_Compiled_Handler;
-         end if;
       end if;
 
       --  Unwind the stack.  When this reaches the end of a thread,
@@ -21972,6 +22110,49 @@ package body PSC.Interpreter is
       Release_Stg_Rgn (Context.Local_Stg_Rgn);
       Release_Stg_Rgn_Chunk (New_Stack_Chunk, Server_Index => Server_Index);
    end Invoke_Task_Body;
+
+   ------------------------------
+   -- Raise_Failure_In_Program --
+   ------------------------------
+
+   procedure Raise_Failure_In_Program
+     (Context : in out Exec_Context;
+      E       : Ada.Exceptions.Exception_Occurrence)
+   is
+      use type Ada.Exceptions.Exception_Id;
+
+      Id : constant Ada.Exceptions.Exception_Id :=
+        Ada.Exceptions.Exception_Identity (E);
+      Kind : constant Predefined_Exception :=
+        (if Id = Constraint_Error'Identity
+           or else Id = Ada.Assertions.Assertion_Error'Identity
+         then Constraint_Failure
+         elsif Id = Storage_Error'Identity
+         then Storage_Failure
+         elsif Id = Program_Assertion_Failure'Identity
+         then Failed_Assertion
+         else Program_Failure);
+
+      function Failure_Message (Msg : String) return String;
+      --  Remove the name and line of the interpreter's source file, if any
+
+      function Failure_Message (Msg : String) return String is
+         Blank : constant Natural := Ada.Strings.Fixed.Index (Msg, " ");
+      begin
+         if Msg'Length > 4 and then Msg (Msg'First .. Msg'First + 3) = "psc-"
+           and then Blank > 0
+         then
+            return Msg (Blank + 1 .. Msg'Last);
+         else
+            return Msg;
+         end if;
+      end Failure_Message;
+
+   begin
+      Raise_Predefined_Exception
+        (Context, Kind,
+         Failure_Message (Ada.Exceptions.Exception_Message (E)));
+   end Raise_Failure_In_Program;
 
    --------------------------------
    -- Raise_Predefined_Exception --
@@ -22184,6 +22365,97 @@ package body PSC.Interpreter is
       --  Should have used up all of the internal preconditions.
       pragma Assert (Internal_Precond_Index = Num_Internal_Preconds + 1);
    end Register_Compiled_Operations;
+
+   ----------------------
+   -- Ada_Check_Failed --
+   ----------------------
+
+   procedure Ada_Check_Failed (Kind : Word_Type) is
+   begin
+      if Strict_Ada_Checks then
+         case Kind is
+            when 1 =>
+               raise Constraint_Error with "overflow";
+            when 2 =>
+               raise Constraint_Error with "divide by zero";
+            when 3 =>
+               raise Constraint_Error with
+                 "index is not in the range of the array";
+            when 4 =>
+               raise Constraint_Error with "precondition failed";
+            when 5 =>
+               raise Program_Assertion_Failure with "assertion failed";
+            when others =>
+               raise Constraint_Error with "null value not allowed here";
+         end case;
+      end if;
+   end Ada_Check_Failed;
+
+   ---------------------------
+   -- Set_Strict_Ada_Checks --
+   ---------------------------
+
+   procedure Set_Strict_Ada_Checks is
+   begin
+      Strict_Ada_Checks := True;
+      Main_Has_Started := True;
+   end Set_Strict_Ada_Checks;
+
+   ---------------------------
+   -- Set_Predefined_Raiser --
+   ---------------------------
+
+   procedure Set_Predefined_Raiser (Addr : System.Address) is
+      use type System.Address;
+      function To_Address is new Ada.Unchecked_Conversion
+        (Routine_Code_Address, System.Address);
+   begin
+      for I in 1 .. Num_Elements (Routine_Table) loop
+         declare
+            R : constant Routine_RW_Ptr := Nth_Element (Routine_Table, I);
+         begin
+            if R /= null and then R.Is_Compiled_Routine
+              and then To_Address (R.Routine_Addr) = Addr
+            then
+               Predefined_Raiser := Routine_Ptr (R);
+               return;
+            end if;
+         end;
+      end loop;
+   end Set_Predefined_Raiser;
+
+   ----------------------------
+   -- Record_Enclosing_Frame --
+   ----------------------------
+
+   procedure Record_Enclosing_Frame
+     (Module_Name    : Word_Type;
+      Operation_Name : Word_Type;
+      Frame          : Word_Ptr) is
+   begin
+      Get_Routine_By_Global_Id
+        ((Module_Name    => Strings.U_String_Index (Module_Name),
+          Operation_Name => Strings.U_String_Index (Operation_Name),
+          Is_Builtin     => False)).Enclosing_Frame := Frame;
+   end Record_Enclosing_Frame;
+
+   -----------------------------
+   -- Enclosing_Frame_Or_Type --
+   -----------------------------
+
+   function Enclosing_Frame_Or_Type
+     (Module_Name    : Word_Type;
+      Operation_Name : Word_Type;
+      Static_Link    : Word_Ptr) return Word_Ptr
+   is
+      Frame : constant Word_Ptr :=
+        Get_Routine_By_Global_Id
+          ((Module_Name    => Strings.U_String_Index (Module_Name),
+            Operation_Name => Strings.U_String_Index (Operation_Name),
+            Is_Builtin     => False)).Enclosing_Frame;
+   begin
+      return (if Frame /= null then Frame else Static_Link);
+   end Enclosing_Frame_Or_Type;
 
    ---------------------
    -- Release_Stg_Rgn --
@@ -22755,7 +23027,8 @@ package body PSC.Interpreter is
 
       if New_Tcb = null then
          --  Null New_TCB means this is an exception handler
-         Initialize_Handler (Master_Addr, Routine, Nested_Block, Start_Pc);
+         Initialize_Handler
+           (Master_Addr, Routine, Nested_Block, Start_Pc, Static_Link);
          return;
       end if;
 

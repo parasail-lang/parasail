@@ -16,6 +16,7 @@
 -- of the license.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Containers.Hashed_Maps;
 with Ada.Strings.Fixed;
 with Ada.Directories;
 with Ada.Exceptions;
@@ -165,6 +166,17 @@ package body PSC.Trees.Semantics.Dynamic is
         Param_Decl.Global_Param => Object_Access.Read_Access,
         Param_Decl.Global_Out_Param => Object_Access.Update_Access,
         Param_Decl.Global_Var_Param => Object_Access.Update_Access);
+
+   function Is_Inside_Operation (Op : Sym_Ptr) return Boolean;
+   --  Return True if the operation is declared somewhere within another one,
+   --  even if it is within a module that is declared there
+
+   function Unique_Nested_Name
+     (Op : Sym_Ptr; Module_Name : Strings.U_String) return Strings.U_String;
+   --  Return a name for an operation that is declared within another one that
+   --  differs from the names of all others with the same Module_Name.
+   --  The Module_Name includes the names of the enclosing operations, but not
+   --  which one of a set of overloaded operations or which block it is.
 
    package Anon_Const_Tables is new PSC.Hash_Tables
      (Element_Type => Obj_Sem_Info_Index,
@@ -1316,6 +1328,12 @@ package body PSC.Trees.Semantics.Dynamic is
                Enc_Type_Desc => null);  --  Filled in later
 
          end if;  --  whether is imported
+
+         if Is_Inside_Operation (New_Op) then
+            --  Its name need not be unique within the module
+            Op_Sem.Routine.Name_With_Overloading_Index :=
+              Unique_Nested_Name (New_Op, Op_Sem.Routine.Full_Module_Name);
+         end if;
 
          --  Install new routine in Routine table
          Install_Code (Op_Sem.Routine);
@@ -8895,6 +8913,59 @@ package body PSC.Trees.Semantics.Dynamic is
       end;
    end Is_New_Object;
 
+   function Is_Inside_Operation (Op : Sym_Ptr) return Boolean is
+      Reg : Region_Ptr := Op.Enclosing_Region;
+   begin
+      while Reg /= null loop
+         if Reg.Kind in Operation_Param_Region_Kind
+                          | Operation_Body_Region_Kind
+                          | Stmt_Region_Kind
+         then
+            return True;
+         end if;
+         Reg := Reg.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_Inside_Operation;
+
+   function Hash_U_String
+     (Str : Strings.U_String) return Ada.Containers.Hash_Type is
+     (Ada.Containers.Hash_Type'Mod (Strings.Index (Str)));
+
+   package Nested_Name_Counts is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Strings.U_String,
+      Element_Type    => Positive,
+      Hash            => Hash_U_String,
+      Equivalent_Keys => Strings."=");
+
+   Nested_Name_Count : Nested_Name_Counts.Map;
+   --  Number of nested operations so far, by module name and operation name
+
+   function Unique_Nested_Name
+     (Op : Sym_Ptr; Module_Name : Strings.U_String) return Strings.U_String
+   is
+      use Nested_Name_Counts;
+      Key : constant Strings.U_String := Strings.String_Lookup
+        (Strings.To_String (Module_Name) & Languages.Module_Name_Separator &
+         Strings.To_String (Op.Str));
+      Pos : constant Cursor := Nested_Name_Count.Find (Key);
+   begin
+      if Pos = No_Element then
+         Nested_Name_Count.Insert (Key, 1);
+         return Op.Str;
+      end if;
+
+      declare
+         Count : constant Positive := Element (Pos) + 1;
+         Image : constant String := Positive'Image (Count);
+      begin
+         Nested_Name_Count.Replace_Element (Pos, Count);
+         return Strings.String_Lookup
+           (Strings.To_String (Op.Str) & '#' &
+            Image (Image'First + 1 .. Image'Last));
+      end;
+   end Unique_Nested_Name;
+
    function Name_Has_Suffix
      (Op_Sem : Operation_Sem_Ptr; Suffix : String) return Boolean is
    begin
@@ -10140,9 +10211,11 @@ package body PSC.Trees.Semantics.Dynamic is
                   --  new object, which is not finalized after the call.
                begin
                   if Is_Moved and then not Visitor.Is_Lvalue_Context then
+                     --  The null needs a VM register of its own, since the
+                     --  one of the operand is set by evaluating the operand.
                      Visitor.Target_Object :=
                        (Local_Area, Visitor.Target_Local_Offset,
-                        Input_VM_Info);
+                        Assign_VM_Obj_Id (Visitor));
                      Emit
                        (Visitor,
                         (Store_Large_Local_Null_Op,
@@ -17532,7 +17605,57 @@ package body PSC.Trees.Semantics.Dynamic is
             Referring_Module =>
                Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region));
    begin
-      null;
+      if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Static.Type_Def_Has_New_Module (T.Type_Definition)
+      then
+         --  The operations of the module nested inside the type definition
+         --  are imported, but the info on their parameters is needed when
+         --  compiling a call.  Don't visit the components of the record.
+         declare
+            Mod_Tree : Trees.Tree'Class renames Tree_Ptr_Of
+              (Resolved_Tree
+                (Invocation.Tree
+                  (Tree_Ptr_Of (T.Type_Definition).all).Prefix)).all;
+
+            procedure Visit_Imported_Operations (L : Lists.List);
+
+            procedure Visit_Imported_Operations (L : Lists.List) is
+               use type Interpreter.Routine_RW_Ptr;
+               use type Interpreter.Routine_Param_Info_Array_Ptr;
+            begin
+               for I in 1 .. Lists.Length (L) loop
+                  declare
+                     Item : constant Optional_Tree :=
+                       Resolved_Tree (Lists.Nth_Element (L, I));
+                  begin
+                     if Not_Null (Item)
+                       and then Tree_Ptr_Of (Item).all in Operation.Tree'Class
+                       and then Operation.Tree
+                         (Tree_Ptr_Of (Item).all).Is_Import
+                       and then Sem_Info (Item) /= null
+                       and then Operation_Sem_Ptr
+                         (Sem_Info (Item)).Routine /= null
+                       and then Operation_Sem_Ptr
+                         (Sem_Info (Item)).Routine.Parameters = null
+                     then
+                        Code_Gen
+                          (Module_Sem_Ptr (Mod_Tree.Sem_Info).Nested_Region,
+                           Item);
+                     end if;
+                  end;
+               end loop;
+            end Visit_Imported_Operations;
+         begin
+            if Mod_Tree in Module.Tree and then Mod_Tree.Sem_Info /= null then
+               Visit_Imported_Operations
+                 (Module.Tree (Mod_Tree).Class_Locals);
+               Visit_Imported_Operations
+                 (Module.Tree (Mod_Tree).Module_Exports);
+               Visit_Imported_Operations
+                 (Module.Tree (Mod_Tree).Module_New_Exports);
+            end if;
+         end;
+      end if;
    end Type_Decl_Action;
 
    procedure Unary_Action

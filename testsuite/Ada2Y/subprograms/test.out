@@ -10,11 +10,38 @@
  9
  9
 Exit status 0
+*** local_package.adb
+ 8 16
+Exit status 0
+*** lower_case.adb
+ 4
+ 5
+LOWER_CASE.P.T
+oops
+bye 1
+Exit status 0
 *** operators.adb
  5 7 9
 -6-9-12
  32 14
 It costs 25 dollars
+Exit status 0
+*** overloaded_blocks.adb
+int 1 7
+int block 1 10
+int block 2 20
+str 2 abc
+int 1 8
+int block 1 10
+int block 2 20
+Exit status 0
+*** overloaded_types.adb
+FALSEGREEN
+OVERLOADED_TYPES.P.OOPS one
+TRUEWHITEc
+FALSE axc
+TRUEGREEN
+OVERLOADED_TYPES.P.OOPS one
 Exit status 0
 *** parameters.adb
  5 17

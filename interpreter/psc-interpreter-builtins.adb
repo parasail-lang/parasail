@@ -107,6 +107,7 @@ package body PSC.Interpreter.Builtins is
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Bit_Not, "_psc_bit_not");
    --  Bit-wise not
 
    function Unsigned_Compare_Op
@@ -263,12 +264,14 @@ package body PSC.Interpreter.Builtins is
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Identity, "_psc_identity");
    --  Identity function
 
    procedure Int_To_Real
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Int_To_Real, "_psc_int_to_real");
    --  func Int_To_Real(Int : Univ_Integer) -> Univ_Real
 
    procedure Rat_To_Float
@@ -431,18 +434,21 @@ package body PSC.Interpreter.Builtins is
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Round_To_Int, "_psc_round_to_int");
    --  func Round_To_Int(Real : Univ_Real) -> Univ_Integer
 
    procedure Trunc_To_Int
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Trunc_To_Int, "_psc_trunc_to_int");
    --  func Trunc_To_Int(Real : Univ_Real) -> Univ_Integer
 
    procedure Floor_To_Int
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Floor_To_Int, "_psc_floor_to_int");
    --  func Floor_To_Int(Real : Univ_Real) -> Univ_Integer
 
    procedure String_Compare
@@ -1874,8 +1880,11 @@ package body PSC.Interpreter.Builtins is
    end Binary_Bit_Op;
 
    procedure Bit_And is new Binary_Bit_Op ("and");
+   pragma Export (Ada, Bit_And, "_psc_bit_and");
    procedure Bit_Or  is new Binary_Bit_Op ("or");
+   pragma Export (Ada, Bit_Or, "_psc_bit_or");
    procedure Bit_Xor is new Binary_Bit_Op ("xor");
+   pragma Export (Ada, Bit_Xor, "_psc_bit_xor");
 
    -------------
    -- Bit_Not --

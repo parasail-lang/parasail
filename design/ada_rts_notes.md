@@ -723,3 +723,7 @@ with the `.a2x` dialect too.
 Error recovery, spelling, and the tests in `testsuite/Ada2Y` have their own
 notes: `ada_error_recovery_notes.md`. The plan for shared instances of generic
 units is `ada_generic_sharing_plan.md`.
+
+Compiling strict Ada with LLVM has its own notes: `ada_compiler_plan.md` and
+`ada_compiler_fixes.md`. An array can have at most 65,533 elements, the limit of
+`Basic_Array`; a larger one raises `Constraint_Error`.

@@ -46,6 +46,18 @@ package PSC.Trees is
    Null_Optional_Tree : constant Optional_Tree;
    --  An empty tree
 
+   procedure Optional_Tree_Write
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : Optional_Tree);
+   for Optional_Tree'Write use Optional_Tree_Write;
+   --  Write out nothing.  A tree has no meaning in a compiled program.
+
+   procedure Optional_Tree_Read
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : out Optional_Tree);
+   for Optional_Tree'Read use Optional_Tree_Read;
+   --  Read in nothing, set Item to null
+
    --  Ambiguity list data structure
    --  Keeps track of operands which are themselves ambiguous,
    --  and other interpretations ambiguous with this one.

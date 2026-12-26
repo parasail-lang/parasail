@@ -707,6 +707,7 @@ package body PSC.Interpreter.Host_IO is
      (Context     : in out Exec_Context;
       Params      : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Plain_Real_Image, "_psc_real_image");
    --  func Real_Image (Item : Univ_Real; Fore, Aft, Exp : Univ_Integer)
    --    return Univ_String
    --  Like Real_Image, but with no status

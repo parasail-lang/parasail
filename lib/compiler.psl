@@ -281,6 +281,63 @@ class PSC::Translate is
       end if
    end func Builtin_Name
 
+   //  Return index that distinguishes routine from others of same full name;
+   //  0 for first one, 1 for next, etc.
+   //  This is the overloading index, except for an operation that is nested
+   //  within another one, where it might also be in a different block, or
+   //  in an operation that is itself overloaded.
+   func Homonym_Index(R : Reflection::Routine) -> Int is
+      const Name := R.Name();
+      const Unique := R.Name_With_Overloading_Index();
+      if |Unique| > |Name| + 1 then
+         {Unique[|Name|+1] == '#'}
+         const Index : Int := From_String(Unique[|Name|+2 .. |Unique|]);
+         return Index - 1;
+      else
+         return 0;
+      end if
+   end func Homonym_Index
+
+   //  Return #true if the names differ at most in the case of ASCII letters
+   func Same_Ignoring_Case(Left, Right : Univ_String) -> Bool is
+      func Lower(C : Univ_Character) -> Univ_Character is
+         const Upper_Letters := "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+         const Lower_Letters := "abcdefghijklmnopqrstuvwxyz";
+         for I in 1 .. |Upper_Letters| forward loop
+            if Upper_Letters[I] == C then
+               return Lower_Letters[I];
+            end if
+         end loop
+         return C;
+      end func Lower
+
+      return |Left| == |Right| and then
+        (for all I in 1 .. |Left| => Lower(Left[I]) == Lower(Right[I]));
+   end func Same_Ignoring_Case
+
+   func Is_Strict_Ada_File_Name(Name : Univ_String) -> Bool is
+      //  Whether the strict Ada parser is used for the file of given name
+      //  (compare PSC.Languages)
+      const Len := |Name|;
+      const Extensions : Vector<Univ_String> :=
+        [".adb", ".ads", ".ada", ".dep", ".am", ".au", ".a"];
+      for each Ext of Extensions forward loop
+         if Len > |Ext| and then
+           Same_Ignoring_Case (Name[Len - |Ext| <.. Len], Ext)
+         then
+            return #true;
+         end if
+      end loop
+      return #false;
+   end func Is_Strict_Ada_File_Name
+
+   func Is_Ada_Library_File(Name : Univ_String) -> Bool is
+      //  Whether the file belongs to the run-time library of strict Ada
+      const Dir := "/ada_rts/";
+      return (for some I in 1 .. |Name| - |Dir| =>
+        Name[I ..< I + |Dir|] == Dir);
+   end func Is_Ada_Library_File
+
    //  Construct the LLVM link name (including the @) from a Routine
    func Get_LLVM_Name(R : Reflection::Routine) -> String is
       //  Name known at compile time, indirect not necessary
@@ -298,7 +355,7 @@ class PSC::Translate is
       if Desig not null and then Desig != "" then
          Code_Name := '@' | Make_Link_Name(Builtin_Name(Desig));
       else
-         const Homonyms := Num_Prior_Homonyms(R);
+         const Homonyms := Homonym_Index(R);
          Code_Name := '@' | Make_Link_Name(Code_Name, Homonyms);
       end if
       
@@ -1889,11 +1946,12 @@ class PSC::Translate is
 
       end func Load_Null
 
-      func Get_Recon_String_Id(Str, Gets : String) is
+      func Get_Recon_String_Id
+        (Str, Gets : String; UID_Extra : Univ_String := "") is
          //  Place a reconstructed univ string id
          //  in the LLVM identifier Gets
-         const Str_Ptr_Ptr := "%_str_ptr_ptr" | UI;
-         const Str_Ptr     := "%_str_ptr"     | UI;
+         const Str_Ptr_Ptr := "%_str_ptr_ptr" | UI | UID_Extra;
+         const Str_Ptr     := "%_str_ptr"     | UI | UID_Extra;
          const Orig_Num_Strs    := TLO.TLO_S.Num_Elems();
          const Str_Index := TLO.TLO_S.Get_Local_Index(Str);
          if Debug_Strings and then TLO.TLO_S.Num_Elems() > Orig_Num_Strs then
@@ -1906,6 +1964,16 @@ class PSC::Translate is
          TLO.Ends_With_String_Index();  //  Remember we used a string index
          TLO |= Gets | " = load i64, i64* " | Str_Ptr;
       end func Get_Recon_String_Id
+
+      func Get_Routine_Names
+        (Routine : Reflection::Routine; Gets_Module, Gets_Op : String) is
+         //  Get the ids of the names under which the routine is registered
+         const Module := Reflection::Routine::Module_Name(Routine);
+         Get_Recon_String_Id
+           (Module, Gets_Module, "_m");
+         Get_Recon_String_Id
+           (Name_With_Overloading_Index (Routine), Gets_Op, "_o");
+      end func Get_Routine_Names
 
       func Test_For_Null(Type_Loc : Reflection::Object_Locator;
                          Value_Loc : Reflection::Object_Locator;
@@ -2108,6 +2176,16 @@ class PSC::Translate is
          TLO |= "call void @_psc_runtime_message(i64* %_Context, i64* " | 
             Print_Param | ", i64* null)";
       end func Runtime_Message
+
+      func Raise_If_Ada(Kind : Univ_Integer) is
+         //  Call the run-time routine that raises an exception, if the program
+         //  is written in strict Ada, and otherwise returns.
+         //  Kind is as for Emit_Ada_Check; 4 is for a precondition within the
+         //  library, 5 for an assertion of the program, 6 for a null value
+         TLO.Declare("_psc_ada_check_failed",
+           "void @_psc_ada_check_failed(i64)");
+         TLO |= "call void @_psc_ada_check_failed(i64 `(Kind))";
+      end func Raise_If_Ada
 
       func Convention_For_Call
         (Reflection::Routine;
@@ -2825,6 +2903,8 @@ class PSC::Translate is
 
                if Desig is null
                  and then Num_Instrs(Routine) <= TLO.Max_Instrs_For_Inlining
+                 and then Nesting_Level(Routine) == 0
+                            //  A nested routine might have up-level references
                  and then
                    (Stg_Rgn_Is_Available or else not Uses_Stg_Rgn(Routine))
                  and then Is_Allowed_In_Inlining(Operation_Routine, Instr,
@@ -2846,12 +2926,25 @@ class PSC::Translate is
                TLO.Declare (LLVM_Name, LLVM_Func_Profile);
 
                //  Get Static_Link and Param_Area addresses for this call
-               const Static_Link_Reg := "%_call`(UI)_Static_Link";
+               var Static_Link_Reg := "%_call`(UI)_Static_Link";
                if SL_Base == Zero_Base or SL_Base == Type_Area or
                   SL_Base in Enclosing_Type_Areas then
                   //  Static link refers to a type descriptor
                   Load_Type_Desc(Static_Link_Loc, Static_Link_Reg,
                      TDesc_To_Use => Type_Desc_To_Use);
+                  if Nesting_Level (Routine) > 0 then
+                     //  An operation of a type declared within a subprogram.
+                     //  Use the frame in which it was elaborated, if any.
+                     const Type_Reg := Static_Link_Reg;
+                     const Module := "%_module" | UI;
+                     const Op     := "%_op"     | UI;
+                     const Frame  := "@_psc_enclosing_frame_or_type";
+                     Get_Routine_Names (Routine, Module, Op);
+                     TLO.Declare(Frame, "i64* `(Frame)(i64, i64, i64*)");
+                     Static_Link_Reg := "%_call`(UI)_Frame";
+                     TLO |= Static_Link_Reg | " = call i64* " | Frame |
+                       "(i64 `(Module), i64 `(Op), i64* " | Type_Reg | ")";
+                  end if
                else
                   //  Static link refers to an enclosing stack frame
                   Get_Locator_Ptr(Static_Link_Loc, Static_Link_Reg,
@@ -2911,6 +3004,72 @@ class PSC::Translate is
                end if
                     
             end func Call
+
+            func Needs_Ada_Checks(For_Index : Bool := #false) -> Bool is
+               //  Whether this instruction comes from strict Ada, or from the
+               //  library of Ada202x, which strict Ada makes use of.  Then
+               //  overflow, division by zero, and bad array indices raise
+               //  an exception.  Arrays are indexed by means of the library of
+               //  ParaSail.
+               const Name := File(Instr.Source_Pos());
+               return Is_Strict_Ada_File_Name (Name) or else
+                 (|Name| > 4 and then
+                   (Name[|Name| - 3 .. |Name|] == ".a2i" or else
+                     (For_Index and then |Name| >= 7 and then
+                       Name[|Name| - 6 .. |Name|] == "aaa.psi")));
+            end func Needs_Ada_Checks
+
+            func Emit_Ada_Check(Failed : String; Kind : Univ_Integer;
+                                UID_Extra : Univ_Integer := 0) is
+               //  Call the run-time routine if the i1 "Failed" is true.
+               //  It raises Constraint_Error in a program written in
+               //  strict Ada, and otherwise returns.
+               //  Kind is 1 for overflow, 2 for division by zero, 3 for index
+               const Suffix := UI | "_" | UID_Extra;
+               TLO.Declare("_psc_ada_check_failed",
+                 "void @_psc_ada_check_failed(i64)");
+               TLO |= "br i1 `(Failed), label %_failed`(Suffix), " |
+                 "label %_passed`(Suffix)";
+               TLO |= "\n_failed`(Suffix):";
+               TLO |= "call void @_psc_ada_check_failed(i64 `(Kind))";
+               TLO |= "br label %_passed`(Suffix)";
+               TLO |= "\n_passed`(Suffix):";
+            end func Emit_Ada_Check
+
+            func Emit_Int_Op(Name : String; Result, Left, Right : String) is
+               //  Emit Result := Left <Name> Right on i64's, with the checks
+               //  that Ada requires, if appropriate
+               const Overflow_Intrinsic := 
+                 (Name == "add nsw"? "sadd":
+                   (Name == "sub nsw"? "ssub":
+                     (Name == "mul nsw"? "smul": "")));
+               const Is_Division := Name == "sdiv" or else Name == "srem" or else
+                 Name == "udiv" or else Name == "urem";
+
+               if Overflow_Intrinsic != "" and then Needs_Ada_Checks() then
+                  const Func :=
+                    "@llvm.`(Overflow_Intrinsic).with.overflow.i64";
+                  TLO.Declare(Func, "{i64, i1} `(Func)(i64, i64)");
+                  TLO |= Result | "_pair = call {i64, i1} `(Func)(i64 " |
+                    Left | ", i64 " | Right | ")";
+                  TLO |= Result | " = extractvalue {i64, i1} " | Result |
+                    "_pair, 0";
+                  TLO |= Result | "_ovf = extractvalue {i64, i1} " | Result |
+                    "_pair, 1";
+                  //  The most negative number stands for null
+                  TLO |= Result | "_null = icmp eq i64 " | Result |
+                    ", -9223372036854775808";
+                  TLO |= Result | "_bad = or i1 " | Result | "_ovf, " |
+                    Result | "_null";
+                  Emit_Ada_Check(Result | "_bad", 1);
+               else
+                  if Is_Division and then Needs_Ada_Checks() then
+                     TLO |= Result | "_zero = icmp eq i64 " | Right | ", 0";
+                     Emit_Ada_Check(Result | "_zero", 2);
+                  end if
+                  TLO |= Result | " = `(Name) i64 " | Left | ", " | Right;
+               end if
+            end func Emit_Int_Op
 
             func Binary_Op(Name : String;
                            Type : String := "i64";
@@ -3027,8 +3186,7 @@ class PSC::Translate is
                   end if;
                else  
                   //  No need to cast
-                  TLO |= Result | " = `(Name) i64 " 
-                        | Arg1 | ", " | Arg2;
+                  Emit_Int_Op(Name, Result, Arg1, Arg2);
                end if
 
                //  Store result
@@ -3067,8 +3225,7 @@ class PSC::Translate is
                   TLO |= Result | " = bitcast `(Type) " |
                         Resultc | " to i64"
                else  
-                  TLO |= Result | " = `(Name) i64 " 
-                        | Left | ", " | Right;
+                  Emit_Int_Op(Name, Result, Left, Right);
                end if
 
                //  Store result
@@ -3621,7 +3778,7 @@ class PSC::Translate is
                      Load_Call_Param (2, N, UID_Extra => 2);
 
                      //  Result := ((a rem n) + n) rem n
-                     TLO |= A_Rem_N | " = srem i64 `(A), " | N;
+                     Emit_Int_Op("srem", A_Rem_N, A, N);
                      TLO |= A_Rem_N_Plus_N | " = add nsw i64 " | A_Rem_N |
                            ", " | N;
                      TLO |= Result | " = srem i64 " | A_Rem_N_Plus_N |
@@ -3675,7 +3832,7 @@ class PSC::Translate is
                   ["\"/=\""] =>
                      Assign_Binary_Op("sdiv");
                   ["#uns_assign_divide"] =>
-                     Assign_Binary_Op("div");
+                     Assign_Binary_Op("udiv");
                   ["#univ_assign_divide"] =>
                      Assign_Builtin_Op("@_psc_univ_divide_op");
                   ["#real_add"] =>
@@ -3842,7 +3999,7 @@ class PSC::Translate is
                         Call();
                      else
                         //  Emit basic_array_indexing inline.
-                        //  TBD: Doesn't do any array bounds checking!
+                        //  TBD: Array bounds are only checked in Ada.
 
                         //  Assign unique llvm identifiers
                         const Arr_Ptr     := "%_arr_ptr"   | UI;
@@ -3863,6 +4020,22 @@ class PSC::Translate is
                         // get index argument
                         Load_Call_Param(2, Index,
                           UID_Extra => 2);
+
+                        if Needs_Ada_Checks(For_Index => #true) then
+                           //  Fail if the array is null (null values are odd),
+                           //  or if Index is not in 1 .. Length
+                           const Chk := "%_chk" | UI;
+                           TLO |= Chk | "_w = ptrtoint i64* " | Arr_Ptr |
+                             " to i64";
+                           TLO |= Chk | "_null = trunc i64 " | Chk |
+                             "_w to i1";
+                           Emit_Ada_Check(Chk | "_null", 3, UID_Extra => 1);
+                           TLO |= Chk | "_len = load i64, i64* " | Arr_Base;
+                           TLO |= Chk | "_off = sub i64 " | Index | ", 1";
+                           TLO |= Chk | "_bad = icmp uge i64 " | Chk |
+                             "_off, " | Chk | "_len";
+                           Emit_Ada_Check(Chk | "_bad", 3, UID_Extra => 2);
+                        end if
 
                         //  Result_Addr := Arr_Base + Index
                         TLO |= Result_Addr | " = getelementptr i64, i64* " |
@@ -3994,6 +4167,7 @@ class PSC::Translate is
             if TLO.Use_Stack_For_Objects
               and then VM_Reg_Is_For_Local (Dest_Val)
               and then Type_Desc not null
+              and then Is_Large (Type_Desc) and then not Is_Wrapper (Type_Desc)
             then
                if Debug_VM_Reg_Info_Prop then
                   Put_Error ("new object " | Dest_Val |
@@ -4293,6 +4467,9 @@ class PSC::Translate is
             //  called indirectly
             if Target_Routine not null and Base(Op_Loc) != Type_Area then
                Target_Func := Get_LLVM_Name(Target_Routine);
+               //  Declare the func, in case it is external.
+               TLO.Declare (Target_Func,
+                 LLVM_Function_Profile (Target_Routine, Target_Func));
                Func_Type := LLVM_Function_Profile (Target_Routine, "") | "*";
                Conv_Desc := Target_Routine.Conv_Desc();
             end if
@@ -4303,6 +4480,24 @@ class PSC::Translate is
                   Routine_TDesc.Second);
             else
                Get_Locator_Ptr(SL_Loc, Operation_Static_Link);
+            end if
+
+            if Is_Null_Locator(Instr.Destination()) then
+               //  Record where a nested operation of a type is elaborated.
+               if Nesting_Level (Target_Routine) == 0 then
+                  TLO |= "; not nested, so no frame is needed";
+                  TLO.Next_PSIR_Instr();
+                  return;
+               end if
+               const Module := "%_module" | UI;
+               const Op     := "%_op"     | UI;
+               const Record := "@_psc_record_enclosing_frame";
+               Get_Routine_Names (Target_Routine, Module, Op);
+               TLO.Declare(Record, "void `(Record)(i64, i64, i64*)");
+               TLO |= "call void `(Record)(i64 `(Module), i64 `(Op), i64* " |
+                 Operation_Static_Link | ")";
+               TLO.Next_PSIR_Instr();
+               return;
             end if
 
             //  Pass source object, or 0 if is null locator
@@ -4648,6 +4843,10 @@ class PSC::Translate is
             TLO |= "call void `(Execute)(i64* %_Context, i64 " | Source |
                ", i64* `(Dest_Ptr), i64* `(Desc_Ptr))";
 
+         [#Lifetime_Op] =>
+            //  TBD: Finalization is not supported in compiled code
+            TLO |= "; Lifetime_Op omitted";
+
          [#Unwrap_Polymorphic_Obj_Op] =>
             const Dest           := "%_dest"           | UI;
             const Dest_As_Addr   := "%_dest_as_addr"   | UI;
@@ -4665,20 +4864,21 @@ class PSC::Translate is
               (Instr.Source(), Source_Ptr, Source, UID_Extra => 1);
 
             //  Pass to out-of-line function to unwrap object
-            const Unwrap := "@_psc_unwrapped_polymorphic_obj";
-            TLO.Declare(Unwrap, "i64* `(Unwrap)(i64*, i64*, i64)");
-            TLO |= "`(Dest_As_Addr) = call i64* `(Unwrap)(i64* " |
-               Source_TDesc | ", i64* `(TDesc), i64 `(Source))";
+            const Unwrap := "@_psc_unwrapped_polymorphic_value";
+            const Want_Ref := (Instr.Unwrap_Lvalue()? "1" : "0");
+            TLO.Declare(Unwrap, "i64 `(Unwrap)(i64*, i64*, i64*, i64, i64)");
+            TLO |= "`(Dest) = call i64 `(Unwrap)(i64* %_Context, i64* " |
+               Source_TDesc | ", i64* `(TDesc), i64 `(Source), i64 " |
+               Want_Ref | ")";
 
             //  Store result
             if Instr.Unwrap_Lvalue() then
                //  Result is a "ref"
+               TLO |= "`(Dest_As_Addr) = inttoptr i64 `(Dest) to i64*";
                Store_Via_Locator(Instr.Destination(), Dest_Ptr, Dest_As_Addr,
                  Ptr_Level => 1);
             else
-               //  Result is to be dereferenced
-               //  Check for null
-
+               //  Result is a value
                Store_Via_Locator(Instr.Destination(), Dest_Ptr, Dest);
             end if;
 
@@ -4711,25 +4911,26 @@ class PSC::Translate is
             end if
 
             if Poly then
-               //  Get Source_TDesc from large (poly) object
-               const Get_TD := "@_psc_get_large_obj_type_descriptor";
-
-               TLO.Declare(Get_TD, "i64* `(Get_TD)(i64)");
-               TLO |= Source_TDesc | " = call i64* `(Get_TD)(i64 " |
-                  Source | ")";
+               //  Call the out-of-line function, which gets the type from the
+               //  object, and might create a view of it for an interface
+               const Select := "@_psc_select_ancestor_of_poly_obj";
+               TLO.Declare(Select, "i64 `(Select)(i64*, i64, i64*, i64)");
+               TLO |= Dest | " = call i64 `(Select)(i64* %_Context, i64 " |
+                  Source | ", i64* `(Ancestor_TDesc), i64 " |
+                  (Instr.Ancestor_Lvalue()? 1 : 0) | ")";
             else
                //  Get (non-poly) Source_TDesc from instruction itself
                Load_Type_Desc(Instr.Source_Type_Info(), Source_TDesc,
                  UID_Extra => 1);
-            end if;
 
-            //  Call the out-of-line function
-            const Select := "@_psc_select_ancestor_part";
-            TLO.Declare(Select,
-                        "i64 `(Select)(i64*, i64, i64*, i64*, i1)");
-            TLO |= Dest | " = call i64 `(Select)(i64* %_Context, i64 " |
-               Source | ", i64* `(Ancestor_TDesc), i64* " |
-               Source_TDesc | ", i1 `((Instr.Ancestor_Lvalue()? 1 : 0)))";
+               //  Call the out-of-line function
+               const Select := "@_psc_select_ancestor_part";
+               TLO.Declare(Select,
+                           "i64 `(Select)(i64*, i64, i64*, i64*, i1)");
+               TLO |= Dest | " = call i64 `(Select)(i64* %_Context, i64 " |
+                  Source | ", i64* `(Ancestor_TDesc), i64* " |
+                  Source_TDesc | ", i1 `((Instr.Ancestor_Lvalue()? 1 : 0)))";
+            end if;
 
             if Instr.Ancestor_Lvalue() then
                //  Result is a "ref" -- convert to pointer type
@@ -4854,6 +5055,10 @@ class PSC::Translate is
                   TLO |= "br i1 `(Assert_Trunc), label " | Next | //  True
                                                   ", label %" | Fail; // False
                   TLO |= Fail | ":";
+                  Raise_If_Ada(
+                    Is_Strict_Ada_File_Name (File(Source_Pos(Instr)))
+                      and then not Is_Ada_Library_File (File(Source_Pos(Instr)))
+                      ? 5 : 4);
                   Runtime_Message(Source_Pos(Instr) |
                     ": Error: Assertion failed: " |
                      Instr.Assertion_Str() | '\n');
@@ -4918,6 +5123,7 @@ class PSC::Translate is
                TLO |= "br i1 `(Result), label %" | Fail | //  True
                                          ", label " | Next;   //  False
                TLO |= Fail | ":";
+               Raise_If_Ada(6);
                Runtime_Message(Source_Pos(Instr) |
                   ": Error: Null value not permitted here: \n");
             else
@@ -4938,6 +5144,21 @@ class PSC::Translate is
    end func Compile_One_Instr
 
    //  Add the declaration to TLO_Vector if it resides in the given source file
+   func Add_Types_In_Value
+     (var LL : LLVM_Printer; Val : Reflection::Streamable_Value) is
+      //  Make sure that the type descriptors that are needed to reconstruct
+      //  the value at run time are in the per-file type table.
+      var N := 1;
+      while #true loop
+         const Type_Desc := Nth_Type_In_Value(Val, N);
+         if Type_Desc is null then
+            return;
+         end if;
+         const Type_Index := LL.PFT.Get_Local_Index(Type_Desc);
+         N += 1;
+      end loop
+   end func Add_Types_In_Value
+
    func Add_To_TLO_Vector
      (var LL : LLVM_Printer;
       var TLOs : TLO_Vector;
@@ -4947,7 +5168,7 @@ class PSC::Translate is
 
       if Item is null
         or else Context(Item) == #inherited
-        or else File(Decl_Source_Pos(Item)) != File_Name
+        or else File(Decl_Compile_Pos(Item)) != File_Name
         or else Item in Items_Seen
       then
          //  Ignore null or inherited declarations, or declarations
@@ -4998,9 +5219,7 @@ class PSC::Translate is
             const Const_Name := Make_Link_Name(Module_Name(Item) | "::" |
               Id(Item));  //  surrounds with "...", so need to strip off
             LL.Add_Constant(Const_Name[1 <..< |Const_Name|], Val);
-            const Const_Type_Index := LL.PFT.Get_Local_Index
-              (Const_Info_For_Value(Val).Data.Type_Desc);
-               //  Get type desc to ensure it exists for reconstruct value
+            Add_Types_In_Value(LL, Val);
             return 1;
          else
             return 0;
@@ -5012,7 +5231,7 @@ class PSC::Translate is
             //  in same file
 
             const Spec := Spec(Item);
-            if File(Decl_Source_Pos(Spec)) == File(Decl_Source_Pos(Item)) then
+            if File(Decl_Compile_Pos(Spec)) == File(Decl_Compile_Pos(Item)) then
                //  Interface and class are in same file.  
                //  We compile the whole region of the module when we see the
                //  interface, so we ignore the class (aka "body").
@@ -5217,7 +5436,7 @@ class PSC::Translate is
          [#Begin_Nested_Block_Op] =>
             null;
 
-         [#Loop_Op] =>
+         [#Loop_Op | #Lifetime_Op] =>
             null;
          [..] =>
             {#false};
@@ -5524,7 +5743,7 @@ class PSC::Translate is
       end if
 
       //  For overloading
-      const Homonyms := Num_Prior_Homonyms(Op_Body);
+      const Homonyms := Homonym_Index(Routine);
       const Full_Link_Name := Make_Link_Name (Full_Name, Homonyms);
 
       //  For registering compiled routine
@@ -5712,6 +5931,41 @@ class PSC::Translate is
 
       end func Body_If_Has_One
 
+      var Regions_Seen : Set<Univ_Integer> := [];
+      //  Indices of the regions that have been processed.  In Ada a body can
+      //  be reached both from its spec and from the enclosing package body.
+
+      const Debug_Regions := #false;
+
+      func Is_Region_Of_Other_Unit (R : Reflection::Region) -> Bool is
+         //  Return #true for the region of a package that is only renamed
+         //  within the operation, and is not nested in it.
+         if Kind(R) != #Module_Region_Kind
+           or else Associated_Decl(R) is null
+           or else not Is_Strict_Ada_File_Name
+             (File(Decl_Source_Pos(TLO.Op_Body)))
+         then
+            return #false;
+         end if
+
+         const Mod_Name := Module_Name(Associated_Decl(R));
+         const Op_Mod_Name := Module_Name(TLO.Op_Body);
+         const Op_Name : Univ_String :=
+           (Op_Mod_Name is null or else Op_Mod_Name == ""?
+              "" : Op_Mod_Name | "::") | Id(TLO.Op_Body);
+
+         if Mod_Name not null and then |Mod_Name| >= |Op_Name|
+           and then Mod_Name[1 .. |Op_Name|] == Op_Name
+         then
+            return #false;
+         end if
+         if Debug_Regions then
+            Println ("Region of " | (Mod_Name is null? "null" : Mod_Name) |
+              " is not part of " | Op_Name);
+         end if
+         return #true;
+      end func Is_Region_Of_Other_Unit
+
       func Process_Nested_Operations_Of_Region
         (Enclosing_Routine_Region : Reflection::Region;
          Parent_Node : LLVM_Func_Node_Id;
@@ -5719,7 +5973,10 @@ class PSC::Translate is
         //  Walk region and its nested regions
         //  calling Operation_Action on each nested operation found
 
-         if R not null then
+         if R not null and then [[Index(R)]] not in Regions_Seen
+           and then not Is_Region_Of_Other_Unit (R)
+         then
+            Regions_Seen |= [[Index(R)]];
 
             if Verbose_Debug then
                if Associated_Decl(R) not null then
@@ -5732,9 +5989,10 @@ class PSC::Translate is
 
             //  First recurse on nested (statement and op) regions
             case Kind(R) of
-               [#Module_Region_Kind | #Operation_Param_Region_Kind] =>
-                  //  Modules aren't permitted inside of operations
+               [#Operation_Param_Region_Kind] =>
                   //  Parameter regions can't have operations inside them.
+                  //  NOTE: Modules can occur inside of operations in Ada
+                  //        (local packages and instances of generic units).
                   null
 
                [..] =>
@@ -5799,6 +6057,7 @@ class PSC::Translate is
                if Next_Item is null or else Kind(Next_Item) != #operation
                  or else Is_Spec(Next_Item)
                  or else Operation_Equiv_To(Next_Item) not null
+                 or else Routine_For_Operation(Next_Item) is null
                then
                   continue loop;
                end if;
@@ -5997,13 +6256,17 @@ class PSC::Translate is
    func Compile(File_Name : String;
                 LLVM_Debug, Doing_Run_Time_Checks, Sequential : Bool;
                 Verbose, More_Verbose : Bool; Max_Instrs_For_Inlining : Int;
-                Use_Stack_For_Objects : Bool) is
+                Use_Stack_For_Objects : Bool;
+                Main_Name : Univ_String := "") is
       //  Compile the code (if any) in the file named File_Name
       //  If Sequential is #true, then do not compile TLOs in parallel
       //  Max_Instrs_For_Inlining controls how large a routine we will
       //  inline at the point of call.
       //  If Use_Stack_For_Objects is #true, then try to allocate
       //  the space for large local objects on the stack.
+      //  If this file has a library-level operation named Main_Name (case is
+      //  not significant) with no parameters, make it the main program.
+      //  A Main_Name of "*" matches any name.
       var LL : LLVM_Printer :=
         Create(Indent, LLVM_Debug => LLVM_Debug,
                Doing_Run_Time_Checks => Doing_Run_Time_Checks,
@@ -6056,6 +6319,22 @@ class PSC::Translate is
          TLO.Finish_One_TLO (LL)
       end loop
 
+      var Main_Link_Name : optional Univ_String := null;
+      if Main_Name != "" then
+         for each TLO of TLOs forward loop
+            const Routine := Routine_For_Operation(TLO.Op_Body);
+            const Module_Name := Reflection::Routine::Module_Name(Routine);
+            if (Module_Name is null or else Module_Name == "")
+              and then (Main_Name == "*"
+                or else Same_Ignoring_Case(Id(TLO.Op_Body), Main_Name))
+              and then Id(TLO.Op_Body) != "main"
+              and then |Parameters(Routine)| == 0
+            then
+               Main_Link_Name := Get_LLVM_Name(Routine);
+            end if
+         end loop
+      end if
+
       if Debug or More_Verbose then
          Println(" Begin initialization code for " | File_Name)
       end if
@@ -6066,6 +6345,22 @@ class PSC::Translate is
 
       //  Code added to the LLVM_Printer after the last instruction will
       //  be put at the top of the file
+
+      if Main_Link_Name not null then
+         //  Define the main program
+         LL |= "define void @\"_parasail_main_routine\"(i64* %_Context, " |
+           "i64* %_Param_Area, i64* %_Static_Link) {";
+         if Is_Strict_Ada_File_Name (File_Name) then
+            //  Failures detected at run time are exceptions
+            LL.Declare ("_psc_set_strict_ada_checks",
+              "void @_psc_set_strict_ada_checks()");
+            LL |= "   call void @_psc_set_strict_ada_checks()";
+         end if
+         LL |= "   call void `(Main_Link_Name)(i64* %_Context, " |
+           "i64* %_Static_Link)";
+         LL |= "   ret void";
+         LL |= "}";
+      end if
 
       //  Declare the LLVM types used for type descriptors, etc.
       Type_Desc_LLVM_Utils::Declare_Type_Desc_LLVM_Types (LL);
@@ -6083,6 +6378,10 @@ class PSC::Translate is
          Println (" Emit `(LL.PFT.Num_Elems()) type descriptors for " |
            File_Name)
       end if
+
+      for I in 1 .. LL.PFC.Num_Elems() forward loop
+         Add_Types_In_Value(LL, LL.PFC.Nth_Elem(I));
+      end loop
 
       if LL.PFT.Num_Elems() > 0 then
          //  Output stream data into arrays
@@ -6436,6 +6735,11 @@ func Compile(Files : PSL::Containers::Basic_Array<String>) is
    var Max_Instrs_For_Inlining := 20;  //  Default inlining cutoff
    var Checks_Flag : Bool := #false;
    var Use_Stack_For_Objects : Bool := #true;
+   var Main_Name : Univ_String := "";  //  Name of main program, if specified
+   var Main_File : Univ_String := "";
+   //  File whose library-level procedure is the main program, if specified
+   var Closure_File : Univ_String := "";
+   var Exclude : Univ_String := "";
 
    //  Analyze flags
    for each Arg of Files forward loop
@@ -6486,6 +6790,20 @@ func Compile(Files : PSL::Containers::Basic_Array<String>) is
                Max_Instrs_For_Inlining := Max;
             end if;
          end if;
+      elsif Len > 7 and then Arg[1 .. 7] == "--main=" then
+         //  --main=NAME makes the procedure NAME the main program
+         Main_Name := Arg[8 .. Len];
+      elsif Len > 12 and then Arg[1 .. 12] == "--main-file=" then
+         //  --main-file=FILE makes the procedure in FILE the main program,
+         //  whatever its name is
+         Main_File := Arg[13 .. Len];
+      elsif Len > 10 and then Arg[1 .. 10] == "--closure=" then
+         //  --closure=FILE says to compile all other files with Ada units
+         //  that were loaded as well, and to write their names to FILE
+         Closure_File := Arg[11 .. Len];
+      elsif Len > 10 and then Arg[1 .. 10] == "--exclude=" then
+         //  --exclude=DIR/ says which files --closure should leave out
+         Exclude := Arg[11 .. Len];
       elsif Len > 0 and then Arg[1] == '-' then
          Println("Warning: switch \"`(Arg)\" ignored.")
       end if
@@ -6528,18 +6846,64 @@ func Compile(Files : PSL::Containers::Basic_Array<String>) is
                          Verbose => Verbose,
                          More_Verbose => More_Verbose,
                          Max_Instrs_For_Inlining => Max_Instrs_For_Inlining,
-                         Use_Stack_For_Objects => Use_Stack_For_Objects)
+                         Use_Stack_For_Objects => Use_Stack_For_Objects,
+                         Main_Name =>
+                           (Main_File != "" and then F == Main_File?
+                              "*" : Main_Name))
       if Translate::Debug or More_Verbose then
          Println("   [done compiling `(F)]");
       end if
    end func Process_One_File
 
+   func Is_Ada_File(F : String) -> Bool is
+      const Len := Length(F);
+      return Len > 4 and then
+        (F[Len-3 .. Len] == ".ads" or else F[Len-3 .. Len] == ".adb"
+           or else F[Len-3 .. Len] == ".ada");
+   end func Is_Ada_File
+
+   //  Start with the files named explicitly
+   var To_Compile : ZVector<String> := [];
+   var Seen : Set<String> := [];
+
+   for each F of Files forward loop
+      To_Compile |= F;
+      Seen |= F;
+   end loop
+
+   if Closure_File != "" then
+      //  Add the files of the other units that were loaded
+      var List : String := "";
+      var Env := Reflection::Environment::Get_Current_Env();
+
+      for I in 1 .. Env.Num_Library_Items() forward loop
+         const Item := Env.Nth_Library_Item(I);
+         if Item not null then
+            const F := File(Decl_Source_Pos(Item));
+            if Is_Ada_File(F) and then F not in Seen
+              and then not
+                (Exclude != "" and then Length(F) > Length(Exclude)
+                   and then F[1 .. Length(Exclude)] == Exclude)
+            then
+               To_Compile |= F;
+               Seen |= F;
+               List |= F | "\n";
+            end if
+         end if
+      end loop
+
+      var IO := IO::Get_IO();
+      var Out : File_Output_Stream := Create(IO, Closure_File);
+      Out.Print(List);
+      Out.Close();
+   end if
+
    if Sequential then
-      for each F of Files forward loop
+      for each F of To_Compile forward loop
          Process_One_File(F);
       end loop
    else
-      for each F of Files concurrent loop
+      for each F of To_Compile concurrent loop
          Process_One_File(F);
       end loop
    end if

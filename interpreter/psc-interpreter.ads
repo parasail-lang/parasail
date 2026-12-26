@@ -32,6 +32,7 @@ pragma Style_Checks (All_Checks);
 
 with Ada.Calendar;
 with Ada.Streams;
+with Ada.Exceptions;
 with Ada.Unchecked_Conversion;
 
 with Interfaces.C.Strings;
@@ -2066,6 +2067,24 @@ package PSC.Interpreter is
    pragma Export (Ada, Register_Compiled_Operations,
                   "_psc_register_compiled_operations");
 
+   procedure Record_Enclosing_Frame
+     (Module_Name    : Word_Type;
+      Operation_Name : Word_Type;
+      Frame          : Word_Ptr);
+   --  Record where a compiled operation of a type that is declared within
+   --  a subprogram is elaborated (see Routine.Enclosing_Frame).
+   --  Names are elements of the string table of the file.
+   pragma Export (Ada, Record_Enclosing_Frame, "_psc_record_enclosing_frame");
+
+   function Enclosing_Frame_Or_Type
+     (Module_Name    : Word_Type;
+      Operation_Name : Word_Type;
+      Static_Link    : Word_Ptr) return Word_Ptr;
+   --  Return the frame recorded for the given operation,
+   --  or Static_Link if there is none.
+   pragma Export (Ada, Enclosing_Frame_Or_Type,
+                  "_psc_enclosing_frame_or_type");
+
    procedure Set_Run_Time_Checks
      (On : Boolean);
    --  Set run-time checking flag On or Off
@@ -2227,6 +2246,15 @@ package PSC.Interpreter is
       Type_Desc : Type_Descriptor_Ptr;
       Object    : Word_Type);
    --  Write stream representation of Object of given Type_Desc into stream
+
+   procedure Find_Types_In_Object
+     (Type_Desc : Type_Descriptor_Ptr;
+      Object    : Word_Type;
+      Process   : access procedure (Type_Desc : Type_Descriptor_Ptr));
+   --  Call Process for each type whose descriptor PSVM_Object_Read might need
+   --  to read what PSVM_Object_Write writes, other than Type_Desc itself and
+   --  the types of its components.  These are the actual types of the
+   --  polymorphic objects within Object.
 
    type Operation_Index is range 0 .. 9_999;
    --  Index into operation table associated with a type.
@@ -2425,6 +2453,18 @@ package PSC.Interpreter is
 
    type Interface_View_Array is array (Positive range <>) of Interface_View;
    type Interface_View_Array_Ptr is access all Interface_View_Array;
+
+   procedure Interface_View_Array_Ptr_Read
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : out Interface_View_Array_Ptr);
+   for Interface_View_Array_Ptr'Read use Interface_View_Array_Ptr_Read;
+   --  Read in the contents of the array
+
+   procedure Interface_View_Array_Ptr_Write
+     (Stream : access Ada.Streams.Root_Stream_Type'Class;
+      Item : Interface_View_Array_Ptr);
+   for Interface_View_Array_Ptr'Write use Interface_View_Array_Ptr_Write;
+   --  Write out the contents of the array
 
    type Op_Map_Count is range 0 .. 2**15 - 1;
 
@@ -3340,6 +3380,30 @@ package PSC.Interpreter is
    --  Raise a predefined exception of the program being executed
    pragma No_Return (Raise_Predefined_Exception);
 
+   procedure Raise_Failure_In_Program
+     (Context : in out Exec_Context;
+      E       : Ada.Exceptions.Exception_Occurrence);
+   --  Raise the predefined exception that corresponds to a failure detected
+   --  by the interpreter or by a run-time routine called by compiled code
+   pragma No_Return (Raise_Failure_In_Program);
+
+   procedure Set_Strict_Ada_Checks;
+   --  Called by a compiled main program written in strict Ada
+   pragma Export (Ada, Set_Strict_Ada_Checks, "_psc_set_strict_ada_checks");
+
+   procedure Set_Predefined_Raiser (Addr : System.Address);
+   --  Set Predefined_Raiser to the compiled routine with the given address,
+   --  after it has been registered
+
+   procedure Ada_Check_Failed (Kind : Word_Type);
+   --  Called by compiled code if a check fails.  Raise an exception if the
+   --  main program is written in strict Ada; otherwise just return.
+   --  The values of Kind are 1 for overflow,
+   --  2 for division by zero, 3 for a bad array index, 4 for a precondition
+   --  of an operation of the library, 5 for another assertion, and
+   --  6 for a null value.
+   pragma Export (Ada, Ada_Check_Failed, "_psc_ada_check_failed");
+
    ----  Support for PSC.Interpreter.Tasking  ----
 
    Tasks_Are_Used : Boolean := False;
@@ -3574,6 +3638,19 @@ package PSC.Interpreter is
       --  Caller should deref the result unless Unwrap_Lvalue is True.
    pragma Export
       (Ada, Unwrapped_Polymorphic_Obj, "_psc_unwrapped_polymorphic_obj");
+
+   function Unwrapped_Polymorphic_Value
+     (Context          : in out Exec_Context;
+      Source_Type_Info : Type_Descriptor_Ptr;
+      Dest_Type_Info   : Type_Descriptor_Ptr;
+      Poly_Obj         : Word_Type;
+      Want_Ref         : Word_Type)
+     return Word_Type;
+      --  Do all that the Unwrap_Polymorphic_Obj instruction does, including
+      --  a view of an object as one of an interface type.
+      --  Return a ref if Want_Ref is 1, a value if it is 0.
+   pragma Export
+      (Ada, Unwrapped_Polymorphic_Value, "_psc_unwrapped_polymorphic_value");
 
    function View_As_Interface
      (Specific, Class : Non_Op_Map_Type_Ptr) return Type_Descriptor_Ptr;

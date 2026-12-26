@@ -156,6 +156,12 @@ package PSC.Symbols is
    --  Languages.Module_Name_Separator (e.g. "::") separating names
    --  by default.
 
+   function Name_And_Index (Sym : Sym_Ptr) return String;
+   --  Return the name of Sym.  If it is the definition of an operation,
+   --  add "#2" for the second definition in the region with that name,
+   --  "#3" for the third, etc., so that the full names of the types and
+   --  operations declared within overloaded operations differ.
+
    function Sym_Full_Name (Sym : Sym_Ptr;
      Separator : String := Languages.Module_Name_Separator)
      return String;

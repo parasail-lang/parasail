@@ -76,6 +76,14 @@ procedure Call_Compiled_A2X_Main is
    --        of an operation descriptor, but it is small so we might
    --        as well include it in all compiled ParaSail programs.
 
+   procedure Raise_Predefined;
+   pragma Import (Ada, Raise_Predefined,
+     Link_Name => Link_Names.Link_Name_Prefix &
+       "A2X" & Link_Names.Dot & "Core" & Link_Names.Dot &
+      "Raise_Predefined");
+   --  Only the address is used (the actual profile is different).
+   --  Raises the exception for a failure detected at run time.
+
    Context : constant Exec_Context_RW_Ptr := Initial_Context;
    Null_Args : aliased Word_Type := Null_For_Stg_Rgn (Context.Local_Stg_Rgn);
 
@@ -100,6 +108,9 @@ begin
 
    --  Call the per-file global constructors
    Interpreter.Invoke_Per_File_Initializers;
+
+   --  Used if the main program is written in strict Ada
+   Interpreter.Set_Predefined_Raiser (Raise_Predefined'Address);
 
    Languages.Set_Language (Languages.Ada202x);
 
@@ -147,15 +158,32 @@ begin
          --  This should never be invoked, but we include the reference
          --  so we will get a link-time error if the operation descriptor
          --  type descriptor is not included.
-         null;  --  tbd:stt Test_Operation_Descriptor
-         --  (Context.all, Null_Args'Unchecked_Access, null);
+         Test_Operation_Descriptor
+           (Context.all, Null_Args'Unchecked_Access, null);
       end if;
    end;
 
    Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
 exception
+   when Raised_In_Program =>
+      --  The program ended with an unhandled exception, already reported
+      Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
+      Ada.Command_Line.Set_Exit_Status (3);
+
    when E : others =>
-      Messages.Put_Error (Ada.Exceptions.Exception_Information (E),
-        Src_Pos => Source_Positions.Null_Source_Position);
-      Interpreter.Shut_Down_Thread_Servers (Total_Errors => 1);
+      if Strict_Ada_Checks and then Predefined_Raiser /= null then
+         --  A failure in the outermost operation; report it as an exception
+         begin
+            Raise_Failure_In_Program (Context.all, E);
+         exception
+            when Raised_In_Program =>
+               null;
+         end;
+         Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
+         Ada.Command_Line.Set_Exit_Status (3);
+      else
+         Messages.Put_Error (Ada.Exceptions.Exception_Information (E),
+           Src_Pos => Source_Positions.Null_Source_Position);
+         Interpreter.Shut_Down_Thread_Servers (Total_Errors => 1);
+      end if;
 end Call_Compiled_A2X_Main;
