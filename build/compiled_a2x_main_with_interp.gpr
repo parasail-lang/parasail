@@ -11,6 +11,8 @@ project Compiled_A2X_Main_With_Interp is
       --  GNAT 15 crashes on these files if -gnatN is used
       for Switches ("ada_strict_parser.adb") use
         ("-gnatE", "-fstack-check", "-O0", "-g", "-gnatU");
+      for Switches ("ada_strict_recovery.adb") use
+        ("-gnatE", "-fstack-check", "-O0", "-g", "-gnatU");
       for Switches ("ada_strict_subunits.adb") use
         ("-gnatE", "-fstack-check", "-O0", "-g", "-gnatU");
    end Compiler;

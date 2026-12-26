@@ -591,7 +591,7 @@ with the `.a2x` dialect too.
   ParaSail and 23 Ada202x tests already failed before phase 5.
 * `Find_Source_Pos` stores its result in the tree, so calling it can change what
   the reflection library reports.
-* GNAT 15 crashes on the generated strict parser and on
+* GNAT 15 crashes on the generated strict parser, `ada_strict_recovery.adb` and
   `ada_strict_subunits.adb` with `-gnatN`, so
   `build/compiled_a2x_main_with_interp.gpr` leaves that switch out. That project
   did not list `ada_parser/` at all until phase 5, so `make` failed from phase 1

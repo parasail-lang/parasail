@@ -243,11 +243,10 @@ package body Ada_Strict_Recovery is
 
    package Report_Vectors is
      new Ada.Containers.Vectors (Positive, Saved_Report);
-   package Report_Sorting is new Report_Vectors.Generic_Sorting (Is_Before);
 
    Reports : Report_Vectors.Vector;
-   --  Messages about repairs that have not been shown yet.  Repairs are not
-   --  always made in the order of their positions.
+   --  Messages about repairs that have not been shown yet, in the order of
+   --  their positions.  The repairs are not always made in that order.
 
    Is_Repairing : Boolean := False;
    --  The messages of the parser, which come later, are shown at once
@@ -265,9 +264,15 @@ package body Ada_Strict_Recovery is
    end Show;
 
    procedure Report (Message : String; Pos : Source_Position) is
+      New_Report : constant Saved_Report :=
+        (To_Unbounded_String (Message), Pos);
+      I : Natural := Reports.Last_Index;
    begin
       if Is_Repairing then
-         Reports.Append ((To_Unbounded_String (Message), Pos));
+         while I > 0 and then Is_Before (New_Report, Reports (I)) loop
+            I := I - 1;
+         end loop;
+         Reports.Insert (I + 1, New_Report);
       else
          Show (Message, Pos);
       end if;
@@ -275,7 +280,6 @@ package body Ada_Strict_Recovery is
 
    procedure Show_Reports is
    begin
-      Report_Sorting.Sort (Reports);
       for R of Reports loop
          Show (To_String (R.Message), R.Pos);
       end loop;
@@ -924,7 +928,7 @@ package body Ada_Strict_Recovery is
    function Lacks_Is (I : Positive) return Boolean;
    --  Return whether I is the parenthesis after the result type of a
    --  function.  It looks like a constraint, but that is not allowed there,
-   --  so an "is" must be missing.
+   --  so an "is" must be missing, unless there is one after it.
 
    procedure Repair_All;
    --  Go through the tokens, and repair all of the errors
@@ -973,6 +977,7 @@ package body Ada_Strict_Recovery is
 
    function Lacks_Is (I : Positive) return Boolean is
       J : Natural := I - 1;
+      Depth : Natural := 0;
    begin
       if Kind (I) /= '(' or else Kind (J) /= Identifier then
          return False;
@@ -987,7 +992,21 @@ package body Ada_Strict_Recovery is
       while Kind (J) in Overriding_Kw | Not_Kw loop
          J := J + 1;
       end loop;
-      return Kind (J) = Function_Kw;
+      if Kind (J) /= Function_Kw then
+         return False;
+      end if;
+      --  In "return String (1 .. 5) is", it really is a constraint
+      J := I;
+      loop
+         Depth := Depth + (case Kind (J) is
+                              when '(' => 1, when ')' => -1, when others => 0);
+         J := J + 1;
+         exit when Depth = 0;
+         if Kind (J) in ';' | End_Of_Input then
+            return True;
+         end if;
+      end loop;
+      return Kind (J) /= Is_Kw;
    end Lacks_Is;
 
    function Is_Joined_Word (I : Positive) return Boolean is

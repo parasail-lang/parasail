@@ -96,6 +96,17 @@ parentheses.adb:10:13: Error: missing ")"
 ---- All done ----
 
 Exit status 1
+*** result_types.adb
+result_types.adb:10:47: Error: missing "is"
+result_types.adb:5:26: Error: a constraint is not allowed here
+result_types.adb:12:39: Error: a constraint is not allowed here
+ 1 syntax errors found in result_types.adb
+
+ 1 total syntax errors found
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
 *** unterminated_string.adb
 unterminated_string.adb:4:14: Error: unterminated string
  1 syntax errors found in unterminated_string.adb
