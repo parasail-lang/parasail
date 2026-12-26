@@ -18,9 +18,11 @@
 
 with PSC.Source_Positions;
 with PSC.Symbols;
-with PSC.Trees.Invocation;
 with PSC.Trees.Lists;
-private package PSC.Trees.Semantics.Strict_Ada is
+with PSC.Trees.For_Loop_Construct;
+with PSC.Trees.Invocation;
+
+package PSC.Trees.Semantics.Strict_Ada is
    --  Support for subtypes that know their bounds, in strict Ada.
    --
    --  The strict parser (ada_strict.y) declares hidden entities next to each
@@ -33,6 +35,11 @@ private package PSC.Trees.Semantics.Strict_Ada is
    --    T@Row                Type of the rows of a multidimensional array
    --    T@Init               Function giving the default value of a record
    --
+   --    T@Constant_Indexing, T@Variable_Indexing, T@Default_Iterator,
+   --    T@Implicit_Dereference
+   --                         String constant with the name given for the aspect
+   --    T@Iterator_Element   Subtype given for the aspect
+   --
    --  A subtype without a constraint of its own has none of these, so they
    --  are found by following the definition of the subtype.
    --
@@ -41,12 +48,21 @@ private package PSC.Trees.Semantics.Strict_Ada is
 
    subtype Position is Source_Positions.Source_Position;
 
+   function Name_Symbol (Name : Optional_Tree; From : Symbols.Region_Ptr)
+     return Symbols.Sym_Ptr;
+   --  Return the symbol that Name denotes in region From, preferring a type.
+   --  Return null if not found, or if Name selects from an object.
+
    function Type_Symbol (Name : Optional_Tree; From : Symbols.Region_Ptr)
      return Symbols.Sym_Ptr;
    --  Return the symbol of the type or subtype that Name denotes in region
    --  From, or null if it does not denote one.  Name need not have been
    --  through the second pass.  In fact it is better not to visit it first,
    --  since a type name used as an operand stands for a set of values.
+
+   function Declared_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  If Sym is a subtype of strict Ada, then return the symbol of its type,
+   --  else return Sym
 
    function Object_Type_Symbol (Name : Optional_Tree) return Symbols.Sym_Ptr;
    --  Return the symbol of the declared subtype of the object denoted by
@@ -110,13 +126,17 @@ private package PSC.Trees.Semantics.Strict_Ada is
    --  Like Bound for a scalar subtype, but return the attribute of the type
    --  if there is no constraint
 
+   function Is_Box (OT : Optional_Tree) return Boolean;
+   --  Return True for "<>"
+
    function Default_Value
      (Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr; Pos : Position;
-      Bounds_Sym : Symbols.Sym_Ptr := null; Dimension : Positive := 1)
-      return Optional_Tree;
+      Bounds_Sym : Symbols.Sym_Ptr := null; Dimension : Positive := 1;
+      Constraint : Lists.List := Lists.Empty_List) return Optional_Tree;
    --  Return the value of an uninitialized object of type Sym, or a null
    --  tree if it has none.  Bounds_Sym and Dimension say where to find the
-   --  bounds if Sym is the type of a row.
+   --  bounds if Sym is the type of a row.  Constraint has the index ranges
+   --  if there is an explicit index constraint.
 
    function Array_Aggregate
      (Sym : Symbols.Sym_Ptr; Operands : Lists.List;
@@ -157,6 +177,37 @@ private package PSC.Trees.Semantics.Strict_Ada is
      (Sym : Symbols.Sym_Ptr; Name : String; From : Symbols.Region_Ptr;
       Pos : Position) return Optional_Tree;
    --  Return the name of an operation of type Sym
+
+   function Indexed_Container
+     (Name : Optional_Tree; Operands : Lists.List;
+      From : Symbols.Region_Ptr; Want_Variable : Boolean; Pos : Position)
+      return Optional_Tree;
+   --  If Name denotes an object of a type with user-defined indexing (RM
+   --  4.1.6), then return the call that Name (Operands) stands for, else a
+   --  null tree.  Nothing has been visited.  Want_Variable is True if the
+   --  result might be updated.
+
+   function Is_Inherited_Operation
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name is Pkg.Op, and Op might be an operation that a
+   --  derived type of package Pkg inherits
+
+   function Denotes_Package
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+
+   function Dereferenced_Reference
+     (Name, Selector : Optional_Tree; From : Symbols.Region_Ptr)
+      return Optional_Tree;
+   --  If Name is a call on a function that returns a reference type (RM
+   --  4.1.5), and Selector is not a component of that type, then return the
+   --  element that the result refers to, else a null tree
+
+   procedure Expand_Loop
+     (T : in out For_Loop_Construct.Tree; From : Symbols.Region_Ptr);
+   --  If T is a loop over a container or an iterator (RM 5.5.2) then replace
+   --  its body by a block with a loop that updates a cursor, and have T do
+   --  that once, so that its label can still be used.  This is called before
+   --  the first pass over T.
 
    function Is_Interval (OT : Optional_Tree) return Boolean;
    --  Return True for "L .. H"

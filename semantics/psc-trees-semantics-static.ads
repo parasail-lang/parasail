@@ -541,6 +541,13 @@ private package PSC.Trees.Semantics.Static is
       --  TBD: This is relatively simple for now.
       --      Could get more sophisticated eventually.
 
+   function Is_Controlled (Obj_Type : Type_Sem_Ptr) return Boolean;
+   --  Return True if this is a descendant of one of the types declared in
+   --  Ada.Finalization
+
+   function Has_Controlled_Part (Obj_Type : Type_Sem_Ptr) return Boolean;
+   --  Return True if objects of the type might be or have a controlled object
+
    function Num_Components (Mod_Sem : Module_Sem_Ptr) return Natural;
    --  Return count of components of given module usable in a class aggregate.
    --  If the module is an extension of a parent module,
@@ -590,6 +597,21 @@ private package PSC.Trees.Semantics.Static is
       return Type_Sem_Ptr;
    --  Follow the Parent_Type chain up from Descendant_Type
    --  until finding a type associated with the given Ancestor_Module
+
+   function Is_Access_Type (T : Type_Sem_Ptr) return Boolean;
+   --  Return True if T is an access-to-object type of strict Ada
+
+   function Designated_Type (T : Type_Sem_Ptr) return Type_Sem_Ptr;
+   --  Return the designated type of an access type
+
+   function Interfaces_Of (T : Type_Sem_Ptr) return Type_Sem_Array;
+   --  Return the interfaces that the definition of T says that it implements,
+   --  not counting those of its parent
+
+   function Class_Wide_Type
+     (T : Type_Sem_Ptr; Decl_Region : Symbols.Region_Ptr)
+      return Type_Sem_Ptr;
+   --  Return T'Class
 
    function Is_Ancestor
      (Ancestor, Descendant : Module_Sem_Ptr)

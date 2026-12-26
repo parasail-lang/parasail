@@ -3990,6 +3990,60 @@ procedure A2X.Test.Test_Access is
 end A2X.Test.Test_Access;
 
 generic
+   type Desig_Type is new Assignable;
+package A2X.Core.Access_Values is
+   --  Access types of strict Ada units.  See PSC.Interpreter.Heap.
+   type Access_Type is private;
+   function "=?"(Left, Right : Access_Type) return Ordering
+     with Import, External_Name => #heap_compare_access;
+   function "new_object" (Val : Desig_Type) return Access_Type
+     with Import, External_Name => #heap_new_object;
+   procedure "free_object" (Ptr : Access_Type)
+     with Import, External_Name => #heap_free_object;
+   function "access_to" (Obj : aliased in out Desig_Type) return Access_Type
+     with Import, External_Name => #heap_access_to;
+   function "deref" (Ptr : Access_Type) return aliased Desig_Type
+     with Import, External_Name => #heap_dereference;
+   function "to_class" (Ptr : Access_Type) return Access_Type
+     with Import, External_Name => #heap_to_class;
+   function "to_specific" (Ptr : Access_Type) return Access_Type
+     with Import, External_Name => #heap_to_specific;
+end A2X.Core.Access_Values;
+
+package body A2X.Core.Access_Values is
+   type Access_Type is record
+      Address : Integer_64;
+   end record;
+end A2X.Core.Access_Values;
+
+generic
+   type Desig_Type is new Assignable;
+package A2X.Core.Access_Constant_Values is
+   --  Access types of strict Ada units.  See PSC.Interpreter.Heap.
+   type Access_Type is private;
+   function "=?"(Left, Right : Access_Type) return Ordering
+     with Import, External_Name => #heap_compare_access;
+   function "new_object" (Val : Desig_Type) return Access_Type
+     with Import, External_Name => #heap_new_object;
+   procedure "free_object" (Ptr : Access_Type)
+     with Import, External_Name => #heap_free_object;
+   function "access_to" (Obj : aliased Desig_Type) return Access_Type
+     with Import, External_Name => #heap_access_to;
+   function "deref" (Ptr : Access_Type) return aliased constant Desig_Type
+     with Import, External_Name => #heap_dereference;
+   function "to_class" (Ptr : Access_Type) return Access_Type
+     with Import, External_Name => #heap_to_class;
+   function "to_specific" (Ptr : Access_Type) return Access_Type
+     with Import, External_Name => #heap_to_specific;
+end A2X.Core.Access_Constant_Values;
+
+package body A2X.Core.Access_Constant_Values is
+   type Access_Type is record
+      Address : Integer_64;
+   end record;
+end A2X.Core.Access_Constant_Values;
+
+generic
     type Component_Type is new Assignable;
     type Indexed_By is new Countable;
 package A2X.Core.Array_Types is
@@ -4064,6 +4118,11 @@ package A2X.Core.Array_Types is
       Initial_Value : Component_Type) return Array_Type renames Create
     function "put_range"(A : Array_Type; First, Last : Indexed_By;
       Value : Component_Type) return Array_Type renames Put_Range
+    function "fill_range"(A : Array_Type; First, Last : Indexed_By;
+      Value : access function (Index : Indexed_By) return Component_Type) return Array_Type
+      --  Like "put_range", but evaluate Value for each component
+    function "nth_index"(A : Array_Type; First : Indexed_By; N : Univ_Integer)
+      return Indexed_By is (First + (N - 1))
     function "slide_to"(A, Target : Array_Type) return Array_Type
       renames Slide_To
     function "slide"(A : Array_Type; First, Last : Indexed_By)
@@ -4289,6 +4348,19 @@ package body A2X.Core.Array_Types is
             end loop
         end return
     end Put_Range
+
+    function "fill_range"(A : Array_Type; First, Last : Indexed_By;
+      Value : access function (Index : Indexed_By) return Component_Type) return Array_Type is
+        if Last < First then
+            return A
+        end if
+        return Result : Array_Type :=
+          Extend_To(Extend_To(A, First, null), Last, null) do
+            for I in First .. Last loop
+                Result[I] := Value(I)
+            end loop
+        end return
+    end "fill_range"
 
     function Put_One(A : Array_Type; Index : Indexed_By;
       Value : Component_Type) return Array_Type is

@@ -1127,18 +1127,41 @@ package body PSC.Interpreter.Ada202x_Builtins is
 
    use Type_Descriptor_Ops;
 
+   function Component (Obj : Word_Type; Index : Positive)
+     return Word_Type is
+     (Content_Of_Virtual_Address
+        (Obj + Large_Obj_Header_Size + Offset_Within_Area (Index - 1)));
+
+   function Tagged_Parent (Desc : Non_Op_Map_Type_Ptr)
+     return Non_Op_Map_Type_Ptr is
+   --  Return the parent of a specific tagged type, or null
+     (if Desc.Is_Tagged and then not Desc.Is_Polymorphic
+        and then Desc.Parent_Type /= null and then Desc.Parent_Type.Is_Tagged
+      then Desc.Parent_Type else null);
+
+   function Is_View_Of
+     (Type_Desc, Actual : Non_Op_Map_Type_Ptr) return Boolean is
+   --  Return True if Type_Desc is a proper ancestor of tagged type Actual
+     (Type_Desc.Is_Tagged and then Tagged_Parent (Actual) /= null
+        and then
+          (Tagged_Parent (Actual) = Type_Desc
+           or else Is_View_Of (Type_Desc, Tagged_Parent (Actual))));
+
+   function Compare_Records
+     (Context : in out Exec_Context; Left, Right : Word_Type;
+      Type_Desc : Non_Op_Map_Type_Ptr) return Ordering;
+   --  Compare two records, looking only at the components of Type_Desc, which
+   --  is their type or an ancestor of it.  An "=" that the user declared for
+   --  a tagged type is used for the components of that type (RM 4.5.2(14)).
+
    function Compare_Values
-     (Left, Right : Word_Type; Type_Desc : Non_Op_Map_Type_Ptr)
+     (Context : in out Exec_Context; Left, Right : Word_Type;
+      Type_Desc : Non_Op_Map_Type_Ptr)
       return Ordering is
    --  Compare two values of the type described by Type_Desc.
    --  Return Unordered if they are different but have no order, which is
    --  the case for records and for anything that is null.
       Left_Type, Right_Type : Non_Op_Map_Type_Ptr;
-
-      function Component (Obj : Word_Type; Index : Positive)
-        return Word_Type is
-        (Content_Of_Virtual_Address
-           (Obj + Large_Obj_Header_Size + Offset_Within_Area (Index - 1)));
 
       function Is_Array_Type (Desc : Non_Op_Map_Type_Ptr) return Boolean is
       --  Return True if Desc is for an Array_Types.Array_Type, which is a
@@ -1177,7 +1200,12 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Left_Type := Large_Obj_Type_Desc (Left);
       Right_Type := Large_Obj_Type_Desc (Right);
 
-      if Left_Type.Type_Kind = Basic_Array_Kind then
+      if Is_View_Of (Type_Desc, Left_Type)
+        and then Is_View_Of (Type_Desc, Right_Type)
+      then
+         --  A comparison of two view conversions
+         return Compare_Records (Context, Left, Right, Type_Desc);
+      elsif Left_Type.Type_Kind = Basic_Array_Kind then
          --  The first word is the length.  Compare as RM 4.5.2 says for
          --  one-dimensional arrays with discrete components.
          declare
@@ -1189,8 +1217,8 @@ package body PSC.Interpreter.Ada202x_Builtins is
             for I in 1 .. Integer (Word_Type'Min (Left_Len, Right_Len)) loop
                declare
                   Result : constant Ordering := Compare_Values
-                    (Component (Left, I + 1), Component (Right, I + 1),
-                     Comp_Type);
+                    (Context, Component (Left, I + 1),
+                     Component (Right, I + 1), Comp_Type);
                begin
                   if Result /= Equal then
                      return Result;
@@ -1206,20 +1234,53 @@ package body PSC.Interpreter.Ada202x_Builtins is
       elsif Is_Array_Type (Left_Type) then
          --  The bounds do not matter
          return Compare_Values
-           (Component (Left, 2), Component (Right, 2),
+           (Context, Component (Left, 2), Component (Right, 2),
             Skip_Over_Op_Map (Left_Type.Components (2).Type_Desc));
       else
-         for I in 1 .. Left_Type.Num_Components loop
-            if Compare_Values
-              (Component (Left, I), Component (Right, I),
-               Skip_Over_Op_Map (Left_Type.Components (I).Type_Desc)) /= Equal
-            then
-               return Unordered;
-            end if;
-         end loop;
-         return Equal;
+         return Compare_Records (Context, Left, Right, Left_Type);
       end if;
    end Compare_Values;
+
+   function Compare_Records
+     (Context : in out Exec_Context; Left, Right : Word_Type;
+      Type_Desc : Non_Op_Map_Type_Ptr) return Ordering
+   is
+      function To_Desc is new Ada.Unchecked_Conversion
+        (Non_Op_Map_Type_Ptr, Type_Descriptor_Ptr);
+
+      Parent : constant Non_Op_Map_Type_Ptr := Tagged_Parent (Type_Desc);
+
+      First : Positive := 1;
+   begin
+      if Type_Desc.Equality_Op /= 0 then
+         declare
+            Params : array (0 .. 2) of aliased Word_Type := (0, Left, Right);
+         begin
+            Execute_Compiled_Nth_Op_Of_Type
+              (Context,
+               Params      => Params (0)'Unchecked_Access,
+               Static_Link => To_Desc (Type_Desc),
+               Target_Base => Type_Area,
+               Op_Index    => Type_Desc.Equality_Op);
+            return (if Params (0) = 0 then Unordered else Equal);
+         end;
+      elsif Parent /= null then
+         if Compare_Records (Context, Left, Right, Parent) /= Equal then
+            return Unordered;
+         end if;
+         First := Parent.Num_Components + 1;
+      end if;
+
+      for I in First .. Type_Desc.Num_Components loop
+         if Compare_Values
+           (Context, Component (Left, I), Component (Right, I),
+            Skip_Over_Op_Map (Type_Desc.Components (I).Type_Desc)) /= Equal
+         then
+            return Unordered;
+         end if;
+      end loop;
+      return Equal;
+   end Compare_Records;
 
    procedure Structural_Compare
      (Context : in out Exec_Context;
@@ -1227,14 +1288,47 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Static_Link : Non_Op_Map_Type_Ptr) is
       --  func "=?" (Left, Right : T) return Ordering
       --  The predefined comparison of a composite type.  Static_Link is the
-      --  type of the operands.
+      --  type of the operands, or an ancestor of it if they are view
+      --  conversions.
    begin
       Store_Word (Params, 0, Ordering'Pos (Compare_Values
-        (Fetch_Word (Params, 1), Fetch_Word (Params, 2), Static_Link)));
+        (Context, Fetch_Word (Params, 1), Fetch_Word (Params, 2), Static_Link)));
    end Structural_Compare;
+
+   procedure Class_Compare
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+      --  "class_compare"(T'Class, T'Class) -> Ordering, for a tagged type T
+   pragma Export (Ada, Class_Compare, "_psc_class_compare");
+
+   procedure Class_Compare
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Left   : constant Word_Type := Fetch_Word (Params, 1);
+      Right  : constant Word_Type := Fetch_Word (Params, 2);
+      Result : Ordering := Unordered;
+   begin
+      if Is_Large_Null (Left) or else Is_Large_Null (Right) then
+         Result :=
+           (if Is_Large_Null (Left) and then Is_Large_Null (Right)
+            then Equal else Unordered);
+      else
+         --  The header of the value identifies its actual type, even within
+         --  a polymorphic object.
+         Result := Compare_Values
+           (Context, Left, Right, Large_Obj_Type_Desc (Left));
+      end if;
+      Store_Word (Params, 0, Ordering'Pos (Result));
+   end Class_Compare;
 
    use Strings;
 begin
+
+   Register_Builtin
+     (String_Lookup ("#class_compare"), Class_Compare'Access);
 
    Register_Builtin
      (String_Lookup ("#structural_compare"), Structural_Compare'Access);

@@ -106,6 +106,7 @@ package body PSC.Trees.Operation is
                         or else (Operation_Kind = Lambda_Operation
                           and then Is_Single_Expression (Statements)),
                       Is_Import => Is_Import,
+                      Is_Formal => False,
                       Op_Equiv => Null_Optional_Tree,
                       Op_Location => Null_Optional_Tree,
                       Import_Info => Empty_List,

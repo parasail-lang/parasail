@@ -55,6 +55,9 @@ package PSC.Trees.Module is
       --  of the instance.
       Template : Natural := 0;
       --  Index of this generic unit, once it has been recorded
+
+      Is_Tagged : Boolean := False;
+      --  True if this represents a tagged type or interface in strict Ada
    end record;
 
    function Make
@@ -73,7 +76,8 @@ package PSC.Trees.Module is
       Class_Locals : List;
       Module_Exports : List;
       Module_New_Exports : List;
-      Module_Implements : List)
+      Module_Implements : List;
+      Is_Tagged : Boolean := False)
       return Optional_Tree;
    --  Build up a module
 

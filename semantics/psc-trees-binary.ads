@@ -148,6 +148,8 @@ package PSC.Trees.Binary is
       Operator : Binary_Operator_Enum;
       Left_Operand : Optional_Tree;
       Right_Operand : Optional_Tree;
+      Is_Predefined : Boolean := False;
+      --  True if the operator cannot be one declared by the user
    end record;
 
    function Make
@@ -155,7 +157,8 @@ package PSC.Trees.Binary is
       Left_Operand : Optional_Tree;
       Right_Operand : Optional_Tree;
       Source_Pos : Source_Positions.Source_Position :=
-        Source_Positions.Null_Source_Position)
+        Source_Positions.Null_Source_Position;
+      Is_Predefined : Boolean := False)
       return Optional_Tree;
    --  Build up a binary tree.
 

@@ -240,8 +240,22 @@ package PSC.Interpreter is
      Begin_Nested_Block_Op,
      Check_Not_Null_Op,
      Case_Op, Loop_Op,  --  TBD: These two are not used yet
-     Declare_Obj_Op);
+     Declare_Obj_Op,
+     Lifetime_Op);
       --  The various op codes in the instruction set
+
+   type Lifetime_Action is
+     (Initialize_Object, Adjust_Object, Finalize_Object,
+      Register_Object, Register_Temp, Register_Global, Finalize_Scope);
+   --  What a Lifetime_Op does with a controlled object in strict Ada:
+   --  Initialize_Object calls Initialize; its components have been done.
+   --  Adjust_Object and Finalize_Object include the components.
+   --  Register_Object says that the object is to be finalized at the end of
+   --    its scope.  Register_Temp is the same for a function result that is
+   --    not the initial value of an object, and Register_Global for an object
+   --    that exists until the end of the program.
+   --  Finalize_Scope finalizes the registered local objects whose address is
+   --    not less than the one given.
 
    type Area_Base_Indicator is
      range 0 .. 2**15 - 1;
@@ -1466,7 +1480,8 @@ package PSC.Interpreter is
               Is_Null_Op                          |
               Not_Null_Op                         |
               Check_Not_Null_Op                   |
-              Declare_Obj_Op                      =>
+              Declare_Obj_Op                      |
+              Lifetime_Op                         =>
 
             Destination : Object_Locator;
             --  For Assign_Word_Op, existing object is freed if Type_Info
@@ -1513,6 +1528,8 @@ package PSC.Interpreter is
                   Is_By_Ref         : Boolean := False;
                   Is_Var            : Boolean := False;
                   Declare_Type_Info : Object_Locator;
+               when Lifetime_Op =>
+                  Lifetime : Lifetime_Action;
 
                when Store_Operation_Desc_Op             |
                     Copy_Word_Op                        |
@@ -1914,6 +1931,11 @@ package PSC.Interpreter is
       --  nested blocks.
       --  NOTE: The static link refers to a type descriptor if this is 0,
       --        and refers to an enclosing local area if > 0.
+
+      Enclosing_Frame     : Word_Ptr := null;
+      --  For a nested routine that is an operation of a type (in strict Ada),
+      --  this is the local area where it was most recently elaborated.  It is
+      --  the static link for a call that finds the routine through the type.
 
       Convention          : Languages.Convention_Enum :=
                               Languages.Convention_Enum'First;
@@ -2394,6 +2416,16 @@ package PSC.Interpreter is
    for Operation_Index_Array_Ptr'Write use Operation_Index_Array_Ptr_Write;
    --  Write out the contents of the operation-index array
 
+   type Interface_View is record
+      Interface_Desc : Type_Descriptor_Ptr;
+      View           : Type_Descriptor_Ptr;
+   end record;
+   --  View is the type of the objects that are viewed as objects of the class
+   --  of the interface type that Interface_Desc describes
+
+   type Interface_View_Array is array (Positive range <>) of Interface_View;
+   type Interface_View_Array_Ptr is access all Interface_View_Array;
+
    type Op_Map_Count is range 0 .. 2**15 - 1;
 
    type Op_Map_Type_Array is
@@ -2492,6 +2524,10 @@ package PSC.Interpreter is
      Integer_64_Kind,
      Aliased_Object_Kind);
 
+   type Controlled_Op is (Initialize_Op, Adjust_Op, Finalize_Op);
+   type Controlled_Op_Array is array (Controlled_Op) of Operation_Index;
+   type Controlled_Parts_Enum is (Unknown, Absent, Present);
+
    type Type_Descriptor (Has_Op_Map : Boolean) is record
    --  Run-time type information
    --  If Has_Op_Map is True, then there is an extra level of indirection, with
@@ -2586,6 +2622,19 @@ package PSC.Interpreter is
 
             Num_Interface_Op_Maps  : Op_Map_Count := 0;
             Interface_Op_Maps      : Op_Map_Type_Array_Ptr;
+
+            Is_Tagged              : Boolean := False;
+            --  True for a tagged type of strict Ada
+            Equality_Op            : Operation_Index := 0;
+            --  In strict Ada, the "=" that the user declared for a tagged
+            --  type, not counting one that is inherited
+            Controlled_Ops         : Controlled_Op_Array := (others => 0);
+            --  In strict Ada, the operations of a controlled type
+            Interface_Views        : Interface_View_Array_Ptr := null;
+            --  In strict Ada, one element for each interface type that a type
+            --  that is not abstract or its ancestors implement
+            Controlled_Parts       : Controlled_Parts_Enum := Unknown;
+            --  Whether it or a component is controlled, when first needed
 
          when True =>
             Op_Map          : Operation_Index_Array_Ptr;
@@ -3297,6 +3346,16 @@ package PSC.Interpreter is
       --  Invoke a parameterless routine to compute the value of a
       --  compile-time-known constant.
 
+   procedure Register_Library_Object
+     (Addr : Object_Virtual_Address; Type_Desc : Type_Descriptor_Ptr);
+   --  Finalize the library-level object at the given address when
+   --  Finalize_Library_Objects is called, if it has controlled parts.
+   --  Type_Desc is null if it is an operation.
+
+   procedure Finalize_Library_Objects (Context : in out Exec_Context);
+   --  Finalize the library-level objects, and the objects created by
+   --  allocators, at the end of the main program.
+
    procedure Execute_Compiled_Indirect_Call_Op
      (Context            : in out Exec_Context;
       Params             : Word_Ptr;
@@ -3434,6 +3493,12 @@ package PSC.Interpreter is
       --  Caller should deref the result unless Unwrap_Lvalue is True.
    pragma Export
       (Ada, Unwrapped_Polymorphic_Obj, "_psc_unwrapped_polymorphic_obj");
+
+   function View_As_Interface
+     (Specific, Class : Non_Op_Map_Type_Ptr) return Type_Descriptor_Ptr;
+   --  Return the type of the objects of type Specific that are viewed as
+   --  objects of Class, the class-wide type of an interface.
+   --  Return null if Specific does not implement the interface.
 
    procedure Create_Polymorphic_Obj (Context : in out Exec_Context;
       Stg_Rgn_For_Creation : Stg_Rgn_Ptr;
@@ -3590,6 +3655,7 @@ private
       Boundary_Conditions => (others => Null_Code_Block_Descriptor),
       Parameters          => null,
       Nesting_Level       => 0,
+      Enclosing_Frame     => null,
       Convention          => Languages.Convention_Enum'First,
       Conv_Desc           => Null_Conv_Desc,
       Routine_Addr        => Null_Routine_Body'Access,

@@ -62,6 +62,9 @@ package PSC.Trees.Operation is
       Is_Def : Boolean := False;
       Is_Expression_Function : Boolean := False;
       Is_Import : Boolean := False;
+      Is_Formal : Boolean := False;
+      --  True for the declaration, in an instance, of a formal subprogram,
+      --  which is not visible outside the instance
       Op_Equiv : Optional_Tree;
       Op_Location : Optional_Tree;
       Import_Info : List;

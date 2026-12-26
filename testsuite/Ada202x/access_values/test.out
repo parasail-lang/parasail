@@ -1,0 +1,38 @@
+*** access_params
+ 42
+ 43
+Exit status 0
+*** access_lists
+ 7
+ 6
+ 8
+Exit status 0
+*** null_access
+ 3
+TRUE
+Exit status 0
+*** subprogram_params
+ 9
+hi
+Exit status 0
+*** subprogram_values
+ 9
+ 11
+null
+Exit status 0
+*** allocators
+ab 3
+Exit status 0
+*** array_pointers
+allocated 1
+ 1
+allocated 2
+ 2
+allocated 3
+ 3
+allocated 4
+ 4
+allocated 5
+ 5
+ 3
+Exit status 0

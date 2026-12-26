@@ -1,0 +1,154 @@
+--  Ada.Containers.Ordered_Maps (RM A.18.6)
+--
+--  Key_Type and Element_Type can be indefinite, so that
+--  Indefinite_Ordered_Maps is the same package.
+--  TBD: There are no checks for tampering with cursors or elements.
+
+with Ada.Containers.Ordered_Trees;
+with Ada.Finalization;
+with Ada.Iterator_Interfaces;
+
+generic
+   type Key_Type (<>) is private;
+   type Element_Type (<>) is private;
+   with function "<" (Left, Right : Key_Type) return Boolean is <>;
+   with function "=" (Left, Right : Element_Type) return Boolean is <>;
+package Ada.Containers.Ordered_Maps is
+   pragma Preelaborate;
+
+   package Implementation is new
+     Ada.Containers.Ordered_Trees (Key_Type, Element_Type, "<");
+   --  Not part of the RM
+
+   function Equivalent_Keys (Left, Right : Key_Type) return Boolean;
+
+   type Map is tagged private
+     with Constant_Indexing => Constant_Reference,
+          Variable_Indexing => Reference,
+          Default_Iterator  => Iterate,
+          Iterator_Element  => Element_Type;
+
+   type Cursor is private;
+   No_Element : constant Cursor;
+
+   function Has_Element (Position : Cursor) return Boolean;
+
+   package Map_Iterator_Interfaces is new
+     Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+   overriding function "=" (Left, Right : Map) return Boolean;
+
+   function Empty_Map return Map;
+   --  This is a constant in the RM
+
+   function Length (Container : Map) return Count_Type;
+   function Is_Empty (Container : Map) return Boolean;
+   procedure Clear (Container : in out Map);
+
+   function Key (Position : Cursor) return Key_Type;
+   function Element (Position : Cursor) return Element_Type;
+   procedure Replace_Element
+     (Container : in out Map; Position : Cursor; New_Item : Element_Type);
+
+   procedure Query_Element
+     (Position : Cursor;
+      Process : not null access procedure
+        (Key : Key_Type; Element : Element_Type));
+   procedure Update_Element
+     (Container : in out Map; Position : Cursor;
+      Process : not null access procedure
+        (Key : Key_Type; Element : in out Element_Type));
+
+   type Constant_Reference_Type is record
+      Element : Implementation.Element_Access;
+   end record with Implicit_Dereference => Element;
+   type Reference_Type is record
+      Element : Implementation.Element_Access;
+   end record with Implicit_Dereference => Element;
+
+   function Constant_Reference
+     (Container : Map; Position : Cursor) return Constant_Reference_Type;
+   function Reference
+     (Container : in out Map; Position : Cursor) return Reference_Type;
+   function Constant_Reference
+     (Container : Map; Key : Key_Type) return Constant_Reference_Type;
+   function Reference
+     (Container : in out Map; Key : Key_Type) return Reference_Type;
+
+   procedure Assign (Target : in out Map; Source : Map);
+   function Copy (Source : Map) return Map;
+   procedure Move (Target : in out Map; Source : in out Map);
+
+   procedure Insert
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type;
+      Position : out Cursor; Inserted : out Boolean);
+   procedure Insert
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type);
+   procedure Include
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type);
+   procedure Replace
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type);
+   procedure Exclude (Container : in out Map; Key : Key_Type);
+   procedure Delete (Container : in out Map; Key : Key_Type);
+   procedure Delete (Container : in out Map; Position : in out Cursor);
+   procedure Delete_First (Container : in out Map);
+   procedure Delete_Last (Container : in out Map);
+
+   function First (Container : Map) return Cursor;
+   function First_Key (Container : Map) return Key_Type;
+   function First_Element (Container : Map) return Element_Type;
+   function Last (Container : Map) return Cursor;
+   function Last_Key (Container : Map) return Key_Type;
+   function Last_Element (Container : Map) return Element_Type;
+   function Next (Position : Cursor) return Cursor;
+   procedure Next (Position : in out Cursor);
+   function Previous (Position : Cursor) return Cursor;
+   procedure Previous (Position : in out Cursor);
+
+   function Find (Container : Map; Key : Key_Type) return Cursor;
+   function Element (Container : Map; Key : Key_Type) return Element_Type;
+   function Floor (Container : Map; Key : Key_Type) return Cursor;
+   function Ceiling (Container : Map; Key : Key_Type) return Cursor;
+   function Contains (Container : Map; Key : Key_Type) return Boolean;
+
+   function "<" (Left, Right : Cursor) return Boolean;
+   function ">" (Left, Right : Cursor) return Boolean;
+
+   procedure Iterate
+     (Container : Map;
+      Process : not null access procedure (Position : Cursor));
+   procedure Reverse_Iterate
+     (Container : Map;
+      Process : not null access procedure (Position : Cursor));
+   function Iterate (Container : Map)
+     return Map_Iterator_Interfaces.Reversible_Iterator'Class;
+   function Iterate (Container : Map; Start : Cursor)
+     return Map_Iterator_Interfaces.Reversible_Iterator'Class;
+
+private
+
+   type Map is new Ada.Finalization.Controlled with record
+      Data : Implementation.Table_Access;
+   end record;
+   overriding procedure Adjust (Container : in out Map);
+   overriding procedure Finalize (Container : in out Map);
+
+   type Cursor is record
+      Data : Implementation.Table_Access;
+      Node : Implementation.Node_Access;
+   end record;
+   No_Element : constant Cursor := (Data => null, Node => null);
+
+   type Iterator is new Map_Iterator_Interfaces.Reversible_Iterator with
+   record
+      Data  : Implementation.Table_Access;
+      Start : Implementation.Node_Access;  --  Null means the whole map
+   end record;
+   overriding function First (Object : Iterator) return Cursor;
+   overriding function Next
+     (Object : Iterator; Position : Cursor) return Cursor;
+   overriding function Last (Object : Iterator) return Cursor;
+   overriding function Previous
+     (Object : Iterator; Position : Cursor) return Cursor;
+
+end Ada.Containers.Ordered_Maps;

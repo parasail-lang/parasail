@@ -79,8 +79,19 @@ package PSC.Trees.Semantics.Instances is
    --  Unit is the body of a package that is not within a subprogram.  Move
    --  its statements into a function, and declare a constant that calls it.
 
+   procedure Put_Types_First (Decls : in out Lists.List);
+   --  Decls are the declarations of a package within a subprogram.  The
+   --  private types and deferred constants come last, since only their full
+   --  declarations are kept, so move what refers to them after those.
+
    function Sequence (Items : Lists.List) return Optional_Tree;
    --  Return the declarations or statements separated by ";".  Any packages
    --  among them are put into block statements.
+
+   function Operator_Renaming (Decl, Renamed : Optional_Tree)
+     return Optional_Tree;
+   --  Return the declaration Decl of a function as a renaming of Renamed.
+   --  If that is a relational operator, return an expression function that
+   --  calls it, since these are not operations in the library.
 
 end PSC.Trees.Semantics.Instances;

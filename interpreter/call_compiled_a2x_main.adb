@@ -37,6 +37,8 @@ with System.Storage_Elements;
 with PSC.Interpreter;
 with PSC.Interpreter.Builtins;
 with PSC.Interpreter.Ada202x_Builtins;
+with PSC.Interpreter.Host_Math;
+with PSC.Interpreter.Heap;
 with PSC.Interpreter.Host_IO;
 with PSC.Interpreter.Element_IO;
 with PSC.Interpreter.IO;

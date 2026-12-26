@@ -27,6 +27,7 @@ with PSC.Trees;  use PSC.Trees;
 with PSC.Trees.Lists;
 with PSC.Trees.Identifier;
 with PSC.Trees.Invocation;
+with PSC.Trees.Operation;
 with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Info;
 with PSC.Trees.Qualified_Name;
@@ -323,15 +324,38 @@ package body PSC.Symbols is
       return Lists.Empty_List;
    end Innermost_Import_Clauses;
 
+   function Is_Formal_Subprogram (Sym : Sym_Ptr) return Boolean is
+   --  Return True if Sym is the declaration, in an instance, of a formal
+   --  subprogram of the generic unit
+     (Sym.Kind = Operation_Sym_Kind
+        and then Not_Null (Sym.Definition)
+        and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
+        and then Operation.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Formal);
+
    function Apply_Import_Filter
      (Sym : Sym_Ptr;
       Orig_Region : Region_Ptr)
       return Sym_Ptr is
    --  Return Sym if Orig_Region is null or it is not a standalone item
    --  or if import clauses make it visible.
-   --  Otherwise return null.
+   --  Otherwise return null.  Also return null if Sym is a formal subprogram
+   --  of an instance that Orig_Region is not in.
    begin
-      if Orig_Region = null
+      if Orig_Region /= null and then Is_Formal_Subprogram (Sym)
+        and then not Region_Encloses_Region
+          (Encloser => Sym.Enclosing_Region, Enclosed => Orig_Region)
+        and then not Region_Is_In_Lookup_Chain
+          (Encloser => Sym.Enclosing_Region, Enclosed => Orig_Region)
+      then
+         return null;
+      elsif Orig_Region /= null and then Sym.Kind = Operation_Sym_Kind
+        and then Sym.Completion_Of /= null
+        and then not Trees.Lists.Is_Empty (Sym.Import_Clauses)
+      then
+         --  This is the body of a library subprogram that has a separate
+         --  declaration, which is the one to use.
+         return Apply_Import_Filter (Sym.Completion_Of, Orig_Region);
+      elsif Orig_Region = null
         or else Trees.Lists.Is_Empty (Sym.Import_Clauses)
       then
          --  No Orig_Region specified, or Sym not a standalone item.
@@ -579,7 +603,8 @@ package body PSC.Symbols is
                            and then Seen (J).Syms = Seen (I).Syms)
          then
             declare
-               First : constant Sym_Ptr := Lookup_In_Region (Seen (I), Str);
+               First : constant Sym_Ptr :=
+                 Lookup_In_Region (Seen (I), Str, Orig_Region);
                Sym : Sym_Ptr := First;
                Oldest : Sym_Ptr := First;
             begin
@@ -587,10 +612,15 @@ package body PSC.Symbols is
                   Oldest := Sym;
                   Sym := Next_Homonym_In_Region (Sym);
                end loop;
-               if Oldest /= null
-                 and then Oldest.Index <= Seen (I).Syms.Num_Visible
+               if Oldest /= null and then First /= null
+                 and then
+                   (Oldest.Index <= Seen (I).Syms.Num_Visible
+                    or else
+                      (First.Kind in Module_Sym_Kind | Operation_Sym_Kind
+                       and then not Lists.Is_Empty (First.Import_Clauses)))
                then
-                  --  Declared (at least once) in the visible part
+                  --  Declared (at least once) in the visible part, or a child
+                  --  unit
                   if Found_After then
                      if After /= null
                        and then First.Kind /= Operation_Sym_Kind
@@ -668,8 +698,9 @@ package body PSC.Symbols is
       return Sym_Ptr
    is
    --  Lookup Str in symbols made directly visible by imports.
-   --  In strict Ada, names from use clauses hide those in package Standard,
-   --  and nothing else is directly visible.  Elsewhere, names in the core
+   --  In strict Ada, a declaration in package Standard hides those from use
+   --  clauses, unless both are overloadable (RM 8.4(11)), and nothing else is
+   --  directly visible.  Elsewhere, names in the core
    --  library hide those in package Standard, which the library itself
    --  does not see.
    --  If After is not null, return the symbol that follows it, which can
@@ -695,6 +726,14 @@ package body PSC.Symbols is
       end if;
 
       if Is_Strict then
+         if After = null and then not Is_In_Standard_Library (Orig_Region) then
+            Init_Standard_Imports;
+            Result := Lookup_In_Import_Clauses
+              (Str, Package_Standard_Clauses, Orig_Region);
+            if Result /= null and then Result.Kind /= Operation_Sym_Kind then
+               return Result;
+            end if;
+         end if;
          Result := Lookup_In_Used_Packages (Str, Used, Orig_Region, After);
       elsif After = null then
          Result := Lookup_In_Import_Clauses (Str, Used, Orig_Region);
@@ -718,6 +757,25 @@ package body PSC.Symbols is
       end if;
       return Result;
    end Lookup_In_Imports;
+
+   function Origin_Of_Lookup
+     (Starting_Region : Region_Ptr; Str : Strings.U_String) return Region_Ptr
+   is
+      Result : Region_Ptr := Starting_Region;
+      Name : constant String := Strings.To_String (Str);
+   begin
+      if Name'Length > 1 and then Name (Name'First) = '!'
+        and then Name (Name'First + 1) /= '!'
+      then
+         while Result /= null and then Result.Lookup_Parent = null loop
+            Result := Result.Enclosing_Region;
+         end loop;
+         if Result /= null then
+            Result := Result.Enclosing_Region;
+         end if;
+      end if;
+      return Result;
+   end Origin_Of_Lookup;
 
    function Lookup_Next_In_Region_Chain
      (Starting_Region : Region_Ptr;
@@ -743,15 +801,10 @@ package body PSC.Symbols is
               Direct_Symbols.Elem_Index'Value
                 (Name (Name'First + 2 .. Name'Last)));
          end if;
-         --  Look it up from outside the innermost instance
-         while Next_Region /= null and then Next_Region.Lookup_Parent = null
-         loop
-            Next_Region := Next_Region.Enclosing_Region;
-         end loop;
+         Next_Region := Origin_Of_Lookup (Starting_Region, Str);
          if Next_Region = null then
             return null;
          end if;
-         Next_Region := Next_Region.Enclosing_Region;
          return Lookup_Next_In_Region_Chain
            (Next_Region, Strings.String_Lookup
               (Name (Name'First + 1 .. Name'Last)),

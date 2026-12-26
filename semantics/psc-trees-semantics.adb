@@ -487,6 +487,11 @@ package body PSC.Trees.Semantics is
 
                         pragma Assert (not Thread_Was_Queued);
 
+                        if Context.Server_Index = Main_Thread_Server_Index
+                        then
+                           Finalize_Library_Objects (Context);
+                        end if;
+
                         --  Free up the initial tcb/master
                         Free_Initial_Tcb (Initial_Tcb,
                           Server_Index => Main_Thread_Server_Index);
@@ -528,6 +533,12 @@ package body PSC.Trees.Semantics is
                      exception
                         when Interpreter.Raised_In_Program =>
                            --  Already reported
+                           begin
+                              Finalize_Library_Objects (Context);
+                           exception
+                              when Interpreter.Raised_In_Program =>
+                                 null;
+                           end;
                            Release_Stg_Rgn (Context.Local_Stg_Rgn);
                         when E : others =>
                            Sem_Error

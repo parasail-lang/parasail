@@ -76,3 +76,6 @@ errors.adb:12:9: Info: operand's type (Univ_String<>.)Univ_String<> does not mat
 ---- All done ----
 
 Exit status 1
+*** Test 4: Standard hides declarations made visible by a use clause
+ 9TRUE
+standard

@@ -261,6 +261,10 @@ package PSC.Trees.Semantics.Info is
       Treat_As_Type : Boolean := False;
       --  If True, then this module was created implicitly as part of a
       --  type declaration that creates a "new" type.
+      Is_Tagged : Boolean := False;
+      --  True for a tagged type of strict Ada.  Such a type is always large.
+      Is_Controlled_Root : Boolean := False;
+      --  True for the types declared in Ada.Finalization
       Is_Interface : Boolean := True;
       Is_Abstract : Boolean := False;
       --  A module is "abstract" if its interface is explicitly
@@ -538,6 +542,12 @@ package PSC.Trees.Semantics.Info is
       --  and the implicit enclosing module must be instantiated as part
       --  of any call.
       Body_Region : Symbols.Region_Ptr := null;
+      Target_Value : Optional_Tree := Null_Optional_Tree;
+      --  In strict Ada, if this represents the operation designated by the
+      --  value of an access-to-subprogram type, then the expression for it
+      Is_Local_Primitive : Boolean := False;
+      --  True if this is an operation of a type of strict Ada that is
+      --  declared within a subprogram (see Routine.Enclosing_Frame)
       Is_Def : Boolean := False;
       Is_Import : Boolean := False;
       Is_Abstract : Boolean := False;
@@ -879,6 +889,14 @@ package PSC.Trees.Semantics.Info is
    end record;
 
    type Param_Sem_Ptr is access all Param_Semantic_Info'Class;
+
+   type Tag_Test_Semantic_Info is new Computation_Semantic_Info with record
+      --  This is created for a membership test of strict Ada where the choice
+      --  is a tagged type.
+      Tested_Type : Type_Sem_Ptr := null;
+   end record;
+
+   type Tag_Test_Sem_Ptr is access all Tag_Test_Semantic_Info;
 
    type Class_Aggregate_Semantic_Info is new Computation_Semantic_Info with
       record

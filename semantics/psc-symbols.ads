@@ -244,6 +244,12 @@ package PSC.Symbols is
    --  Return first symbol found, or null if no symbol found.
    --  Use symbols made directly visible by Imports as last resort.
 
+   function Origin_Of_Lookup
+     (Starting_Region : Region_Ptr; Str : Strings.U_String) return Region_Ptr;
+   --  Return the region where the lookup of Str by Lookup_In_Region_Chain
+   --  starts, which is outside the innermost instance if Str is marked with
+   --  a '!'.  This is the Orig_Region to use when looking for homonyms.
+
    function Next_Homonym_In_Region_Chain
      (This_Sym : Sym_Ptr;
       Orig_Region : Region_Ptr)
@@ -292,6 +298,11 @@ package PSC.Symbols is
    --  "[FFFF_]LLLL_CCCC" where "FFFF" is a unique number assigned
    --  to the file, "LLLL" is the line number, and "CCCC" is the column
    --  number.
+
+   function Is_Standard_Import
+     (Import_Clause : Trees.Optional_Tree) return Boolean;
+   --  Return True if Import_Clause is "Standard.*", which marks a unit parsed
+   --  as strict Ada
 
    function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean;
    --  Return True if Region is within a unit parsed as strict Ada

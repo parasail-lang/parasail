@@ -1,6 +1,6 @@
 # Plan: making the Ada2X interpreter usable as a regular Ada implementation
 
-Status: 2026-12-25: phases 0 to 4 are done; phase 5 is next. All decisions are
+Status: 2026-12-25: phases 0 to 5 are done; phase 6 is next. All decisions are
 recorded under "Decisions". Results, and what was learned, are in
 [ada_rts_notes.md](ada_rts_notes.md). "What works today" describes the state
 before phase 0.
@@ -151,7 +151,7 @@ for no gain.
   `Wide_Wide_Character`, `String`, `Wide_String`, `Wide_Wide_String`,
   `Duration`, and the four predefined exceptions. `Storage_Error` is not in
   `A2X.Core.Exceptions` yet.
-* **Lookup, strict units:** own scopes, then `use` clauses, then `Standard`.
+* **Lookup, strict units:** own scopes, then `Standard`, then `use` clauses.
   `A2X.*` is not visible unless named in a `with`, which only run-time
   library units should do.
 * **Lookup, `A2X.*` units:** they do not see `Standard`. This removes the
@@ -359,11 +359,14 @@ declare. `ada202x_examples/ada_bigtests` has an older `Ada.Text_IO` to draw on.
 *Done when:* the unmodified ACATS `Report` (2.6 has `REPSPEC.ADA` and
 `REPBODY.ADA`; 4.2 has `REPORT.A`) compiles and works, and replaces ours.
 
-**Phase 5: generics, tagged types and containers.** Fix the known problems
+**Phase 5: generics, tagged types and containers (done).** Fix the known problems
 with nested generic instances, then tagged types, `Ada.Finalization`,
 user-defined indexing and iteration, and `Ada.Containers.Vectors`, followed by
 the ordered and hashed containers. `Ada.Strings.*` and `Ada.Numerics.*` also go
-here. Move packages out of `aaa.a2i` as each replacement lands.
+here. Move packages out of `aaa.a2i` as each replacement lands. (Nothing has been
+moved yet: all but `Containers.Arrays` and `Closed_Intervals` are used by the
+dialect's own tests or examples. They can go when those are converted to strict
+Ada.)
 *Done when:* a set of typical user programs, chosen in advance, runs both here
 and under GNAT with the same output.
 

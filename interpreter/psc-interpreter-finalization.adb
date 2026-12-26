@@ -1,0 +1,413 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2021, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE.                            --
+--                                                                          --
+-- As a special exception under Section 7 of GPL version 3, you are granted --
+-- additional permissions described in the GCC Runtime Library Exception,   --
+-- version 3.1, as published by the Free Software Foundation. See           --
+-- documentation/COPYING3 and documentation/GCC_RUNTIME3_1 for details.     --
+--                                                                          --
+-- In particular,  you can freely  distribute your programs  built with     --
+-- the ParaSail, Sparkel, Javallel, or Parython compiler, including any     --
+-- required library run-time units written in Ada or in any of the above    --
+-- languages, using any licensing terms  of your choosing.                  --
+--                                                                          --
+-- The ParaSail language and implementation were originally developed by    --
+-- S. Tucker Taft.                                                          --
+------------------------------------------------------------------------------
+
+with Ada.Containers.Ordered_Maps;
+with Ada.Containers.Vectors;
+with System.Storage_Elements;
+
+package body PSC.Interpreter.Finalization is
+
+   type Stack_Entry is record
+      Address : Word_Type;
+      --  Address of the word that holds the object
+      Value   : Word_Type;
+      --  The object itself, if it is a temporary, else Null_Value.  The word
+      --  for a temporary can be reused before the temporary is finalized.
+   end record;
+
+   package Entry_Vectors is new Ada.Containers.Vectors (Positive, Stack_Entry);
+
+   type Server_Stack is record
+      Height  : Natural := 0;
+      Entries : Entry_Vectors.Vector;
+   end record;
+
+   Stacks : array (Thread_Server_Index) of Server_Stack;
+   --  Each server uses its own element only
+
+   package Object_Maps is new Ada.Containers.Ordered_Maps
+     (Positive, Word_Ptr);
+   package Number_Maps is new Ada.Containers.Ordered_Maps
+     (Word_Type, Positive);
+
+   protected Permanent is
+      procedure Add (Object : Word_Ptr);
+      procedure Remove (Object : Word_Ptr);
+      procedure Remove_Last (Object : out Word_Ptr);
+      --  Object is null if there are no objects left
+   private
+      Last    : Natural := 0;
+      Objects : Object_Maps.Map;
+      Numbers : Number_Maps.Map;
+   end Permanent;
+
+   function To_Address (Ptr : Word_Ptr) return Word_Type is
+     (Word_Type (System.Storage_Elements.To_Integer (Ptr.all'Address)));
+
+   protected body Permanent is
+      procedure Add (Object : Word_Ptr) is
+      begin
+         if not Numbers.Contains (To_Address (Object)) then
+            Last := Last + 1;
+            Objects.Insert (Last, Object);
+            Numbers.Insert (To_Address (Object), Last);
+         end if;
+      end Add;
+
+      procedure Remove (Object : Word_Ptr) is
+         Pos : Number_Maps.Cursor := Numbers.Find (To_Address (Object));
+      begin
+         if Number_Maps.Has_Element (Pos) then
+            Objects.Delete (Number_Maps.Element (Pos));
+            Numbers.Delete (Pos);
+         end if;
+      end Remove;
+
+      procedure Remove_Last (Object : out Word_Ptr) is
+      begin
+         Object := null;
+         if not Objects.Is_Empty then
+            Object := Objects.Last_Element;
+            Objects.Delete_Last;
+            Numbers.Delete (To_Address (Object));
+         end if;
+      end Remove_Last;
+   end Permanent;
+
+   function To_Type_Desc is new Ada.Unchecked_Conversion
+     (Non_Op_Map_Type_Ptr, Type_Descriptor_Ptr);
+
+   type Type_Link;
+   type Type_Link_Ptr is access constant Type_Link;
+   type Type_Link is record
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Next      : Type_Link_Ptr;
+   end record;
+   --  A list of types that are being checked
+
+   function Has_Finalization
+     (Type_Desc : Type_Descriptor_Ptr; Outer : Type_Link_Ptr := null)
+      return Boolean;
+   --  Return True if objects of the type might have controlled parts.  Outer
+   --  is used to handle recursive types, like the vectors in lib/aaa.a2i.
+
+   function Has_Finalization
+     (Type_Desc : Type_Descriptor_Ptr; Outer : Type_Link_Ptr := null)
+      return Boolean
+   is
+      Actual : Non_Op_Map_Type_Ptr;
+      Link   : aliased Type_Link;
+      Next   : Type_Link_Ptr := Outer;
+      Result : Boolean := False;
+   begin
+      if Type_Desc = null or else Is_Small (Type_Desc) then
+         return False;
+      end if;
+      Actual := Type_Descriptor_Ops.Skip_Over_Op_Map (Type_Desc);
+      if Actual.Is_Polymorphic then
+         return True;
+      elsif Actual.Controlled_Parts /= Unknown then
+         return Actual.Controlled_Parts = Present;
+      end if;
+      while Next /= null loop
+         if Next.Type_Desc = Actual then
+            return False;
+         end if;
+         Next := Next.Next;
+      end loop;
+
+      Link := (Actual, Outer);
+      if (for some Op of Actual.Controlled_Ops => Op /= 0) then
+         Result := True;
+      elsif Actual.Type_Kind = Basic_Array_Kind then
+         Result := Has_Finalization
+           (Basic_Array_Comp_Type (Actual), Link'Unchecked_Access);
+      elsif Actual.Type_Kind = Normal_Kind and then Actual.Components /= null
+      then
+         Result := (for some Comp of Actual.Components.all =>
+                      not Comp.Is_By_Ref
+                        and then Has_Finalization
+                          (Comp.Type_Desc, Link'Unchecked_Access));
+      end if;
+      if Result then
+         Actual.Controlled_Parts := Present;
+      elsif Outer = null then
+         --  Otherwise the answer might depend on one of the outer types
+         Actual.Controlled_Parts := Absent;
+      end if;
+      return Result;
+   end Has_Finalization;
+
+   function Value_Has_Finalization (Value : Word_Type) return Boolean;
+   --  Return True if the large object Value, which is not null, might have
+   --  controlled parts.  If it is a class-wide object, then this looks at the
+   --  type of the object within it, which can even be a small type.
+
+   function Value_Has_Finalization (Value : Word_Type) return Boolean is
+      Type_Desc : constant Non_Op_Map_Type_Ptr :=
+        Type_Descriptor_Ops.Skip_Over_Op_Map (Large_Obj_Type_Desc (Value));
+   begin
+      if Type_Desc.Is_Polymorphic and then Type_Desc.Root_Type_Desc /= null
+      then
+         return Has_Finalization (To_Type_Desc (Type_Desc.Root_Type_Desc));
+      else
+         return Has_Finalization (To_Type_Desc (Type_Desc));
+      end if;
+   end Value_Has_Finalization;
+
+   procedure Call
+     (Context   : in out Exec_Context;
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Op        : Controlled_Op;
+      Object    : Word_Ptr);
+   --  Call the operation of the type on the object, if it has one
+
+   procedure Call
+     (Context   : in out Exec_Context;
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Op        : Controlled_Op;
+      Object    : Word_Ptr)
+   is
+      Param : aliased Word_Type := To_Address (Object);
+   begin
+      if Type_Desc.Controlled_Ops (Op) /= 0 then
+         Execute_Compiled_Nth_Op_Of_Type
+           (Context,
+            Params      => Param'Unchecked_Access,
+            Static_Link => To_Type_Desc (Type_Desc),
+            Target_Base => Type_Area,
+            Op_Index    => Type_Desc.Controlled_Ops (Op));
+      end if;
+   end Call;
+
+   procedure Walk
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Op      : Controlled_Op;
+      Failed  : in out Boolean);
+   --  Call Op for the object and its components.  For Finalize, the object
+   --  comes first, and its components are finalized in reverse order.  Set
+   --  Failed to True, rather than propagate the exception, if Finalize fails.
+
+   procedure Walk
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Op      : Controlled_Op;
+      Failed  : in out Boolean)
+   is
+      Value     : constant Word_Type := Object.all;
+      Type_Desc : Non_Op_Map_Type_Ptr;
+
+      procedure Call_For_Self;
+
+      procedure Call_For_Self is
+      begin
+         if Op = Finalize_Op then
+            begin
+               Call (Context, Type_Desc, Op, Object);
+            exception
+               when others => Failed := True;
+            end;
+         else
+            Call (Context, Type_Desc, Op, Object);
+         end if;
+      end Call_For_Self;
+
+      Num_Parts  : Natural := 0;
+      First_Part : Offset_Within_Area := Large_Obj_Header_Size;
+   begin
+      if Value = 0 or else Is_Special_Large_Value (Value)
+        or else Is_Large_Null (Value)
+        or else not Value_Has_Finalization (Value)
+      then
+         return;
+      end if;
+      Type_Desc := Type_Descriptor_Ops.Skip_Over_Op_Map
+        (Large_Obj_Type_Desc (Value));
+
+      if Op = Finalize_Op then
+         Call_For_Self;
+      end if;
+
+      if Type_Desc.Type_Kind = Basic_Array_Kind then
+         Num_Parts := Natural (Virtual_To_Physical_Address
+           (Object.all + Large_Obj_Header_Size).all);
+         First_Part := First_Part + 1;
+      elsif Type_Desc.Is_Polymorphic then
+         Num_Parts := 1;
+      else
+         Num_Parts := Type_Desc.Num_Components;
+      end if;
+
+      for I in 1 .. Num_Parts loop
+         declare
+            Part : constant Positive :=
+              (if Op = Finalize_Op then Num_Parts + 1 - I else I);
+         begin
+            if Type_Desc.Type_Kind = Basic_Array_Kind
+              or else Type_Desc.Is_Polymorphic
+              or else
+                (not Type_Desc.Components (Part).Is_By_Ref
+                 and then Has_Finalization
+                   (Type_Desc.Components (Part).Type_Desc))
+            then
+               Walk
+                 (Context,
+                  Virtual_To_Physical_Address
+                    (Object.all
+                     + (First_Part + Offset_Within_Area (Part) - 1)),
+                  Op, Failed);
+            end if;
+         end;
+      end loop;
+
+      if Op /= Finalize_Op then
+         Call_For_Self;
+      end if;
+   end Walk;
+
+   procedure Finalize_Object
+     (Context : in out Exec_Context; Object : Word_Ptr)
+   is
+      Failed : Boolean := False;
+   begin
+      Walk (Context, Object, Finalize_Op, Failed);
+      if Failed then
+         raise Program_Error with "Finalize raised an exception";
+      end if;
+   end Finalize_Object;
+
+   function Height (Server_Index : Thread_Server_Index) return Natural is
+     (Stacks (Server_Index).Height);
+
+   procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry);
+
+   procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry) is
+      Stack : Server_Stack renames Stacks (Server_Index);
+   begin
+      Stack.Entries.Append (Item);
+      Stack.Height := Stack.Height + 1;
+   end Push;
+
+   procedure Finalize_Down_To
+     (Context    : in out Exec_Context;
+      Mark       : Natural;
+      Scope      : Word_Ptr := null;
+      Is_Failure : Boolean := False)
+   is
+      Stack  : Server_Stack renames Stacks (Context.Server_Index);
+      Failed : Boolean := False;
+   begin
+      while Stack.Height > Mark loop
+         declare
+            Item : constant Stack_Entry := Stack.Entries.Last_Element;
+            Temp : aliased Word_Type := Item.Value;
+         begin
+            exit when Scope /= null
+              and then Item.Address < To_Address (Scope);
+            Stack.Entries.Delete_Last;
+            Stack.Height := Stack.Height - 1;
+            if Item.Value = Null_Value then
+               Walk
+                 (Context, Virtual_To_Physical_Address (Item.Address),
+                  Finalize_Op, Failed);
+            else
+               Walk
+                 (Context, Temp'Unchecked_Access, Finalize_Op, Failed);
+            end if;
+         end;
+      end loop;
+      if Failed and then not Is_Failure then
+         raise Program_Error with "Finalize raised an exception";
+      end if;
+   end Finalize_Down_To;
+
+   procedure Perform
+     (Context : in out Exec_Context;
+      Action  : Lifetime_Action;
+      Object  : Word_Ptr;
+      Mark    : Natural)
+   is
+      Failed : Boolean := False;
+   begin
+      case Action is
+         when Initialize_Object =>
+            --  Its components have been initialized already
+            if not Is_Large_Null (Object.all) then
+               Call
+                 (Context,
+                  Type_Descriptor_Ops.Skip_Over_Op_Map
+                    (Large_Obj_Type_Desc (Object.all)),
+                  Initialize_Op, Object);
+            end if;
+         when Adjust_Object =>
+            Walk (Context, Object, Adjust_Op, Failed);
+         when Finalize_Object =>
+            Finalize_Object (Context, Object);
+         when Register_Object =>
+            Push (Context.Server_Index, (To_Address (Object), Null_Value));
+         when Register_Temp =>
+            if not Is_Large_Null (Object.all) then
+               Push (Context.Server_Index, (To_Address (Object), Object.all));
+            end if;
+         when Register_Global =>
+            Register_Permanent (Object);
+         when Finalize_Scope =>
+            Finalize_Down_To (Context, Mark, Scope => Object);
+      end case;
+   end Perform;
+
+   procedure Register_Permanent (Object : Word_Ptr) is
+      Value : constant Word_Type := Object.all;
+   begin
+      if Value /= 0 and then not Is_Special_Large_Value (Value)
+        and then not Is_Large_Null (Value)
+        and then Value_Has_Finalization (Value)
+      then
+         Permanent.Add (Object);
+      end if;
+   end Register_Permanent;
+
+   procedure Unregister (Object : Word_Ptr) is
+   begin
+      Permanent.Remove (Object);
+   end Unregister;
+
+   procedure Finalize_Permanent (Context : in out Exec_Context) is
+      Object : Word_Ptr;
+      Failed : Boolean := False;
+   begin
+      loop
+         Permanent.Remove_Last (Object);
+         exit when Object = null;
+         Walk (Context, Object, Finalize_Op, Failed);
+      end loop;
+      if Failed then
+         raise Program_Error with "Finalize raised an exception";
+      end if;
+   end Finalize_Permanent;
+
+end PSC.Interpreter.Finalization;

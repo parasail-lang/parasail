@@ -16,6 +16,7 @@
 --                                                                          --
 -- The ParaSail language and implementation were originally developed by    --
 
+with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Vectors;
 with PSC.Strings;
 
@@ -77,12 +78,20 @@ package body PSC.Trees.Semantics.Instances is
          Values => Null_Optional_Tree,
          Source_Pos => Pos));
 
+   function Is_Relational (Name : String) return Boolean is
+     (Name in """=""" | """/=""" | """<""" | """<="""
+        | """>""" | """>=""");
+   --  Return True for the name of an operator that is not an operation in the
+   --  library
+
    function Marked (Str : Strings.U_String) return Strings.U_String is
-   --  Put a '!' on the front of Str if it is an ordinary identifier
+   --  Put a '!' on the front of Str if it is an ordinary identifier, or an
+   --  operator that needs it
       Name : constant String := Strings.To_String (Str);
    begin
       if Name'Length > 0
         and then (Name (Name'First) in 'a' .. 'z' | 'A' .. 'Z'
+                  or else Is_Relational (Name)
                   or else Name (Name'First) = '!'
                   or else Character'Pos (Name (Name'First)) >= 128)
         and then Name not in "null" | "true" | "false"
@@ -315,10 +324,16 @@ package body PSC.Trees.Semantics.Instances is
          Module_New_Exports => Lists.Empty_List,
          Module_Implements => Lists.Empty_List);
       Info.Body_Region := Region;
-      Operation.Tree
-        (Tree_Ptr_Of (Lists.Nth_Element
-           (Module.Tree (Tree_Ptr_Of (Info.Its_Body).all).Class_Locals, 1))
-              .all).Import_Clauses := Lists.Empty_List;
+      declare
+         Op_Copy : Operation.Tree renames Operation.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element
+              (Module.Tree (Tree_Ptr_Of (Info.Its_Body).all).Class_Locals, 1))
+                .all);
+      begin
+         Op_Copy.Import_Clauses := Lists.Empty_List;
+         Op_Copy.Name := Id
+           (Strings.Simple_Name (Subtree_Image (Unit.Name)), Pos);
+      end;
 
       Unit.Name := Id
         (Strings.Simple_Name (Subtree_Image (Unit.Name)) & "@Body", Pos);
@@ -350,6 +365,43 @@ package body PSC.Trees.Semantics.Instances is
       end if;
    end Name_Of_Formal;
 
+   function Operator_Renaming (Decl, Renamed : Optional_Tree)
+     return Optional_Tree is
+      Simple : constant String :=
+        (if Tree_Ptr_Of (Renamed).all in Selection.Tree
+         then Id_Str (Selection.Tree (Tree_Ptr_Of (Renamed).all).Selector)
+         else Id_Str (Renamed));
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Decl).all);
+
+      function Param (N : Positive) return Optional_Tree is
+        (Id (Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Op.Operation_Inputs, N)).all).Name),
+             Find_Source_Pos (Renamed)));
+   begin
+      if (Simple'Length > 0 and then
+          Is_Relational
+            (if Simple (Simple'First) = '!'
+             then Simple (Simple'First + 1 .. Simple'Last) else Simple))
+        and then Lists.Length (Op.Operation_Inputs) = 2
+      then
+         Op.Op_Equiv := Null_Optional_Tree;
+         Op.Is_Def := True;
+         Op.Is_Expression_Function := True;
+         Op.Statements := Invocation.Make
+           (Kind => Invocation.Class_Aggregate,
+            Prefix => Null_Optional_Tree,
+            Operands => Lists.Make ((1 => Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Renamed,
+               Operands => Lists.Make ((Param (1), Param (2))),
+               Source_Pos => Find_Source_Pos (Renamed)))),
+            Source_Pos => Find_Source_Pos (Renamed));
+         return Decl;
+      end if;
+      return Operation.Add_Op_Equiv (Decl, Renamed);
+   end Operator_Renaming;
+
    function Bind (Formal, Actual, Instance : Optional_Tree)
      return Optional_Tree is
    --  Return the declaration that gives the formal parameter its meaning.
@@ -359,6 +411,15 @@ package body PSC.Trees.Semantics.Instances is
    begin
       if T in Type_Decl.Tree then
          if Not_Null (Value) then
+            if Tree_Ptr_Of (Value).all in Property.Tree
+              and then Id_Str (Property.Tree
+                (Tree_Ptr_Of (Value).all).Property_Id) = "@Class"
+            then
+               Value := Qualifier.Qualify
+                 (Qualifiers =>
+                    (Qualifier.Is_Polymorphic => True, others => False),
+                  Operand => Property.Tree (Tree_Ptr_Of (Value).all).Operand);
+            end if;
             return Type_Decl.Make
               (Name => Deep_Copy (Type_Decl.Tree (T).Name),
                Is_New_Type => False,
@@ -409,6 +470,7 @@ package body PSC.Trees.Semantics.Instances is
                end if;
             end if;
             Op.Op_Equiv := Null_Optional_Tree;
+            Op.Is_Formal := True;
             if Not_Null (Value)
               and then Tree_Ptr_Of (Value).all in Control_Stmt.Tree
             then
@@ -417,7 +479,7 @@ package body PSC.Trees.Semantics.Instances is
                Op.Statements := Value;
                return Result;
             elsif Not_Null (Value) then
-               return Operation.Add_Op_Equiv (Result, Value);
+               return Operator_Renaming (Result, Value);
             end if;
          end;
       end if;
@@ -614,6 +676,136 @@ package body PSC.Trees.Semantics.Instances is
             Operands => Lists.Empty_List)));
       Unit.Module_Implements := Lists.Empty_List;
    end Move_Statements;
+
+   package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
+
+   function Plain_Name (Name : String) return String is
+   --  Remove the marks at the front of a name
+     (if Name'Length > 1 and then Name (Name'First) = '!'
+      then Plain_Name (Name (Name'First + 1 .. Name'Last)) else Name);
+
+   procedure Add_Names (OT : Optional_Tree; Names : in out Name_Sets.Set);
+   --  Add the identifiers in OT to Names, except the ones in the body of a
+   --  subprogram
+
+   procedure Add_Names (OT : Optional_Tree; Names : in out Name_Sets.Set) is
+      procedure Add_List (List : Lists.List) is
+      begin
+         for I in 1 .. Lists.Length (List) loop
+            Add_Names (Lists.Nth_Element (List, I), Names);
+         end loop;
+      end Add_List;
+   begin
+      if Is_Null (OT) then
+         return;
+      end if;
+      declare
+         T : Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if T in Identifier.Tree then
+            Names.Include (Plain_Name (Id_Str (OT)));
+         elsif T in Operation.Tree then
+            Add_List (Operation.Tree (T).Operation_Inputs);
+            Add_List (Operation.Tree (T).Operation_Outputs);
+            Add_Names (Operation.Tree (T).Op_Equiv, Names);
+         elsif T in Module.Tree then
+            Add_Names (Module.Tree (T).Instance_Of, Names);
+            Add_Names (Module.Tree (T).Extends_Interface, Names);
+            Add_List (Module.Tree (T).Implements_Interfaces);
+            Add_List (Module.Tree (T).Class_Locals);
+            Add_List (Module.Tree (T).Module_Exports);
+         elsif T in Type_Decl.Tree then
+            Add_Names (Type_Decl.Tree (T).Type_Definition, Names);
+         elsif T in Obj_Decl.Tree then
+            Add_Names (Obj_Decl.Tree (T).Obj_Type, Names);
+            Add_Names (Obj_Decl.Tree (T).Obj_Value, Names);
+         elsif T in Param_Decl.Tree then
+            Add_Names (Param_Decl.Tree (T).Param_Type, Names);
+            Add_Names (Param_Decl.Tree (T).Param_Default, Names);
+         elsif T in Qualified_Name.Tree then
+            Add_Names (Qualified_Name.Tree (T).Prefix, Names);
+         elsif T in Selection.Tree then
+            Add_Names (Selection.Tree (T).Prefix, Names);
+         else
+            for I in 1 .. Num_Operands (T) loop
+               Add_Names (Nth_Operand (T, I), Names);
+            end loop;
+         end if;
+      end;
+   end Add_Names;
+
+   procedure Put_Types_First (Decls : in out Lists.List) is
+      Num : constant Natural := Lists.Length (Decls);
+      Used : array (1 .. Num) of Name_Sets.Set;
+      Is_Done : array (1 .. Num) of Boolean := (others => False);
+      Result : Lists.List;
+
+      function Decl (I : Positive) return Optional_Tree is
+        (Lists.Nth_Element (Decls, I));
+
+      function Is_Type_Or_Object (I : Positive) return Boolean is
+        (Tree_Ptr_Of (Decl (I)).all in Type_Decl.Tree | Obj_Decl.Tree
+         or else
+           (Tree_Ptr_Of (Decl (I)).all in Module.Tree
+            and then Module.Tree (Tree_Ptr_Of (Decl (I)).all)
+              .Treat_As_Type));
+
+      function Name (I : Positive) return String is
+         T : Tree'Class renames Tree_Ptr_Of (Decl (I)).all;
+      begin
+         return Id_Str
+           (if T in Type_Decl.Tree then Type_Decl.Tree (T).Name
+            elsif T in Module.Tree then Module.Tree (T).Name
+            elsif T in Operation.Tree then Operation.Tree (T).Name
+            elsif T in Obj_Decl.Tree
+            then Identifier.Make
+              (Obj_Decl.Tree (T).Name.Str, Obj_Decl.Tree (T).Name.Source_Pos)
+            else Null_Optional_Tree);
+      end Name;
+
+      function Is_Blocked (I : Positive) return Boolean is
+      --  Return True if I uses a type that is still to come, or something
+      --  before it that is waiting for such a type
+        (for some J in 1 .. Num =>
+           J /= I and then not Is_Done (J)
+             and then (J < I or else Is_Type_Or_Object (J))
+             and then Name (J) /= "" and then Name (J) /= Name (I)
+             and then Used (I).Contains (Name (J)));
+
+      Found : Boolean;
+   begin
+      for I in 1 .. Num loop
+         if Is_Null (Decl (I)) then
+            return;
+         end if;
+         Add_Names (Decl (I), Used (I));
+         if Used (I).Contains ("Access_Values")
+           or else Used (I).Contains ("Access_Constant_Values")
+         then
+            --  An access type can precede what it designates
+            Used (I).Clear;
+         end if;
+      end loop;
+      loop
+         Found := False;
+         for I in 1 .. Num loop
+            if not Is_Done (I) and then not Is_Blocked (I) then
+               Lists.Append (Result, Decl (I));
+               Is_Done (I) := True;
+               Found := True;
+               exit when (for some J in 1 .. I - 1 => not Is_Done (J));
+            end if;
+         end loop;
+         exit when not Found;
+      end loop;
+      for I in 1 .. Num loop
+         if not Is_Done (I) then
+            --  There is a cycle
+            Lists.Append (Result, Decl (I));
+         end if;
+      end loop;
+      Decls := Result;
+   end Put_Types_First;
 
    function Sequence (Items : Lists.List) return Optional_Tree is
       Result : Optional_Tree := Null_Optional_Tree;

@@ -32,12 +32,14 @@ package body PSC.Trees.Binary is
       Left_Operand : Optional_Tree;
       Right_Operand : Optional_Tree;
       Source_Pos : Source_Positions.Source_Position :=
-        Source_Positions.Null_Source_Position)
+        Source_Positions.Null_Source_Position;
+      Is_Predefined : Boolean := False)
       return Optional_Tree
    is
    --  Build up a binary tree.
       Result_Tree : Binary.Tree :=
-        (Trees.Tree with Operator, Left_Operand, Right_Operand);
+        (Trees.Tree with
+           Operator, Left_Operand, Right_Operand, Is_Predefined);
    begin
       Result_Tree.Source_Pos := Source_Pos;
       return Optional (Result_Tree);

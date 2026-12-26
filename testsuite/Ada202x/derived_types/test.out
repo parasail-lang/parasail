@@ -1,0 +1,17 @@
+*** local_types
+ 110abc
+ 105
+ 117xyz
+ 18
+ 4
+ 5
+BLUE
+RED
+ 4
+ 105
+Exit status 0
+*** library_types
+ 14 16 18
+ 30
+ 4 6 43
+Exit status 0

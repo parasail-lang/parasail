@@ -1276,6 +1276,7 @@ package body PSC.Trees.Semantics.Dynamic is
                     Null_Code_Block_Descriptor),
                   Parameters => null, --  TBD
                   Nesting_Level => 0,  --   Filled in later
+                  Enclosing_Frame => null,
                   Convention => Op_Sem.Convention,
                   Conv_Desc => Op_Conv_Desc,
                   Routine_Addr => Builtin,
@@ -1304,6 +1305,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Boundary_Conditions => (others => Null_Code_Block_Descriptor),
                Parameters => null, --  TBD
                Nesting_Level => 0,  --   Filled in later
+               Enclosing_Frame => null,
                Convention => Op_Sem.Convention,
                Conv_Desc => Op_Conv_Desc,
                Local_Master => 0, --  Filled in later
@@ -2102,8 +2104,11 @@ package body PSC.Trees.Semantics.Dynamic is
          end;
       end if;
 
-      Pre_Cg (T.Prefix, Visitor.Read_Write,
-        Annotation_Mode => Visitor.Annotation_Mode);
+      if T.Kind /= Type_Conversion then
+         --  The prefix of a type conversion is just a type name
+         Pre_Cg (T.Prefix, Visitor.Read_Write,
+           Annotation_Mode => Visitor.Annotation_Mode);
+      end if;
 
       if not Object_Access.Is_Empty (Uplevel_Refs) then
          --  Incorporate uplevel effects of call
@@ -3401,6 +3406,41 @@ package body PSC.Trees.Semantics.Dynamic is
       --  create a nested constant if necessary.
 
    pragma Warnings (Off);  --  Suppress warnings about non-dispatching ops
+   Num_Registrations : Natural := 0;
+   --  Number of instructions emitted to register an object for finalization
+
+   Suppress_Adjust : Boolean := False;
+   --  True while evaluating the right-hand side of an assignment that names an
+   --  existing object.  It is adjusted after the assignment.
+
+   Default_Ancestor : Call_Sem_Ptr := null;
+   --  A call that computes the default value of the ancestor part of an
+   --  extension, for which Initialize is not called
+
+   procedure Emit_Lifetime
+     (Visitor : in out Code_Gen_Visitor;
+      Action : Interpreter.Lifetime_Action;
+      Location : Interpreter.Object_Locator;
+      Source_Pos : Source_Positions.Source_Position);
+   --  Emit an instruction to initialize or finalize a controlled object, etc.
+
+   procedure Emit_Scope_Finalization
+     (Visitor : in out Code_Gen_Visitor;
+      Prior_Registrations : Natural;
+      Scope_Start : Interpreter.Offset_Within_Area;
+      Construct : Optional_Tree);
+   --  Finalize the local objects at or after Scope_Start, if objects have been
+   --  registered since the value of Num_Registrations was
+   --  Prior_Registrations.
+
+   function Is_New_Object (OT : Optional_Tree) return Boolean;
+   --  Return True if the value of the expression is a new object, rather than
+   --  an existing one that might have to be copied
+
+   function Name_Has_Suffix
+     (Op_Sem : Operation_Sem_Ptr; Suffix : String) return Boolean;
+   --  Return True for an operation made by the strict Ada parser, like T@Init
+
    procedure Emit_Copy_Obj_Or_Word
      (Visitor : in out Code_Gen_Visitor;
       Destination : Interpreter.Object_Locator;
@@ -4628,8 +4668,13 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor : in out Code_Gen_Visitor) is
       --  Call Emit_Code_For_Resolved_Tree and then
       --  call Finalize_Result_And_Ref_Operands.
+      Prior_Registrations : constant Natural := Num_Registrations;
+      Scope_Start : constant Interpreter.Offset_Within_Area :=
+        Visitor.Target_Local_Offset;
    begin
       Emit_Code_For_Resolved_Tree (T, Visitor);
+      Emit_Scope_Finalization
+        (Visitor, Prior_Registrations, Scope_Start, Construct => T);
       Finalize_Result_And_Ref_Operands (Visitor, T);
    end Emit_Code_And_Finalize_Resolved_Tree;
 
@@ -4707,6 +4752,47 @@ package body PSC.Trees.Semantics.Dynamic is
         (Type_Desc : Type_Descriptor_Ptr);
       --  Fill in cur-inst param info on Type_Desc
 
+      function Is_Controlling
+        (Routine : Routine_Ptr; Index : Positive;
+         Type_Desc : Type_Descriptor_Ptr) return Boolean is
+      --  Return True if the given parameter (or result) of an operation of a
+      --  tagged type of strict Ada is of that type, or if the operation is
+      --  inherited, of the ancestor that it comes from.  The operation is
+      --  declared next to the type, so it is not in the module of the type.
+
+         function Parameter_Is_Of
+           (J : Positive; Type_Sem : Type_Sem_Ptr) return Boolean is
+            Decl : constant Optional_Tree := Routine.Parameters (J).Decl;
+            Param_Type : Type_Sem_Ptr;
+         begin
+            if Is_Null (Decl) or else Sem_Info (Decl) = null
+              or else Sem_Info (Decl).all not in Operand_Semantic_Info'Class
+            then
+               return False;
+            end if;
+            Param_Type := Operand_Sem_Ptr (Sem_Info (Decl)).Resolved_Type;
+            return Param_Type /= null and then not Param_Type.Is_Polymorphic
+              and then Param_Type.Associated_Module /= null
+              and then Type_Sem.Associated_Module /= null
+              and then Static.Interface_Part (Param_Type.Associated_Module) =
+                Static.Interface_Part (Type_Sem.Associated_Module);
+         end Parameter_Is_Of;
+
+         Next : Type_Sem_Ptr := Type_Sem_Ptr (Type_Desc.Type_Sem);
+      begin
+         while Next /= null loop
+            if (for some J in Routine.Parameters'Range =>
+                  Parameter_Is_Of (J, Next))
+            then
+               return Parameter_Is_Of (Index, Next);
+            end if;
+            exit when Next.Associated_Module = null;
+            Next := Static.Interface_Part
+              (Next.Associated_Module).Cur_Inst_Sem.Parent_Type;
+         end loop;
+         return False;
+      end Is_Controlling;
+
       procedure Finish_Type_Cur_Inst_Param_Info
         (Type_Desc : Type_Descriptor_Ptr) is
       --  Fill in cur-inst param info on Type_Desc
@@ -4730,7 +4816,11 @@ package body PSC.Trees.Semantics.Dynamic is
             begin
                --  Build up cur-inst param info
                for J in 1 .. Num_Params loop
-                  if Routine.Parameters (J).Is_Of_Current_Inst_Type then
+                  if Routine.Parameters (J).Is_Of_Current_Inst_Type
+                    or else
+                      (Type_Desc.Is_Tagged
+                       and then Is_Controlling (Routine, J, Type_Desc))
+                  then
                      Add_Cur_Inst_Param (Info.Cur_Inst_Param_Info,
                        Param_Offset => Offset_Within_Area (J - 1),
                        Is_By_Ref    => Routine.Parameters (J).Is_Passed_By_Ref,
@@ -4958,6 +5048,9 @@ package body PSC.Trees.Semantics.Dynamic is
                      --  Store the value there as well
                      Store_Word (CTK_Info.Info.Data.Addr,
                                  CTK_Info.Info.Data.Value);
+                     Register_Library_Object
+                       (CTK_Info.Info.Data.Addr,
+                        CTK_Info.Info.Data.Type_Desc);
                   end if;
                end;
             end if;
@@ -5403,6 +5496,11 @@ package body PSC.Trees.Semantics.Dynamic is
    --  See below for comments
 
    procedure Build_Type_Descriptor (Obj_Type : Type_Sem_Ptr);
+
+   procedure Set_Interface_Views
+     (Obj_Type  : Type_Sem_Ptr;
+      Type_Desc : Interpreter.Type_Descriptor_Ptr);
+
    --  Create a type descriptor for Obj_Type.
    --  Put "location" of type desc in Obj_Type.Type_Descriptor_Location.
 
@@ -5631,6 +5729,8 @@ package body PSC.Trees.Semantics.Dynamic is
       --  NOTE: This is updated below if appropriate
 
       Type_Desc.Is_Abstract := Assoc_Module.Is_Abstract;
+      Type_Desc.Is_Tagged :=
+        Static.Interface_Part (Assoc_Module).Is_Tagged;
       Type_Desc.Is_Partially_Abstract := Assoc_Module.Is_Partially_Abstract;
       Type_Desc.Is_Concurrent := Assoc_Module.Is_Concurrent;
 
@@ -5775,6 +5875,59 @@ package body PSC.Trees.Semantics.Dynamic is
                end;
             end loop;
 
+            if Type_Desc.Is_Tagged then
+               for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region) loop
+                  declare
+                     Sym : constant Symbols.Sym_Ptr :=
+                       Symbols.Nth_Symbol_In_Region (Module_Region, I);
+                  begin
+                     if Strings.To_String (Sym.Str) = """="""
+                       and then Sym.Sem_Info /= null
+                       and then Sym.Sem_Info.all in Operation_Semantic_Info
+                       and then Operation_Sem_Ptr (Sym.Sem_Info).Index > 0
+                       and then Operation_Sem_Ptr (Sym.Sem_Info).Context not in
+                         Ancestor_Item_Contexts
+                       and then Lists.Length (Operation.Tree
+                         (Tree_Ptr_Of (Sym.Definition).all).Operation_Inputs)
+                           = 2
+                     then
+                        Type_Desc.Equality_Op :=
+                          Operation_Sem_Ptr (Sym.Sem_Info).Index;
+                     end if;
+                  end;
+               end loop;
+            end if;
+
+            if Static.Is_Controlled (Obj_Type) then
+               for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region) loop
+                  declare
+                     Sym : constant Symbols.Sym_Ptr :=
+                       Symbols.Nth_Symbol_In_Region (Module_Region, I);
+                     Name : constant String := Strings.To_String (Sym.Str);
+                  begin
+                     if Name in "Initialize" | "Adjust" | "Finalize"
+                       and then Sym.Sem_Info /= null
+                       and then Sym.Sem_Info.all in Operation_Semantic_Info
+                       and then Operation_Sem_Ptr (Sym.Sem_Info).Index > 0
+                       and then Operation_Sem_Ptr
+                         (Sym.Sem_Info).Overridden_By = null
+                       and then Lists.Length (Operation.Tree
+                         (Tree_Ptr_Of (Sym.Definition).all).Operation_Inputs)
+                           = 1
+                       and then Lists.Is_Empty (Operation.Tree
+                         (Tree_Ptr_Of (Sym.Definition).all).Operation_Outputs)
+                     then
+                        Type_Desc.Controlled_Ops
+                          (case Name (Name'First) is
+                             when 'I' => Initialize_Op,
+                             when 'A' => Adjust_Op,
+                             when others => Finalize_Op) :=
+                          Operation_Sem_Ptr (Sym.Sem_Info).Index;
+                     end if;
+                  end;
+               end loop;
+            end if;
+
             --  An inherited operation that renames an abstract operation
             --  of the ancestor (e.g. "Bounds renames "index_set"" in an
             --  abstract interface) should use whatever is in the slot of
@@ -5837,7 +5990,13 @@ package body PSC.Trees.Semantics.Dynamic is
                --  Make sure all operations are filled in
                --  unless module is abstract.
                for I in 1 .. Type_Desc.Num_Operations loop
-                  if Type_Desc.Operations (I).Index = 0 then
+                  if Type_Desc.Operations (I).Index = 0
+                    and then not Symbols.Is_Strict_Ada_Region
+                      (Assoc_Module.Nested_Region)
+                    --  In strict Ada this can be an inherited function that
+                    --  returns the parent type, which cannot be called.
+                    --  TBD: Complain if it has to be overridden
+                  then
                      Sem_Error
                        (Assoc_Module.Definition,
                         "Missing compiled code for " &
@@ -6175,6 +6334,14 @@ package body PSC.Trees.Semantics.Dynamic is
          end;
       end if;
 
+      if Type_Desc.Is_Tagged and then Obj_Type.All_Parameters_Known
+        and then not Obj_Type.Is_Polymorphic
+        and then not Assoc_Module.Is_Abstract
+        and then not Assoc_Module.Is_Partially_Abstract
+      then
+         Set_Interface_Views (Obj_Type, Type_Desc);
+      end if;
+
       if Debug_Code_Gen then
          Put_Line
            (" Creating type-desc at location " &
@@ -6220,6 +6387,79 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
       end if;
    end Build_Type_Descriptor;
+
+   procedure Set_Interface_Views
+     (Obj_Type  : Type_Sem_Ptr;
+      Type_Desc : Interpreter.Type_Descriptor_Ptr) is
+   --  Set Type_Desc.Interface_Views for the tagged type Obj_Type, which is not
+   --  abstract
+      use Interpreter;
+      Max_Interfaces : constant := 100;
+      Views : Interface_View_Array (1 .. Max_Interfaces);
+      Num_Views : Natural := 0;
+      Desc : Type_Descriptor_Ptr;
+
+      procedure Add_Interfaces_Of (T : Type_Sem_Ptr);
+      --  Add the interfaces that T and its ancestors implement
+
+      procedure Add_Interface (Interface_Type : Type_Sem_Ptr) is
+         Desc : Type_Descriptor_Ptr;
+         Op_Map : Type_Descriptor_Ptr;
+      begin
+         if not Interface_Type.All_Parameters_Known
+           or else Num_Views = Max_Interfaces
+         then
+            return;
+         end if;
+         Desc := Get_Known_Type_Descriptor (Interface_Type.Root_Type);
+         if (for some I in 1 .. Num_Views => Views (I).Interface_Desc = Desc)
+         then
+            return;
+         end if;
+         Op_Map := Build_Type_Op_Map
+           (Obj_Type, Interface_Type.Root_Type,
+            Find_Source_Pos (Obj_Type.Definition));
+         Num_Views := Num_Views + 1;
+         Views (Num_Views) :=
+           (Interface_Desc => Desc,
+            View => Build_Polymorphic_Type_Desc
+              (Obj_Type,
+               Formal_Type => Interface_Type.Root_Type,
+               Source_Pos => Find_Source_Pos (Obj_Type.Definition),
+               Underlying_Type_Desc =>
+                 (if Op_Map /= null then Op_Map else Type_Desc)));
+         Add_Interfaces_Of (Interface_Type);
+         if Interface_Type.Parent_Type /= null then
+            --  The first interface that an interface extends is its parent
+            Add_Interface (Interface_Type.Parent_Type);
+         end if;
+      end Add_Interface;
+
+      procedure Add_Interfaces_Of (T : Type_Sem_Ptr) is
+      begin
+         for Interface_Type of Static.Interfaces_Of (T) loop
+            Add_Interface (Interface_Type);
+         end loop;
+         if T.Parent_Type /= null then
+            Add_Interfaces_Of (T.Parent_Type);
+         end if;
+      end Add_Interfaces_Of;
+   begin
+      Add_Interfaces_Of (Obj_Type);
+      if Num_Views > 0 then
+         Type_Desc.Interface_Views :=
+           new Interface_View_Array'(Views (1 .. Num_Views));
+
+         --  This is needed for a conversion back from the class of an
+         --  interface
+         Desc := Build_Polymorphic_Type_Desc
+           (Obj_Type,
+            Formal_Type => Obj_Type,
+            Source_Pos => Find_Source_Pos (Obj_Type.Definition),
+            Underlying_Type_Desc => Type_Desc);
+         pragma Assert (Desc.Is_Polymorphic);
+      end if;
+   end Set_Interface_Views;
 
    function Get_Known_Type_Descriptor (Obj_Type : Type_Sem_Ptr)
      return Interpreter.Type_Descriptor_Ptr is
@@ -6489,6 +6729,9 @@ package body PSC.Trees.Semantics.Dynamic is
                         Addr => Type_Desc.Nested_Objs (I).Data.Addr,
                         Type_Desc =>
                           Type_Desc.Nested_Objs (I).Data.Type_Desc);
+                     Register_Library_Object
+                       (Type_Desc.Nested_Objs (I).Data.Addr,
+                        Type_Desc.Nested_Objs (I).Data.Type_Desc);
 
                      exit when Sem_Error_Count > 0;
                   end;
@@ -7095,7 +7338,12 @@ package body PSC.Trees.Semantics.Dynamic is
                Nested_Objs => null,
                Operations => null,  --  TBD
                Num_Interface_Op_Maps => 0,
-               Interface_Op_Maps => null);
+               Interface_Op_Maps => null,
+               Is_Tagged => False,
+               Equality_Op => 0,
+               Controlled_Ops => (others => 0),
+               Interface_Views => null,
+               Controlled_Parts => Interpreter.Unknown);
 
             Poly_Type_Desc_Index : Type_Sem_Vectors.Elem_Index;
             use type Type_Sem_Vectors.Elem_Index;
@@ -8392,6 +8640,99 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
    end Routine_Locator;
 
+   procedure Emit_Lifetime
+     (Visitor : in out Code_Gen_Visitor;
+      Action : Interpreter.Lifetime_Action;
+      Location : Interpreter.Object_Locator;
+      Source_Pos : Source_Positions.Source_Position)
+   is
+      use Interpreter;
+   begin
+      Emit
+        (Visitor,
+         (Lifetime_Op,
+          Source_Pos => Source_Pos,
+          Destination => (Location.Base, Location.Offset, No_VM_Obj_Id),
+          Dest_Name => Strings.Null_U_String_Index,
+          Lifetime => Action));
+      if Action in Register_Object | Register_Temp then
+         Num_Registrations := Num_Registrations + 1;
+      end if;
+   end Emit_Lifetime;
+
+   procedure Emit_Scope_Finalization
+     (Visitor : in out Code_Gen_Visitor;
+      Prior_Registrations : Natural;
+      Scope_Start : Interpreter.Offset_Within_Area;
+      Construct : Optional_Tree) is
+   begin
+      if Num_Registrations > Prior_Registrations
+        and then not Visitor.Gen_Parallel_Invocations_Only
+      then
+         Emit_Lifetime
+           (Visitor, Interpreter.Finalize_Scope,
+            (Interpreter.Local_Area, Scope_Start, Interpreter.No_VM_Obj_Id),
+            Find_Source_Pos (Construct));
+      end if;
+   end Emit_Scope_Finalization;
+
+   function Is_New_Object (OT : Optional_Tree) return Boolean is
+   begin
+      if Is_Null (OT) then
+         return False;
+      end if;
+      declare
+         Resolved : constant Optional_Tree := Resolved_Tree (OT);
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Resolved).all;
+      begin
+         if T in Qualifier.Tree then
+            return Is_New_Object (Qualifier.Tree (T).Operand);
+         elsif T.Sem_Info /= null
+           and then T.Sem_Info.all in Call_Semantic_Info'Class
+         then
+            declare
+               Op_Sem : constant Operation_Sem_Ptr :=
+                 Call_Sem_Ptr (T.Sem_Info).Op_Sem;
+            begin
+               if Op_Sem = null then
+                  return False;
+               end if;
+               declare
+                  Outputs : Lists.List renames Operation.Tree
+                    (Tree_Ptr_Of (Op_Sem.Definition).all).Operation_Outputs;
+                  Output_Sem : constant Root_Sem_Ptr :=
+                    (if Lists.Is_Empty (Outputs) then null
+                     else Sem_Info (Lists.Nth_Element (Outputs, 1)));
+               begin
+                  return Output_Sem /= null
+                    and then Sem_Ptr (Output_Sem).Associated_Symbol /= null
+                    and then not Static.Sym_Is_By_Ref
+                      (Sem_Ptr (Output_Sem).Associated_Symbol);
+               end;
+            end;
+         else
+            return T in Invocation.Tree
+              and then Invocation.Tree (T).Kind in
+                Invocation.Class_Aggregate | Invocation.Container_Aggregate;
+         end if;
+      end;
+   end Is_New_Object;
+
+   function Name_Has_Suffix
+     (Op_Sem : Operation_Sem_Ptr; Suffix : String) return Boolean is
+   begin
+      if Op_Sem = null or else Op_Sem.Associated_Symbol = null then
+         return False;
+      end if;
+      declare
+         Name : constant String :=
+           Strings.To_String (Op_Sem.Associated_Symbol.Str);
+      begin
+         return Name'Length > Suffix'Length
+           and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) = Suffix;
+      end;
+   end Name_Has_Suffix;
+
    procedure Emit_Copy_Obj_Or_Word
      (Visitor : in out Code_Gen_Visitor;
       Destination : Interpreter.Object_Locator;
@@ -8450,6 +8791,15 @@ package body PSC.Trees.Semantics.Dynamic is
              Type_Info => Run_Time_Type_Info
                             (Possibly_Poly_Type,
                              Referring_Module => Enc_Module)));
+         if not Suppress_Adjust
+           and then Static.Has_Controlled_Part (Type_Of_Obj)
+           and then not Name_Has_Suffix
+             (Static.Find_Enclosing_Operation (Visitor.Decl_Region),
+              "@Extend")
+         then
+            Emit_Lifetime
+              (Visitor, Adjust_Object, Destination, Source_Pos);
+         end if;
       else
          --  Just copy the word containing/identifying the value of object
          Emit
@@ -9558,7 +9908,8 @@ package body PSC.Trees.Semantics.Dynamic is
                      end if;
                   end if;
 
-                  Might_Be_Null := Actual_Sem.Resolved_Type.Value_Is_Optional;
+                  Might_Be_Null := Actual_Sem.Resolved_Type = null
+                    or else Actual_Sem.Resolved_Type.Value_Is_Optional;
                end;
             end if;
 
@@ -9574,8 +9925,62 @@ package body PSC.Trees.Semantics.Dynamic is
                   Visitor.Target_VM_Info := Input_VM_Info;
                end if;
 
-               --  Actually evaluate operand
-               Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
+               declare
+                  Actual_Type : constant Type_Sem_Ptr :=
+                    (if Sem_Info (Resolved_Tree (Actual_Operand)) /= null
+                       and then Sem_Info (Resolved_Tree (Actual_Operand)).all
+                         in Operand_Semantic_Info'Class
+                     then Resolved_Type (Resolved_Tree (Actual_Operand))
+                     else null);
+                  Has_Controlled_Part : constant Boolean :=
+                    Static.Has_Controlled_Part (Actual_Type);
+                  Is_Moved : constant Boolean := Has_Controlled_Part
+                    and then Call_Sem.Op_Sem /= null
+                    and then Call_Sem.Op_Sem.Associated_Symbol /= null
+                    and then
+                      (Name_Has_Suffix (Call_Sem.Op_Sem, "@Extend")
+                       or else Strings.To_String
+                         (Call_Sem.Op_Sem.Associated_Symbol.Str) =
+                           """new_object""");
+                  --  The value becomes part of the result, so it has to be a
+                  --  new object, which is not finalized after the call.
+               begin
+                  if Is_Moved and then not Visitor.Is_Lvalue_Context then
+                     Visitor.Target_Object :=
+                       (Local_Area, Visitor.Target_Local_Offset,
+                        Input_VM_Info);
+                     Emit
+                       (Visitor,
+                        (Store_Large_Local_Null_Op,
+                         Source_Pos => Find_Source_Pos (Actual_Operand),
+                         Destination => Visitor.Target_Object,
+                         Dest_Name => Strings.Null_U_String_Index,
+                         Local_Addr => (Local_Area, 0, No_VM_Obj_Id)));
+                     if I = 1
+                       and then Sem_Info (Resolved_Tree (Actual_Operand)).all
+                         in Call_Semantic_Info'Class
+                       and then Name_Has_Suffix (Call_Sem.Op_Sem, "@Extend")
+                     then
+                        Default_Ancestor := Call_Sem_Ptr
+                          (Sem_Info (Resolved_Tree (Actual_Operand)));
+                     end if;
+                  end if;
+
+                  --  Actually evaluate operand
+                  Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
+
+                  if Has_Controlled_Part and then not Is_Moved
+                    and then Is_New_Object (Actual_Operand)
+                  then
+                     Emit_Lifetime
+                       (Visitor, Register_Temp,
+                        (if Visitor.Is_Lvalue_Context
+                         then Visitor.Lvalue_Location
+                         else (Local_Area, Visitor.Target_Local_Offset - 1,
+                               No_VM_Obj_Id)),
+                        Find_Source_Pos (Actual_Operand));
+                  end if;
+               end;
 
                if Visitor.Is_Lvalue_Context then
                   --  Store address unless already there
@@ -9947,6 +10352,9 @@ package body PSC.Trees.Semantics.Dynamic is
         Visitor.Target_Local_Offset;
       Use_Parallel_Call : Boolean := False;
       Use_Parallel_Block : Boolean := False;
+      Value_Location : Interpreter.Object_Locator :=
+        Interpreter.Null_Object_Locator;
+      --  Location of the access-to-subprogram value, if any
       Turn_Off_Leftmost : Boolean := False;
       Start_Using_Master : Boolean := False;
       Enc_Module : constant Module_Sem_Ptr :=
@@ -10514,6 +10922,17 @@ package body PSC.Trees.Semantics.Dynamic is
                  (New_Visitor, Call_Sem.Num_Finalizable_Temps);
             end if;
 
+            if Op_Sem /= null and then Not_Null (Op_Sem.Target_Value) then
+               --  Evaluate the access-to-subprogram value first
+               Value_Location :=
+                 (Local_Area, New_Visitor.Target_Local_Offset,
+                  Assign_VM_Obj_Id (New_Visitor));
+               New_Visitor.Target_VM_Info := Value_Location.VM_Obj_Id;
+               Emit_Code_For_Resolved_Tree (Op_Sem.Target_Value, New_Visitor);
+               Check_And_Set_Local_Offset
+                 (New_Visitor, Value_Location.Offset + 1);
+            end if;
+
             declare
                function Assign_Output_VM_Obj_Id return VM_Obj_Id_Type is
                   --  Determine whether we need a separate register
@@ -10574,7 +10993,8 @@ package body PSC.Trees.Semantics.Dynamic is
                   --  Emit the actual call instruction.
                   declare
                      Call_Target : constant Object_Locator :=
-                       Routine_Locator
+                       (if Not_Null (Op_Sem.Target_Value) then Value_Location
+                        else Routine_Locator
                          (Op_Sem,
                           Type_Sem_Ptr (Call_Sem.Assoc_Type_Region),
                           Current_Level => New_Visitor.Current_Level,
@@ -10582,15 +11002,17 @@ package body PSC.Trees.Semantics.Dynamic is
                           Abstract_Allowed =>
                             Call_Sem.Polymorphic_Param_Index /= 0,
                           Use_Type_Relative_Locator =>
-                            Call_Sem.Locked_Param_Info.Param_Index > 0);
+                            Call_Sem.Locked_Param_Info.Param_Index > 0));
                      Static_Link : constant Object_Locator :=
-                       Static_Link_For_Call
+                       (if Not_Null (Op_Sem.Target_Value)
+                        then (Local_Area, 0, No_VM_Obj_Id)
+                        else Static_Link_For_Call
                          (Op_Sem => Op_Sem,
                           Current_Level => New_Visitor.Current_Level,
                           Assoc_Type_Region => Call_Sem.Assoc_Type_Region,
                           Referring_Module => Enc_Module,
                           Polymorphic_Param_Index =>
-                            Call_Sem.Polymorphic_Param_Index);
+                            Call_Sem.Polymorphic_Param_Index));
                      Target_Index : constant Routine_Index :=
                        Find_Operation_Routine_Index (Op_Sem);
                   begin
@@ -10652,6 +11074,18 @@ package body PSC.Trees.Semantics.Dynamic is
                        (Call_Target_Offset,
                         Call_Output_VM_Info => Call_Output_VM_Info,
                         Final_Target_Offset => Visitor.Target_Local_Offset);
+
+                     if Name_Has_Suffix (Op_Sem, "@Init")
+                       and then Call_Sem /= Default_Ancestor
+                       and then Static.Is_Controlled (Call_Sem.Resolved_Type)
+                     then
+                        --  This is the default value of an object
+                        Emit_Lifetime
+                          (New_Visitor, Initialize_Object,
+                           (Local_Area, Visitor.Target_Local_Offset - 1,
+                            No_VM_Obj_Id),
+                           Find_Source_Pos (Call_Sem.Definition));
+                     end if;
 
                      if Num_Outputs = 0
                        and then Call_Sem.Num_Finalizable_Temps > 0
@@ -14497,6 +14931,11 @@ package body PSC.Trees.Semantics.Dynamic is
         Underlying_Sem_Info (Resolved_Tree (LHS));
       Num_Temps : constant Natural :=
         Num_Finalizable_Temps (LHS) + Num_Finalizable_Temps (RHS);
+      Adjust_Later : constant Boolean :=
+        Static.Has_Controlled_Part (LHS_Type)
+          and then not Is_New_Object (RHS)
+          and then Tree_Ptr_Of (Resolved_Tree (RHS)).all in
+            Identifier.Tree | Selection.Tree | Invocation.Tree;
       RHS_VM_Info : constant VM_Obj_Id_Type := Assign_VM_Obj_Id (Visitor);
    begin
       --  Allocate space for finalizable temps, if any
@@ -14639,7 +15078,9 @@ package body PSC.Trees.Semantics.Dynamic is
                --  (R/O) reference to the existing RHS, if the RHS is large.
                Visitor.Target_Object := LHS_Location;
                Visitor.Target_VM_Info := RHS_VM_Info;
+               Suppress_Adjust := Adjust_Later;
                Emit_Code_For_Resolved_Tree (RHS, Visitor);
+               Suppress_Adjust := False;
                Visitor.Target_Object := Null_Object_Locator;
 
                if Visitor.Gen_Parallel_Invocations_Only then
@@ -14647,6 +15088,12 @@ package body PSC.Trees.Semantics.Dynamic is
                end if;
 
                pragma Assert (LHS_Location.Base /= Zero_Base);
+
+               if Static.Has_Controlled_Part (LHS_Type) then
+                  Emit_Lifetime
+                    (Visitor, Finalize_Object, LHS_Location,
+                     Find_Source_Pos (LHS));
+               end if;
 
                --  Release and then overwrite target with new value
                Emit
@@ -14662,6 +15109,11 @@ package body PSC.Trees.Semantics.Dynamic is
                    Type_Info => Run_Time_Type_Info
                                   (LHS_Type,
                                    Referring_Module => Enc_Module)));
+               if Adjust_Later then
+                  Emit_Lifetime
+                    (Visitor, Adjust_Object, LHS_Location,
+                     Find_Source_Pos (LHS));
+               end if;
             end if;
 
          when Assign_Stmt.Move_Op =>
@@ -16202,6 +16654,30 @@ package body PSC.Trees.Semantics.Dynamic is
          end;
       end if;
 
+      if T.Is_Def and then Visitor.Current_Level > 0
+        and then (Op_Sem.Is_Local_Primitive
+                  or else (Op_Sem.Spec_Sem /= null
+                           and then Op_Sem.Spec_Sem.Is_Local_Primitive))
+      then
+         --  Record the static link, for calls that find this operation
+         --  through the descriptor of the type
+         declare
+            use Interpreter;
+         begin
+            Emit (Visitor,
+              (Store_Operation_Desc_Op,
+               Source_Pos => Operation.Find_Source_Pos (T),
+               Destination => Null_Object_Locator,
+               Dest_Name => Strings.Null_U_String_Index,
+               Source => Null_Object_Locator,
+               Might_Be_Null => True,
+               Operation_Locator =>
+                 (Zero_Base, Offset_Within_Area (Op_Sem.Routine.Index),
+                  No_VM_Obj_Id),
+               Operation_Static_Link => (Local_Area, 0, No_VM_Obj_Id)));
+         end;
+      end if;
+
       if T.Operation_Kind = Operation.Lambda_Operation
         and then T.Sem_Info.all in Resolved_Operation_Info
       then
@@ -16276,6 +16752,7 @@ package body PSC.Trees.Semantics.Dynamic is
       T : in out Obj_Decl.Tree) is
       Enc_Module : constant Module_Sem_Ptr :=
         Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region);
+      Prior_Registrations : constant Natural := Num_Registrations;
    begin
       if T.Sem_Info /= null then
          declare
@@ -16700,6 +17177,19 @@ package body PSC.Trees.Semantics.Dynamic is
                   "Concurrent object must be initialized on declaration");
             end if;
 
+            if not Static.Sym_Is_By_Ref (New_Obj) then
+               --  Finalize the temporaries used to compute the initial value
+               Emit_Scope_Finalization
+                 (Visitor, Prior_Registrations,
+                  Obj_Sem.Info.Obj_Location.Offset,
+                  Construct => Optional (T'Access));
+               if Static.Has_Controlled_Part (Obj_Type) then
+                  Emit_Lifetime
+                    (Visitor, Register_Object, Obj_Sem.Info.Obj_Location,
+                     Obj_Decl.Find_Source_Pos (T));
+               end if;
+            end if;
+
             if T.Is_Ref then
                --  Protect the space used by the new object and any
                --  finalizable temps
@@ -16948,6 +17438,41 @@ package body PSC.Trees.Semantics.Dynamic is
 
    end Unary_Action;
 
+   procedure Emit_Code_For_Statement
+     (OT : Optional_Tree; Visitor : in out Code_Gen_Visitor);
+   --  Emit code for an operand of ";", including the finalization at the end
+   --  of a statement, but not after a declaration
+
+   procedure Emit_Code_For_Statement
+     (OT : Optional_Tree; Visitor : in out Code_Gen_Visitor)
+   is
+      Prior_Registrations : constant Natural := Num_Registrations;
+      Scope_Start : constant Interpreter.Offset_Within_Area :=
+        Visitor.Target_Local_Offset;
+   begin
+      Emit_Code_For_Resolved_Tree (OT, Visitor);
+      if Num_Registrations > Prior_Registrations then
+         declare
+            T : Trees.Tree'Class renames
+              Tree_Ptr_Of (Resolved_Tree (OT)).all;
+         begin
+            if T not in Obj_Decl.Tree
+              and then
+                (T not in Binary.Tree
+                 or else Binary."="
+                   (Binary.Tree (T).Operator, Binary.Handled_Stmt_Op))
+              and then
+                (T not in Block_Stmt.Tree
+                 or else not Composite_Stmt_Sem_Ptr (T.Sem_Info).Is_Package)
+            then
+               Emit_Scope_Finalization
+                 (Visitor, Prior_Registrations, Scope_Start,
+                  Construct => OT);
+            end if;
+         end;
+      end if;
+   end Emit_Code_For_Statement;
+
    procedure Binary_Action
      (Visitor : in out Code_Gen_Visitor;
       T : in out Binary.Tree) is
@@ -17148,7 +17673,7 @@ package body PSC.Trees.Semantics.Dynamic is
          end;
       else
          --  Treat all other operators as equivalent to ";"
-         Emit_Code_For_Resolved_Tree (T.Left_Operand, Visitor);
+         Emit_Code_For_Statement (T.Left_Operand, Visitor);
 
          if Visitor.Gen_Parallel_Invocations_Only then
             --  Nothing more to do
@@ -17163,7 +17688,7 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
 
          Visitor.Target_Object := Null_Object_Locator;
-         Emit_Code_For_Resolved_Tree (T.Right_Operand, Visitor);
+         Emit_Code_For_Statement (T.Right_Operand, Visitor);
       end if;
       Check_High_Water (Visitor);
    end Binary_Action;
@@ -17301,6 +17826,292 @@ package body PSC.Trees.Semantics.Dynamic is
         LHS => Resolved_Tree (T.LHS), RHS => Resolved_Tree (T.RHS));
    end Assign_Stmt_Action;
 
+   procedure Prepare_Access_Call
+     (Visitor : in out Code_Gen_Visitor;
+      T : in out Invocation.Tree) is
+   --  T is a call that returns a value of an access type.  If it converts to
+   --  an access-to-class-wide type then make sure that there is a run-time
+   --  description of the class-wide view.  For X'Access, pass X as it is,
+   --  since the operation needs its address.  See PSC.Interpreter.Heap.
+      Name : constant String :=
+        Sym_Name (Call_Sem_Ptr (T.Sem_Info).Op_Sem.Associated_Symbol);
+
+      procedure Create_View (Specific, Class : Type_Sem_Ptr) is
+         Ignored : Interpreter.Object_Locator;
+      begin
+         if Specific /= null and then not Specific.Is_Polymorphic
+           and then Class /= null and then Class.Is_Polymorphic
+         then
+            Ignored := Run_Time_Type_Info
+              (Specific,
+               Referring_Module =>
+                 Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region),
+               Formal_Type => Class,
+               Source_Pos => Invocation.Find_Source_Pos (T),
+               Is_Polymorphic_Type_Id => True);
+         end if;
+      end Create_View;
+   begin
+      if Lists.Length (T.Operands) /= 1 then
+         return;
+      end if;
+      declare
+         Opnd : constant Optional_Tree :=
+           Resolved_Tree (Lists.Nth_Element (T.Operands, 1));
+         Opnd_Sem : constant Operand_Sem_Ptr :=
+           (if Sem_Info (Opnd) /= null
+              and then Sem_Info (Opnd).all in Operand_Semantic_Info'Class
+            then Operand_Sem_Ptr (Sem_Info (Opnd)) else null);
+      begin
+         if Opnd_Sem = null then
+            return;
+         elsif Name = """access_to""" then
+            if Opnd_Sem.Target_Result_Type /= null
+              and then Opnd_Sem.Target_Result_Type.Is_Polymorphic
+            then
+               Create_View
+                 (Opnd_Sem.Resolved_Type, Opnd_Sem.Target_Result_Type);
+               Opnd_Sem.Target_Result_Type := null;
+            end if;
+         elsif Name = """to_class"""
+           and then Tree_Ptr_Of (Opnd).all in Invocation.Tree
+         then
+            Create_View
+              (Static.Designated_Type (Resolved_Type (Lists.Nth_Element
+                 (Invocation.Tree (Tree_Ptr_Of (Opnd).all).Operands, 1))),
+               Static.Designated_Type (Opnd_Sem.Resolved_Type));
+         end if;
+      end;
+   end Prepare_Access_Call;
+
+   function Implements_Interface
+     (T : Type_Sem_Ptr; Interface_Module : Module_Sem_Ptr) return Boolean is
+   --  Return True if T or one of its ancestors has Interface_Module among the
+   --  interfaces that it implements
+   begin
+      for Next of Static.Interfaces_Of (T) loop
+         if Static.Is_Ancestor
+              (Ancestor => Interface_Module,
+               Descendant => Next.Associated_Module)
+           or else Implements_Interface (Next, Interface_Module)
+         then
+            return True;
+         end if;
+      end loop;
+      return T.Parent_Type /= null
+        and then Implements_Interface (T.Parent_Type, Interface_Module);
+   end Implements_Interface;
+
+   procedure Emit_Tag_Test
+     (Visitor : in out Code_Gen_Visitor;
+      T : in out Invocation.Tree) is
+   --  Emit code to test whether the tag of the operand matches a type
+      use Interpreter;
+      Opnd : constant Optional_Tree := Lists.Nth_Element (T.Operands, 1);
+      Tested : constant Type_Sem_Ptr :=
+        Tag_Test_Sem_Ptr (T.Sem_Info).Tested_Type;
+      Source : constant Type_Sem_Ptr := Resolved_Type (Opnd);
+      Enc_Module : constant Module_Sem_Ptr :=
+        Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region);
+      Pos : constant Source_Positions.Source_Position :=
+        Invocation.Find_Source_Pos (T);
+      Offset : constant Offset_Within_Area := Visitor.Target_Local_Offset;
+      Target_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
+      Poly_VM_Info : VM_Obj_Id_Type;
+      Part_VM_Info : VM_Obj_Id_Type;
+   begin
+      if Visitor.Gen_Parallel_Invocations_Only then
+         return;
+      elsif not Source.Is_Polymorphic then
+         --  The tag is known
+         Emit
+           (Visitor,
+            (Store_Int_Lit_Op,
+             Source_Pos => Pos,
+             Destination => (Local_Area, Offset, Target_VM_Info),
+             Dest_Name => Visitor.Dest_Name,
+             Int_Value => Boolean'Pos
+               (if Tested.Is_Polymorphic then
+                   Static.Is_Ancestor
+                     (Ancestor => Tested.Associated_Module,
+                      Descendant => Source.Associated_Module)
+                   or else
+                     (Tested.Associated_Module.Is_Abstract
+                      and then Implements_Interface
+                        (Source, Tested.Associated_Module))
+                else Tested.Associated_Module = Source.Associated_Module)));
+         return;
+      end if;
+
+      Poly_VM_Info := Assign_VM_Obj_Id (Visitor);
+      Part_VM_Info := Assign_VM_Obj_Id (Visitor);
+      Visitor.Target_Object := Null_Object_Locator;
+      Visitor.Target_VM_Info := Poly_VM_Info;
+      Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+      Visitor.Target_Local_Offset := Offset;
+      Emit
+        (Visitor,
+         (Unwrap_Polymorphic_Obj_Op,
+          Source_Pos => Pos,
+          Destination => (Local_Area, Offset, Part_VM_Info),
+          Dest_Name => Strings.Null_U_String_Index,
+          Source => (Local_Area, Offset, Poly_VM_Info),
+          Might_Be_Null => True,
+          Type_Info => Run_Time_Type_Info
+            (Tested, Referring_Module => Enc_Module),
+          Source_Type_Info => Run_Time_Type_Info
+            (Source, Referring_Module => Enc_Module),
+          Unwrap_Lvalue => True));
+      --  The result is a null address if the tag does not match
+      Emit
+        (Visitor,
+         (Not_Null_Op,
+          Source_Pos => Pos,
+          Destination => (Local_Area, Offset, Target_VM_Info),
+          Dest_Name => Visitor.Dest_Name,
+          Source => (Local_Area, Offset, Part_VM_Info),
+          Might_Be_Null => True,
+          Type_Info => Null_Object_Locator));
+      Visitor.Target_VM_Info := Target_VM_Info;
+   end Emit_Tag_Test;
+
+   procedure Emit_Type_Conversion
+     (Visitor : in out Code_Gen_Visitor;
+      T : in out Invocation.Tree) is
+   --  Emit code for a conversion in strict Ada that does not change the
+   --  representation.  If the operand is class-wide then this might have to
+   --  check its tag, and has to look inside the object that holds the tag.
+      use Interpreter;
+      Opnd : constant Optional_Tree := Lists.Nth_Element (T.Operands, 1);
+      Conv_Sem : constant Operand_Sem_Ptr := Operand_Sem_Ptr (T.Sem_Info);
+      Opnd_Sem : constant Sem_Ptr :=
+        Sem_Ptr (Sem_Info (Resolved_Tree (Opnd)));
+      Source : constant Type_Sem_Ptr := Resolved_Type (Opnd);
+      Target : constant Type_Sem_Ptr := Conv_Sem.Resolved_Type;
+      Enc_Module : constant Module_Sem_Ptr :=
+        Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region);
+      Pos : constant Source_Positions.Source_Position :=
+        Invocation.Find_Source_Pos (T);
+      Offset : constant Offset_Within_Area := Visitor.Target_Local_Offset;
+      Is_Lvalue : constant Boolean := Visitor.Is_Lvalue_Context;
+      Target_Object : constant Object_Locator := Visitor.Target_Object;
+      Target_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
+      Needs_Check : constant Boolean :=
+        Source /= null and then Source.Is_Polymorphic
+        and then not Static.Is_Ancestor
+          (Ancestor => Target.Associated_Module,
+           Descendant => Source.Associated_Module);
+      Temp : constant Offset_Within_Area :=
+        (if Is_Lvalue then Offset else Offset + 1);
+      --  Temp is not at Offset if that might identify the target region
+      Poly_VM_Info : VM_Obj_Id_Type;
+      Part_VM_Info : VM_Obj_Id_Type;
+
+      procedure Check_Tag (Poly_Obj : Object_Locator) is
+      --  Check that the tag of Poly_Obj identifies a descendant of Target
+         Class : constant Type_Sem_Ptr :=
+           Static.Class_Wide_Type (Target, Visitor.Decl_Region);
+         Unwrapped : constant Object_Locator :=
+           (Local_Area, Offset + 2, Assign_VM_Obj_Id (Visitor));
+      begin
+         Emit
+           (Visitor,
+            (Unwrap_Polymorphic_Obj_Op,
+             Source_Pos => Pos,
+             Destination => Unwrapped,
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => Poly_Obj,
+             Might_Be_Null => True,
+             Type_Info => Run_Time_Type_Info
+               (Class, Referring_Module => Enc_Module),
+             Source_Type_Info => Run_Time_Type_Info
+               (Source, Referring_Module => Enc_Module),
+             Unwrap_Lvalue => False));
+         Emit
+           (Visitor,
+            (Check_Not_Null_Op,
+             Source_Pos => Pos,
+             Destination => Unwrapped,
+             Dest_Name => Strings.Null_U_String_Index,
+             Null_Type_Info => Run_Time_Type_Info
+               (Class, Referring_Module => Enc_Module),
+             Not_Null_Proved => False));
+         Check_And_Set_Local_Offset (Visitor, Offset + 3);
+         Visitor.Target_Local_Offset := Offset;
+      end Check_Tag;
+   begin
+      if Source = null or else not Source.Is_Polymorphic
+        or else Visitor.Gen_Parallel_Invocations_Only
+        or else (Opnd_Sem.all in Operand_Semantic_Info'Class
+                 and then Operand_Sem_Ptr (Opnd_Sem).Target_Result_Type
+                   /= null)
+      then
+         --  Nothing to check or select
+         Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+
+      elsif Target.Is_Polymorphic
+        and then not (Needs_Check
+                      and then (Target.Associated_Module.Is_Abstract
+                                or else Source.Associated_Module.Is_Abstract))
+      then
+         Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+         if Needs_Check then
+            Check_Tag
+              (if Is_Lvalue then Visitor.Lvalue_Location
+               else (Local_Area, Offset, Target_VM_Info));
+            --  Protect the result
+            Check_And_Set_Local_Offset (Visitor, Offset + 1);
+         end if;
+
+      else
+         --  Select a part, or another view if Source or Target might be the
+         --  class of an interface
+         Poly_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Part_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Visitor.Is_Lvalue_Context := False;
+         Visitor.Target_Object := Null_Object_Locator;
+         Visitor.Target_VM_Info := Poly_VM_Info;
+         Check_And_Set_Local_Offset (Visitor, Temp);
+         Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+         Visitor.Target_Local_Offset := Offset;
+         if Needs_Check then
+            Check_Tag ((Local_Area, Temp, Poly_VM_Info));
+         end if;
+         Emit
+           (Visitor,
+            (Select_Polymorphic_Ancestor_Part_Op,
+             Source_Pos => Pos,
+             Destination => (Local_Area, Temp, Part_VM_Info),
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => (Local_Area, Temp, Poly_VM_Info),
+             Might_Be_Null => True,
+             Type_Info => Run_Time_Type_Info
+               (Target, Referring_Module => Enc_Module),
+             Polymorphic_Ancestor_Lvalue => True));
+         Visitor.Is_Lvalue_Context := Is_Lvalue;
+         Visitor.Target_Object := Target_Object;
+         Visitor.Target_VM_Info := Target_VM_Info;
+         if Is_Lvalue then
+            Visitor.Lvalue_Location :=
+              (Phys_Base_Register (Temp), 0,
+               Indir_VM_Obj_Id (Part_VM_Info));
+         else
+            Emit_Copy_Obj_Or_Word
+              (Visitor,
+               Destination => (Local_Area, Offset, Target_VM_Info),
+               Dest_Name => Visitor.Dest_Name,
+               Source =>
+                 (Phys_Base_Register (Temp), 0,
+                  Indir_VM_Obj_Id (Part_VM_Info)),
+               Target_Object => Target_Object,
+               Opnd_Sem => Conv_Sem,
+               Source_Pos => Pos);
+         end if;
+         --  Protect the result
+         Check_And_Set_Local_Offset (Visitor, Offset + 1);
+      end if;
+   end Emit_Type_Conversion;
+
    procedure Invocation_Action
      (Visitor : in out Code_Gen_Visitor;
       T : in out Invocation.Tree) is
@@ -17320,6 +18131,10 @@ package body PSC.Trees.Semantics.Dynamic is
             begin
                if Call_Sem = null or else Call_Sem.Op_Sem = null then
                   return;  --  Nothing to do  --
+               end if;
+
+               if Static.Is_Access_Type (Call_Sem.Resolved_Type) then
+                  Prepare_Access_Call (Visitor, T);
                end if;
 
                if Call_Sem.Resolved_Type /= null
@@ -17518,7 +18333,11 @@ package body PSC.Trees.Semantics.Dynamic is
          when General_Invocation =>
             Sem_Error (T, "Internal: general invocation not transformed");
          when Type_Conversion =>
-            Sem_Error (T, "NYI: type conversion");
+            if T.Sem_Info.all in Tag_Test_Semantic_Info then
+               Emit_Tag_Test (Visitor, T);
+            else
+               Emit_Type_Conversion (Visitor, T);
+            end if;
       end case;
    end Invocation_Action;
 

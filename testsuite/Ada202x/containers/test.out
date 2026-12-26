@@ -1,0 +1,70 @@
+*** vectors
+start 1, 1 2, 4 3, 9 4, 16
+incremented 1, 2 2, 5 3, 10 4, 17
+component 50, 2 2, 51 3, 10 4, 17
+update 50, 2 2, 51 103, 10 4, 17
+ 4 103 2 50
+ 0: 50 1: 2 2: 103 3: 4
+cursor 50, 0 2, 1 103, 2 4, 3
+ 0: 50 1: 2 2: 103 3: 4
+ 3: 4 2: 103 1: 2 0: 50
+W 50, 0 103, 2 2, 1 4, 3
+V 50, 0 2, 1 103, 2 4, 3
+insert 50, 0 50, 0 103, 2 2, 1 4, 3 2, 1 103, 2 4, 3
+TRUE 0
+ 2 10
+TRUE
+delete 103, 2 2, 1 4, 3 2, 1 103, 2
+length 103, 2 2, 1
+moved 103, 2 2, 1
+ 0
+concat 103, 2 2, 1 103, 2 2, 1 1, 2
+ 2 103 4
+ 4-1
+CE
+PE
+to_vector 3, 3 3, 3 3, 3
+-1TRUE
+Exit status 0
+*** ordered_maps
+M 1=> 10 2=> 20 3=> 7 4=> 17 5=> 4 6=> 14 7=> 1 8=> 11 10=> 8 11=> 18 12=> 5 13=> 15 14=> 2 15=> 12 17=> 9 18=> 19 19=> 6 20=> 16 21=> 3 22=> 13
+ 113 103 116 106 119 109 112 102 115 105 118 108 111 101 114 104 117 107 120 110
+N 17=> 109 18=> 119 19=> 106 20=> 116 21=> 103 22=> 113
+ 20 6
+ 5 6
+FALSE 5
+CE insert
+CE delete
+CE ref
+ 17 22 109
+ 22
+ 17
+TRUE
+N 19=> 106 20=> 116 21=> 103
+TRUEFALSE
+one=uno three=tres two=zwei 
+unoFALSE
+Exit status 0
+*** ordered_sets
+A: dehlorw
+B:deor
+or: dehlorw
+and:deor
+-: hlw
+xor: hlw
+TRUETRUETRUE
+TRUEFALSE
+A: delorw
+ w 7
+wroled 
+CE
+Exit status 0
+*** hashed_containers
+ 1015050 100 7
+ 945
+ 9FALSETRUEFALSE
+TRUE
+FALSE
+TRUEFALSEFALSE
+ 3
+Exit status 0

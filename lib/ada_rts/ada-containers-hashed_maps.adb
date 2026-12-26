@@ -1,0 +1,321 @@
+with Ada.Unchecked_Deallocation;
+
+package body Ada.Containers.Hashed_Maps is
+
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Element_Type, Implementation.Element_Access);
+
+   function To_Cursor
+     (Data : Implementation.Table_Access; Node : Implementation.Node_Access)
+      return Cursor is
+     (if Node = null then No_Element else (Data, Node));
+
+   procedure Check_Cursor (Position : Cursor) is
+   begin
+      if Position.Node = null then
+         raise Constraint_Error with "Position cursor equals No_Element";
+      end if;
+   end Check_Cursor;
+
+   procedure Check_Cursor (Container : Map; Position : Cursor) is
+   begin
+      Check_Cursor (Position);
+      if Position.Data /= Container.Data then
+         raise Program_Error with
+           "Position cursor designates wrong map";
+      end if;
+   end Check_Cursor;
+
+   function Find_Key
+     (Container : Map; Key : Key_Type) return Implementation.Node_Access is
+   --  Raise Constraint_Error if it is not there
+      Result : constant Implementation.Node_Access :=
+        Implementation.Find (Container.Data, Key);
+   begin
+      if Result = null then
+         raise Constraint_Error with "key not in map";
+      end if;
+      return Result;
+   end Find_Key;
+
+   ----------------
+   -- Life cycle --
+   ----------------
+
+   procedure Adjust (Container : in out Map) is
+   begin
+      Container.Data := Implementation.Copy (Container.Data);
+   end Adjust;
+
+   procedure Finalize (Container : in out Map) is
+   begin
+      Implementation.Free (Container.Data);
+   end Finalize;
+
+   function Empty_Map return Map is
+   begin
+      return Result : Map;
+   end Empty_Map;
+
+   procedure Assign (Target : in out Map; Source : Map) is
+   begin
+      if Target.Data /= Source.Data then
+         Target := Source;
+      end if;
+   end Assign;
+
+   function Copy (Source : Map; Capacity : Count_Type := 0) return Map is
+   begin
+      if Capacity /= 0 and then Capacity < Length (Source) then
+         raise Capacity_Error with
+           "Requested capacity is less than Source length";
+      end if;
+      return Source;
+   end Copy;
+
+   function Capacity (Container : Map) return Count_Type is
+     (Count_Type (Implementation.Capacity (Container.Data)));
+
+   procedure Reserve_Capacity
+     (Container : in out Map; Capacity : Count_Type) is
+   begin
+      Implementation.Reserve (Container.Data, Natural (Capacity));
+   end Reserve_Capacity;
+
+   procedure Move (Target : in out Map; Source : in out Map) is
+   begin
+      if Target.Data /= Source.Data then
+         Implementation.Free (Target.Data);
+         Target.Data := Source.Data;
+         Source.Data := null;
+      end if;
+   end Move;
+
+   function Length (Container : Map) return Count_Type is
+     (Count_Type (Implementation.Length (Container.Data)));
+
+   function Is_Empty (Container : Map) return Boolean is
+     (Implementation.Length (Container.Data) = 0);
+
+   procedure Clear (Container : in out Map) is
+   begin
+      Implementation.Clear (Container.Data);
+   end Clear;
+
+   function "=" (Left, Right : Map) return Boolean is
+      Next, Other : Implementation.Node_Access;
+   begin
+      if Length (Left) /= Length (Right) then
+         return False;
+      end if;
+      Next := Implementation.First (Left.Data);
+      while Next /= null loop
+         Other := Implementation.Find (Right.Data, Next.Key.all);
+         if Other = null or else not (Next.Element.all = Other.Element.all)
+         then
+            return False;
+         end if;
+         Next := Implementation.Next (Next);
+      end loop;
+      return True;
+   end "=";
+
+   --------------
+   -- Elements --
+   --------------
+
+   function Key (Position : Cursor) return Key_Type is
+   begin
+      Check_Cursor (Position);
+      return Position.Node.Key.all;
+   end Key;
+
+   function Element (Position : Cursor) return Element_Type is
+   begin
+      Check_Cursor (Position);
+      return Position.Node.Element.all;
+   end Element;
+
+   function Element (Container : Map; Key : Key_Type) return Element_Type is
+     (Find_Key (Container, Key).Element.all);
+
+   procedure Set_Element
+     (Node : Implementation.Node_Access; New_Item : Element_Type) is
+      Old : Implementation.Element_Access := Node.Element;
+   begin
+      Node.Element := new Element_Type'(New_Item);
+      if Old /= null then
+         Free (Old);
+      end if;
+   end Set_Element;
+
+   procedure Replace_Element
+     (Container : in out Map; Position : Cursor; New_Item : Element_Type) is
+   begin
+      Check_Cursor (Container, Position);
+      Set_Element (Position.Node, New_Item);
+   end Replace_Element;
+
+   procedure Query_Element
+     (Position : Cursor;
+      Process : not null access procedure
+        (Key : Key_Type; Element : Element_Type)) is
+   begin
+      Check_Cursor (Position);
+      Process (Position.Node.Key.all, Position.Node.Element.all);
+   end Query_Element;
+
+   procedure Update_Element
+     (Container : in out Map; Position : Cursor;
+      Process : not null access procedure
+        (Key : Key_Type; Element : in out Element_Type)) is
+   begin
+      Check_Cursor (Container, Position);
+      Process (Position.Node.Key.all, Position.Node.Element.all);
+   end Update_Element;
+
+   function Constant_Reference
+     (Container : Map; Position : Cursor) return Constant_Reference_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return (Element => Position.Node.Element);
+   end Constant_Reference;
+
+   function Reference
+     (Container : in out Map; Position : Cursor) return Reference_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return (Element => Position.Node.Element);
+   end Reference;
+
+   function Constant_Reference
+     (Container : Map; Key : Key_Type) return Constant_Reference_Type is
+     ((Element => Find_Key (Container, Key).Element));
+
+   function Reference
+     (Container : in out Map; Key : Key_Type) return Reference_Type is
+     ((Element => Find_Key (Container, Key).Element));
+
+   -------------------------
+   -- Insertion, deletion --
+   -------------------------
+
+   procedure Insert
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type;
+      Position : out Cursor; Inserted : out Boolean) is
+      Node : Implementation.Node_Access;
+   begin
+      Implementation.Insert (Container.Data, Key, Node, Inserted);
+      if Inserted then
+         Set_Element (Node, New_Item);
+      end if;
+      Position := To_Cursor (Container.Data, Node);
+   end Insert;
+
+   procedure Insert
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type) is
+      Position : Cursor;
+      Inserted : Boolean;
+   begin
+      Insert (Container, Key, New_Item, Position, Inserted);
+      if not Inserted then
+         raise Constraint_Error with "key already in map";
+      end if;
+   end Insert;
+
+   procedure Include
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type) is
+      Node     : Implementation.Node_Access;
+      Inserted : Boolean;
+   begin
+      Implementation.Insert (Container.Data, Key, Node, Inserted);
+      Set_Element (Node, New_Item);
+   end Include;
+
+   procedure Replace
+     (Container : in out Map; Key : Key_Type; New_Item : Element_Type) is
+   begin
+      Set_Element (Find_Key (Container, Key), New_Item);
+   end Replace;
+
+   procedure Exclude (Container : in out Map; Key : Key_Type) is
+      Node : constant Implementation.Node_Access :=
+        Implementation.Find (Container.Data, Key);
+   begin
+      if Node /= null then
+         Implementation.Delete (Container.Data, Node);
+      end if;
+   end Exclude;
+
+   procedure Delete (Container : in out Map; Key : Key_Type) is
+   begin
+      Implementation.Delete (Container.Data, Find_Key (Container, Key));
+   end Delete;
+
+   procedure Delete (Container : in out Map; Position : in out Cursor) is
+   begin
+      Check_Cursor (Container, Position);
+      Implementation.Delete (Container.Data, Position.Node);
+      Position := No_Element;
+   end Delete;
+
+   function Equivalent_Keys (Left, Right : Cursor) return Boolean is
+   begin
+      Check_Cursor (Left);
+      Check_Cursor (Right);
+      return Implementation.Equivalent
+        (Left.Node.Key.all, Right.Node.Key.all);
+   end Equivalent_Keys;
+
+   function Has_Element (Position : Cursor) return Boolean is
+     (Position.Node /= null);
+
+   function First (Container : Map) return Cursor is
+     (To_Cursor (Container.Data, Implementation.First (Container.Data)));
+
+   function Next (Position : Cursor) return Cursor is
+     (if Position.Node = null then No_Element
+      else To_Cursor (Position.Data, Implementation.Next (Position.Node)));
+
+   procedure Next (Position : in out Cursor) is
+   begin
+      Position := Next (Position);
+   end Next;
+
+   function Find (Container : Map; Key : Key_Type) return Cursor is
+     (To_Cursor (Container.Data, Implementation.Find (Container.Data, Key)));
+
+   function Contains (Container : Map; Key : Key_Type) return Boolean is
+     (Implementation.Find (Container.Data, Key) /= null);
+
+   ---------------
+   -- Iteration --
+   ---------------
+
+   procedure Iterate
+     (Container : Map;
+      Process : not null access procedure (Position : Cursor)) is
+      Position : Cursor := First (Container);
+   begin
+      while Has_Element (Position) loop
+         Process (Position);
+         Position := Next (Position);
+      end loop;
+   end Iterate;
+
+   function Iterate (Container : Map)
+     return Map_Iterator_Interfaces.Forward_Iterator'Class is
+   begin
+      return Iterator'(Data => Container.Data, Start => null);
+   end Iterate;
+
+   function First (Object : Iterator) return Cursor is
+     (To_Cursor
+        (Object.Data,
+         (if Object.Start /= null then Object.Start
+          else Implementation.First (Object.Data))));
+
+   function Next (Object : Iterator; Position : Cursor) return Cursor is
+     (Next (Position));
+
+end Ada.Containers.Hashed_Maps;

@@ -1,0 +1,130 @@
+*** shape_calls
+shape 1 2
+circle 4 5
+Exit status 0
+*** class_access
+Kid 3 4
+Kid 5 6
+Kid 9 6
+Kid 7 8
+Kid 1 1
+Kid 2 1
+TRUEFALSETRUE
+Kid 9 6
+Kid 2 1
+Kid 3 1
+Kid 4 1
+Kid 10 6
+Kid 10 77
+Kid 30 21
+TRUE
+tag check
+Exit status 0
+*** view_conversions
+base 1
+kid 7
+ 7
+base 1
+kid 7
+base 1
+kid 7
+base 1
+kid 7
+base 5
+kid 7
+Exit status 0
+*** view_operands
+ 111 5
+ 115 7
+ 7 8
+Exit status 0
+*** interface_calls
+box 1: grown to 15 size 15 back to box 1
+rock: no size
+box 1: grown to 115 size 115 back to box 1
+box 1: grown to 20 size 20 back to box 1
+rock: no size
+box 1: grown to 120 size 120 back to box 1
+Constraint_Error
+Exit status 0
+*** interface_parents
+ 10
+ 12
+ 12
+ 12
+Exit status 0
+*** interface_classes
+CG
+CB
+CA
+CB
+CR 3
+ 3
+CB
+CA
+CB
+CR 3
+ 3
+CG
+DB
+CA
+DB
+CR 3
+ 3
+DB
+CA
+DB
+CR 3
+ 3
+CA
+DB
+CR 3
+ 3
+CB
+DB
+CB
+CB
+Exit status 0
+*** class_renaming
+draw 2
+circle
+draw 2
+circle
+not drawable 1
+TRUE
+CE
+Exit status 0
+*** double_dispatch
+A 1 2
+A 1 2
+ 4
+B 11 12
+B 11 12
+ 133
+tag check
+Exit status 0
+*** tagged_equality
+TRUEFALSE
+TRUE
+FALSEFALSE
+TRUE
+TRUETRUEFALSE
+TRUE
+FALSE
+TRUE
+ 5 8 6
+ 5 77
+ 8 6
+Exit status 0
+*** class_equality
+FALSETRUEFALSE
+TRUEFALSE
+Exit status 0
+*** abstract_calls
+kid
+kid
+Exit status 0
+*** child_units
+ 7
+ 8FALSE
+Exit status 0

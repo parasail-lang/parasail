@@ -1,0 +1,68 @@
+*** words
+and 2
+cat 2
+dog 1
+other 1
+ran 1
+saw 1
+the 3
+ 5 7
+acdeghnorstw 12
+cde...xababab
+Exit status 0
+*** sorting
+before: 7 4 1 8 5 2 9 6
+after: 1 2 4 5 6 7 8 9
+changed:-1 4 100 4 5 6 7 8 9
+copy: 0 5 101 5 6 7 8 9 10 55
+found at 3
+FALSETRUE 10
+ 0 5 101 5 6 7 8 9 10
+TRUE
+no element
+Exit status 0
+*** linked_list
+ 1 2 3 4 5 6 7
+ 7
+ 0
+Exit status 0
+*** scopes
+enter 1
+enter 2
+working with 1 2
+leave 2
+leave 1
+enter 3
+enter 4
+working with 3 4
+leave 4
+leave 3
+oops
+Exit status 0
+*** dispatching
+circle at 12 23 has area 12
+rectangle at 11 22 has area 12
+square rectangle at 22 44 has area 25
+something else
+some rectangle of width 3
+a square
+Exit status 0
+*** own_container
+ 49 25
+ 36 49 9 16 25
+ 37 50 10 17 26
+Exit status 0
+*** numerics
+1.4142  5.000  1.414  3.1416
+  0.000  1.000  1.000  0.000
+argument error
+Exit status 0
+*** mixed
+circle at 6 6 has area 3
+rectangle at 2 3 has area 12
+square rectangle at 2 2 has area 4
+ 19
+circle at 105 5 has area 3
+square rectangle at 200 0 has area 9
+ 105
+Exit status 0

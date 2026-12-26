@@ -45,6 +45,7 @@ with Ada.Unchecked_Deallocation;
 with System;
 with System.Storage_Elements;
 
+with PSC.Interpreter.Finalization;
 with PSC.Hash_Tables;
 with PSC.Interpreter.Locks;
 with PSC.Languages;
@@ -2411,6 +2412,29 @@ package body PSC.Interpreter is
       return null;  --  TBD
    end Allocate_Local_Area;
 
+   function Is_Tagged_Extension
+     (Type_Desc, Of_Type : Type_Descriptor_Ptr) return Boolean;
+   --  Return True if Type_Desc is a proper descendant of Of_Type, both being
+   --  specific tagged types of strict Ada
+
+   function Is_Tagged_Extension
+     (Type_Desc, Of_Type : Type_Descriptor_Ptr) return Boolean
+   is
+      Ancestor : constant Non_Op_Map_Type_Ptr := Skip_Over_Op_Map (Of_Type);
+      Next     : Non_Op_Map_Type_Ptr := Skip_Over_Op_Map (Type_Desc);
+   begin
+      if not Next.Is_Tagged or else Next.Is_Polymorphic then
+         return False;
+      end if;
+      while Next.Parent_Type /= null loop
+         Next := Next.Parent_Type;
+         if Next = Ancestor then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Is_Tagged_Extension;
+
    -----------------
    -- Assign_Word --
    -----------------
@@ -2427,6 +2451,46 @@ package body PSC.Interpreter is
               Fetch_Word (Destination, 0);
          begin
             Check_Is_Large (New_Value);
+
+            if Strict_Ada_Checks
+              and then not Is_Special_Large_Value (Old_Value)
+              and then not Is_Special_Large_Value (New_Value)
+              and then not Is_Large_Null (Old_Value)
+              and then not Is_Large_Null (New_Value)
+              and then Large_Obj_Type_Info (Old_Value) /=
+                Large_Obj_Type_Info (New_Value)
+              and then Is_Tagged_Extension
+                (Large_Obj_Type_Desc (Old_Value),
+                 Of_Type => Large_Obj_Type_Desc (New_Value))
+            then
+               --  The destination is a view conversion of an object of a type
+               --  derived from Type_Desc, so replace only the components of
+               --  the ancestor.
+               for I in 1 .. Skip_Over_Op_Map
+                 (Large_Obj_Type_Desc (New_Value)).Num_Components
+               loop
+                  declare
+                     Offset : constant Offset_Within_Area :=
+                       Large_Obj_Header_Size + Offset_Within_Area (I) - 1;
+                     Old_Part : constant Word_Ptr :=
+                       Virtual_To_Physical_Address (Old_Value + Offset);
+                     New_Part : constant Word_Ptr :=
+                       Virtual_To_Physical_Address (New_Value + Offset);
+                     Part_Type : constant Type_Descriptor_Ptr :=
+                       Skip_Over_Op_Map (Large_Obj_Type_Desc (New_Value))
+                         .Components (I).Type_Desc;
+                  begin
+                     if not Is_Small (Part_Type)
+                       and then not Is_Large_Null (Old_Part.all)
+                     then
+                        Release_Large_Obj
+                          (Part_Type, Old_Part.all, Context.Server_Index);
+                     end if;
+                     Old_Part.all := New_Part.all;
+                  end;
+               end loop;
+               return;
+            end if;
 
             if not Is_Special_Large_Value (Old_Value) then
                --  Preserve the former lock, if any
@@ -3748,6 +3812,13 @@ package body PSC.Interpreter is
                                     Store_Word
                                       (Params, 0, Ordering'Pos (Unordered));
                                     Result := Compare_Op_Mismatch;
+                                 elsif Skip_Over_Op_Map
+                                   (First_Underlying_Type).Is_Tagged
+                                 then
+                                    --  RM 3.9.2(16)
+                                    Raise_Predefined_Exception
+                                      (Context, Constraint_Failure,
+                                       "tag check failed");
                                  else
                                     Messages.Put_RT_Error
                                       ("Type mismatch " &
@@ -3945,6 +4016,12 @@ package body PSC.Interpreter is
                   then
                      Static_Link_Addr :=
                        Get_Static_Link (Context, Info.Type_Desc.Location);
+                  end if;
+
+                  if Code.Nesting_Level > 0
+                    and then Code.Enclosing_Frame /= null
+                  then
+                     Static_Link_Addr := Code.Enclosing_Frame;
                   end if;
 
                   case Info.Action is
@@ -5187,13 +5264,9 @@ package body PSC.Interpreter is
             pragma Assert (Poly_Type.Is_Polymorphic);
 
             Underlying_Type : constant Type_Descriptor_Ptr :=
-                                Poly_Type.Components (1).Type_Desc;
-            pragma Assert (not Underlying_Type.Has_Op_Map);
-
-            --  Should be an extension of Ancestor type, so shouldn't need an
-            --  op-map.
-            --  TBD: This might not be true, unless front end makes an effort
-            --      to align op#s with parent type.
+              Skip_Over_Op_Map (Poly_Type.Components (1).Type_Desc);
+            --  There is an op-map in a view of the object as an object of the
+            --  class of an interface.
             Underlying_Obj : Word_Type;
          begin
             if not Is_Small (Underlying_Type) then
@@ -5250,7 +5323,10 @@ package body PSC.Interpreter is
               Ancestor_Type_Desc.Is_Wrapper;
 
             Ances_Obj      : Word_Type := Source_Obj_To_Use;
-            Ances_Obj_Addr : Word_Ptr := null;
+            Ances_Obj_Addr : Word_Ptr :=
+              (if Is_Passed_By_Ref then Word_To_Word_Ptr (Source_Obj)
+               else null);
+            --  The original "ref" is returned if no indirection is needed
             Next_Desc      : Type_Descriptor_Ptr := Source_Type_Desc;
          begin
             if Debug_Calls then
@@ -5379,6 +5455,39 @@ package body PSC.Interpreter is
       pragma Assert (Poly_Type.Is_Polymorphic);
 
    begin
+      if Ancestor_Type_Desc.Is_Polymorphic then
+         --  Strict Ada: This is a conversion to a class-wide type that might
+         --  be for an interface.  Create an object that holds a view of the
+         --  object, and return the address of the word with the view.
+         declare
+            Specific : constant Non_Op_Map_Type_Ptr :=
+              Skip_Over_Op_Map (Poly_Type.Components (1).Type_Desc);
+            View : Type_Descriptor_Ptr :=
+              View_As_Interface
+                (Specific, Skip_Over_Op_Map (Ancestor_Type_Desc));
+            Holder : aliased Word_Type :=
+              Fetch_Word (Poly_Obj + Large_Obj_Header_Size);
+         begin
+            if View = null then
+               View := Specific.Corresponding_Polymorphic_Type_Desc;
+            end if;
+            if View = null then
+               View := Poly_Type;
+            end if;
+            for I in 1 .. 2 loop
+               Create_Polymorphic_Obj
+                 (Context, Local_Stg_Rgn (Context),
+                  Holder'Unchecked_Access, View);
+            end loop;
+            Store_Word
+              (Context, Destination,
+               Word_Ptr_To_Word
+                 (Virtual_To_Physical_Address
+                    (Holder + Large_Obj_Header_Size)));
+            return;
+         end;
+      end if;
+
       --  Pass the buck to Select_Ancestor_Part which checks
       --  for Is_Polymorphic case.
       Store_Word (Context, Destination,
@@ -14011,6 +14120,7 @@ package body PSC.Interpreter is
                  Is_Null_Op                          |
                  Not_Null_Op                         |
                  Declare_Obj_Op                      |
+                 Lifetime_Op                         |
                  Check_Not_Null_Op                   =>
 
                Put (", Destination => " &
@@ -14074,6 +14184,10 @@ package body PSC.Interpreter is
                        (", Enum_Value => " &
                         Strings.To_String
                            (Strings.To_U_String (Instr.Enum_Value)));
+
+                  when Lifetime_Op =>
+                     Put (", Lifetime => " &
+                          Lifetime_Action'Image (Instr.Lifetime));
 
                   when Declare_Obj_Op =>
                         Put
@@ -16179,23 +16293,44 @@ package body PSC.Interpreter is
          --  Copy large object (use info from object being copied)
 
          declare
+            Orig_Type_Desc : constant Non_Op_Map_Type_Ptr :=
+              To_Type_Desc (Large_Obj_Type_Info (Value_To_Copy));
+            Is_View : constant Boolean :=
+              not Type_Desc.Is_Wrapper
+              and then not Type_Desc.Is_Polymorphic
+              and then Type_Desc.Type_Kind = Normal_Kind
+              and then not Orig_Type_Desc.Is_Polymorphic
+              and then Orig_Type_Desc.Type_Kind = Normal_Kind
+              and then Type_Desc.Num_Components > 0
+              and then Orig_Type_Desc.Num_Components >
+                Type_Desc.Num_Components;
+            --  Whether this is a view of an object of an extension, in strict
+            --  Ada.  The extra components are not copied.
+
             Old_Obj_Size : constant Offset_Within_Area :=
-              Large_Obj_Size (Value_To_Copy);
+              (if Is_View
+               then Large_Obj_Header_Size
+                 + Offset_Within_Area (Type_Desc.Num_Components)
+               else Large_Obj_Size (Value_To_Copy));
             pragma Assert
               (Large_Obj_Lock_Obj (Value_To_Copy) in 0 .. Lock_Obj_Limit);
             New_Obj : constant Word_Type :=
               Allocate_From_Stg_Rgn (Stg_Rgn, Old_Obj_Size, Server_Index);
-            Old_Type_Info : constant Type_Index :=
-              Large_Obj_Type_Info (Value_To_Copy);
             Old_Type_Desc : constant Non_Op_Map_Type_Ptr :=
-              To_Type_Desc (Old_Type_Info);
+              (if Is_View then Skip_Over_Op_Map (Type_Desc)
+               else Orig_Type_Desc);
+            Old_Type_Info : constant Type_Index :=
+              (if Is_View then Old_Type_Desc.Index
+               else Large_Obj_Type_Info (Value_To_Copy));
             Old_Stg_Rgn_To_Pass : Stg_Rgn_Ptr := Old_Stg_Rgn;
          --  For Debugging
          begin
             pragma Assert
               (Type_Desc.Is_Wrapper
               or else Old_Type_Desc.Num_Components =
-                      Type_Desc.Num_Components);
+                      Type_Desc.Num_Components
+              or else Type_Descriptor_Ptr'(Large_Obj_Type_Desc (Value_To_Copy))
+                        = Operation_Descriptor_Type_Desc);
 
             --  Unless Type_Desc is for a wrapper type,
             --  Old_Type_Desc and Type_Desc should have
@@ -16860,6 +16995,26 @@ package body PSC.Interpreter is
    -- Unwrapped_Polymorphic_Obj --
    -------------------------------
 
+   function View_As_Interface
+     (Specific, Class : Non_Op_Map_Type_Ptr) return Type_Descriptor_Ptr is
+   --  Return the type of the objects of type Specific that are viewed as
+   --  objects of Class, the class-wide type of an interface.
+   --  Return null if Specific does not implement the interface.
+   begin
+      if Specific.Interface_Views /= null
+        and then Class.Num_Nested_Types > 0
+      then
+         for View of Specific.Interface_Views.all loop
+            if View.Interface_Desc
+              = Class.Nested_Types (Class.Num_Nested_Types)
+            then
+               return View.View;
+            end if;
+         end loop;
+      end if;
+      return null;
+   end View_As_Interface;
+
    function Unwrapped_Polymorphic_Obj
      (Source_Type_Info : Type_Descriptor_Ptr;
       Dest_Type_Info   : Type_Descriptor_Ptr;
@@ -17394,6 +17549,10 @@ package body PSC.Interpreter is
          return Exc_Info;
       end Rest_Of_Exc_Info;
 
+      Finalization_Mark : constant Natural :=
+        Finalization.Height (Server_Index);
+      --  Objects registered after this are finalized at the end
+
       Prev_State : aliased Server_State := Cur_State;
 
       procedure Set_Cur_State;
@@ -17447,6 +17606,24 @@ package body PSC.Interpreter is
             Info.Cur_Excep := Excep;
          end if;
       end Abandon_Open_Master;
+
+      procedure Finalize_After_Failure;
+      --  Finalize the local objects when an exception propagates out of
+      --  Execute
+
+      procedure Finalize_After_Failure is
+      begin
+         if Finalization.Height (Server_Index) > Finalization_Mark then
+            declare
+               Info  : Server_Info renames Server_Info_Array (Server_Index);
+               Excep : constant Word_Type := Info.Cur_Excep;
+            begin
+               Finalization.Finalize_Down_To
+                 (Context, Finalization_Mark, Is_Failure => True);
+               Info.Cur_Excep := Excep;
+            end;
+         end if;
+      end Finalize_After_Failure;
 
       procedure Report_Failure (E : Ada.Exceptions.Exception_Occurrence);
       pragma No_Return (Report_Failure);
@@ -17851,15 +18028,37 @@ package body PSC.Interpreter is
                         Type_Base   => Instr.Source.Base)));
 
             when Store_Operation_Desc_Op =>
-               Store_Word
-                 (Context,
-                  Instr.Destination,
-                  Create_Operation_Desc (Context,
-                                         Instr.Operation_Locator,
-                                         Operation_Static_Link =>
-                                           Instr.Operation_Static_Link,
-                                         Existing_Obj_In_Stg_Rgn =>
-                                           Instr.Source));
+               if Is_Null_Obj_Locator (Instr.Destination) then
+                  --  Record where a nested operation of a type is elaborated
+                  declare
+                     function To_Routine_RW_Ptr is
+                       new Ada.Unchecked_Conversion
+                         (Source => Routine_Ptr, Target => Routine_RW_Ptr);
+                  begin
+                     To_Routine_RW_Ptr
+                       (Nth_Routine
+                          (Routine_Index (Instr.Operation_Locator.Offset)))
+                            .Enclosing_Frame :=
+                              Get_Static_Link
+                                (Context, Instr.Operation_Static_Link);
+                  end;
+               else
+                  Store_Word
+                    (Context,
+                     Instr.Destination,
+                     Create_Operation_Desc (Context,
+                                            Instr.Operation_Locator,
+                                            Operation_Static_Link =>
+                                              Instr.Operation_Static_Link,
+                                            Existing_Obj_In_Stg_Rgn =>
+                                              Instr.Source));
+               end if;
+
+            when Lifetime_Op =>
+               Finalization.Perform
+                 (Context, Instr.Lifetime,
+                  Locator_To_Physical_Address (Context, Instr.Destination),
+                  Mark => Finalization_Mark);
 
             when Declare_Obj_Op =>
                --  This is a no-op at the moment in the interpreter
@@ -18114,15 +18313,49 @@ package body PSC.Interpreter is
                       (Get_Type_Desc (Context, Instr.Source_Type_Info),
                        Get_Type_Desc (Context, Instr.Type_Info),
                        Fetch_Word (Context, Instr.Source));
+                  Dest_Desc : constant Non_Op_Map_Type_Ptr :=
+                    Skip_Over_Op_Map
+                      (Get_Type_Desc (Context, Instr.Type_Info));
                begin
+                  if Result = Null_Virtual_Address
+                    and then Dest_Desc.Is_Polymorphic
+                  then
+                     --  See whether the object implements the interface
+                     declare
+                        Poly_Obj : constant Word_Type :=
+                          Fetch_Word (Context, Instr.Source);
+                        View : constant Type_Descriptor_Ptr :=
+                          View_As_Interface
+                            (Skip_Over_Op_Map
+                               (Large_Obj_Type_Desc (Poly_Obj).Components (1)
+                                  .Type_Desc),
+                             Dest_Desc);
+                        New_Obj : aliased Word_Type;
+                     begin
+                        if View /= null then
+                           --  Create another object that holds the same part
+                           New_Obj := Fetch_Word
+                             (Poly_Obj + Large_Obj_Header_Size);
+                           Create_Polymorphic_Obj
+                             (Context, Local_Stg_Rgn (Context),
+                              New_Obj'Unchecked_Access, View);
+                           Result := New_Obj;
+                        end if;
+                     end;
+                  end if;
+
                   if not Instr.Unwrap_Lvalue then
                      --  We want a "value" rather than a "ref"/"lvalue"
                      if Result = 0 then
                         --  Really want a "large" null here
                         --  but this works just as well.
                         Result := Null_Value;
-                     else
+                     elsif not Skip_Over_Op_Map
+                       (Get_Type_Desc
+                         (Context, Instr.Type_Info)).Is_Polymorphic
+                     then
                         --  Fetch the word at Result
+                        --  (a polymorphic result is already a value)
                         Result := Fetch_Word (Result, 0);
                      end if;
                   end if;
@@ -18202,6 +18435,10 @@ package body PSC.Interpreter is
          --  TBD: Should we be checking the master "outcome" here?
       end if;
 
+      if Finalization.Height (Server_Index) > Finalization_Mark then
+         Finalization.Finalize_Down_To (Context, Finalization_Mark);
+      end if;
+
       if Debug_Calls then
          declare
             Param_Addr : constant Word_Ptr :=
@@ -18277,6 +18514,7 @@ package body PSC.Interpreter is
    exception
       when Raised_In_Program =>
          Abandon_Open_Master;
+         Finalize_After_Failure;
          Cur_State := Prev_State;
          raise;
 
@@ -18307,6 +18545,7 @@ package body PSC.Interpreter is
             Set_Cur_State;
             Cur_State.Src_Pos := Failed_At;
             Abandon_Open_Master;
+            Finalize_After_Failure;
             Raise_Predefined_Exception
               (Context, Kind,
                Failure_Message (Ada.Exceptions.Exception_Message (E)));
@@ -18666,6 +18905,7 @@ package body PSC.Interpreter is
             Boundary_Conditions   => (others => Null_Code_Block_Descriptor),
             Parameters            => null,
             Nesting_Level         => 0,
+            Enclosing_Frame       => null,
             Convention            => Convention (Conv_Desc),
             Conv_Desc             => Conv_Desc,
             Built_In_Desig        => Strings.Null_U_String);
@@ -20341,6 +20581,29 @@ package body PSC.Interpreter is
          Thread_Manager.Resume_Other_Servers (Context.Server_Index);
       end if;
    end Invoke_Debug_Console;
+
+   ------------------------------
+   -- Finalize_Library_Objects --
+   ------------------------------
+
+   procedure Finalize_Library_Objects (Context : in out Exec_Context) is
+   begin
+      Finalization.Finalize_Permanent (Context);
+   end Finalize_Library_Objects;
+
+   -----------------------------
+   -- Register_Library_Object --
+   -----------------------------
+
+   procedure Register_Library_Object
+     (Addr : Object_Virtual_Address; Type_Desc : Type_Descriptor_Ptr) is
+   begin
+      if Type_Desc /= null and then Addr /= Null_Virtual_Address
+        and then not Is_Small (Type_Desc)
+      then
+         Finalization.Register_Permanent (Virtual_To_Physical_Address (Addr));
+      end if;
+   end Register_Library_Object;
 
    --------------------------------------
    -- Invoke_Parameterless_Computation --
@@ -22797,6 +23060,8 @@ package body PSC.Interpreter is
                   --  Store the computed value in the address
                   Store_Word (CTK_Info.Info.Data.Addr,
                               Value => CTK_Info.Info.Data.Value);
+                  Register_Library_Object
+                    (CTK_Info.Info.Data.Addr, CTK_Info.Info.Data.Type_Desc);
                end if;
                --  Return the address
                return Virtual_To_Physical_Address (CTK_Info.Info.Data.Addr);

@@ -40,7 +40,8 @@ package body PSC.Trees.Module is
       Class_Locals : List;
       Module_Exports : List;
       Module_New_Exports : List;
-      Module_Implements : List)
+      Module_Implements : List;
+      Is_Tagged : Boolean := False)
       return Optional_Tree
    is
    --  Build up a module
@@ -119,7 +120,8 @@ package body PSC.Trees.Module is
                       Module_Implements => Module_Implements,
                       Instance_Of | Renamed | Subprogram =>
                         Null_Optional_Tree,
-                      Template => 0));
+                      Template => 0,
+                      Is_Tagged => Is_Tagged));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

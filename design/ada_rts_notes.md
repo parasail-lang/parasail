@@ -5,7 +5,7 @@ older ones; numbers have dates.
 
 ## Where things stand (2026-12-25)
 
-Phases 0 to 4 are done.
+Phases 0 to 5 are done.
 
 ### Parsing: files with no syntax error
 
@@ -30,10 +30,12 @@ supported: ...".
 | 2.6 | 2 | 2333 | 178 | 1521 | 396 | 105 | 108 | 25 |
 | 2.6 | 3 | 2333 | 335 | 1241 | 572 | 111 | 55 | 19 |
 | 2.6 | 4 | 2333 | 677 | 968 | 397 | 128 | 91 | 72 |
+| 2.6 | 5 | 2333 | 807 | 716 | 402 | 234 | 100 | 74 |
 | 4.2 | 1 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
 | 4.2 | 2 | 2600 | 184 | 1698 | 448 | 129 | 114 | 27 |
 | 4.2 | 3 | 2600 | 341 | 1413 | 629 | 135 | 60 | 22 |
 | 4.2 | 4 | 2600 | 686 | 1117 | 463 | 154 | 102 | 78 |
+| 4.2 | 5 | 2600 | 816 | 783 | 526 | 281 | 114 | 80 |
 
 No test that passed after an earlier phase was lost. The passing tests are in
 `testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`. The rise in
@@ -75,9 +77,22 @@ First semantic error or crash after phase 3, by number of 4.2 tests:
 | 25 | operation not resolved | discriminants, `T'Size`, formal types |
 | 22 | construct is ambiguous | fixed-point `*` and `/`, derived types |
 
-So phase 4, the core library, is what blocks the most tests that parse in full.
-The table of "Not yet supported" above predates phase 3, which added `use` of a
-local package.
+The two tables above are history: phase 4 added the I/O packages and phase 5
+allocators, `.all` and generic subprogram instances. After phase 5, by number
+of 4.2 tests:
+
+| Tests | Not yet supported | Tests | First error in the others |
+|---|---|---|---|
+| 310 | tasks | 96 | a discriminant ("Missing actual for ...") |
+| 164 | representation clauses | 79 | name not defined in a package |
+| 106 | protected units | 60 | "use of operation not resolved" |
+| 82 | variant parts | 55 | "construct is ambiguous" |
+| 43 | body stubs | 48 | library unit not found |
+| 33 | decimal types | 27 | attribute missing for a derived type |
+| 22 | `goto` | 26 | index constraint on a type not seen as an array |
+
+18 tests (4.2) time out, most of them already in phase 4: AD7101A and its
+neighbours declare a type with the bound `System.Min_Int`.
 
 ## How the strict parser works
 
@@ -120,8 +135,12 @@ local package.
 
 * A strict unit is marked by the import `Standard.*`, which the parser adds.
   `Symbols.Is_Strict_Ada_Region` tests for it, so the dialect is unaffected.
-* **Lookup.** A strict unit sees its own scopes, then `use` clauses, then
-  `Standard`, and nothing else. The dialect sees its imports, `A2X.Core` and
+* **Lookup.** A strict unit sees its own scopes, then `Standard`, then `use`
+  clauses, and nothing else. Until the end of phase 5 the last two were
+  wrongly the other way round; what a `use` clause makes visible is outside
+  `Standard` and hidden by it. Overloadable names (`True`, operators) of both
+  are seen. Known gap: an overloadable name in `Standard` should also hide a
+  type or object of that name from a `use` clause. The dialect sees its imports, `A2X.Core` and
   `A2X.Containers`, then `Standard`. Units under `A2X` never see `Standard`.
 * In a strict unit a plainly named call no longer finds an operation declared
   next to a universal type, so `Println ("abc")` needs
@@ -224,6 +243,90 @@ local package.
 * Tests that need more than one program run, such as CE2108E and CE2108F,
   fail because the runner gives each test an empty directory.
 
+## Access types (phase 5)
+
+* An access value is the address of the *word* that holds the designated
+  object, so `X'Access`, `new T` and a component all look the same. Null is the
+  engine's null. This replaces the boxed "aliased objects" of the first design.
+* Bits above 2**47 hold the generation of the heap cell, so using a
+  freed cell raises an exception instead of reading another object. The
+  largest generation marks an alias of a declared object, which cannot be freed.
+* Heap cells are in `psc-interpreter-heap`. Objects of a local access type live
+  until the program ends; they are finalized then, not when the type goes out of
+  scope.
+* A value of an access-to-subprogram type is called through `Target_Value`.
+  Comparing two of them (`F = G`) is not supported.
+* `Z.all := (others => 'x')` is not supported when the designated type is
+  unconstrained.
+
+## Tagged types (phase 5)
+
+* **Layout.** The components of the parent come first, then the extension, in
+  one flat object. A tagged type is always a large object, even with one
+  component. The engine's own scheme, a parent object in component 1, is for
+  the dialect; the "constructor" rule for extensions is off for tagged types.
+* **Class-wide objects** hold the specific object and its type. A view
+  conversion shares the object; assigning through one replaces only the
+  components of the target type.
+* **Dispatching** with several controlling operands compares their tags and
+  raises `Constraint_Error` if they differ.
+* **Interfaces** are abstract modules. The first interface that an interface
+  extends is its parent, and the others are implemented. A type that implements
+  an interface can number its operations differently, so `X in Iface'Class` and
+  `Iface'Class (X)` use a table in the type descriptor (`Interface_Views`) with
+  a view of the type for each interface. An assignment of a whole object
+  through such a converted view is not seen in the original.
+* **Private types.** The partial and full view share one symbol. When the
+  operations in the visible part are analyzed, the full type has not been, so
+  they wait in `Deferred_Operations` until it is.
+* **Inherited operations.** `Pkg.Op (X)`, where `Op` is only inherited by a type
+  of `Pkg`, becomes `Op (X)` with `Op` looked up through the operand types.
+  Untagged derived types find the operations of all their ancestors, unless
+  overridden (`Is_Overridden_For_Derived_Type`). Limit: if `procedure P (X : E;
+  Y : D)` has both a type `D` and its derived type `E`, a type derived from `E`
+  wrongly inherits it with both parameters replaced.
+* A component of an untagged record type is compared with the predefined `"="`,
+  even if the user declared another.
+* Type conversions have a type as prefix, not an operation. The pass before code
+  generation must not visit it.
+
+## Finalization (phase 5)
+
+* `Ada.Finalization` has no special syntax. The type descriptor records which
+  operations are `Initialize`, `Adjust` and `Finalize`, and whether any part is
+  controlled. `Lifetime_Op` instructions register objects on a stack for each
+  server; leaving a scope, normally or by an exception, finalizes down to a
+  mark. Library-level objects are finalized at the end of the program.
+* This runs for **every** language, so it has to cope with objects no Ada unit
+  could make. A class-wide object of the dialect can hold a small value, which is
+  not an address; following it broke every ParaSail program at exit until
+  the five suites showed it.
+* Differences from Ada: `A := Make (7)` leaves out one Adjust and Finalize
+  (allowed, RM 7.6(21)); temporaries in a condition are finalized after the
+  whole statement; `Initialize` of a component sees a temporary address;
+  components of multi-dimensional arrays are not covered; running a main program
+  twice interactively finds the library objects finalized.
+
+## Containers, strings and numerics (phase 5)
+
+* `Ada.Containers`: `Vectors`, `Ordered_Maps`, `Ordered_Sets`, `Hashed_Maps`,
+  `Hashed_Sets` and the `Indefinite_` form of each, which is a renaming, since
+  elements are stored the same way. Also `Ada.Iterator_Interfaces`.
+* `Ada.Strings`: `Fixed`, `Bounded`, `Unbounded`, `Maps`, `Maps.Constants`,
+  `Hash` and the case-insensitive functions. `Ada.Numerics`:
+  `Generic_Elementary_Functions` and `Elementary_Functions`.
+* Indexing and iteration aspects are kept as hidden names such as
+  `T@Constant_Indexing`; `Expand_Loop` turns `for E of C` into a loop over
+  cursors. Quantified expressions over containers are not handled, nor is
+  `X : T := V.Constant_Reference (C)` without `.Element.all`.
+* Limits: no tampering checks; `Empty_Map` and `Empty_Set` are functions; after
+  `Set.Replace_Element` the old cursor does not follow the element;
+  `Update_Element_Preserving_Key` is missing.
+* Aggregates evaluate the value of each component separately, as Ada requires,
+  but `(1 .. 3 => Next, others => Next)` evaluates `others` first.
+* Speed (debug build): about 0.24 ms for each `Append`; 5000 inserts in an
+  ordered map take 0.9 s, and sorting 5000 elements about 5 s.
+
 ## Running programs
 
 `-run` is a synonym of `-command`. With nothing after it, the last library-level
@@ -273,10 +376,9 @@ with the `.a2x` dialect too.
   (`A2X.Core.Exceptions.Constraint_Error`).
 * An `out` argument whose subtype is narrower than that of the parameter is
   not checked after the call (CE3704C and others).
-* The user's own `"="` is ignored.
 * `-(2 ** 63)` as the bound of an integer type overflows at run time.
 * `Float'Image (2.5)` is ` 2.5`, not ` 2.50000000000000E+00`.
-* A discriminated private type is not supported.
+* Types with discriminants are not supported.
 * Rare race: evaluating a library constant at startup, an exception can
   escape and the program then hangs (Ada202x `case_stmt`, once; not repeated
   in 594 runs). Run suites with a time limit.
@@ -310,5 +412,15 @@ with the `.a2x` dialect too.
   to ignore case, and `ENTER` for start states.
 * ayacc copies action code into a package body, so helper subprograms go after
   the second `%%`, before `##%procedure_parse`.
+* **Run all five suites before calling shared run-time or semantics code done.**
+  The strict-Ada tests alone missed two changes that only ParaSail showed.
+  Compare failures with a build of the previous commit, not with memory: 10
+  ParaSail and 23 Ada202x tests already failed before phase 5.
+* `Find_Source_Pos` stores its result in the tree, so calling it can change what
+  the reflection library reports.
+* GNAT 15 crashes on the generated strict parser with `-gnatN`, so
+  `build/compiled_a2x_main_with_interp.gpr` leaves that switch out. That project
+  did not list `ada_parser/` at all until phase 5, so `make` failed from phase 1
+  on.
 * `testsuite/support/runtests.sh` asks before replacing an old `runtests.out`;
   without a terminal it cancels and runs nothing. Move the file away first.
