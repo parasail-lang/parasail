@@ -1,6 +1,6 @@
 # Plan: making the Ada2X interpreter usable as a regular Ada implementation
 
-Status: 2026-12-26: phases 0 to 6 are done, but streams are missing. All decisions are
+Status: 2026-12-26: phases 0 to 6 are done. All decisions are
 recorded under "Decisions". Results, and what was learned, are in
 [ada_rts_notes.md](ada_rts_notes.md). "What works today" describes the state
 before phase 0.
@@ -370,15 +370,16 @@ Ada.)
 *Done when:* a set of typical user programs, chosen in advance, runs both here
 and under GNAT with the same output.
 
-**Phase 6: the rest of the language (done, except streams).** Tasks and protected
+**Phase 6: the rest of the language (done).** Tasks and protected
 types (mapped to host tasks, not to the existing concurrent objects; see the
 notes), subunits, variants,
 representation clauses, streams, `Interfaces.*`. Then the B tests, which check
 that illegal programs are rejected and need precise error positions. Order by
 how many ACATS tests each one unblocks.
 
-**Next:** `Ada.Streams` and `Stream_IO`; analyzing generic units that are not
-instantiated, which most of the BC tests need; bounded containers; legality
+**Next:** analyzing generic units that are not instantiated, which most of the
+BC tests need, and sharing instances (see
+[ada_generic_sharing_plan.md](ada_generic_sharing_plan.md)); bounded containers; legality
 rules for representation clauses. The notes list the known gaps.
 
 **Later, in any order:** missing-semicolon recovery, the indentation check, and

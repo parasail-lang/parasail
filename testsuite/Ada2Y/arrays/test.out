@@ -20,6 +20,18 @@ Exit status 0
  4 6: 104 105 106
  6 8BD 30
 Exit status 0
+*** component_equality.adb
+==TRUE
+ccTRUE
+Exit status 0
+*** controlled_components.adb
+param param 
+new g1 
+g1 g2 
+g1 g2 
+changed too abc one abc abc changed too abc 
+abzz
+Exit status 0
 *** iterated_components.adb
  1 4: 10 20 30 40
  2 5: 2 3 4 5

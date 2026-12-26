@@ -1,0 +1,41 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2021, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE.                            --
+--                                                                          --
+-- As a special exception under Section 7 of GPL version 3, you are granted --
+-- additional permissions described in the GCC Runtime Library Exception,   --
+-- version 3.1, as published by the Free Software Foundation. See           --
+-- documentation/COPYING3 and documentation/GCC_RUNTIME3_1 for details.     --
+--                                                                          --
+-- In particular,  you can freely  distribute your programs  built with     --
+-- the ParaSail, Sparkel, Javallel, or Parython compiler, including any     --
+-- required library run-time units written in Ada or in any of the above    --
+-- languages, using any licensing terms  of your choosing.                  --
+--                                                                          --
+-- The ParaSail language and implementation were originally developed by    --
+-- S. Tucker Taft.                                                          --
+------------------------------------------------------------------------------
+
+package PSC.Interpreter.Streams is
+   --  Built-ins for the stream-oriented attributes of strict Ada (RM 13.13.2):
+   --  T'Read, T'Write, T'Input and T'Output, and those of T'Class.  See
+   --  A2X.Core.Stream_Support in lib/aaa.a2i.
+   --
+   --  A value is written as its type descriptor says, component by component.
+   --  If the user has defined the attribute for the type of a component, or
+   --  for the parent of a type extension, then that subprogram is called
+   --  (Stream_Ops in the type descriptor).
+   --
+   --  The bytes are passed to operations of the stream, which are declared in
+   --  the body of Root_Stream_Type in lib/ada_rts/ada-streams.ads, and these
+   --  call the Read and Write of the actual stream type.
+   pragma Elaborate_Body;
+end PSC.Interpreter.Streams;

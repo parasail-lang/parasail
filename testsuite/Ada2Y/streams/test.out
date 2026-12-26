@@ -1,0 +1,66 @@
+*** aspects.adb
+ 32 16
+TRUE testing
+wxyz
+TRUE
+ 42
+Exit status 0
+*** inputs.adb
+abcdTRUE 7 6
+Exit status 0
+*** nested.adb
+TRUETRUETRUEabcd 7THERE
+Exit status 0
+*** records.adb
+ 1 2 BLUE
+FALSE 4
+some text
+ 3 4 8BLUE
+ 3abc 2
+ 3
+Exit status 0
+*** scalar_op.adb
+Wr
+Rd
+ 5
+Exit status 0
+*** stream_files.adb
+TRUETRUE OUT_FILE
+ 77abcd
+plain 
+ 4TRUE
+end error
+p
+mode error
+FALSE
+Exit status 0
+*** text_streams_io.adb
+to standard output
+Number: 12345
+Numbe
+Exit status 0
+*** unbounded.adb
+ 123.5
+hello
+abc
+hello
+Exit status 0
+*** user_defined.adb
+writing a secret
+reading a secret
+ 1001
+writing a secret
+reading a secret
+ 5 1002
+writing a secret
+reading a secret
+ 1003
+ 4 Rex barks
+ 6 ...
+Exit status 0
+*** variants.adb
+ 24
+Buyer1FALSETRUETRUE
+Buyer2Buyer1TRUEFALSE
+DOMESTICTRUEFALSETRUE
+Exit status 0

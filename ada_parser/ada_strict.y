@@ -967,7 +967,8 @@ package_item :
       END_kw opt_designator ';' {
         Check_End ($2, $8);
         Check_No_Bodies ($1.Source_Pos);
-        $$ := Declare_Package ($2.Tree, $5.List, $6.List);
+        $$ := Declare_Package
+          ($2.Tree, Stream_Ops_Last ($5.List), Stream_Ops_Last ($6.List));
     }
   | PACKAGE_kw designator opt_aspects IS_kw NEW_kw name opt_aspects ';' {
         $$ := Instantiate_Package ($2.Tree, $6);
@@ -3827,6 +3828,112 @@ package body Ada_Strict_Parser is
          Value, To);
    end Declare_Attribute;
 
+   procedure Declare_Stream_Op
+     (Name : Optional_Tree; Is_Class : Boolean; Attribute : String;
+      Value : Optional_Tree; To : in out Lists.List) is
+   --  Handle "for Name'Attribute use Value;" for a stream-oriented attribute
+   --  such as "read".  Name@stream_read calls the subprogram.  For the
+   --  attribute of a class it is Name@class_stream_read.  There is also
+   --  "@stream_read", which becomes an operation of a record type.  See
+   --  Find_Stream_Ops in the semantic phase.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+
+      function The_Type return Optional_Tree is
+        (if Is_Class then Qualifier.Qualify
+           (Qualifiers => (Qualifier.Is_Polymorphic => True, others => False),
+            Operand => Copy_Tree (Name))
+         else Copy_Tree (Name));
+
+      procedure Define (Op_Name : Optional_Tree) is
+         Inputs : Lists.List := Lists.Make ((1 => Make_Parameter
+           (Id_Tree ("Stream", Pos), Param_Decl.Default_Param,
+            Access_To
+              ("Access_Values",
+               Qualifier.Qualify
+                 (Qualifiers =>
+                    (Qualifier.Is_Polymorphic => True, others => False),
+                  Operand => Selection.Make
+                    (Prefix => Selection.Make
+                       (Prefix => Id_Tree ("Ada", Pos),
+                        Selector => Id_Tree ("Streams", Pos)),
+                     Selector => Id_Tree ("Root_Stream_Type", Pos))),
+               (One_Token, Source_Pos => Pos, others => <>)),
+            Null_Optional_Tree)));
+         Args : Lists.List := Lists.Make ((1 => Id_Tree ("Stream", Pos)));
+         Result, Op_Call : Optional_Tree;
+      begin
+         if Attribute /= "input" then
+            Lists.Append (Inputs, Make_Parameter
+              (Id_Tree ("Item", Pos),
+               (if Attribute = "read" then Param_Decl.Out_Param
+                else Param_Decl.Default_Param),
+               The_Type, Null_Optional_Tree));
+            Lists.Append (Args, Id_Tree ("Item", Pos));
+         end if;
+         Result := Make_Operation
+           (Op_Name,
+            (if Attribute = "input" then Operation.Function_Operation
+             else Operation.Procedure_Operation),
+            Inputs,
+            (if Attribute = "input" then The_Type else Null_Optional_Tree));
+         Op_Call := Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Copy_Tree (Value),
+            Operands => Args,
+            Source_Pos => Pos);
+         declare
+            Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Result).all);
+         begin
+            Op.Is_Def := True;
+            if Attribute = "input" then
+               Op.Is_Expression_Function := True;
+               Op.Statements := Invocation.Make
+                 (Kind => Invocation.Class_Aggregate,
+                  Prefix => Null_Optional_Tree,
+                  Operands => Lists.Make ((1 => Op_Call)),
+                  Source_Pos => Pos);
+            else
+               Op.Statements := Op_Call;
+            end if;
+         end;
+         Lists.Append (To, Result);
+      end Define;
+   begin
+      Define
+        (Hidden
+           (Name, (if Is_Class then "class_stream_" else "stream_")
+                  & Attribute));
+      if not Is_Class then
+         Define (Id_Tree ("@stream_" & Attribute, Pos));
+      end if;
+   end Declare_Stream_Op;
+
+   function Stream_Ops_Last (Items : Lists.List) return Lists.List is
+   --  Return Items with those made by Declare_Stream_Op moved to the end,
+   --  since an aspect like "Read => Get" can name a subprogram that is
+   --  declared after the type
+      Result : Lists.List;
+
+      function Is_Stream_Op (Item : Optional_Tree) return Boolean is
+        (Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
+         and then Is_Id (Operation.Tree (Tree_Ptr_Of (Item).all).Name)
+         and then Ada.Strings.Fixed.Index
+           (Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name),
+            "stream_") > 1);
+   begin
+      for Want_Stream_Op in Boolean loop
+         for I in 1 .. Lists.Length (Items) loop
+            if Is_Stream_Op (Lists.Nth_Element (Items, I)) = Want_Stream_Op
+            then
+               Lists.Append (Result, Lists.Nth_Element (Items, I));
+            end if;
+         end loop;
+      end loop;
+      return Result;
+   end Stream_Ops_Last;
+
    function Attribute_Clause (Name, Value : Optional_Tree)
      return Lists.List is
    --  Return the declarations for "for T'Attribute use Value;".  They only
@@ -3854,14 +3961,27 @@ package body Ada_Strict_Parser is
             elsif Attr = "@external_tag" then
                Declare_Attribute
                  (Item, "external_tag", "String", Value, Result);
-            elsif Attr in "@read" | "@write" | "@input" | "@output"
-              and then Is_Id (Value)
-            then
-               --  The name of a subprogram, as in Aspect_Entities
-               Declare_Attribute
-                 (Item, Attr (Attr'First + 1 .. Attr'Last), "String",
-                  Id_Tree ('"' & Id_Str (Value) & '"', Pos), Result);
+            elsif Attr in "@read" | "@write" | "@input" | "@output" then
+               Declare_Stream_Op
+                 (Item, False, Attr (Attr'First + 1 .. Attr'Last), Value,
+                  Result);
             end if;
+         end;
+      elsif T in Property.Tree
+        and then Tree_Ptr_Of (Property.Tree (T).Operand).all in Property.Tree
+        and then Lower (Id_Str (Property.Tree (Tree_Ptr_Of
+          (Property.Tree (T).Operand).all).Property_Id)) = "@class"
+        and then Lower (Id_Str (Property.Tree (T).Property_Id)) in
+          "@read" | "@write" | "@input" | "@output"
+      then
+         declare
+            Attr : constant String :=
+              Lower (Id_Str (Property.Tree (T).Property_Id));
+         begin
+            Declare_Stream_Op
+              (Property.Tree (Tree_Ptr_Of
+                 (Property.Tree (T).Operand).all).Operand,
+               True, Attr (Attr'First + 1 .. Attr'Last), Value, Result);
          end;
       end if;
       return Result;
@@ -3985,6 +4105,9 @@ package body Ada_Strict_Parser is
    --    T@Init_From (C)            T@Init with the discriminants of C
    --    T@Matches (C, V)           whether C and V have the same ones
    --    T@Checked (C, V)           V, or Constraint_Error if they do not
+   --    T@Present (D1, D2, ..., I, C) whether component I, not counting the
+   --                               discriminants, is there.  It is declared
+   --                               only if T has variants.
    --  Parent is the parent subtype of an extension.
       Pos : constant PSC.Source_Positions.Source_Position :=
         Find_Source_Pos (Name);
@@ -4100,6 +4223,53 @@ package body Ada_Strict_Parser is
                Source_Pos => Pos)),
             Then_Part => Local ("@V"),
             Else_Part => Local ("@V")));
+
+      if Is_Null (Parent) and then not Variant_Conditions.Is_Empty then
+         declare
+            Present : Optional_Tree := Local ("#True");
+            Num : Natural := 0;
+            Its_Params : Lists.List := Copy_List (Params);
+         begin
+            Lists.Append (Its_Params, Make_Parameter
+              (Local ("@I"), Param_Decl.Default_Param,
+               Selection.Make
+                 (Prefix => Local ("Standard"),
+                  Selector => Local ("Integer")), Null_Optional_Tree));
+            Lists.Append (Its_Params, Param ("@C"));
+            --  Not used, but this makes it an operation of the type
+            for I in 1 .. Lists.Length (Components) loop
+               declare
+                  Comp : constant String :=
+                    Component_Name (Lists.Nth_Element (Components, I));
+                  Img : constant String := Natural'Image (Num + 1);
+               begin
+                  if Comp /= "" then
+                     Num := Num + 1;
+                     if Variant_Conditions.Contains (Comp) then
+                        Present := Conditional.Make
+                          (Source_Pos => Pos,
+                           Kind => Conditional.If_Expr,
+                           Cond => Binary.Make
+                             (Operator => Binary.Equal_Op,
+                              Left_Operand => Local ("@I"),
+                              Right_Operand =>
+                                Local (Img (Img'First + 1 .. Img'Last)),
+                              Source_Pos => Pos),
+                           Then_Part =>
+                             Copy_Tree (Variant_Conditions (Comp)),
+                           Else_Part => Present);
+                     end if;
+                  end if;
+               end;
+            end loop;
+            Define
+              ("Present", Its_Params,
+               Selection.Make
+                 (Prefix => Local ("Standard"),
+                  Selector => Local ("Boolean")),
+               Present);
+         end;
+      end if;
    end Discriminant_Functions;
 
    procedure Extension_Functions
@@ -4234,8 +4404,9 @@ package body Ada_Strict_Parser is
    function Aspect_Entities (Name : Optional_Tree; Aspects : Lists.List)
      return Lists.List is
    --  Return hidden declarations for the aspects that concern user-defined
-   --  indexing and iteration.  Most of them name a subprogram or component
-   --  that might be declared later, so the entity is a string with the name.
+   --  indexing and iteration, default values, streams and representation.
+   --  Those for indexing and iteration name a subprogram or component that
+   --  might be declared later, so the entity is a string with the name.
       Result : Lists.List;
    begin
       for I in 1 .. Lists.Length (Aspects) loop
@@ -4260,6 +4431,16 @@ package body Ada_Strict_Parser is
                Declare_Constant
                  (Hidden (Name, "Initial_Comp"),
                   Hidden (Name, "Comp"), Aspect.Referent, Result);
+            elsif Mark in "size" | "alignment" | "component_size"
+              | "storage_size" | "stream_size" | "machine_radix"
+            then
+               Declare_Attribute
+                 (Name, Mark, "Integer", Aspect.Referent, Result);
+            elsif Mark = "external_tag" then
+               Declare_Attribute
+                 (Name, "external_tag", "String", Aspect.Referent, Result);
+            elsif Mark in "read" | "write" | "input" | "output" then
+               Declare_Stream_Op (Name, False, Mark, Aspect.Referent, Result);
             elsif Mark in "constant_indexing" | "variable_indexing"
               | "default_iterator" | "implicit_dereference"
             then

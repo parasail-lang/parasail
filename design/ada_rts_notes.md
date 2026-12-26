@@ -5,8 +5,8 @@ older ones; numbers have dates.
 
 ## Where things stand (2026-12-26)
 
-Phases 0 to 6 are done, except for streams and the other units listed in
-"Run-time library added in phase 6".
+Phases 0 to 6 are done, streams included. The run-time units that are still
+missing are listed in "Run-time library added in phase 6".
 
 ### Parsing: files with no syntax error
 
@@ -351,7 +351,7 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * Differences from Ada: `A := Make (7)` leaves out one Adjust and Finalize
   (allowed, RM 7.6(21)); temporaries in a condition are finalized after the
   whole statement; `Initialize` of a component sees a temporary address;
-  components of multi-dimensional arrays are not covered; running a main program
+  components of multidimensional arrays are not covered; running a main program
   twice interactively finds the library objects finalized.
 
 ## Containers, strings and numerics (phase 5)
@@ -490,14 +490,74 @@ for `String`); complex and random numbers; `Ada.Decimal`; `Ada.Real_Time`; the
 task packages; `Ada.Tags`; `Interfaces`, `.C`, `.C.Strings` and `.Fortran`; and
 `System.Storage_Elements`.
 
-**Missing, by number of 4.2 tests that stop there:** `Ada.Streams` and
-`Stream_IO` (26, the largest gap), bounded containers (18), `Text_IO.Editing`
+**Missing, by number of 4.2 tests that stop there:** bounded containers (18),
+`Text_IO.Editing`
 (12), `Interfaces.COBOL` (8), `Asynchronous_Task_Control` (5), multiway trees
 (5), `Wide_Text_IO` and `Wide_Wide_Text_IO` (5), queues (4),
 `Interfaces.C.Pointers` (4), `System.RPC` (3), `Directories` (3),
 `Environment_Variables` (3), `Storage_IO` (2), and `Command_Line`, `Locales`,
 `Calendar.Formatting`, `Task_Termination`, `Indefinite_Holders` and
 `Tags.Generic_Dispatching_Constructor` (1 each).
+
+## Streams
+
+`Ada.Streams`, `Ada.Streams.Stream_IO`, `Ada.Text_IO.Text_Streams` and the
+attributes `'Read`, `'Write`, `'Input`, `'Output`, their `'Class` forms and
+`'Stream_Size` were added on 2026-12-26.
+
+* **One generic routine for all types.** `T'Write (S, X)` becomes a call on
+  `A2X.Core.Stream_Support` (in `lib/aaa.a2i`), instantiated with `T` and the
+  type of the stream access value. The work is done in
+  `interpreter/psc-interpreter-streams.adb`, which walks the value guided by
+  its type descriptor, and writes to the stream by a dispatching call on
+  `Read` or `Write`. So there is no code for each type, and class-wide output
+  works from the tag.
+* **What the type descriptor needed:** `Stream_Ops` (the user-defined
+  attributes), `Root_Stream_Ops`, `Init_Op` (default initialization, for the
+  object that `'Input` and `'Read` fill), `Present_Op`, `Num_Discriminants`,
+  `Has_Default_Discriminants` and `Stream_Bytes` (the size of a scalar).
+  `Find_Stream_Ops` in the dynamic semantics fills them in.
+* **Hidden operations.** `for T'Read use P;`, or the aspect `Read => P`, makes
+  `T@stream_read`. In a package these go after the other declarations, because
+  an aspect can name a subprogram that is declared later. `T@Present` tells
+  whether a component of a variant part exists.
+* These operations are copied into the module of a record type only if the
+  program uses `Ada.Streams`, and for a type declared in a subprogram only if
+  it has a discriminant or a tag. Copying them always made a race in
+  programs whose tasks call one subprogram at the same time:
+  the operations of such a type use a single recorded frame for each routine.
+* **Sizes.** `'Size` of a static discrete subtype is now the smallest number of
+  bits, `'Object_Size` is rounded up to 8, 16, 32 or 64, and scalars are
+  streamed in `'Stream_Size` bits. `Integer` takes 8 bytes, so files are not
+  the same as those of a compiler with a 32-bit `Integer`.
+* **The representation aspects** (`Size`, `Stream_Size`, `Alignment` and so on)
+  now do the same as the attribute definition clauses.
+* **Limits.** A user-defined attribute of a scalar or array type is not called
+  when that type is a component (CDD2A03). `'Read` does not check the range or
+  constraint of what it reads. A null multidimensional array does not keep all
+  its bounds. `Stream_Size` has no effect for real types. A type declared in a
+  subprogram that several tasks execute at the same time is not safe to
+  stream. Not available: `External_Tag` clauses (CD10002), and derived types whose
+  new discriminants constrain those of the parent (CDD2A01, CDD2A02).
+
+Found and fixed on the way, though not about streams:
+
+* **Arrays with controlled components.** `(others => F (X))` put one value in
+  every component without `Adjust`, so an array of `Unbounded_String` failed at
+  the end of its scope. Now `Array_Aggregate` wraps each component in a call on
+  `A2X.Core.Controlled_Support."copy"`, which adjusts it. The operations that
+  build an array take over their operands (`Builds_Array`). Slices,
+  concatenation and assignment to a slice adjust and finalize too. In
+  `Ada2Y/arrays/controlled_components.adb` each `Adjust` has its `Finalize`;
+  GNAT may make fewer copies.
+* **`"="` of a component type.** If the type had several `"="`, such as those of
+  `Unbounded_String` with a `String`, equality of arrays called the last one.
+  Only one whose two operands have the type counts now.
+* **A renaming that completes a declaration** (`procedure P renames Q;` after
+  `procedure P;`) becomes a body that calls `Q`
+  (`Instances.Make_Body_Of_Renaming`). It used to fail with "Compiled code not
+  available" if a call came first.
+* `use Stream_IO;` is found when `Ada.Streams` is used.
 
 ## Known gaps after phase 6
 

@@ -29,6 +29,20 @@ package body Ada.Strings.Wide_Unbounded is
       Object.Last := 0;
    end Finalize;
 
+   procedure Read_Text
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Unbounded_Wide_String) is
+   begin
+      Item := To_Unbounded_Wide_String (Wide_String'Input (Stream));
+   end Read_Text;
+
+   procedure Write_Text
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Unbounded_Wide_String) is
+   begin
+      Wide_String'Output (Stream, To_Wide_String (Item));
+   end Write_Text;
+
    function Length (Source : in Unbounded_Wide_String) return Natural is
      (Source.Last);
 

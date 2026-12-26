@@ -38,6 +38,7 @@ with PSC.Interpreter.Host_Math;
 with PSC.Interpreter.Task_Builtins;     --  Tasks and protected objects
 with PSC.Interpreter.Heap;
 with PSC.Interpreter.Host_IO;           --  and those for Ada.Text_IO
+with PSC.Interpreter.Streams;           --  Stream attributes
 with PSC.Interpreter.Element_IO;        --  and Ada.Direct_IO
 with PSC.Interpreter.C_Builtins;        --  Pull in builtins based on C library
 with PSC.Interpreter.Math;

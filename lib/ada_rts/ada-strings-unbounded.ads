@@ -1,6 +1,7 @@
 --  Ada.Strings.Unbounded (RM A.4.5)
 
 with Ada.Finalization;
+with Ada.Streams;
 with Ada.Strings.Maps;
 package Ada.Strings.Unbounded is
    pragma Preelaborate;
@@ -258,6 +259,15 @@ private
    end record;
    overriding procedure Adjust (Object : in out Unbounded_String);
    overriding procedure Finalize (Object : in out Unbounded_String);
+
+   procedure Read_Text
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Unbounded_String);
+   procedure Write_Text
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Unbounded_String);
+   for Unbounded_String'Read use Read_Text;
+   for Unbounded_String'Write use Write_Text;
 
    Null_Unbounded_String : constant Unbounded_String :=
      (Ada.Finalization.Controlled with Data => null, Last => 0);

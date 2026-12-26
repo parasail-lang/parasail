@@ -61,6 +61,7 @@ with PSC.Trees.While_Stmt;
 
 with PSC.Trees.Semantics.Debug; use PSC.Trees.Semantics.Debug;
 
+with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Semantics.Static;
 pragma Elaborate (PSC.Trees.Semantics.Static);
 
@@ -5691,6 +5692,77 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;  --  Has at least one nested type
    end Fill_In_Nested_Type_Info;
 
+   procedure Find_Stream_Ops
+     (Type_Desc : Interpreter.Non_Op_Map_Type_Ptr;
+      Module_Region : Symbols.Region_Ptr) is
+   --  Record the operations of a record type of strict Ada that the
+   --  stream-oriented attributes need.  See PSC.Interpreter.Streams.
+      use Interpreter;
+   begin
+      for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region) loop
+         declare
+            Sym : constant Symbols.Sym_Ptr :=
+              Symbols.Nth_Symbol_In_Region (Module_Region, I);
+            Name : constant String := Strings.To_String (Sym.Str);
+            Index : Operation_Index;
+         begin
+            if Sym.Sem_Info /= null
+              and then Sym.Sem_Info.all in Operation_Semantic_Info
+              and then Operation_Sem_Ptr (Sym.Sem_Info).Index > 0
+            then
+               Index := Operation_Sem_Ptr (Sym.Sem_Info).Index;
+               if Type_Desc.Is_Tagged
+                 and then Operation_Sem_Ptr (Sym.Sem_Info).Context in
+                   Ancestor_Item_Contexts
+                 and then Ada.Strings.Fixed.Index (Name, "@") > 0
+               then
+                  null;  --  An extension does not inherit them
+               elsif Name (Name'First) = '@' then
+                  if Name = "@stream_read" then
+                     Type_Desc.Stream_Ops (Read_Op) := Index;
+                  elsif Name = "@stream_write" then
+                     Type_Desc.Stream_Ops (Write_Op) := Index;
+                  elsif Name = "@stream_input" then
+                     Type_Desc.Stream_Ops (Input_Op) := Index;
+                  elsif Name = "@stream_output" then
+                     Type_Desc.Stream_Ops (Output_Op) := Index;
+                  end if;
+               elsif Type_Desc.Is_Tagged and then Name'Length > 4
+                 and then Name (Name'First .. Name'First + 3) = "A2X_"
+               then
+                  if Name = "A2X_Put_Bytes" then
+                     Type_Desc.Root_Stream_Ops (Put_Bytes_Op) := Index;
+                  elsif Name = "A2X_Get_Bytes" then
+                     Type_Desc.Root_Stream_Ops (Get_Bytes_Op) := Index;
+                  elsif Name = "A2X_Put_Tag" then
+                     Type_Desc.Root_Stream_Ops (Put_Tag_Op) := Index;
+                  elsif Name = "A2X_Get_Tag" then
+                     Type_Desc.Root_Stream_Ops (Get_Tag_Op) := Index;
+                  end if;
+               elsif Name'Length > 8
+                 and then Name (Name'Last - 7 .. Name'Last) = "@Present"
+               then
+                  Type_Desc.Present_Op := Index;
+               elsif Name'Length > 5
+                 and then Name (Name'Last - 4 .. Name'Last) = "@Init"
+               then
+                  Type_Desc.Init_Op := Index;
+                  declare
+                     Inputs : constant Lists.List := Operation.Tree
+                       (Tree_Ptr_Of (Sym.Definition).all).Operation_Inputs;
+                  begin
+                     Type_Desc.Num_Discriminants := Lists.Length (Inputs);
+                     Type_Desc.Has_Default_Discriminants :=
+                       not Lists.Is_Empty (Inputs)
+                         and then Not_Null (Param_Decl.Tree (Tree_Ptr_Of
+                           (Lists.Nth_Element (Inputs, 1)).all).Param_Default);
+                  end;
+               end if;
+            end if;
+         end;
+      end loop;
+   end Find_Stream_Ops;
+
    procedure Build_Type_Descriptor (Obj_Type : Type_Sem_Ptr) is
       --  Create a type descriptor for Obj_Type.
       --  Put "location" of type desc in Obj_Type.Type_Descriptor_Location.
@@ -5791,6 +5863,10 @@ package body PSC.Trees.Semantics.Dynamic is
       --  For debugging
       Type_Desc.Name := Type_Name;
       Type_Desc.Type_Sem := Root_Sem_Ptr (Obj_Type);
+      if Obj_Type.Associated_Symbol /= null then
+         Type_Desc.Stream_Bytes :=
+           Strict_Ada.Stream_Bytes (Obj_Type.Associated_Symbol);
+      end if;
 
       --  Install type desc now to get "location" for it
       Install_Type_Info (Type_Desc);
@@ -5899,27 +5975,53 @@ package body PSC.Trees.Semantics.Dynamic is
                 (Symbols.Is_Strict_Ada_Region (Module_Region)
                  and then Static.Interface_Part (Assoc_Module).Treat_As_Type)
             then
-               --  The "=" of a record type is used for components of the type
-               for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region) loop
-                  declare
-                     Sym : constant Symbols.Sym_Ptr :=
-                       Symbols.Nth_Symbol_In_Region (Module_Region, I);
+               declare
+                  function Is_Of_This_Type (Param : Optional_Tree)
+                    return Boolean is
+                  --  Return False if Param has some other type, as for
+                  --  function "=" (Left : T; Right : String) return Boolean
+                     Param_Sem : constant Root_Sem_Ptr := Sem_Info (Param);
                   begin
-                     if Strings.To_String (Sym.Str) = """="""
-                       and then Sym.Sem_Info /= null
-                       and then Sym.Sem_Info.all in Operation_Semantic_Info
-                       and then Operation_Sem_Ptr (Sym.Sem_Info).Index > 0
-                       and then Operation_Sem_Ptr (Sym.Sem_Info).Context not in
-                         Ancestor_Item_Contexts
-                       and then Lists.Length (Operation.Tree
-                         (Tree_Ptr_Of (Sym.Definition).all).Operation_Inputs)
-                           = 2
-                     then
-                        Type_Desc.Equality_Op :=
-                          Operation_Sem_Ptr (Sym.Sem_Info).Index;
-                     end if;
-                  end;
-               end loop;
+                     return Param_Sem = null
+                       or else Param_Sem.all not in Operand_Semantic_Info'Class
+                       or else Operand_Sem_Ptr (Param_Sem).Resolved_Type = null
+                       or else Operand_Sem_Ptr (Param_Sem).Resolved_Type
+                         .Associated_Module = Assoc_Module;
+                  end Is_Of_This_Type;
+               begin
+                  --  The "=" of a record type is used for components of the type
+                  for I in 1 .. Symbols.Num_Symbols_In_Region (Module_Region) loop
+                     declare
+                        Sym : constant Symbols.Sym_Ptr :=
+                          Symbols.Nth_Symbol_In_Region (Module_Region, I);
+                     begin
+                        if Strings.To_String (Sym.Str) = """="""
+                          and then Sym.Sem_Info /= null
+                          and then Sym.Sem_Info.all in Operation_Semantic_Info
+                          and then Operation_Sem_Ptr (Sym.Sem_Info).Index > 0
+                          and then Operation_Sem_Ptr (Sym.Sem_Info).Context not in
+                            Ancestor_Item_Contexts
+                          and then Lists.Length (Operation.Tree
+                            (Tree_Ptr_Of (Sym.Definition).all).Operation_Inputs)
+                              = 2
+                          and then
+                            (for all J in 1 .. 2 => Is_Of_This_Type
+                               (Lists.Nth_Element (Operation.Tree
+                                  (Tree_Ptr_Of (Sym.Definition).all)
+                                    .Operation_Inputs, J)))
+                        then
+                           Type_Desc.Equality_Op :=
+                             Operation_Sem_Ptr (Sym.Sem_Info).Index;
+                        end if;
+                     end;
+                  end loop;
+               end;
+            end if;
+
+            if Symbols.Is_Strict_Ada_Region (Module_Region)
+              and then Static.Interface_Part (Assoc_Module).Treat_As_Type
+            then
+               Find_Stream_Ops (Type_Desc, Module_Region);
             end if;
 
             if Static.Is_Controlled (Obj_Type) then
@@ -7367,7 +7469,14 @@ package body PSC.Trees.Semantics.Dynamic is
                Equality_Op => 0,
                Controlled_Ops => (others => 0),
                Interface_Views => null,
-               Controlled_Parts => Interpreter.Unknown);
+               Controlled_Parts => Interpreter.Unknown,
+               Stream_Ops => (others => 0),
+               Root_Stream_Ops => (others => 0),
+               Init_Op => 0,
+               Present_Op => 0,
+               Num_Discriminants => 0,
+               Has_Default_Discriminants => False,
+               Stream_Bytes => 0);
 
             Poly_Type_Desc_Index : Type_Sem_Vectors.Elem_Index;
             use type Type_Sem_Vectors.Elem_Index;
@@ -8716,6 +8825,34 @@ package body PSC.Trees.Semantics.Dynamic is
           Call_Semantic_Info'Class | Class_Aggregate_Semantic_Info'Class
       then Target else null);
 
+   function Array_Operation_Name (Op_Sem : Operation_Sem_Ptr) return String is
+   --  Return the name of an operation of A2X.Core.Array_Types, or "" for
+   --  any other operation
+     (if Op_Sem = null or else Op_Sem.Associated_Symbol = null
+        or else Op_Sem.Associated_Symbol.Enclosing_Region = null
+        or else Symbols.Is_Strict_Ada_Region
+          (Op_Sem.Associated_Symbol.Enclosing_Region)
+      then ""
+      else Strings.To_String (Op_Sem.Associated_Symbol.Str));
+
+   function Changes_Bounds (Op_Sem : Operation_Sem_Ptr) return Boolean is
+   --  Return True for an operation of A2X.Core.Array_Types that returns its
+   --  first parameter, perhaps with other bounds
+     (Array_Operation_Name (Op_Sem) in
+        """slide""" | """slide_to""" | """check_bounds"""
+          | """check_length""");
+
+   function Builds_Array (Op_Sem : Operation_Sem_Ptr) return Boolean is
+   --  Return True for an operation of A2X.Core.Array_Types that is used for
+   --  an array aggregate in strict Ada, or to change the bounds of an array.
+   --  Its parameters become part of the result, so they are not finalized
+   --  after the call if they are new objects.  Strict_Ada.Array_Aggregate
+   --  makes a copy of each component that needs to be adjusted.
+     (Array_Operation_Name (Op_Sem) in
+        "Put_One" | "Put_Nth" | """put_range""" | """fill_range"""
+          | """create""" | "Set_Slice"
+      or else Changes_Bounds (Op_Sem));
+
    function Is_New_Object (OT : Optional_Tree) return Boolean is
    begin
       if Is_Null (OT) then
@@ -10027,6 +10164,7 @@ package body PSC.Trees.Semantics.Dynamic is
                   Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
 
                   if Has_Controlled_Part and then not Is_Moved
+                    and then not Builds_Array (Call_Sem.Op_Sem)
                     and then Is_New_Object (Actual_Operand)
                   then
                      Emit_Lifetime
@@ -11141,6 +11279,27 @@ package body PSC.Trees.Semantics.Dynamic is
                         --  This is the default value of an object
                         Emit_Lifetime
                           (New_Visitor, Initialize_Object,
+                           (Local_Area, Visitor.Target_Local_Offset - 1,
+                            No_VM_Obj_Id),
+                           Find_Source_Pos (Call_Sem.Definition));
+                     elsif Num_Outputs = 1
+                       and then Static.Has_Controlled_Part
+                         (Call_Sem.Resolved_Type)
+                       and then
+                         (Array_Operation_Name (Op_Sem) in
+                            """&""" | """slicing"""
+                          or else
+                            (Changes_Bounds (Op_Sem)
+                             and then not Is_New_Object
+                               (Lists.Nth_Element
+                                  (Invocation.Tree (Tree_Ptr_Of
+                                     (Call_Sem.Definition).all).Operands,
+                                   1))))
+                     then
+                        --  The components are those of existing arrays, or
+                        --  of temporary ones, which are finalized
+                        Emit_Lifetime
+                          (New_Visitor, Adjust_Object,
                            (Local_Area, Visitor.Target_Local_Offset - 1,
                             No_VM_Obj_Id),
                            Find_Source_Pos (Call_Sem.Definition));

@@ -466,8 +466,50 @@ package body PSC.Trees.Semantics.Instances is
             Source_Pos => Find_Source_Pos (Renamed));
          return Decl;
       end if;
+      if Attribute in "@read" | "@write" | "@output"
+        and then Lists.Length (Op.Operation_Inputs) = 2
+      then
+         Op.Op_Equiv := Null_Optional_Tree;
+         Op.Is_Def := True;
+         Op.Statements := Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Renamed,
+            Operands => Lists.Make ((Param (1), Param (2))),
+            Source_Pos => Find_Source_Pos (Renamed));
+         return Decl;
+      end if;
       return Operation.Add_Op_Equiv (Decl, Renamed);
    end Operator_Renaming;
+
+   procedure Make_Body_Of_Renaming (Decl : Optional_Tree) is
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Decl).all);
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Op.Op_Equiv);
+      Args : Lists.List;
+      Call : Optional_Tree;
+   begin
+      for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+         Lists.Append
+           (Args, Id (Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Op.Operation_Inputs, I)).all).Name), Pos));
+      end loop;
+      Call := Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Op.Op_Equiv,
+         Operands => Args,
+         Source_Pos => Pos);
+      Op.Op_Equiv := Null_Optional_Tree;
+      if Lists.Is_Empty (Op.Operation_Outputs) then
+         Op.Statements := Call;
+      else
+         Op.Is_Expression_Function := True;
+         Op.Statements := Invocation.Make
+           (Kind => Invocation.Class_Aggregate,
+            Prefix => Null_Optional_Tree,
+            Operands => Lists.Make ((1 => Call)),
+            Source_Pos => Pos);
+      end if;
+   end Make_Body_Of_Renaming;
 
    function Bind (Formal, Actual, Instance : Optional_Tree)
      return Optional_Tree is

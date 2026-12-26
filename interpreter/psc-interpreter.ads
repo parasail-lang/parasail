@@ -2528,6 +2528,13 @@ package PSC.Interpreter is
    type Controlled_Op_Array is array (Controlled_Op) of Operation_Index;
    type Controlled_Parts_Enum is (Unknown, Absent, Present);
 
+   type Stream_Op is (Read_Op, Write_Op, Input_Op, Output_Op);
+   type Stream_Op_Array is array (Stream_Op) of Operation_Index;
+   type Root_Stream_Op is
+     (Put_Bytes_Op, Get_Bytes_Op, Put_Tag_Op, Get_Tag_Op);
+   type Root_Stream_Op_Array is array (Root_Stream_Op) of Operation_Index;
+   --  See PSC.Interpreter.Streams
+
    type Type_Descriptor (Has_Op_Map : Boolean) is record
    --  Run-time type information
    --  If Has_Op_Map is True, then there is an extra level of indirection, with
@@ -2635,6 +2642,23 @@ package PSC.Interpreter is
             --  that is not abstract or its ancestors implement
             Controlled_Parts       : Controlled_Parts_Enum := Unknown;
             --  Whether it or a component is controlled, when first needed
+
+            Stream_Ops             : Stream_Op_Array := (others => 0);
+            --  In strict Ada, the stream-oriented attributes of the type
+            --  that the user defined
+            Root_Stream_Ops        : Root_Stream_Op_Array := (others => 0);
+            --  Operations of a descendant of Ada.Streams.Root_Stream_Type
+            Init_Op                : Operation_Index := 0;
+            --  In strict Ada, the function that returns a default-initialized
+            --  record, given its discriminants
+            Present_Op             : Operation_Index := 0;
+            --  In strict Ada, the function that tells whether a component is
+            --  there, for a record with variants
+            Num_Discriminants      : Natural := 0;
+            Has_Default_Discriminants : Boolean := False;
+            Stream_Bytes           : Integer := 0;
+            --  Number of bytes for a scalar type in a stream, negative if the
+            --  type is signed, or zero for the usual 8
 
          when True =>
             Op_Map          : Operation_Index_Array_Ptr;

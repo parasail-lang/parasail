@@ -54,8 +54,15 @@ package PSC.Trees.Semantics.Strict_Ada is
    --    X@stream_size, X@machine_radix, X@external_tag
    --                         Value given by an attribute definition clause
    --                         for the type or object X
-   --    T@read, T@write, T@input, T@output
-   --                         String constant with the name of the subprogram
+   --    T@Present (D1, ..., I, C)
+   --                         Whether component I of a record with variants is
+   --                         there, given the discriminants
+   --    T@stream_read, T@stream_write, T@stream_input, T@stream_output,
+   --    T@class_stream_read, ...
+   --                         Subprogram that calls the one given by the user
+   --                         for the attribute.  A record type also has operations with the
+   --                         names @stream_read, and so on, which the
+   --                         interpreter finds in its module.
    --    T@c@position, T@c@first_bit, T@c@last_bit
    --                         Value given by a component clause for C
    --
@@ -387,5 +394,33 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Is_Aggregate (OT : Optional_Tree) return Boolean;
    --  Return True for (...) that is not just a parenthesized expression
+
+   function Stream_Attribute
+     (Name : Optional_Tree; Operands : Lists.List; From : Symbols.Region_Ptr;
+      Pos : Position) return Optional_Tree;
+   --  If Name is T'Read, T'Write, T'Input or T'Output, or one of these for
+   --  T'Class, then return the call with these operands.  It calls the
+   --  subprogram that the user specified, as is known from T@stream_read and
+   --  so on, or else an operation of A2X.Core.Stream_Support.  Return a null
+   --  tree if Name is something else.
+
+   function Controlled_Copy
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr;
+      Pos : Position) return Optional_Tree;
+   --  If objects of the type Sym have a controlled part, return a call that
+   --  returns a copy of Value for which Adjust has been called, else return
+   --  Value
+
+   function Ada_Streams return Symbols.Sym_Ptr;
+   --  Return the symbol of package Ada.Streams, or null if the program does
+   --  not use it
+
+   function Value_Size (Sym : Symbols.Sym_Ptr) return Natural;
+   --  Return the least number of bits for the values of a discrete subtype
+   --  of strict Ada, or zero if its bounds are not static
+
+   function Stream_Bytes (Sym : Symbols.Sym_Ptr) return Integer;
+   --  Return the number of bytes that a value of a scalar type takes in a
+   --  stream, negative if the type is signed, or zero if that is not known
 
 end PSC.Trees.Semantics.Strict_Ada;

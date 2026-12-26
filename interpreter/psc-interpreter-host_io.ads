@@ -25,6 +25,7 @@
 ------------------------------------------------------------------------------
 
 with Ada.Exceptions;
+with Ada.Text_IO.Text_Streams;
 package PSC.Interpreter.Host_IO is
    --  Built-ins that give the body of Ada.Text_IO (lib/ada_rts) access to
    --  the Ada.Text_IO of the host.
@@ -46,6 +47,11 @@ package PSC.Interpreter.Host_IO is
      return Status_Code;
    --  Return the code for the exception, or raise it again if it is not one
    --  of those in Ada.IO_Exceptions
+
+   function Text_Stream (Number : Word_Type)
+     return Ada.Text_IO.Text_Streams.Stream_Access;
+   --  Return a stream for the open file with the given number, or raise
+   --  Status_Error
 
    function Text_Param (Params : Word_Ptr; Index : Offset_Within_Area)
      return String;

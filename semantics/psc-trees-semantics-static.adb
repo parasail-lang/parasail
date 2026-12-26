@@ -4570,6 +4570,40 @@ package body PSC.Trees.Semantics.Static is
          T.Post_Annotation := Null_Optional_Tree;
       end if;
 
+      if Not_Null (T.Op_Equiv)
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Tree_Ptr_Of (T.Op_Equiv).all in
+          Identifier.Tree | Selection.Tree
+      then
+         --  See whether this completes a declaration
+         declare
+            Prior : Sym_Ptr := Symbols.Next_Homonym_In_Region (New_Op);
+         begin
+            while Prior /= null loop
+               if Prior.Kind = Operation_Sym_Kind
+                 and then Not_Null (Prior.Definition)
+                 and then Tree_Ptr_Of (Prior.Definition).all in Operation.Tree
+               then
+                  declare
+                     Prior_Op : Operation.Tree renames Operation.Tree
+                       (Tree_Ptr_Of (Prior.Definition).all);
+                  begin
+                     if not Prior_Op.Is_Def and then not Prior_Op.Is_Abstract
+                       and then Lists.Length (Prior_Op.Operation_Inputs) =
+                         Lists.Length (T.Operation_Inputs)
+                       and then Lists.Length (Prior_Op.Operation_Outputs) =
+                         Lists.Length (T.Operation_Outputs)
+                     then
+                        Instances.Make_Body_Of_Renaming (New_Op.Definition);
+                        exit;
+                     end if;
+                  end;
+               end if;
+               Prior := Symbols.Next_Homonym_In_Region (Prior);
+            end loop;
+         end;
+      end if;
+
       Op_Sem.Is_Def := T.Is_Def;
       Op_Sem.Is_Import := T.Is_Import;
 
@@ -18097,6 +18131,8 @@ package body PSC.Trees.Semantics.Static is
             if Tree_Ptr_Of (Value).all not in Identifier.Tree | Selection.Tree
               or else Tree_Ptr_Of (Formal).all not in Param_Decl.Tree
               or else Formal_Subtype = null
+              or else Sym_Name (Formal_Subtype) = "Its_Type"
+              --  A formal type of A2X.Core, as for T'Read
             then
                return False;
             end if;
@@ -18410,6 +18446,7 @@ package body PSC.Trees.Semantics.Static is
       Ignore_Error : Boolean := False) is
       --  Fill in Sem_Info on Identifier node.  See
       --  Find_Interps_Of_Identifier.
+
       Former : Source_Positions.Source_Position;
    begin
       if not Is_Strict_Ada_Region (Decl_Region) then
@@ -22179,12 +22216,26 @@ package body PSC.Trees.Semantics.Static is
              Op_Sem.Associated_Symbol.Enclosing_Region.Syms
          else Types_Match (T.Enclosing_Type, Cur_Inst_Type));
 
+      function Is_Used_By_Streams (Name : String) return Boolean is
+      --  Return True for T@Init, T@Present, @stream_read, and so on.  See
+      --  PSC.Interpreter.Streams.
+        ((Name'Length > 8
+          and then Name (Name'First .. Name'First + 7) = "@stream_")
+         or else
+           (Name'Length > 5
+            and then Name (Name'Last - 4 .. Name'Last) = "@Init")
+         or else
+           (Name'Length > 8
+            and then Name (Name'Last - 7 .. Name'Last) = "@Present"));
+
       Must_Be_Overriding : constant Boolean :=
         Context not in Any_Interface_Item_Contexts
         or else
           (Is_Local
            and then not Is_Local_Package
-             (Op_Sem.Associated_Symbol.Enclosing_Region));
+             (Op_Sem.Associated_Symbol.Enclosing_Region)
+           and then not Is_Used_By_Streams
+             (Sym_Name (Op_Sem.Associated_Symbol)));
 
       Is_Property_Def : constant Boolean :=
         Not_Null (Op_Tree.Name)
@@ -22267,7 +22318,22 @@ package body PSC.Trees.Semantics.Static is
            and then Resolved_Type.Associated_Module.Treat_As_Type
            and then Is_Declared_Here (Resolved_Type)
            and then not Already_Seen (Resolved_Type)
-           and then not Is_Hidden_Name
+           and then
+             (not Is_Hidden_Name
+              or else
+                (Is_Used_By_Streams (Sym_Name (Op_Sem.Associated_Symbol))
+                 and then Strict_Ada.Ada_Streams /= null
+                 and then not Resolved_Type.Associated_Module.Is_Abstract
+                 and then
+                   (Context /= Statement_Context
+                    or else Resolved_Type.Associated_Module.Is_Tagged
+                    or else not Lists.Is_Empty (Op_Tree.Operation_Inputs))))
+              --  An abstract type has no default-initialized objects, and
+              --  those that implement an interface would need to match.
+              --  A call through the descriptor of a type that is declared
+              --  within a subprogram uses the frame of the latest call of the
+              --  subprogram (see Is_Local_Primitive), which can be the wrong
+              --  one if tasks call it, so avoid that when possible.
            and then
            (not Must_Be_Overriding
             or else
@@ -28849,7 +28915,10 @@ package body PSC.Trees.Semantics.Static is
                   Add_Implicit_Dereference (Target, Visitor.Decl_Region);
                   T.Operands := Lists.Make
                     ((Target, Lists.Nth_Element (T.Operands, 2),
-                      Lists.Nth_Element (T.Operands, 3)));
+                      Strict_Ada.Controlled_Copy
+                        (Lists.Nth_Element (T.Operands, 3),
+                         Strict_Ada.Subtype_Of (Target, Visitor.Decl_Region),
+                         Visitor.Decl_Region, T.Source_Pos)));
                end;
             end if;
 
@@ -29522,6 +29591,25 @@ package body PSC.Trees.Semantics.Static is
             Put_Line (" (already analyzed)");
          end if;
          return;
+      end if;
+
+      if Is_Strict (Visitor) and then Not_Null (T.Prefix)
+        and then Tree_Ptr_Of (T.Prefix).all in Property.Tree
+        and then T.Kind in Operation_Call | General_Invocation
+      then
+         declare
+            Stream_Call : constant Optional_Tree :=
+              Strict_Ada.Stream_Attribute
+                (T.Prefix, T.Operands, Visitor.Decl_Region, T.Source_Pos);
+         begin
+            if Not_Null (Stream_Call) then
+               T.Kind := Operation_Call;
+               T.Prefix :=
+                 Invocation.Tree (Tree_Ptr_Of (Stream_Call).all).Prefix;
+               T.Operands :=
+                 Invocation.Tree (Tree_Ptr_Of (Stream_Call).all).Operands;
+            end if;
+         end;
       end if;
 
       if Is_Strict (Visitor) and then not In_Bound_Decl then

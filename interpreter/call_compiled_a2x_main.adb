@@ -42,6 +42,7 @@ with PSC.Interpreter.Task_Builtins;     --  Tasks and protected objects
 with PSC.Interpreter.Heap;
 with PSC.Interpreter.Host_IO;
 with PSC.Interpreter.Element_IO;
+with PSC.Interpreter.Streams;
 with PSC.Interpreter.IO;
 with PSC.Interpreter.Math;
 

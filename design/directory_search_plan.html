@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="katex.min.css">
+    <style>/* Light mode */
+body.light {
+    --text-color: #1d1d1f;
+--secondary-color: #6e6e73;
+--bg-color: transparent;
+--code-bg: rgba(175, 184, 193, 0.2);
+--code-text: #1d1d1f;
+--link-color: #0066cc;
+--border-color: #d2d2d7;
+--checkbox-color: #007AFF;
+--blockquote-border: #0066cc;
+--blockquote-bg: rgba(0, 102, 204, 0.05);
+--hr-color: #d2d2d7;
+--table-header-bg: #f5f5f7;
+--table-border: #d2d2d7;
+--table-row-alt: rgba(0, 0, 0, 0.02);
+--h1-border: #e5e5ea;
+--alert-note-color: #0969da;
+--alert-tip-color: #1a7f37;
+--alert-important-color: #8250df;
+--alert-warning-color: #9a6700;
+--alert-caution-color: #cf222e;
+}
+
+/* Dark mode */
+body.dark {
+    --text-color: #f5f5f7;
+--secondary-color: #98989d;
+--bg-color: transparent;
+--code-bg: rgba(175, 184, 193, 0.15);
+--code-text: #f5f5f7;
+--link-color: #4da3ff;
+--border-color: #48484a;
+--checkbox-color: #0A84FF;
+--blockquote-border: #4da3ff;
+--blockquote-bg: rgba(77, 163, 255, 0.05);
+--hr-color: #48484a;
+--table-header-bg: #2c2c2e;
+--table-border: #48484a;
+--table-row-alt: rgba(255, 255, 255, 0.03);
+--h1-border: #3a3a3c;
+--alert-note-color: #4da3ff;
+--alert-tip-color: #3fb950;
+--alert-important-color: #a371f7;
+--alert-warning-color: #d29922;
+--alert-caution-color: #f85149;
+}
+:root { --reading-width: 720px; }
+:root { --reader-font-size: 15px; }
+
+html {
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    font-size: var(--reader-font-size, 15px);
+    line-height: 1.6;
+    color: var(--text-color);
+    background-color: var(--bg-color);
+    max-width: var(--reading-width, 720px);
+    margin: 0 auto;
+    padding: 32px 64px 64px;
+    -webkit-font-smoothing: antialiased;
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+}
+
+/* Heading scale relative to --reader-font-size (28/22/18/16/15/14 at the 15px default) */
+h1 {
+    font-size: calc(var(--reader-font-size, 15px) * 1.867);
+    font-weight: 700;
+    margin-top: 32px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--h1-border);
+}
+h2 { font-size: calc(var(--reader-font-size, 15px) * 1.467); font-weight: 700; margin-top: 28px; margin-bottom: 12px; }
+h3 { font-size: calc(var(--reader-font-size, 15px) * 1.2); font-weight: 600; margin-top: 24px; margin-bottom: 10px; }
+h4 { font-size: calc(var(--reader-font-size, 15px) * 1.067); font-weight: 600; margin-top: 20px; margin-bottom: 8px; }
+h5 { font-size: var(--reader-font-size, 15px); font-weight: 600; margin-top: 18px; margin-bottom: 8px; }
+h6 { font-size: calc(var(--reader-font-size, 15px) * 0.933); font-weight: 600; margin-top: 16px; margin-bottom: 8px; color: var(--secondary-color); }
+
+p { margin: 0 0 16px 0; }
+
+strong { font-weight: 600; }
+em { font-style: italic; }
+
+/* Inline code - must flow within text */
+code {
+    font-family: 'SF Mono', SFMono-Regular, ui-monospace, Menlo, monospace;
+    font-size: 0.85em;
+    background-color: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+/* Code blocks */
+pre {
+    background-color: var(--code-bg);
+    padding: 16px 20px;
+    border-radius: 10px;
+    overflow-x: auto;
+    margin: 16px 0;
+    display: block;
+}
+
+pre code {
+    display: block;
+    white-space: pre;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    font-size: 0.85em;
+    line-height: 1.5;
+}
+
+/* Links */
+/* [[Wiki links]] (Round 69): dotted underline; broken targets are muted red and inert */
+a.wiki-link { text-decoration: underline dotted; text-underline-offset: 2px; }
+.wiki-link-broken {
+    color: var(--secondary-color);          /* theme-aware text; the red wavy underline says "broken" */
+    text-decoration: underline wavy #c0392b;
+    text-underline-offset: 2px;
+    cursor: not-allowed;
+    opacity: 0.85;
+}
+
+a {
+    color: var(--link-color);
+    text-decoration: none;
+}
+a:hover { text-decoration: underline; }
+
+/* Blockquotes */
+blockquote {
+    border-left: 3px solid var(--blockquote-border);
+    background-color: var(--blockquote-bg);
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-radius: 0 6px 6px 0;
+    color: var(--secondary-color);
+}
+
+blockquote p { margin: 0; }
+
+/* GitHub-style alerts */
+.alert {
+    margin: 16px 0;
+    padding: 12px 16px;
+    border-left: 3px solid;
+    border-radius: 0 6px 6px 0;
+}
+.alert p { margin: 0.4em 0; }
+.alert p:first-child { margin-top: 0; }
+.alert p:last-child { margin-bottom: 0; }
+.alert-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.alert-title svg { flex-shrink: 0; }
+.alert-note { border-left-color: var(--alert-note-color); background: color-mix(in srgb, var(--alert-note-color) 5%, transparent); }
+.alert-tip { border-left-color: var(--alert-tip-color); background: color-mix(in srgb, var(--alert-tip-color) 5%, transparent); }
+.alert-important { border-left-color: var(--alert-important-color); background: color-mix(in srgb, var(--alert-important-color) 5%, transparent); }
+.alert-warning { border-left-color: var(--alert-warning-color); background: color-mix(in srgb, var(--alert-warning-color) 5%, transparent); }
+.alert-caution { border-left-color: var(--alert-caution-color); background: color-mix(in srgb, var(--alert-caution-color) 5%, transparent); }
+.alert-note .alert-title { color: var(--alert-note-color); }
+.alert-tip .alert-title { color: var(--alert-tip-color); }
+.alert-important .alert-title { color: var(--alert-important-color); }
+.alert-warning .alert-title { color: var(--alert-warning-color); }
+.alert-caution .alert-title { color: var(--alert-caution-color); }
+
+/* Horizontal rules */
+hr {
+    border: none;
+    border-top: 1px solid var(--hr-color);
+    margin: 28px 0;
+}
+
+/* Lists */
+ul, ol {
+    padding-left: 24px;
+    margin: 8px 0 16px 0;
+}
+li { margin: 4px 0; }
+
+/* Task lists */
+ul.task-list {
+    list-style: none;
+    padding-left: 0;
+}
+ul.task-list > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+ul.task-list > li > input[type="checkbox"] {
+    margin-top: 3px;
+    accent-color: var(--checkbox-color);
+    width: 16px;
+    height: 16px;
+    cursor: default;
+    flex-shrink: 0;
+}
+
+ul.task-list > li > .task-text {
+    flex: 1;
+    min-width: 0;
+}
+ul.task-list > li > ul,
+ul.task-list > li > ol {
+    list-style: disc;
+    padding-left: 2em;
+    flex-basis: 100%;
+    margin-left: 24px;
+}
+
+/* Tables */
+table {
+    border-collapse: collapse;
+    width: 100%;
+    max-width: 100%;
+    margin: 16px 0;
+    font-size: 0.95em;
+    display: block;
+    overflow-x: auto;
+}
+th, td {
+    border: 1px solid var(--table-border);
+    padding: 8px 14px;
+    text-align: left;
+}
+th {
+    background: var(--table-header-bg);
+    font-weight: 600;
+    font-size: 0.9em;
+    letter-spacing: 0.01em;
+}
+tbody tr:nth-child(even) td {
+    background-color: var(--table-row-alt);
+}
+
+/* Images */
+img {
+    max-width: 100%;
+    border-radius: 8px;
+    margin: 16px 0;
+    display: block;
+}
+
+/* Strikethrough */
+del { text-decoration: line-through; color: var(--secondary-color); }
+
+/* Math display blocks — centered with breathing room */
+.math.display {
+    display: block;
+    text-align: center;
+    margin: 20px 0;
+    overflow-x: auto;
+}
+
+/* Mermaid diagrams */
+pre.mermaid {
+    background: none;
+    border: none;
+    text-align: center;
+    padding: 16px 0;
+}
+
+/* Responsive: tighter padding on narrow screens (iPhone) */
+@media (max-width: 768px) {
+    html {
+        overflow-x: hidden;
+    }
+    body {
+        padding: 16px 16px 32px;
+        max-width: 100%;
+    }
+}
+</style>
+    <link rel="stylesheet" href="hljs-github.min.css">
+    <style>pre code.hljs { background: var(--code-bg); }</style>
+    
+</head>
+<body class="light">
+    <div class="content">
+        <h1 id="plan-one-main-file-plus-a-directory-search-instead-of-listing-every-source-file">Plan: one main file plus a directory search, instead of listing every source file</h1>
+<p>Status: draft for review. Nothing in this plan has been implemented yet.</p>
+<h2 id="goal">Goal</h2>
+<p>Today every interpreter (<code>parasail_main</code>, <code>ada202x_main</code>, <code>sparkel_main</code>,
+<code>javallel_main</code>, <code>parython_main</code>, and the <code>_gtk</code> variants) must be given every
+source file on the command line, standard library first:</p>
+<pre><code>a2xi ../aaa.a2i helper.a2x annotation_ok.a2x -command Test_Annotations_Ok
+</code></pre>
+<p>The goal is to give only the main file and let the tool find everything else:</p>
+<pre><code>a2xi annotation_ok.a2x -command Test_Annotations_Ok
+a2xi -I ../common -I ~/mylib annotation_ok.a2x -command Test_Annotations_Ok
+</code></pre>
+<p>That means:</p>
+<ul>
+<li>a <code>-I &lt;directory&gt;</code> flag, which can be repeated, and an implicit
+<code>-I &lt;directory of main file&gt;</code> that is always searched first;</li>
+<li>parsing the files in the search directories (each language has known
+suffixes) to learn which units each file defines;</li>
+<li>analyzing only the units the main program actually needs.</li>
+</ul>
+<p>The work is in four steps. Step 0 (merging <code>Parse_All</code> and
+<code>Analyze_And_Interpret_All</code>) is a refactor you asked for, it changes no
+behavior, and it lands as its own commit before any search work starts.</p>
+<hr>
+<h2 id="step-0-merge-into-pscsyntaxparse_analyze_and_interpret_all">Step 0: merge into <code>PSC.Syntax.Parse_Analyze_And_Interpret_All</code></h2>
+<h3 id="how-it-works-now">How it works now</h3>
+<ul>
+<li><code>PSC.Syntax.Parse_All (Total_Errors, Command_Given, Parsers)</code>
+(<code>semantics/psc-syntax.adb</code>) reads the command line. It handles the flags,
+parses each file, and, oddly, when it reaches <code>-command</code> it also <em>runs
+semantic analysis and the command</em> (<code>PSC.Trees.Semantics.Analyze (Command)</code>)
+from inside the argument loop.</li>
+<li><p>Then <code>PSC.Trees.Semantics.Analyze_And_Interpret_All (Total_Errors, Command_Given)</code> (<code>semantics/psc-trees-semantics.adb</code>) has to work out what
+already happened:</p>
+<ul>
+<li>with no <code>-command</code>, it analyzes and enters the interactive
+“Command to execute:” loop;</li>
+<li>with <code>-command</code>, it does nothing, because that work was already done;</li>
+<li>on errors, it starts and then shuts down the thread servers so the
+library-level <code>Server_Creator</code> task can end.</li>
+</ul>
+</li>
+<li>Each main program calls the two in sequence and passes <code>Total_Errors</code> and
+<code>Command_Given</code> between them. Nothing else uses those values.</li>
+</ul>
+<h3 id="the-change">The change</h3>
+<ol>
+<li>Add <code>procedure Parse_Analyze_And_Interpret_All (Parsers : Parser_Array);</code>
+to <code>PSC.Syntax</code>, replacing <code>Parse_All</code>. <code>Total_Errors</code> and <code>Command_Given</code>
+become local variables.</li>
+<li><p>Restructure the body into three clear stages:</p>
+<ol>
+<li><strong>Scan arguments and parse.</strong> This is the existing loop with one change:
+when it sees <code>-command</code>, it saves the command words and ends the loop,
+without analyzing. Flags stay positional (<code>-lang</code> still picks the parser
+for the files that follow it).</li>
+<li><strong>Analyze and run</strong>, only if there were no syntax errors:
+<code>Analyze (Command)</code> when a command was given, otherwise print
+“Beginning semantic analysis” and call <code>Analyze</code>.</li>
+<li><strong>Shut down on errors</strong>, using the existing
+<code>Start_Up_Thread_Servers</code> / <code>Shut_Down_Thread_Servers</code> sequence and the
+existing “Internal error: Unhandled exception” handler, both moved from
+<code>Analyze_And_Interpret_All</code>.</li>
+</ol>
+</li>
+<li>Remove <code>Analyze_And_Interpret_All</code> from <code>psc-trees-semantics.ads/.adb</code>.
+<code>Analyze</code>, <code>Start_Up_Thread_Servers</code> and <code>Shut_Down_Thread_Servers</code> are
+already public, so <code>PSC.Syntax</code> can call them directly.</li>
+<li>Change each main program to make one call:
+<code>parser/parasail_main.adb</code>, <code>parser/parasail_main_gtk.adb</code>,
+<code>ada202x_parser/ada202x_main.adb</code>, <code>sparkel_parser/sparkel_main.adb</code>,
+<code>javallel_parser/javallel_main.adb</code>, <code>parython_parser/parython_main.adb</code>,
+<code>parython_parser/parython_main_gtk.adb</code>.
+Also check <code>parser/compiled_main_with_interp.adb</code> and
+<code>ada202x_parser/compiled_a2x_main_with_interp.adb</code>; a grep shows they do not
+call either routine today.</li>
+<li>Keep the interactive “Enter input files:” mode (used when there are no
+arguments) working the same way.</li>
+</ol>
+<p><strong>Behavior to keep exactly:</strong> the messages printed and their order, the error
+counts, and the fact that <code>-command</code> must come last. One small difference: a
+syntax error now always stops analysis before <code>-command</code> runs. Today the
+command runs only if <code>Total_Errors = 0</code> at that point, so in practice this is
+the same.</p>
+<p><strong>Optional, needs your decision:</strong> call
+<code>Ada.Command_Line.Set_Exit_Status (Failure)</code> when there are errors. The main
+programs never set an exit status today, and the test harness compares output
+only, so this would be harmless but is a behavior change.</p>
+<p><strong>Verification:</strong> <code>make</code>, then <code>testsuite/support/runalltests.sh</code> (all five
+languages), and <code>runtests.sh -c</code> for the ParaSail compiler path. Results must
+be identical to before.</p>
+<hr>
+<h2 id="step-1--i-flags-and-the-search-path">Step 1: <code>-I</code> flags and the search path</h2>
+<ul>
+<li>New flags <code>-I &lt;dir&gt;</code> and <code>-I&lt;dir&gt;</code>, repeatable, order significant. They are
+recorded in a <code>Search_Dirs</code> vector in <code>PSC.Syntax</code>, or in a small new
+package, for example <code>PSC.Source_Search</code>.</li>
+<li>The <strong>main file</strong> is the last source-file argument before <code>-command</code>, or
+the only one. Its directory, normalized, goes at the front of
+<code>Search_Dirs</code>. A file named on the command line counts as an <strong>explicit
+file</strong>, exactly as today.</li>
+<li>Directories are not searched recursively, as with GNAT’s <code>-I</code>. A recursive
+form could be added later if it is wanted.</li>
+<li>Directories are listed with <code>Ada.Directories.Search</code>, keeping only files
+whose suffix belongs to one of the parsers in <code>Parsers</code>. The listing is
+sorted by name so results do not depend on the file system.</li>
+<li><p><code>Parser_Operations</code> gets the suffixes each parser accepts:</p>
+<table>
+<thead>
+<tr>
+<th>Language</th>
+<th>Interface</th>
+<th>Body/other</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ParaSail</td>
+<td><code>.psi</code></td>
+<td><code>.psl</code></td>
+</tr>
+<tr>
+<td>Ada202x</td>
+<td><code>.a2i</code></td>
+<td><code>.a2x</code></td>
+</tr>
+<tr>
+<td>Sparkel</td>
+<td><code>.ski</code></td>
+<td><code>.skl</code></td>
+</tr>
+<tr>
+<td>Javallel</td>
+<td><code>.jli</code></td>
+<td><code>.jll</code></td>
+</tr>
+<tr>
+<td>Parython</td>
+<td><code>.pri</code></td>
+<td><code>.pry</code></td>
+</tr>
+</tbody>
+</table>
+<p>For explicit files, the parser comes from <code>-lang</code>, as today. For files found
+by search, it comes from the suffix, and <code>Set_Language</code> is called whenever
+it changes. <code>Analyze_Library</code> already restores the last parsed language.</p>
+</li>
+<li><p><strong>Standard library (open question 1).</strong> Until this is decided, the standard
+library is still given explicitly (<code>../aaa.a2i</code> and so on), so existing
+scripts and tests keep working. Options:</p>
+<ul>
+<li>a <code>-stdlib &lt;file&gt;</code> flag;</li>
+<li>a default of <code>&lt;install&gt;/lib/aaa.&lt;ext&gt;</code>, found from the executable’s
+location the way <code>interp.csh</code> finds it;</li>
+<li>just putting the <code>lib</code> directory on the search path. This works only if
+<code>aaa.*</code> is always treated as needed, which it effectively is, because of
+the standard imports <code>PSL::Core::*</code> and <code>PSL::Containers::*</code>.</li>
+</ul>
+</li>
+</ul>
+<hr>
+<h2 id="step-2-separate-parsing-from-adding-units-to-the-library">Step 2: separate parsing from adding units to the library</h2>
+<p>At the moment, <code>Add_Top_Level_Tree</code> (<code>psc-trees-semantics.adb</code>), called from
+the grammars, appends each tree straight to <code>Library</code> (an interface or
+standalone operation declaration) or <code>Library_Bodies</code> (everything else).
+Everything parsed gets analyzed.</p>
+<h3 id="the-change-1">The change</h3>
+<ol>
+<li><p>Add a <strong>unit table</strong>. For each top-level tree it records:</p>
+<ul>
+<li>the tree;</li>
+<li>its full name (from <code>Module.Tree.Name</code> or the operation’s name);</li>
+<li>its kind: interface, body, standalone operation declaration, or
+standalone operation definition;</li>
+<li>the source file and directory index;</li>
+<li>whether it came from an explicit file;</li>
+<li>its language;</li>
+<li>a “needed” flag.</li>
+</ul>
+<p><code>Add_Top_Level_Tree</code> adds to this table instead of the library lists. The
+import-clause handling (<code>Current_Import_Clauses</code>) does not change.</p>
+</li>
+<li>Add a <strong>selection step</strong> before <code>Analyze_Library</code> (Step 3) that moves the
+needed units, in a fixed order, into <code>Library</code> and <code>Library_Bodies</code>. With no
+search directories and only explicit files, every unit is needed and the
+order is today’s, so this step is safe to land and test on its own.</li>
+<li><p><strong>Parsing search files quietly.</strong> A file found by search is parsed with
+echo and listing off and with its messages buffered. That means adding a
+capture mode to <code>PSC.Messages</code> (begin capture, end capture, replay or
+discard), because the parsers report errors straight through
+<code>Put_Message</code>. Its syntax errors are reported only if</p>
+<ul>
+<li>one of its units turns out to be needed, or</li>
+<li>a needed name is still unresolved at the end. In that case the error
+says “File X had syntax errors and may define Y”.</li>
+</ul>
+<p>That way the existing test directories, which contain files with
+deliberate errors (for example the <code>errors.err</code> cases), do not break just
+because they are on the search path.</p>
+</li>
+<li><strong>Check that parsing has no other side effects.</strong> Before relying on the
+selection step, confirm that the parsers (ParaSail, Ada202x, Sparkel,
+Javallel, Parython) do nothing beyond building trees, calling
+<code>String_Lookup</code>, and calling <code>Add_Top_Level_Tree</code>. In particular: no
+symbol-table entries, no counters that tag trees in a way that assumes they
+will be analyzed, and no listing file opened when a search file is parsed.</li>
+<li><strong>Parse lazily.</strong> Search directories are parsed only if, after the
+explicit files, the needed set (Step 3) has names that no unit defines.
+Existing command lines, which already list everything, then do no extra
+work and produce exactly the same output.</li>
+</ol>
+<hr>
+<h2 id="step-3-work-out-which-units-are-needed">Step 3: work out which units are needed</h2>
+<p>The starting set is every unit in an explicit file, including the standard
+library. Next, keep adding units to the needed set until nothing new is
+added. These are the rules for what a needed unit U pulls in.</p>
+<ol>
+<li><strong>Import and <code>with</code> clauses.</strong> <code>import A::B</code> (ParaSail) or <code>with A.B</code>
+(Ada-like) pulls in unit <code>A::B</code>. <code>import A::B::*</code> pulls in every unit whose
+name starts with <code>A::B::</code>.</li>
+<li><strong>Names referenced in U.</strong> In ParaSail, a module with no import clauses
+sees every library unit (see <code>Apply_Import_Filter</code> in <code>psc-symbols.adb</code>,
+and <code>design/module_import.txt</code>). Its imports alone therefore do not show
+what it uses. So walk U’s tree once with <code>PSC.Trees.Visitor</code>, collect every
+identifier and qualified-name component, and pull in each unit whose last
+name component matches. This deliberately pulls in more than strictly
+needed (open question 2). The cost is extra analysis time, plus possibly an
+extra unit when a local name matches a library unit’s name. Missing a
+needed unit would cause a semantic error instead, which is worse.</li>
+<li><strong>Parents.</strong> <code>A::B::C</code> pulls in <code>A::B</code> and <code>A</code>, whichever of them exist as
+units.</li>
+<li><strong>Interface and body.</strong> A needed interface pulls in its body (the class or
+package body with the same full name), and the reverse. A standalone
+operation declaration pulls in its definition.</li>
+<li><strong>The <code>-command</code> operation.</strong> It already lives in the main file, so it is
+in the starting set. If it is given qualified (for example
+<code>Pkg::Op</code>), its prefix is added as a name to resolve.</li>
+</ol>
+<p><strong>Resolving a name to a unit.</strong></p>
+<ul>
+<li>Units from explicit files come first.</li>
+<li>Otherwise, the first directory in <code>Search_Dirs</code> order that defines the name
+wins.</li>
+<li>If two files in the <em>same</em> directory both define a needed name, that is an
+error that names both files.</li>
+<li>A shadowed definition in a later directory produces a warning only with
+<code>-debug</code>.</li>
+</ul>
+<p><strong>Order passed to analysis.</strong> First the explicit files’ units in command-line
+order, as today, then units found by search in the order they were found.
+Because <code>First_Pass_List</code> enters all names before <code>Second_Pass_List</code> runs,
+order should not matter. Step 4 tests that directly, with a main file that
+depends on a searched-for unit.</p>
+<p><strong>Unresolved names.</strong> Most collected identifiers are local names, so a
+leftover name is not an error by itself. It is reported only if semantic
+analysis later fails on it, which it does already. The only extra message is
+the one from Step 2.3 about a file with syntax errors that might have
+defined the name.</p>
+<hr>
+<h2 id="step-4-tests-scripts-and-documentation">Step 4: tests, scripts and documentation</h2>
+<ul>
+<li><p><strong>New tests</strong> in <code>testsuite/ParaSail</code> and <code>testsuite/Ada202x</code>:</p>
+<ul>
+<li>main file plus helper in the same directory, with no helper on the
+command line;</li>
+<li>helper in another directory, reached with <code>-I</code>;</li>
+<li>an unneeded file with syntax errors in the directory, which must be
+ignored;</li>
+<li>a needed file with syntax errors, which must be reported;</li>
+<li>the same unit defined in two directories, where the first wins;</li>
+<li>the same unit defined twice in one directory, which is an error;</li>
+<li>an interface in one file and its body in another, both found by search;</li>
+<li>a child unit <code>A::B</code> pulling in parent <code>A</code>.</li>
+</ul>
+</li>
+<li>Run the <strong>full suite</strong> after each step: all languages, interpreter, and the
+<code>-c</code> compiler path.</li>
+<li><strong><code>pslc.csh</code> / <code>interp.csh</code>:</strong> unchanged at first. They still pass explicit
+file lists, which keeps working. Simplifying them to use <code>-I $psl_dir/lib</code>
+can follow once open question 1 is settled.</li>
+<li><strong>Documentation:</strong> the usage message (if any), <code>CLAUDE.md</code> build/run notes,
+and the reference manuals’ command-line sections.</li>
+</ul>
+<hr>
+<h2 id="open-questions">Open questions</h2>
+<ol>
+<li><strong>Standard library location</strong> when it is not given: <code>-stdlib</code>, a default
+from the install directory, or simply <code>-I &lt;lib&gt;</code> with <code>aaa.*</code> always
+needed? (Step 1)</li>
+<li><strong>How much to pull in.</strong> Is pulling in every unit whose name appears
+anywhere in a needed unit (Step 3, rule 2) acceptable, or do you want only
+imports and qualified names, at the risk of missing units for modules with
+no import clauses?</li>
+<li><strong>Exit status:</strong> should failures set a non-zero exit status? (Step 0)</li>
+<li><strong>Recursive search:</strong> is a non-recursive <code>-I</code> enough, or should
+<code>-I dir/...</code> (or similar) search subdirectories too?</li>
+<li><strong>Main file directory:</strong> should it be searched even when <code>-I</code> is given?
+The plan says yes, and searches it first.</li>
+</ol>
+<h2 id="commits">Commits</h2>
+<ol>
+<li>Step 0, the merged entry point. No behavior change.</li>
+<li>Step 2.1–2.2, the unit table and selection step, with every unit selected.
+No behavior change.</li>
+<li>Steps 1, 2.3–2.5 and 3: <code>-I</code>, quiet lazy parsing, and the needed-unit
+calculation.</li>
+<li>Step 4: new tests, then the scripts and documentation.</li>
+</ol>
+
+    </div>
+    <script src="katex.min.js"></script>
+    <script src="highlight.min.js"></script>
+    <script>
+    
+
+    // Syntax-highlight code blocks (skip mermaid diagrams)
+    document.querySelectorAll('pre.mermaid').forEach(function(el) {
+        el.classList.add('nohighlight');
+    });
+    hljs.highlightAll();
+
+    document.querySelectorAll('input[type="checkbox"]').forEach(function(cb, index) {
+        cb.addEventListener('change', function() {
+            window.webkit.messageHandlers.checkboxToggle.postMessage(
+                JSON.stringify({ index: index, checked: cb.checked })
+            );
+        });
+    });
+    // Double-click switches to Markdown view (BUG-068). A double-click SELECTS the word
+    // under the pointer before `dblclick` fires, so the old "bail if anything is
+    // selected" guard defeated the feature everywhere except empty space. Instead:
+    // ignore links, checkboxes, and code (they have their own double-click meaning),
+    // and ignore double-click-drag (word-wise selection) by requiring the pointer to
+    // stay put between mousedown and mouseup.
+    (function() {
+        var downX = 0, downY = 0, moved = false;
+        document.addEventListener('mousedown', function(e) {
+            if (e.detail === 2) { downX = e.clientX; downY = e.clientY; moved = false; }
+        });
+        document.addEventListener('mousemove', function(e) {
+            if (e.buttons && (Math.abs(e.clientX - downX) > 4 || Math.abs(e.clientY - downY) > 4)) moved = true;
+        });
+        document.addEventListener('dblclick', function(e) {
+            if (moved) return;
+            var t = e.target;
+            if (t && t.closest && t.closest('a, input, button, pre, code, .mermaid, svg')) return;
+            window.webkit.messageHandlers.doubleClick.postMessage('dblclick');
+        });
+    })();
+
+    // Render math expressions with KaTeX
+    document.querySelectorAll('.math.inline').forEach(function(el) {
+        katex.render(el.textContent, el, { throwOnError: false, displayMode: false, trust: false });
+    });
+    document.querySelectorAll('.math.display').forEach(function(el) {
+        katex.render(el.textContent, el, { throwOnError: false, displayMode: true, trust: false });
+    });
+    </script>
+</body>
+</html>

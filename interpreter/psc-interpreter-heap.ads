@@ -39,4 +39,14 @@ package PSC.Interpreter.Heap is
    --  "alias", which is a permanent cell with a wrapper and with the original
    --  access value.
    pragma Elaborate_Body;
+
+   function Specific_Object (Acc : Word_Type) return Word_Ptr;
+   --  Acc designates an object of a tagged type or class.  Return the address
+   --  of the word for the object without its class-wide view.  Raise
+   --  Constraint_Error if Acc is null.
+
+   function Class_View (Specific, Class : Type_Descriptor_Ptr)
+     return Type_Descriptor_Ptr;
+   --  Return the type of the objects of type Specific that are viewed as
+   --  objects of the class-wide type Class
 end PSC.Interpreter.Heap;

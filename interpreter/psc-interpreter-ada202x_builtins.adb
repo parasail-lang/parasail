@@ -39,6 +39,7 @@ with Ada.Unchecked_Conversion;
 pragma Elaborate (PSC.Interpreter.Builtins);
 pragma Elaborate (PSC.Strings);
 pragma Elaborate (Ada.Text_IO);
+with PSC.Interpreter.Finalization;
 package body PSC.Interpreter.Ada202x_Builtins is
    --  Package providing support for builtin Ada202x operations
 
@@ -1576,6 +1577,49 @@ package body PSC.Interpreter.Ada202x_Builtins is
    end Tag_Is_Tag;
 
    use Strings;
+   procedure Adjusted_Copy
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func "copy" (Value : optional T) -> optional T
+   --  Return a copy of Value for which Adjust has been called
+   pragma Export (Ada, Adjusted_Copy, "_psc_adjusted_copy");
+
+   procedure Adjusted_Copy
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word
+        (Params, 0, Copy_Object
+           (Context, Get_Formal_Type_Or_Op_Map (Static_Link, 1),
+            Fetch_Word (Params, 1), Fetch_Word (Params, 0)));
+      Finalization.Perform
+        (Context, Adjust_Object, Params, Mark => 0);
+   end Adjusted_Copy;
+
+   procedure Finalize_Component
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  proc "finalize_component" (var Comp : optional Component_Type)
+   --  Finalize the controlled parts of a component before it is replaced
+   pragma Export (Ada, Finalize_Component, "_psc_finalize_component");
+
+   procedure Finalize_Component
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Comp_Type : constant Type_Descriptor_Ptr :=
+        Get_Formal_Type_Or_Op_Map (Static_Link, 1);
+   begin
+      if not Is_Small (Comp_Type) then
+         Finalization.Finalize_Object
+           (Context, Virtual_To_Physical_Address (Fetch_Word (Params, 0)));
+      end if;
+   end Finalize_Component;
+
 begin
 
    Register_Builtin (String_Lookup ("#tag_of_type"), Tag_Of_Type'Access);
@@ -1661,5 +1705,10 @@ begin
    Register_Builtin
      (Strings.String_Lookup ("#atomic_fetch_and_add"),
         Atomic_Fetch_And_Add'Access);
+
+   Register_Builtin
+     (String_Lookup ("#adjusted_copy"), Adjusted_Copy'Access);
+   Register_Builtin
+     (String_Lookup ("#finalize_component"), Finalize_Component'Access);
 
 end PSC.Interpreter.Ada202x_Builtins;

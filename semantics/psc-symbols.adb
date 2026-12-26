@@ -571,13 +571,16 @@ package body PSC.Symbols is
    type Region_Array is array (Positive range <>) of Region_Ptr;
 
    function Used_Package
-     (Clause : Optional_Tree; Orig_Region : Region_Ptr) return Region_Ptr;
+     (Clause : Optional_Tree; Orig_Region : Region_Ptr;
+      Clauses : Lists.List := Lists.Empty_List) return Region_Ptr;
    --  Return the region of the package named in Clause, if it is a use
    --  clause ("X.Y.*") in strict Ada, or null.  Also return null if the
-   --  package encloses Orig_Region.
+   --  package encloses Orig_Region.  X can be a child of a package that is
+   --  named in one of the Clauses.
 
    function Used_Package
-     (Clause : Optional_Tree; Orig_Region : Region_Ptr) return Region_Ptr is
+     (Clause : Optional_Tree; Orig_Region : Region_Ptr;
+      Clauses : Lists.List := Lists.Empty_List) return Region_Ptr is
       Strs : constant Str_Array := Name_Strings (Clause);
       Sym : Sym_Ptr;
       use type Strings.U_String;
@@ -598,6 +601,28 @@ package body PSC.Symbols is
                  (Sym.Nested_Region, Strs (Strs'First));
             end if;
          end if;
+         for I in 1 .. Lists.Length (Clauses) loop
+            exit when Sym /= null;
+            declare
+               Other : constant Optional_Tree :=
+                 Lists.Nth_Element (Clauses, I);
+               Other_Strs : constant Str_Array := Name_Strings (Other);
+               Name : Optional_Tree;
+            begin
+               if Other_Strs'Length >= 2
+                 and then Other_Strs (Other_Strs'Last) = Star_Str
+                 and then Other_Strs (Other_Strs'First) not in
+                   Local_Use_Str | Standard_Str
+               then
+                  Name := Semantics.Prefix (Other);
+                  for J in Strs'First .. Strs'Last - 1 loop
+                     Name := Qualified_Name.Make
+                       (Prefix => Name, Id => Identifier.Make (Strs (J)));
+                  end loop;
+                  Sym := Lookup_Standalone_Item (Library_Region, Name);
+               end if;
+            end;
+         end loop;
       end if;
       if Sym = null or else Sym.Nested_Region = null
         or else Sym.Nested_Region.Syms = null
@@ -628,7 +653,8 @@ package body PSC.Symbols is
    begin
       for I in Seen'Range loop
          Seen (I) := Used_Package
-           (Lists.Nth_Element (Import_Clauses, I), Orig_Region);
+           (Lists.Nth_Element (Import_Clauses, I), Orig_Region,
+            Clauses => Import_Clauses);
          if Seen (I) /= null
            and then not (for some J in 1 .. I - 1 =>
                            Seen (J) /= null

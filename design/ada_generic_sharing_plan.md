@@ -261,9 +261,22 @@ formal type has to be found and redirected. The risk is mostly in
 **Recommendation:** do step 1 first, then step 2 with the fallback, and measure
 before going on.
 
-## Questions to decide
+## Decisions
 
-1. Is it acceptable that sharing makes a library-level instance slower than an
-   instance in a subprogram? If not, a pragma or option could choose.
-2. Should `P.Box` and `Q.Box` be different types in the dialect too, or only in
-   strict Ada? The plan assumes only strict Ada.
+1. **Types of instances (user, 2026-12-26).** In the dialect, as in ParaSail,
+   instances with the same actuals give the same type. It may follow either
+   rule, whichever is simplest to implement. In strict Ada, `P.Box` and `Q.Box`
+   are different types.
+2. **Structural instantiation** is planned: the GNAT extension with anonymous
+   instances, where those with the same actuals are a single instance. It is
+   partly implemented in the dialect. Once strict Ada has it, `P.Box` and
+   `Q.Box` can be the same type if `P` and `Q` both rename anonymous instances.
+   So the hidden parameter for the identity must be left out for these.
+3. **Order (user, 2026-12-26).** Step 1, then the later steps, with this note
+   updated and everything committed after each.
+
+## Open question
+
+Is it acceptable that sharing makes a library-level instance slower than an
+instance in a subprogram? If not, a pragma or option could choose. To be
+measured after step 2.

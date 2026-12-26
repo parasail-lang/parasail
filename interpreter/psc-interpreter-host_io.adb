@@ -78,6 +78,10 @@ package body PSC.Interpreter.Host_IO is
          when others => Opened_File (Number).all'Unchecked_Access);
    --  Return any file
 
+   function Text_Stream (Number : Word_Type)
+     return Ada.Text_IO.Text_Streams.Stream_Access is
+     (Ada.Text_IO.Text_Streams.Stream (File (Number).all));
+
    function New_File return Word_Type;
    --  Return the number of a file that is not in use
 

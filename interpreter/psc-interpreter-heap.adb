@@ -256,10 +256,16 @@ package body PSC.Interpreter.Heap is
       end if;
    end Specific_Access;
 
+   function Specific_Object (Acc : Word_Type) return Word_Ptr is
+   begin
+      if Acc = Null_Value or else Acc = 0 then
+         raise Constraint_Error with "dereference of a null access value";
+      end if;
+      return Checked_Address (Specific_Access (Acc));
+   end Specific_Object;
+
    function Class_View (Specific, Class : Type_Descriptor_Ptr)
      return Type_Descriptor_Ptr is
-   --  Return the type of the objects of type Specific that are viewed as
-   --  objects of the class-wide type Class
       View : Type_Descriptor_Ptr :=
         View_As_Interface
           (Type_Descriptor_Ops.Skip_Over_Op_Map (Specific),

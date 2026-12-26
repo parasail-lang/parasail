@@ -4639,6 +4639,9 @@ package body A2X.Core.Array_Types is
         return Slide(A, Target.Bounds.First, Target.Bounds.Last)
     end Slide_To
 
+    procedure Finalize_Component(Comp : in out Component_Type)
+      with Import, External_Name => #finalize_component;
+
     procedure Set_Slice(A : in out Array_Type;
       Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
       Value : Array_Type) is
@@ -4650,6 +4653,7 @@ package body A2X.Core.Array_Types is
             "check_failed"("slice is not within the bounds of the array")
         end if
         for I in Index_Set loop
+            Finalize_Component(A[I])
             A[I] := Slid[I]
         end loop
     end Set_Slice
@@ -5327,3 +5331,35 @@ package A2X.Core.Type_Tags is
     function Index_Of_Object(Obj : Its_Type'Class) return Standard.Integer
       with Import, External_Name => #tag_of_object;
 end A2X.Core.Type_Tags;
+
+generic
+   type Its_Type is new Assignable;
+package A2X.Core.Controlled_Support is
+    -- Used for a component of an array aggregate if a part of it is
+    -- controlled.  Return a copy of Value that has been adjusted.
+    function "copy"(Value : Its_Type) return Its_Type
+      with Import, External_Name => #adjusted_copy;
+end A2X.Core.Controlled_Support;
+
+generic
+   type Its_Type is new Assignable;
+   type Stream_Access is new Assignable;
+package A2X.Core.Stream_Support is
+    -- Used for the stream-oriented attributes of Its_Type.
+    -- Stream_Access is access Ada.Streams.Root_Stream_Type'Class.
+    -- Prototype and Rows are explained in
+    -- interpreter/psc-interpreter-streams.adb.
+    procedure "write"
+      (Stream : Stream_Access; Item : Its_Type)
+      with Import, External_Name => #stream_write;
+    procedure "output"
+      (Stream : Stream_Access; Item : Its_Type; Rows : Integer)
+      with Import, External_Name => #stream_output;
+    procedure "read"
+      (Stream : Stream_Access; Item : in out Its_Type)
+      with Import, External_Name => #stream_read;
+    function "input"
+      (Stream : Stream_Access; Prototype : Its_Type; Rows : Integer)
+      return Its_Type
+      with Import, External_Name => #stream_input;
+end A2X.Core.Stream_Support;

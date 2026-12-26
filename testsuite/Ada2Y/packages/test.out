@@ -15,6 +15,10 @@ Components that differ: FALSE
 An array: TRUE
 Another array: TRUE
 Exit status 0
+*** renaming_bodies.adb
+ 6
+ 2
+Exit status 0
 *** state.adb
 [ready]
 [bump 1]
