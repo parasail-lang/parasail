@@ -19,6 +19,7 @@
 ------------------------------------------------------------------------------
 
 with Ada.Characters.Handling;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Tags;
 with Ada.Text_IO; use Ada.Text_IO;
@@ -858,7 +859,10 @@ package body PSC.Trees.Semantics.Static is
    --  Return True if Obj_Sem identifies an entity that is a variable,
    --  i.e. can be used on LHS of assignment or passed as a "var" parameter.
    begin
-      if Obj_Sem.all in Sym_Reference_Info'Class then
+      if Obj_Sem = null then
+         --  There is an error, which has been reported already
+         return True;
+      elsif Obj_Sem.all in Sym_Reference_Info'Class then
          --  Go to underlying Sem info
          return
            Sem_Info_Is_For_Variable
@@ -2993,6 +2997,10 @@ package body PSC.Trees.Semantics.Static is
 
    package Pending_Body_Vectors is new Ada.Containers.Vectors
      (Positive, Pending_Body);
+   Pending_Samples : Pending_Body_Vectors.Vector;
+   --  Generic units that are to be analyzed themselves; Unit is the spec of the
+   --  sample instance.  See Check_Generic_Units.
+
    Pending_Bodies : Pending_Body_Vectors.Vector;
    --  Bodies of instances whose generic body has not been seen yet
 
@@ -3137,6 +3145,32 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Rename_Package;
 
+   function Needs_Sample (Region : Symbols.Region_Ptr) return Boolean is
+   --  Return True if the generic unit with the given region should be
+   --  analyzed.  Not those of the library, nor those in an instance, unless
+   --  that is a sample itself.
+      R : Symbols.Region_Ptr := Region;
+      File : constant String :=
+        (if Region.Associated_Symbol = null then ""
+         else Strings.To_String (Strings.To_U_String
+           (Region.Associated_Symbol.Source_Pos.File)));
+   begin
+      if Ada.Strings.Fixed.Index (File, "/ada_rts/") > 0
+        and then not Ada.Environment_Variables.Exists ("A2XI_CHECK_LIBRARY")
+      then
+         return False;
+      end if;
+      while R /= null loop
+         if R.Lookup_Parent /= null then
+            return R.Associated_Symbol /= null
+              and then Ada.Strings.Fixed.Tail
+                (Sym_Name (R.Associated_Symbol), 7) = "@Sample";
+         end if;
+         R := R.Enclosing_Region;
+      end loop;
+      return True;
+   end Needs_Sample;
+
    procedure Finish_Instance
      (Unit : Module.Tree; Decl_Region, Instance_Region : Symbols.Region_Ptr;
       Instance_Sym : Symbols.Sym_Ptr) is
@@ -3151,8 +3185,20 @@ package body PSC.Trees.Semantics.Static is
    begin
       if Is_Null (Unit.Subprogram) then
          --  Within the instance, the name of the generic unit denotes the
-         --  instance
-         Add_Alias (Instance_Region, Generic_Name, Instance_Sym);
+         --  instance.  In the sample of a generic subprogram it is already
+         --  that of the subprogram.
+         if not Unit.Is_Sample or else Lists.Is_Empty (Unit.Module_Exports)
+           or else Tree_Ptr_Of (Lists.Nth_Element
+             (Unit.Module_Exports, Lists.Length (Unit.Module_Exports))).all
+               not in Operation.Tree
+           or else Strings."/="
+             (Strings.String_Lookup (Subtree_Image (Operation.Tree
+                (Tree_Ptr_Of (Lists.Nth_Element
+                   (Unit.Module_Exports, Lists.Length (Unit.Module_Exports)))
+                     .all).Name)), Generic_Name)
+         then
+            Add_Alias (Instance_Region, Generic_Name, Instance_Sym);
+         end if;
          return;
       end if;
       --  The subprogram is the last one declared.
@@ -3178,11 +3224,13 @@ package body PSC.Trees.Semantics.Static is
          then Invocation.Tree (Tree_Ptr_Of (Unit.Instance_Of).all).Prefix
          else Unit.Instance_Of);
       Template : constant Instances.Template_Index :=
-        Template_Of (Find_Unit (Name, Region));
+        (if Unit.Template /= 0 then Instances.Template_Index (Unit.Template)
+         else Template_Of (Find_Unit (Name, Region)));
       use type Instances.Template_Index;
    begin
       Parent := null;
       Postponed := False;
+      Unit.Template := 0;
       if Template = Instances.No_Template then
          if Unit.Is_Interface then
             if Tree_Ptr_Of (Name).all in Identifier.Tree
@@ -3528,6 +3576,12 @@ package body PSC.Trees.Semantics.Static is
       then
          --  This is a generic unit
          T.Template := Natural (Instances.New_Template (T, Mod_Region));
+         if Needs_Sample (Mod_Region) then
+            Pending_Samples.Append
+              ((Visitor.Decl_Region, Instances.Make_Sample
+                 (Instances.Template_Index (T.Template),
+                  Is_Interface => True)));
+         end if;
       elsif not T.Is_Interface and then not T.Treat_As_Type then
          if Is_Null (T.Instance_Of) then
             Generic_Of_Body := Template_In_Region (Enc_Region, T.Name);
@@ -3537,6 +3591,12 @@ package body PSC.Trees.Semantics.Static is
          elsif Is_Strict_Ada_Region (Mod_Region) then
             Instances.Move_Statements (T);
          end if;
+      end if;
+
+      if T.Is_Interface and then not T.Treat_As_Type
+        and then Is_Strict_Ada_Region (Mod_Region)
+      then
+         Instances.Put_Types_First (T.Module_Exports);
       end if;
 
       Mod_Sem.Definition := New_Mod.Definition;
@@ -17116,6 +17176,11 @@ package body PSC.Trees.Semantics.Static is
                   Operands => Lists.Empty_List, Source_Pos => Pos);
                Second_Pass (Region, Result, Context => Operand_Context);
             end if;
+         elsif Strict_Ada.Is_Array (Sym)
+           and then Strict_Ada.Has_Composite_Components (Sym)
+         then
+            --  Not a string type
+            return Null_Optional_Tree;
          elsif Strict_Ada.Is_Array (Sym) then
             declare
                Chars : Lists.List;
@@ -23027,6 +23092,46 @@ package body PSC.Trees.Semantics.Static is
 
    Is_Finishing_Second_Pass : Boolean := False;
 
+   procedure Check_Generic_Units is
+      Prior_Count : Natural;
+   begin
+      while not Pending_Samples.Is_Empty loop
+         declare
+            Next : constant Pending_Body := Pending_Samples.First_Element;
+            Template : constant Instances.Template_Index :=
+              Instances.Template_Index
+                (Module.Tree (Tree_Ptr_Of (Next.Unit).all).Template);
+            Spec : constant Lists.List := Lists.Make ((1 => Next.Unit));
+            Bodies : Lists.List;
+            Context : constant Context_Enum :=
+              (if Next.Decl_Region = Symbols.Library_Region
+               then Standalone_Item_Context else Local_Class_Item_Context);
+         begin
+            Pending_Samples.Delete_First;
+            Prior_Count := Sem_Error_Count;
+            if Instances.Has_Body (Template) then
+               Lists.Append (Bodies, Instances.Make_Sample
+                 (Template, Is_Interface => False));
+            end if;
+            First_Pass_List (Next.Decl_Region, Spec);
+            First_Pass_List (Next.Decl_Region, Bodies);
+            Finish_First_Pass;
+            if Sem_Error_Count = Prior_Count then
+               for Mode in Interface_Params .. Exprs_Only loop
+                  if Mode /= Decls_And_Exprs then
+                     Second_Pass_List
+                       (Next.Decl_Region, Spec, Context => Context,
+                        Mode => Mode);
+                  end if;
+               end loop;
+               Second_Pass_List
+                 (Next.Decl_Region, Bodies, Context => Context);
+               Finish_Second_Pass;
+            end if;
+         end;
+      end loop;
+   end Check_Generic_Units;
+
    procedure Finish_Second_Pass is
    begin
       Is_Finishing_Second_Pass := True;
@@ -26221,6 +26326,29 @@ package body PSC.Trees.Semantics.Static is
                end;
             end if;
 
+            if Is_Strict (Visitor) and then not T.Is_Predefined
+              and then T.Operator not in Equal_Op | NEQ_Op
+            then
+               --  There is an ordering only for scalar types and for arrays
+               --  of discrete types
+               declare
+                  Sym : constant Sym_Ptr := Strict_Ada.Subtype_Of
+                    (T.Left_Operand, Visitor.Decl_Region);
+               begin
+                  if Sym /= null
+                    and then
+                      (if Strict_Ada.Is_Array (Sym)
+                       then Strict_Ada.Has_Composite_Components (Sym)
+                       else Strict_Ada.Is_Record (Sym))
+                  then
+                     Sem_Error
+                       (T, "There is no operator "
+                          & Binary.Binary_Operator_Image (T.Operator) & " for "
+                          & Sym_Name (Sym));
+                  end if;
+               end;
+            end if;
+
             --  Turn into call on "to_bool"("=?"(X, Y), Mask)
             Op_Name := Compare_Op_Str;
 
@@ -27262,6 +27390,17 @@ package body PSC.Trees.Semantics.Static is
                            Source_Pos => Find_Source_Pos (T.RHS));
                      end if;
                      if Is_Strict (Visitor) then
+                        if Not_Null (Resolved_Tree (T.LHS))
+                          and then Sem_Info (Resolved_Tree (T.LHS)) /= null
+                          and then Resolved_Type
+                            (Resolved_Tree (T.LHS)) /= null
+                          and then not Sem_Info_Is_For_Variable
+                            (Underlying_Sem_Info (Resolved_Tree (T.LHS)))
+                        then
+                           --  Normally the code generator finds this, but
+                           --  there is no code for a generic unit
+                           Sem_Error (Original_LHS, "LHS not a variable");
+                        end if;
                         Slide_For_Assignment;
                         T.RHS := Strict_Ada.Checked
                           (T.RHS,

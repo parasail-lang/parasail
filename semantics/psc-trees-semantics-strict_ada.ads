@@ -137,6 +137,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Array (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True for a type declared by an array type definition
 
+   function Is_Record (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for a record or private type, or an extension
+
+   function Has_Composite_Components (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if the components of the array type Sym are arrays, records
+   --  or controlled, so a string literal can't be a value of the type
+
    function Row_Type
      (Sym : Symbols.Sym_Ptr; Dimension : Positive) return Symbols.Sym_Ptr;
    --  Return the array type whose index is that of the given dimension

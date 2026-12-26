@@ -1131,6 +1131,9 @@ package body PSC.Trees.Semantics is
          Ada.Text_IO.Put_Line ("Done with Second pass.");
       end if;
 
+      if Sem_Error_Count + Num_Syntax_Errors > 0 then
+         Static.Check_Generic_Units;
+      end if;
       if Sem_Error_Count > 0 then
          Put_Line
            (Current_Error,
@@ -1166,6 +1169,14 @@ package body PSC.Trees.Semantics is
          Put_Line
            (Current_Error,
             Integer'Image (Sem_Error_Count) & " codegen errors found");
+         return Sem_Error_Count;
+      end if;
+
+      Static.Check_Generic_Units;
+      if Sem_Error_Count > 0 then
+         Put_Line
+           (Current_Error,
+            Integer'Image (Sem_Error_Count) & " semantic errors found");
          return Sem_Error_Count;
       end if;
 

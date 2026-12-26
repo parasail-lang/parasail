@@ -1,0 +1,53 @@
+*** instantiated.adb
+instantiated.adb:10:19: Error: use of Ada.Text_IO.Put_Line not resolved:
+instantiated.adb:10:19: Info:   Ada.Text_IO.Put_Line(Standard'"string_image"(Integer'Image(X)))
+instantiated.adb:10:36: Info: operand Standard'"string_image"(Integer'Image(X)) does not match Item : String
+instantiated.adb:10:36: Info: operand Standard'"string_image"(Integer'Image(X)) does not match File : File_Type
+instantiated.adb:11:19: Error: use of Ada.Text_IO.Put_Line not resolved:
+instantiated.adb:11:19: Info:   Ada.Text_IO.Put_Line(Standard'"string_image"(Integer'Image(X + 1)))
+instantiated.adb:11:36: Info: operand Standard'"string_image"(Integer'Image(X + 1)) does not match Item : String
+instantiated.adb:11:36: Info: operand Standard'"string_image"(Integer'Image(X + 1)) does not match File : File_Type
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** never_instantiated.adb
+never_instantiated.adb:18:38: Error: not resolved:
+never_instantiated.adb:18:38: Info:   0
+never_instantiated.adb:18:38: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (G<>.)Item is record ...
+never_instantiated.adb:18:38: Info: operand 0 is of univ type *not* convertible to (G<>.)Item is record ...
+never_instantiated.adb:26:21: Error: use of op "+" not resolved:
+never_instantiated.adb:26:21: Info:   B.X + 1
+never_instantiated.adb:26:21: Error: Cannot resolve type:
+never_instantiated.adb:28:17: Error: There is no operator < for Item:
+never_instantiated.adb:28:17: Info:   B.X < B.X
+never_instantiated.adb:34:10: Error: use of Show not resolved:
+never_instantiated.adb:34:10: Info:   Show(B.N)
+never_instantiated.adb:34:18: Info: operand's type (G<>.)Int is new # 4 Integer<> does not match param type (G<>.)Item is record ...
+never_instantiated.adb:34:18: Info: operand B.N does not match X : Item
+never_instantiated.adb:35:10: Error: use of Show not resolved:
+never_instantiated.adb:35:10: Info:   Show(B.X, 2)
+never_instantiated.adb:35:10: Info: operation name "indexing" has no interpretation
+never_instantiated.adb:36:10: Error: LHS not a variable:
+never_instantiated.adb:36:10: Info:   Max
+never_instantiated.adb:37:15: Error: not resolved:
+never_instantiated.adb:37:15: Info:   1
+never_instantiated.adb:37:15: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (G<>.)Enum is new # 7 Enum<>
+never_instantiated.adb:39:15: Error: use of Int'"check_range" not resolved:
+never_instantiated.adb:39:15: Info:   Int'"check_range"(E, Int'@First(), Int'@Last())
+never_instantiated.adb:39:15: Info: operation name "indexing" has no interpretation
+never_instantiated.adb:39:15: Error: Cannot resolve type:
+never_instantiated.adb:40:18: Error: use of Int'"check_range" not resolved:
+never_instantiated.adb:40:18: Info:   Int'"check_range"(T1::(3), Int'@First(), Int'@Last())
+never_instantiated.adb:40:18: Info: operation name "indexing" has no interpretation
+never_instantiated.adb:40:18: Error: Cannot resolve type:
+never_instantiated.adb:41:12: Error: Specified component not defined:
+never_instantiated.adb:41:12: Info:   B.Y
+never_instantiated.adb:42:10: Error: "Undeclared" is not visible
+never_instantiated.adb:51:16: Error: use of op "*" not resolved:
+never_instantiated.adb:51:16: Info:   2 * X
+never_instantiated.adb:58:17: Error: "Bag" is not declared in Inner
+ 16 semantic errors found
+---- All done ----
+
+Exit status 1

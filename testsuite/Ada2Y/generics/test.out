@@ -8,6 +8,9 @@ Exit status 0
 *** derived_operator.adb
  1 2 2
 Exit status 0
+*** formal_kinds.adb
+-1 4 4 TRUE FALSE
+Exit status 0
 *** generic_units.adb
  1 1 2 3 4 5 6 9
  9 6 5 4 3 2 1 1

@@ -33,6 +33,7 @@ pragma Elaborate (PSC.Hash_Tables);
 with PSC.Strings;
 
 with Ada.Exceptions;
+with Ada.Strings.Fixed;
 with Ada.Text_IO; use Ada.Text_IO;
 package body PSC.Messages is
 
@@ -151,8 +152,20 @@ package body PSC.Messages is
       --  and in the error file.
       --  Suppress duplicate messages by default.
       use Ada.Text_IO;
+      Sample : constant String := "@Sample";
+      Sample_Index : constant Natural := Ada.Strings.Fixed.Index (S, Sample);
    begin
       if Skip_Info and then Message_Kind = "Info" then
+         return;
+      end if;
+
+      if Sample_Index > 0 then
+         --  Give the name of the generic unit, not of the hidden instance
+         --  that is used to analyze it
+         Put_Message
+           (S (S'First .. Sample_Index - 1)
+              & S (Sample_Index + Sample'Length .. S'Last),
+            Src_Pos, Message_Kind, Suppress_Duplicates);
          return;
       end if;
 

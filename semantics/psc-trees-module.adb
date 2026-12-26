@@ -121,6 +121,7 @@ package body PSC.Trees.Module is
                       Instance_Of | Renamed | Subprogram =>
                         Null_Optional_Tree,
                       Template => 0,
+                      Is_Sample => False,
                       Is_Tagged => Is_Tagged));
    end Make;
 

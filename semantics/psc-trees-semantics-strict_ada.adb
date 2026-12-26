@@ -705,8 +705,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Component (Rec : Sym_Ptr; Name : Optional_Tree) return Sym_Ptr;
 
-   function Is_Record (Sym : Sym_Ptr) return Boolean;
-
    function Inherits_Discriminants (Sym : Sym_Ptr) return Sym_Ptr is
    --  If Sym is a type extension that inherits its discriminants, then
    --  return the extension itself, else null
@@ -1005,7 +1003,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          declare
             Comp : constant Sym_Ptr := Find (Type_Sym, "Comp");
             Comp_Size : constant Optional_Tree :=
-              (if Comp = null then Literal (64)
+              (if Find (Type_Sym, "component_size") /= null
+               then Reference_To
+                 (Find (Type_Sym, "component_size"), From, Pos)
+               elsif Comp = null then Literal (64)
                else Representation_Attribute
                  (Reference_To (Comp, From, Pos), "@object_size", From, Pos));
          begin
@@ -1404,6 +1405,21 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Id => Id ("""copy""", Pos)),
          Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
 
+   function Has_Composite_Components (Sym : Sym_Ptr) return Boolean is
+      Comp : constant Sym_Ptr := Find (Sym, "Comp");
+   begin
+      return Find (Sym, "Row") /= null
+        or else
+          (Comp /= null
+           and then
+             (Is_Array (Comp) or else Is_Record (Comp)
+              or else Has_Controlled_Part (Comp)));
+   end Has_Composite_Components;
+
+   function Is_Null_Literal (OT : Optional_Tree) return Boolean is
+     (Tree_Ptr_Of (OT).all in Identifier.Tree
+      and then Subtree_Image (OT) = "null");
+
    function Array_Aggregate
      (Sym : Sym_Ptr; Operands : Lists.List;
       From : Region_Ptr; Pos : Position;
@@ -1490,7 +1506,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Result := Qualified
                  (Reference_To (Comp, From, Pos), Unresolved_Copy (Result), Pos);
             end if;
-            if Comp /= null and then not Is_Aggregate (Result) then
+            if Comp /= null and then not Is_Aggregate (Result)
+              and then not Is_Null_Literal (Result)
+            then
                Result := Controlled_Copy (Result, Comp, From, Pos);
             end if;
          end if;

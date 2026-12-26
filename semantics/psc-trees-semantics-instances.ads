@@ -76,6 +76,13 @@ package PSC.Trees.Semantics.Instances is
      (Template : Template_Index; Unit : in out Module.Tree;
       Parent : out Symbols.Region_Ptr);
 
+   function Make_Sample (Template : Template_Index; Is_Interface : Boolean)
+     return Optional_Tree;
+   --  Return the spec or body of an instance that is analyzed to find the
+   --  errors in the generic unit, and for which no code is made.  In place of
+   --  the actual parameters it has declarations of its own, for example a
+   --  new record type for a formal private type.  See Sample_Of.
+
    function As_Block_Body (Unit : Module.Tree) return Optional_Tree;
    --  Return the declarations and statements of a package that is declared
    --  within a subprogram, as a sequence of statements

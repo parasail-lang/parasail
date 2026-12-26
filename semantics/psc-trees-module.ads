@@ -56,6 +56,11 @@ package PSC.Trees.Module is
       Template : Natural := 0;
       --  Index of this generic unit, once it has been recorded
 
+      Is_Sample : Boolean := False;
+      --  True for the instance of a generic unit that is only used to look for
+      --  errors in the unit.  It has no actual parameters, and Template
+      --  identifies the generic unit.
+
       Is_Tagged : Boolean := False;
       --  True if this represents a tagged type or interface in strict Ada
    end record;

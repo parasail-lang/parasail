@@ -5334,6 +5334,15 @@ end A2X.Core.Type_Tags;
 
 generic
    type Its_Type is new Assignable;
+package A2X.Core.Sample_Values is
+    -- Used for formal objects, when a generic unit itself is analyzed.
+    -- This is never called.
+    function "any" return Its_Type
+      with Import, External_Name => #adjusted_copy;
+end A2X.Core.Sample_Values;
+
+generic
+   type Its_Type is new Assignable;
 package A2X.Core.Controlled_Support is
     -- Used for a component of an array aggregate if a part of it is
     -- controlled.  Return a copy of Value that has been adjusted.

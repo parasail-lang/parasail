@@ -472,10 +472,10 @@ context clause of the subunit becomes local use clauses
 * `with` of a unit that does not exist, and `use` of a package without a `with`,
   used to be accepted silently. `Library_Units.Take_Needed_Units` reports both.
 * An exception in a grammar action shows as "Fatal syntax error".
-* **A generic unit is only analyzed when it is instantiated**, because instances
-  are made by macro expansion. Errors in a generic that is never instantiated
-  are not found, which is why most BC tests report nothing. The fix would be to
-  analyze each generic once, with its formal types as private types.
+* **A generic unit is analyzed once by itself**, even if it is never
+  instantiated, as a hidden instance `G@Sample` with made-up actual parameters
+  (see "Step 1 as built" in `ada_generic_sharing_plan.md`). Whether an actual
+  matches the kind of its formal is not checked yet.
 * A `use` clause for a package without a `with` is not reported if the context
   clause also uses a user's package, which might contain it (BA1101G, BA1109A).
 * Not checked: representation clauses (size too small, duplicates, placement),
@@ -597,6 +597,15 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 
 ## Bugs found and fixed
 
+* A package that is a library unit could not use a deferred constant of a
+  private type as the default of a parameter, or a private type in an anonymous
+  access-to-subprogram parameter, and an instance of `Ada.Containers.Vectors`
+  could not be a library unit. The declarations are now put in order for these
+  too (`Put_Types_First`).
+* `"a" & "b"` failed if an array of arrays of controlled records was visible,
+  since the string was tried as an aggregate of those (C433A04).
+* `X'Size` for an array ignored a `Component_Size` given for its type (CD30010).
+* `<` was accepted for records.
 * A name made visible by two identical import clauses was "ambiguous" with
   itself (`psc-symbols.adb`, `Lookup_In_Import_Clauses`).
 * A loop over `Boolean` never ended: `".."` in `A2X.Core.Boolean` called itself.

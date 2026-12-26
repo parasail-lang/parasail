@@ -511,6 +511,12 @@ package body PSC.Trees.Semantics.Instances is
       end if;
    end Make_Body_Of_Renaming;
 
+   function Is_Box (OT : Optional_Tree) return Boolean is
+   --  Return True for "<>", which is a range without bounds in ada_strict.y
+     (Tree_Ptr_Of (OT).all in Binary.Tree
+      and then Is_Null (Binary.Tree (Tree_Ptr_Of (OT).all).Left_Operand)
+      and then Is_Null (Binary.Tree (Tree_Ptr_Of (OT).all).Right_Operand));
+
    function Bind (Formal, Actual, Instance : Optional_Tree)
      return Optional_Tree is
    --  Return the declaration that gives the formal parameter its meaning.
@@ -605,6 +611,120 @@ package body PSC.Trees.Semantics.Instances is
       return Null_Optional_Tree;
    end Bind;
 
+   function Any_Value (Of_Type : Optional_Tree) return Optional_Tree is
+   --  Return an expression of the type, which is never evaluated
+      Pos : constant Position := Find_Source_Pos (Of_Type);
+   begin
+      return Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Qualified_Name.Make
+           (Prefix => Invocation.Make
+              (Kind => Invocation.Module_Instantiation,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Qualified_Name.Make
+                    (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+                  Id => Id ("Sample_Values", Pos)),
+               Operands => Lists.Make ((1 => Deep_Copy (Of_Type))),
+               Source_Pos => Pos),
+            Id => Id ("""any""", Pos)),
+         Operands => Lists.Empty_List,
+         Source_Pos => Pos);
+   end Any_Value;
+
+   function Sample_Of (Formal : Optional_Tree) return Lists.List is
+   --  Return the declarations that take the place of an actual parameter when
+   --  the generic unit itself is analyzed
+      T : Tree'Class renames Tree_Ptr_Of (Formal).all;
+      Result : Lists.List;
+   begin
+      if T in Type_Decl.Tree then
+         --  See Formal_Type in ada_strict.y
+         return Deep_Copy (Module.Tree
+           (Tree_Ptr_Of (Type_Decl.Tree (T).Type_Definition).all)
+             .Module_Exports);
+
+      elsif T in Module.Tree then
+         Lists.Append (Result, Deep_Copy (Formal));
+         declare
+            Unit : Module.Tree renames
+              Module.Tree (Tree_Ptr_Of (Lists.Nth_Element (Result, 1)).all);
+         begin
+            Unit.Instance_Of := Unit.Renamed;
+            Unit.Renamed := Null_Optional_Tree;
+            Unit.Is_Sample := True;
+         end;
+
+      elsif T in Param_Decl.Tree then
+         declare
+            Param : Param_Decl.Tree renames Param_Decl.Tree (T);
+            Is_Var : constant Boolean :=
+              Param.Kind in Param_Decl.Var_Param | Param_Decl.Ref_Var_Param;
+         begin
+            Lists.Append (Result, Obj_Decl.Make
+              (Name => Identifier.Tree (Tree_Ptr_Of (Param.Name).all),
+               Is_Var => Is_Var,
+               Is_Const => not Is_Var,
+               Is_Ref => False,
+               Is_Optional => False,
+               Obj_Type => Deep_Copy (Param.Param_Type),
+               Obj_Value =>
+                 (if Not_Null (Param.Param_Default)
+                  then Deep_Copy (Param.Param_Default)
+                  else Any_Value (Param.Param_Type))));
+         end;
+
+      elsif T in Operation.Tree then
+         Lists.Append (Result, Deep_Copy (Formal));
+         declare
+            Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Lists.Nth_Element (Result, 1)).all);
+         begin
+            Op.Op_Equiv := Null_Optional_Tree;
+            Op.Is_Formal := True;
+         end;
+      end if;
+      return Result;
+   end Sample_Of;
+
+   function Make_Sample (Template : Template_Index; Is_Interface : Boolean)
+     return Optional_Tree is
+      Info : constant Template_Info := Templates (Positive (Template));
+      Name : constant Optional_Tree :=
+        Module.Tree (Tree_Ptr_Of (Info.Spec).all).Name;
+      Pos : constant Position := Find_Source_Pos (Name);
+      Simple : constant Optional_Tree :=
+        Id (Strings.Simple_Name (Subtree_Image (Name)) & "@Sample", Pos);
+      Result : constant Optional_Tree := Module.Make
+        (Name =>
+           (if Is_Null (Prefix (Name)) then Simple
+            else Qualified_Name.Make
+              (Prefix => Deep_Copy (Prefix (Name)), Id => Simple)),
+         Add_On_Label => Lists.Empty_List,
+         Is_Interface => Is_Interface,
+         Is_Abstract => False,
+         Is_Private => False,
+         Is_Concurrent => False,
+         Is_Limited => True,
+         Has_Formals => False,
+         Module_Formals => Lists.Empty_List,
+         Extends_Interface => Null_Optional_Tree,
+         Implements_Interfaces => Lists.Empty_List,
+         Class_Locals => Lists.Empty_List,
+         Module_Exports => Lists.Empty_List,
+         Module_New_Exports => Lists.Empty_List,
+         Module_Implements => Lists.Empty_List);
+      Unit : Module.Tree renames Module.Tree (Tree_Ptr_Of (Result).all);
+   begin
+      Unit.Instance_Of := Deep_Copy (Name);
+      Unit.Is_Sample := True;
+      Unit.Template := Natural (Template);
+      --  A library unit needs its context clause
+      Unit.Import_Clauses := Module.Tree
+        (Tree_Ptr_Of (if Is_Interface then Info.Spec else Info.Its_Body).all)
+          .Import_Clauses;
+      return Result;
+   end Make_Sample;
+
    procedure Expand_Spec
      (Template : Template_Index; Unit : in out Module.Tree;
       Parent : out Symbols.Region_Ptr) is
@@ -653,16 +773,23 @@ package body PSC.Trees.Semantics.Instances is
          declare
             Formal : constant Optional_Tree :=
               Lists.Nth_Element (Spec.Module_Formals, I);
-            Binding : constant Optional_Tree :=
-              Bind (Formal, Actual_For (Formal, I), Unit.Instance_Of);
+            Actual : constant Optional_Tree := Actual_For (Formal, I);
+            Binding : Optional_Tree;
          begin
-            if Not_Null (Binding) then
-               Lists.Append (Result, Binding);
+            if Unit.Is_Sample
+              and then (Is_Null (Actual) or else Is_Box (Actual))
+            then
+               Lists.Append (Result, Sample_Of (Formal));
+            else
+               Binding := Bind (Formal, Actual, Unit.Instance_Of);
+               if Not_Null (Binding) then
+                  Lists.Append (Result, Binding);
+               end if;
             end if;
          end;
       end loop;
       for I in Used'Range loop
-         if not Used (I) then
+         if not Used (I) and then not Unit.Is_Sample then
             Sem_Error
               (Lists.Nth_Element (Actuals, I),
                "There is no such generic formal parameter");

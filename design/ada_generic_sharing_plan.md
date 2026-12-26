@@ -13,12 +13,14 @@ of actual subtypes, and a rule for falling back to macro expansion. The last
 one makes the change safe to do in steps, since a generic that sharing cannot
 handle yet keeps working as it does now.
 
-Nothing here is implemented.
+**Status:** step 1 is done (2026-12-26): each generic is analyzed once for its
+errors, and every instance is still expanded. See "Step 1 as built". The
+other steps are not started.
 
 ## How it works now
 
 * **Strict Ada.** `Instances.New_Template` takes the tree of a generic unit
-  away in the first pass, so the generic itself is never analyzed.
+  away in the first pass. Before step 1 the generic itself was never analyzed.
   `Expand_Instance` (`psc-trees-semantics-static.adb`) copies the tree for each
   instance, with declarations of the actuals in front.
 * **ParaSail and the dialects.** A module with parameters is analyzed and
@@ -214,6 +216,59 @@ generic is not sharable, at first, if it
 The first item is a property of the generic; the third depends on the instance
 also. Both are known before any code is made. An option that reports which
 instances are not shared, and why, would help.
+
+## Step 1 as built
+
+The generic unit is analyzed as a hidden instance named `G@Sample`, whose actual
+parameters are declarations made up from the formals ("stand-ins"). It is an
+ordinary expanded instance otherwise, so all the rules for names, bodies that
+come later, child units and nested generics are shared with real instances.
+
+* **Stand-ins for types** come from the parser. `Formal_Type` in
+  `ada_strict.y` puts the declarations into a module in the `Type_Definition` of
+  the formal, which ordinary instances ignore:
+
+  | Formal | Stand-in |
+  |--------|----------|
+  | `private`, `limited private`, `tagged private` | a record without components, with the same discriminants |
+  | `(<>)` | an enumeration type with two hidden literals |
+  | `range <>`, `mod <>` | an integer type with 32 bits, a modular type |
+  | `digits <>`, `delta <>`, `delta <> digits <>` | a type with 6 digits; fixed point types |
+  | array, access, interface | the type as given |
+  | `new A`, `new A with private` | a derived type; an extension without components |
+
+* **Other formals** (`Sample_Of` in `psc-trees-semantics-instances.adb`): an
+  object is a constant or a variable with the value
+  `A2X.Core.Sample_Values <T>."any"`, which is never called; a subprogram is
+  a declaration without a body; a formal package is a sample itself, with the
+  actuals that are given and stand-ins for `<>`.
+* **When.** `New_Template` queues the sample, and `Static.Check_Generic_Units`
+  analyzes all of them after code generation, or after the second pass if that
+  found errors. So the samples can't affect the code of the program. A generic
+  inside a sample is queued in turn; one inside a real instance is not, since
+  the sample of the outer generic covers it.
+* **The library is not checked**, to save time. With `A2XI_CHECK_LIBRARY=1` in
+  the environment it is. All 41 units with generics in `lib/ada_rts` pass.
+* An error in both the generic and an instance is reported once, since messages
+  are reported once for each line. `@Sample` is removed from messages.
+
+Two checks had to move from code generation to the second pass, since a sample
+has no code: assignment to a constant, and an ordering operator for a type
+that has none (`<` for records was accepted before, also outside generics).
+
+**Found on the way:** the declarations of an instance were put in an order in
+which types come first (`Put_Types_First`), but not those of an ordinary
+package. An instance of `Ada.Containers.Vectors` as a library unit did not
+compile for this reason, and neither did a library package with a deferred
+constant as the default of a parameter. Both work now.
+
+**What is still not found:**
+
+* An actual that does not match its formal, such as `Float` for `(<>)`. This
+  is the subject of most remaining BC tests (BC32, BC34, BC35, BC50 to BC54).
+* Rules about formal types that a stand-in satisfies by being more than the
+  formal promises: objects of a type with `(<>)` discriminants, assignment of a
+  limited private type, static expressions with `'First` of a formal type.
 
 ## Order of the work
 

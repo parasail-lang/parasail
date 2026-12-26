@@ -27,3 +27,7 @@ Exit status 0
  120 3 40
  120
 Exit status 0
+*** use_positions.adb
+ 1 1 2 3
+ 3 4
+Exit status 0

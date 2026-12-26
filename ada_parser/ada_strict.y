@@ -1055,16 +1055,33 @@ formal_item :
                  ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
     }
   | TYPE_kw id opt_discriminants IS_kw formal_type opt_aspects ';' {
-        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
+        $$ := (One_List, Lists.Make ((1 => Formal_Type
+                 ($2.Tree, Make_Type
+                    (Copy_Tree ($2.Tree), Known ($3), $5, Lists.Empty_List)))));
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
-        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
+        $$ := (One_List, Lists.Make ((1 => Formal_Type
+                 ($2.Tree, Make_Derived
+                    (Copy_Tree ($2.Tree), Known ($3), $5,
+                     (if $6.Def_Kind = Private_Ext_Def
+                      then (Type_Def, Extension_Def, others => <>)
+                      else $6))))));
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
-        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
+        $$ := (One_List, Lists.Make ((1 => Formal_Type
+                 ($2.Tree, Make_Type
+                    (Copy_Tree ($2.Tree), Known ($3),
+                     (Type_Def, Record_Def, others => <>),
+                     Lists.Empty_List)))));
     }
   | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
-        $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
+        $$ := (One_List, Lists.Make ((1 => Formal_Type
+                 ($2.Tree, Make_Type
+                    (Copy_Tree ($2.Tree), Known ($3),
+                     (Type_Def, Record_Def,
+                      Def_Flags => (Is_Tagged => True, others => False),
+                      others => <>),
+                     Lists.Empty_List)))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
         $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
@@ -1093,20 +1110,58 @@ formal_default_name :
   | NULL_kw { $$ := (One_Tree, Null_Statement ($1)); }
   ;
 
---  The definition does not matter, since an instance uses the actual type.
---  TBD: The actual is not checked against it.
+--  An instance uses the actual type.  What is returned here is the definition
+--  of a type that takes its place when the generic unit itself is analyzed.
+--  See Sample_Of in PSC.Trees.Semantics.Instances.
+--  TBD: The actual is not checked against the formal.
 formal_type :
-    '(' BOX ')'
-  | RANGE_kw BOX
-  | MOD_kw BOX
-  | DIGITS_kw BOX
-  | DELTA_kw BOX
-  | DELTA_kw BOX DIGITS_kw BOX
-  | array_definition
-  | access_definition
-  | NOT_kw NULL_kw access_definition
-  | record_qualifier PRIVATE_kw
-  | interface_qualifier INTERFACE_kw opt_interface_list
+    '(' BOX ')' {
+        $$ := (Type_Def, Enum_Def,
+               Def_List => Lists.Make
+                 ((Id_Tree ("@Low", $1.Source_Pos),
+                   Id_Tree ("@High", $1.Source_Pos))),
+               Def_Pos => $1.Source_Pos, others => <>);
+    }
+  | RANGE_kw BOX {
+        $$ := Direct (Numeric_Type
+          ("Integers", "Integer", Sample_Range ("2_000_000_000", $1), $1));
+    }
+  | MOD_kw BOX {
+        $$ := Direct (Numeric_Type
+          ("Modulars", "Modular",
+           Id_Tree ("4_294_967_296", $1.Source_Pos), $1));
+    }
+  | DIGITS_kw BOX {
+        $$ := Direct (Numeric_Type
+          ("Floats", "Float", Id_Tree ("6", $1.Source_Pos), $1));
+    }
+  | DELTA_kw BOX {
+        $$ := Direct (Numeric_Type
+          ("Fixeds", "Fixed", Id_Tree ("0.125", $1.Source_Pos), $1));
+        $$.Def_List := As_List (Sample_Range ("1_000_000.0", $1));
+    }
+  | DELTA_kw BOX DIGITS_kw BOX {
+        $$ := Direct (Decimal_Type
+          (Id_Tree ("0.01", $1.Source_Pos), Id_Tree ("9", $1.Source_Pos),
+           $1));
+        $$.Def_List := As_List (Sample_Range ("1_000_000.0", $1));
+    }
+  | array_definition { $$ := $1; }
+  | access_definition { $$ := Direct ($1.Tree); }
+  | NOT_kw NULL_kw access_definition {
+        $$ := Direct (Not_Null_Type ($3));
+    }
+  | record_qualifier PRIVATE_kw {
+        $$ := (Type_Def, Record_Def, Def_Flags => $1.Flag, others => <>);
+    }
+  | interface_qualifier INTERFACE_kw opt_interface_list {
+        $$ := (Type_Def, Interface_Def, Def_List => $3.List,
+               Def_Flags => (Is_Abstract => True,
+                             Is_Limited => False,
+                             Is_Synchronized => $1.Flag.Is_Synchronized,
+                             others => False),
+               others => <>);
+    }
   ;
 
 ------------------ Tasks and protected units (RM 9) ------------------
@@ -5174,11 +5229,39 @@ package body Ada_Strict_Parser is
       end if;
    end Add_Formals;
 
-   function Formal_Type (Name : Optional_Tree) return Optional_Tree is
-     (Type_Decl.Make
+   function Known (Discriminants : YYSType) return YYSType is
+   --  Return Discriminants, or an absent part instead of "(<>)"
+     (if Discriminants.Kind = One_List
+        and then Lists.Is_Empty (Discriminants.List)
+      then (Optional, Is_Present => False)
+      else Discriminants);
+
+   function Sample_Range (Bound : String; Token : YYSType)
+     return Optional_Tree is
+   --  Return the range -Bound .. Bound
+     (Binary.Make
+        (Binary.Closed_Interval_Op,
+         Unary.Make (Operator => Unary.Minus_Op,
+                     Operand => Id_Tree (Bound, Token.Source_Pos)),
+         Id_Tree (Bound, Token.Source_Pos), Source_Pos => Token.Source_Pos));
+
+   function Formal_Type (Name : Optional_Tree; Sample : Lists.List)
+     return Optional_Tree is
+   --  Sample has the declarations of a type that takes the place of an actual
+   --  type when the generic unit itself is analyzed.  They are kept in a
+   --  module, which is never analyzed as such.
+      Decls : Lists.List := Sample;
+   begin
+      Take_Pending (Decls);
+      return Type_Decl.Make
         (Name => Name,
          Is_New_Type => False,
-         Type_Definition => Null_Optional_Tree));
+         Type_Definition => Lists.Nth_Element
+           (Make_Package
+              (Id_Tree ("@Sample", Find_Source_Pos (Name)), True,
+               Null_Optional_Tree, Lists.Empty_List, Decls,
+               Lists.Empty_List).List, 1));
+   end Formal_Type;
 
    function Make_Formal_Operation (Spec, Default : Optional_Tree)
      return Optional_Tree is
