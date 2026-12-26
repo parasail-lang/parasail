@@ -231,6 +231,10 @@ endif
 
 set pslc_flags = ($pslc_flags "$verbose_flg")
 
+#  ELF, unlike the format of macOS, needs "comdat" sections for objects of which
+#  the linker should keep only one
+if (`uname` != "Darwin") set pslc_flags = ($pslc_flags "--comdat")
+
 set comp_lib = ""
 
 if ($bootstrap % 2 == 1) then

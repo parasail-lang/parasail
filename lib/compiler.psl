@@ -6254,18 +6254,34 @@ class PSC::Translate is
    func Type_Desc_Link_Name(Type_Desc : Reflection::Type_Descriptor)
      -> String is
       //  The name of the object that represents a type descriptor.
-      //  Unlike Make_Link_Name, this gives different names to any two types,
-      //  since the linker might keep only one object with a given name.
+      //  The linker keeps only one object with a given name.  So, unlike
+      //  Make_Link_Name, this gives different names to any two types, and the
+      //  name includes a digest of the descriptor, since that of a type can
+      //  depend on what the type is compiled with.
       var Name := Replace(Unique_Name(Type_Desc), "\\", "\\5C");
       Name := Replace(Name, "\"", "\\22");
       //  An "@" would indicate a version in ELF
-      return '"' | Replace(Name, "@", "\\01at") | "$Desc\"";
+      return '"' | Replace(Name, "@", "\\01at") | "$Desc." |
+        Type_Desc.Digest() | '"';
    end func Type_Desc_Link_Name
+
+   func Start_Shared(Name : String; Comdat : Bool) -> String is
+      //  Return the start of the definition of an object of which the linker
+      //  keeps only one, if several files define an object with that name.
+      //  All definitions must be the same.  The definition must end with
+      //  End_Shared.
+      return (Comdat? "$" | Name | " = comdat any\n" : "") |
+        "@" | Name | " = linkonce_odr global ";
+   end func Start_Shared
+
+   func End_Shared(Comdat : Bool) -> String is
+     (Comdat? ", comdat\n" : "\n");
 
    func String_Object
      (Strs : Per_File_String_Table;
       Index : Per_File_String_Table::Local_Index;
-      var Emitted : Set<Univ_String>; var Definition : String) -> String is
+      var Emitted : Set<Univ_String>; var Definition : String;
+      Comdat : Bool) -> String is
       //  Return the address, as an "i8*" constant, of the object that
       //  represents the given element of a string table (see
       //  Streamed_Object_Table in psc-interpreter.ads).
@@ -6279,12 +6295,12 @@ class PSC::Translate is
          Definition := "";
       else
          Emitted |= Digest;
-         Definition := "@\"$str." | Digest | "\" = internal global " |
+         Definition := Start_Shared("\"$str." | Digest | '"', Comdat) |
            Obj_Type | " {i64 0, [" | Length(S) | " x i8] ";
          for each Str of To_String_Vec(S) forward loop
             Definition |= Str;
          end loop
-         Definition |= "}\n";
+         Definition |= "}" | End_Shared(Comdat);
       end if
 
       return "bitcast (" | Obj_Type | "* @\"$str." | Digest | "\" to i8*)";
@@ -6296,7 +6312,8 @@ class PSC::Translate is
                 LLVM_Debug, Doing_Run_Time_Checks, Sequential : Bool;
                 Verbose, More_Verbose : Bool; Max_Instrs_For_Inlining : Int;
                 Use_Stack_For_Objects : Bool;
-                Main_Name : Univ_String := "") is
+                Main_Name : Univ_String := "";
+                Comdat : Bool := #false) is
       //  Compile the code (if any) in the file named File_Name
       //  If Sequential is #true, then do not compile TLOs in parallel
       //  Max_Instrs_For_Inlining controls how large a routine we will
@@ -6306,6 +6323,8 @@ class PSC::Translate is
       //  If this file has a library-level operation named Main_Name (case is
       //  not significant) with no parameters, make it the main program.
       //  A Main_Name of "*" matches any name.
+      //  Comdat says whether the object format has "comdat" sections.
+      //  ELF does, and Mach-O (macOS) does not.
       var LL : LLVM_Printer :=
         Create(Indent, LLVM_Debug => LLVM_Debug,
                Doing_Run_Time_Checks => Doing_Run_Time_Checks,
@@ -6453,7 +6472,7 @@ class PSC::Translate is
             for (J in 1 .. Num_Strs; Comma := "" then ", ") forward loop
                var Def : String := "";
                Str_Ptrs |= Comma | "i8* " |
-                 String_Object(Strs, J, Strings_Emitted, Def);
+                 String_Object(Strs, J, Strings_Emitted, Def, Comdat);
                if Def != "" then
                   LL |= Def;
                end if
@@ -6463,11 +6482,11 @@ class PSC::Translate is
 
             const Obj_Type := "{i64, i64, [`(Num_Strs) x i8*], [" |
               Length(S) | " x i8]}";
-            LL |= "@`(Name) = internal global `(Obj_Type) " |
+            LL |= Start_Shared(Name, Comdat) | Obj_Type | " " |
               "{i64 0, i64 `(Num_Strs), [`(Num_Strs) x i8*] " | Str_Ptrs |
               ", [" | Length(S) | " x i8] ";
             LL |= To_String_Vec(S);
-            LL |= "}\n";
+            LL |= "}" | End_Shared(Comdat);
             //  Point to corresponding object
             Streams |= (Sep | "\n i8* bitcast (" | Obj_Type |
                "* @`(Name) to i8*)");
@@ -6666,7 +6685,7 @@ class PSC::Translate is
             //  Point to corresponding object
             var Def : String := "";
             Streams |= (Sep | "\ni8* " |
-              String_Object(LL.PFS, I, Strings_Emitted, Def));
+              String_Object(LL.PFS, I, Strings_Emitted, Def, Comdat));
             if Def != "" then
                LL |= Def;
             end if
@@ -6791,6 +6810,7 @@ func Compile(Files : PSL::Containers::Basic_Array<String>) is
    var More_Verbose : Bool := #false;
    var Max_Instrs_For_Inlining := 20;  //  Default inlining cutoff
    var Checks_Flag : Bool := #false;
+   var Comdat : Bool := #false;
    var Use_Stack_For_Objects : Bool := #true;
    var Main_Name : Univ_String := "";  //  Name of main program, if specified
    var Main_File : Univ_String := "";
@@ -6833,6 +6853,9 @@ func Compile(Files : PSL::Containers::Basic_Array<String>) is
          Verbose := #true;
       elsif Arg == "--checks" then
          Checks_Flag := #true;
+      elsif Arg == "--comdat" then
+         //  The object files are in ELF format
+         Comdat := #true;
       elsif Arg == "--stack" then
          --  Try to use the stack for local large objects
          --  NOTE: As of 7/23/2019, this is the default
@@ -6906,7 +6929,8 @@ func Compile(Files : PSL::Containers::Basic_Array<String>) is
                          Use_Stack_For_Objects => Use_Stack_For_Objects,
                          Main_Name =>
                            (Main_File != "" and then F == Main_File?
-                              "*" : Main_Name))
+                              "*" : Main_Name),
+                         Comdat => Comdat)
       if Translate::Debug or More_Verbose then
          Println("   [done compiling `(F)]");
       end if

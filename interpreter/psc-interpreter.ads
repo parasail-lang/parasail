@@ -2917,6 +2917,14 @@ package PSC.Interpreter is
       --  determined by Target.
       --  Update the Per-file String table, if provided.
 
+      function Stream_Digest (Type_Desc : Type_Descriptor_Ptr)
+        return String;
+      --  Return a digest of the stream representation of the type descriptor,
+      --  including the strings that it uses.  Used in the name of the object
+      --  for the type descriptor, since the descriptors for types with the
+      --  same name can be different, for example if a library was compiled
+      --  together with other files than a program.
+
       type Type_Desc_Table_Type is
         array (Stream_Local_Index) of Type_Descriptor_Ptr;
 

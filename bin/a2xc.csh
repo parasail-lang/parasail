@@ -150,6 +150,10 @@ shift # ignore the -- that separates arguments and files
 #  not proper for Ada, where the failure of a check raises an exception.
 if ($checks == 1) set flags = ($flags "--checks")
 
+#  ELF, unlike the format of macOS, needs "comdat" sections for objects of which
+#  the linker should keep only one
+if (`uname` != "Darwin") set flags = ($flags "--comdat")
+
 if (! -x "$native") then
    set use_interpreter = 1
 endif

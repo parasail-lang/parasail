@@ -75,8 +75,12 @@ interpreter/psc-interpreter-locks.ads : interpreter/config.sh
 # On macOS a link name needs an extra "_"
 ifeq ($(shell uname -s),Darwin)
 LINK_NAMES_VERSION=macosx
+# Compiled files share type descriptors by means of weak symbols.  The dynamic
+# loader would look at each of them when a program starts, if it is exported.
+COMPILED_LARGS=-Wl,-no_exported_symbols
 else
 LINK_NAMES_VERSION=common
+COMPILED_LARGS=
 endif
 
 semantics/psc-link_names.ads : semantics/psc-link_names-$(LINK_NAMES_VERSION).ads
@@ -189,11 +193,11 @@ check_compiled_a2x_main:
 
 compiled_a2x_main:
 	rm -f $(A2X_EXE)
-	$(GPRBUILD) $(ADAFLAGS) $(COMPILED_FLAGS) -P build/compiled_a2x_main -o $(A2X_EXE) -largs $(OBJS) $(A2X_COMPLIBS)
+	$(GPRBUILD) $(ADAFLAGS) $(COMPILED_FLAGS) -P build/compiled_a2x_main -o $(A2X_EXE) -largs $(COMPILED_LARGS) $(OBJS) $(A2X_COMPLIBS)
 
 compiled_a2x_main_with_interp:
 	rm -f $(A2X_EXE)
-	$(GPRBUILD) $(ADAFLAGS) $(COMPILED_FLAGS) -P build/compiled_a2x_main_with_interp -o $(A2X_EXE) -largs $(OBJS) $(A2X_COMPLIBS)
+	$(GPRBUILD) $(ADAFLAGS) $(COMPILED_FLAGS) -P build/compiled_a2x_main_with_interp -o $(A2X_EXE) -largs $(COMPILED_LARGS) $(OBJS) $(A2X_COMPLIBS)
 
 local-install:
 	$(RM) install/share/examples/parasail

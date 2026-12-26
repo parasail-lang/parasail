@@ -6432,6 +6432,31 @@ package body PSC.Trees.Semantics.Translator is
            Context.Server_Index, PFST));
    end Type_Desc_Init_Stream;
 
+   procedure Type_Desc_Digest
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Type_Desc_Digest, "_psc_type_desc_digest");
+
+   procedure Type_Desc_Digest
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Digest(Desc : Type_Descriptor) -> Univ_String
+      --    is import (#type_desc_digest)
+      Type_Desc : constant Type_Descriptor_Ptr :=
+        To_Type_Desc_Or_Op_Map (Fetch_Nonnull_Word (Params, 1));
+      Target : constant Word_Type := Fetch_Word (Params, 0);
+   begin
+      Store_Word
+        (Params, 0,
+         To_Univ_String_Word
+           (Strings.Index
+              (Strings.String_Lookup
+                 (Interpreter.Type_Descriptor_Ops.Stream_Digest (Type_Desc))),
+            Target));
+   end Type_Desc_Digest;
+
    --  The following operations will automatically get the underlying
    --  type descriptor if passed an op map.
 
@@ -8155,6 +8180,10 @@ begin  --  PSC.Trees.Semantics.Translator;
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#type_desc_init_stream"),
       Type_Desc_Init_Stream'Access);
+
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#type_desc_digest"),
+      Type_Desc_Digest'Access);
 
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#info_array_first"),

@@ -41,6 +41,7 @@ with Ada.Strings.Fixed;
 with Ada.Task_Attributes;
 with Ada.Unchecked_Conversion;
 with Ada.Unchecked_Deallocation;
+with GNAT.SHA1;
 
 with System;
 with System.Storage_Elements;
@@ -11865,6 +11866,89 @@ package body PSC.Interpreter is
 
    package body Type_Descriptor_Ops is
 
+      ---------------------
+      -- Without_Indices --
+      ---------------------
+
+      function Without_Indices (Type_Desc : Type_Descriptor_Ptr)
+        return Type_Descriptor is
+      --  Return a copy of the type descriptor without what has a meaning
+      --  only in this run, so that compiling different files gives the
+      --  same stream.  Reconstruct_Type_Descriptors fills these fields in.
+      --  Fields that are set when they are first needed must not depend on
+      --  what happened in this run either.
+
+         Array_Create : constant Strings.U_String :=
+           Strings.String_Lookup ("#basic_array_create");
+         use type Strings.U_String;
+      begin
+         return Copy : Type_Descriptor := Type_Desc.all do
+            Copy.Index := 0;
+            Copy.Location := Null_Object_Locator;
+            Copy.Next_Unfinished := null;
+            Copy.Prev_Unfinished := null;
+
+            if not Copy.Has_Op_Map then
+               Copy.Controlled_Parts := Unknown;
+
+               if Copy.Type_Kind = Normal_Kind
+                 and then Copy.Operations /= null
+                 and then
+                   (for some Op of Copy.Operations.all =>
+                      Op.Index in 1 .. Routine_Index'Last - 1
+                        and then Nth_Routine (Op.Index) /= null
+                        and then not Nth_Routine (Op.Index).Is_PSVM_Routine
+                        and then Nth_Routine (Op.Index).Built_In_Desig =
+                                   Array_Create)
+               then
+                  --  As Basic_Array_Create does for the first array
+                  Copy.Type_Kind := Basic_Array_Kind;
+               end if;
+            end if;
+         end return;
+      end Without_Indices;
+
+      -------------------
+      -- Stream_Digest --
+      -------------------
+
+      function Stream_Digest (Type_Desc : Type_Descriptor_Ptr)
+        return String is
+      --  Return a digest of the stream representation of the type descriptor,
+      --  including the strings that it uses.
+         use Per_File_Strings;
+         PFST : Per_File_String_Table_Ptr := Create;
+         Local_Stream : aliased Buffered_Stream_With_PFS (PFST);
+         Context : GNAT.SHA1.Context;
+      begin
+         Type_Descriptor'Output
+           (Local_Stream'Access, Without_Indices (Type_Desc));
+         declare
+            Contents : Ada.Streams.Stream_Element_Array
+              (1 .. Stream_Length (Local_Stream));
+            Last : Ada.Streams.Stream_Element_Offset;
+         begin
+            Read (Local_Stream, Contents, Last);
+            pragma Assert (Last = Contents'Last);
+            GNAT.SHA1.Update (Context, Contents);
+         end;
+
+         for I in Local_String_Index range 1 .. Num_Strings (PFST) loop
+            declare
+               Str : constant String := Strings.To_String
+                 (Strings.To_U_String (Nth_String (PFST, I)));
+            begin
+               --  The length keeps, for example, "ab","c" and "a","bc" apart
+               GNAT.SHA1.Update
+                 (Context, Natural'Image (Str'Length) & ":" & Str);
+            end;
+         end loop;
+
+         Reset_Stream (Local_Stream);
+         Reset (PFST);
+         return GNAT.SHA1.Digest (Context);
+      end Stream_Digest;
+
       -------------------------
       -- Generate_Stream_Rep --
       -------------------------
@@ -11884,21 +11968,6 @@ package body PSC.Interpreter is
 
          Result : Word_Type := Target;
 
-         function Without_Indices return Type_Descriptor;
-         --  Return a copy of the type descriptor without what has a meaning
-         --  only in this run, so that compiling different files gives the
-         --  same stream.  Reconstruct_Type_Descriptors fills these fields in.
-
-         function Without_Indices return Type_Descriptor is
-         begin
-            return Copy : Type_Descriptor := Type_Desc.all do
-               Copy.Index := 0;
-               Copy.Location := Null_Object_Locator;
-               Copy.Next_Unfinished := null;
-               Copy.Prev_Unfinished := null;
-            end return;
-         end Without_Indices;
-
       begin  --  Generate_Stream_Rep
 
          if Type_Desc = null then
@@ -11915,7 +11984,7 @@ package body PSC.Interpreter is
             begin
                --  NOTE: Type_Desc.Stream_Rep is null at this point so
                --        won't be writing a non-null access value to stream.
-               Type_Descriptor'Output (Local_Stream'Access, Without_Indices);
+               Type_Descriptor'Output (Local_Stream'Access, Without_Indices (Type_Desc));
 
                --  Retrieve the stream
                Stream_To_Basic_Array
@@ -11930,7 +11999,7 @@ package body PSC.Interpreter is
             begin
                --  NOTE: Type_Desc.Stream_Rep is null at this point so
                --        won't be writing a non-null access value to stream.
-               Type_Descriptor'Output (Local_Stream'Access, Without_Indices);
+               Type_Descriptor'Output (Local_Stream'Access, Without_Indices (Type_Desc));
 
                --  Retrieve the stream
                Stream_To_Basic_Array
@@ -13121,8 +13190,11 @@ package body PSC.Interpreter is
 
                case Param.Kind is
                   when Formal_Type =>
-                     --  Nothing special to do -- just write out element info
-                     Element_Info'Write (Stream, Param.Data);
+                     --  The "address" is the index of the type in this run,
+                     --  so leave that out.
+                     Element_Info'Write
+                       (Stream, (Type_Desc => Param.Data.Type_Desc,
+                                 others    => <>));
                   when Formal_Object =>
                      --  Write out so can be read back in in a different
                      --  interpreter context.
@@ -13156,8 +13228,12 @@ package body PSC.Interpreter is
 
             case Param.Kind is
                when Formal_Type =>
-                  --  Nothing special to do
                   Element_Info'Read (Stream, Param.Data);
+                  if Param.Data.Type_Desc /= null then
+                     Param.Data.Addr := To_Virtual_Address
+                       ((null, Offset_Within_Chunk
+                                 (Param.Data.Type_Desc.Index)));
+                  end if;
                when Formal_Object =>
                   --  Read in the object and reconstruct info
                   Obj_Element_Info_Read (Stream, Param.Data,

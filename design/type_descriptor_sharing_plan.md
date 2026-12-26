@@ -41,8 +41,7 @@ keeps one of all definitions with the same name.  Tested with LLVM 22 on macOS:
   address, also after `ld -r`, which we use for `ada_rts.o`
 - for ELF, add `comdat any`; `llc` then puts the constant in a section group of
   its own, which the linker can drop as a whole.  Without it only the *symbol*
-  is shared, and the bytes stay.  (Seen in the object file; not linked, since
-  there was no Linux system at hand.)
+  is shared, and the bytes stay.  (Tested with `ld.lld`; not yet run on Linux.)
 
 `common` does fit the variable that holds the address of the descriptor at run
 time.  See step 3.
@@ -78,17 +77,50 @@ of producing a program that crashes.  **After getting this version, compile
 the libraries and the compiler again** (`bin/a2xc.csh -i -O2 -b3`; `-i` because
 the old compiler program cannot be linked with the new run-time).
 
-Result: 9,042 copies of 2,939 descriptors and 25,081 copies of 7,420 strings in
+Result: 9,042 copies of 2,939 descriptors and 25,092 copies of 7,426 strings in
 the files of the libraries and the compiler, and all copies of each are the
-same, byte for byte.  `testsuite/Ada2Y/descriptors.py` checks this.
+same, byte for byte.  `testsuite/Ada2Y/descriptors.py` checks this.  (That took
+some corrections, see step 2.)
 
-### Step 2: linkage
+### Step 2: linkage (done)
 
-Descriptors `linkonce_odr`, with `comdat` except on macOS.  Strings the same,
-named by a hash of their contents, since they have no other name.  A constant
-of a large type likewise.  This gives the savings in the table above.
+The objects for descriptors and strings are `linkonce_odr`, so the linker
+keeps one of each.  With ELF they need a `comdat` as well, which the compiler
+adds for the flag `--comdat`; `a2xc.csh` and `pslc.csh` pass it if the system is
+not macOS.  Linking two ELF files with `ld.lld` confirmed that it is necessary
+(without it, only the symbols are merged) and that it works after `ld -r` too.
 
-`internal` remains for the tables that say what a file uses.
+What came up:
+
+- **The type name is not enough as the name of the object.**  When the ParaSail
+  library is compiled as a part of the Ada library, 14 of the 118 types that a
+  small ParaSail program shares with it have another descriptor than in the
+  program, since some names are written with "." instead of "::".  Merging
+  these made type descriptors refer to types that did not exist.  So the name
+  of the object includes a digest of its contents: `@"T$Desc.<digest>"`.  Only
+  equal objects are merged, whatever the reason for a difference is, and
+  if there are two, the first one is used, as before.  This also covers the risk
+  of linking files that were compiled with different versions of a library.
+- **Three more fields depended on the run of the compiler**: the "address" of a
+  type parameter (really a type index), `Type_Kind` (set when the first array
+  of a type is created) and `Controlled_Parts` (computed when first needed).
+  They made 92 types of ParaSail and 2 of Ada differ, until
+  `Without_Indices` and `Param_Array_Ptr_Write` left them out.  The first
+  version of `descriptors.py` missed this, since it compared only a part of
+  each object.
+- **Exported weak symbols are expensive on macOS.**  The dynamic loader looks at
+  each of them when the program starts, which took 14 ms more.  So compiled Ada
+  programs are linked with `-no_exported_symbols` there.
+- **Constants** of large types remain as they were.  Their streams use the string
+  table of the file, and there are few that occur in more than one file.
+
+| `word_count.exe` | before | after |
+|---|---|---|
+| descriptors | 4,840 | 1,948 |
+| strings | 16,121 | 4,873 |
+| size | 17,796,912 | 14,801,504 |
+| size, without symbols | 12,421,072 | 9,563,632 |
+| time to start | 42 ms | 40 ms |
 
 ### Step 3: one cell for each descriptor
 
@@ -129,13 +161,8 @@ regions are the difficult parts.
 
 ## 4. Risks
 
-- **Two different descriptors with the same name.**  The linker would keep one
-  silently.  Known causes: homonyms (fixed: types and operations in overloaded
-  subprograms now have distinct names), and files compiled with different
-  versions of the library or of the compiler.  Remedies: a hash of the stream
-  format and of the libraries in the symbol names, so that old objects do not
-  merge with new ones; and an option that keeps `internal` copies, and compares
-  them when the program starts.
+- **Two different descriptors with the same name.**  This did happen; the digest
+  in the name of the object solves it (see step 2).
 - **Spelling.**  Names in strict Ada must be folded (`-fold-case`, done).
 - **Order.**  If the front end finds the operations or nested types of a type
   in a different order in two files, the streams differ.  The equal lengths

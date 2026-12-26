@@ -1198,6 +1198,11 @@ interface PSC::Reflection<> is
         //  Produce a byte-stream representation of the type descriptor
         //  Update the Per-File string table as appropriate
 
+        func Digest(Desc : Type_Descriptor) -> Univ_String
+          is import (#type_desc_digest)
+        //  SHA-1 digest of the byte-stream representation, including the
+        //  strings that it uses.
+
         //  The following operations return null if passed a Type_Descriptor
         //  that does not have an "op map"
 
