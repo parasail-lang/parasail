@@ -1,0 +1,125 @@
+# The aspects Global and Global'Class in strict Ada (RM 6.1.2)
+
+Plan of 2026-12-26. The text is that of the Ada 202Y AARM (Draft 5); the
+feature was added by AI12-0079-3. "Progress" at the end says what has been done.
+
+The checks are the tests `b612001` to `b612006` and `c612001` to `c612004`,
+written in a separate session, with their objectives (6.1.2-1 to -40) and the
+list of problems in the wording (G1 to G15). They are not in this repository.
+
+At the start, `Global => null` was accepted and ignored, and every other form
+was a syntax error. The aspect has no effect when a program runs, so all of
+the work is in the parser and the semantic phase.
+
+## 1. Parts
+
+**Syntax.** `global_aspect_definition` starts with `in`, `out`, `null`,
+`Unspecified`, or a parenthesis followed by `in` or `out`. No expression starts
+with `in` or `out`, so the grammar can take these forms for any aspect without
+a conflict. The SPARK form `Global => (Input => X)` stays an aggregate. It is
+accepted and means Unspecified, which 43/5 permits.
+
+**A set of variables.** For each of "may read" and "may update", a set is
+
+* nothing, or everything (`all`);
+* the synchronized variables, or not;
+* a list of objects, each a declared object with a path of components
+  (`Player.X`, `Free (2)`);
+* a list of packages, each standing for what is declared in its private part,
+  its body, and its private descendants;
+
+together with a flag for Unspecified. The operations are "contains this
+reference" and "is covered by", which must be decided for `all`,
+`synchronized`, packages and names against each other. All of this is one new
+package, `PSC.Trees.Semantics.Globals`, that knows nothing about the parser.
+
+**The aspect of an entity** (13/5): its own; else that of the enclosing library
+unit, if declared at library level; else Unspecified. A Pure library unit has
+`null` by default. An operation of a protected unit has that of the unit (G12).
+Predefined operators, enumeration literals and static functions have `null`.
+
+**References in a body.** After a body is resolved, a walk over its tree finds
+
+* reads and updates of objects declared outside the entity (assignments,
+  parameters by mode, `'Access` by the kind of access type);
+* calls, each with the aspect of what is called: `Global'Class` for a
+  dispatching call, that of the access type for a call through an access value;
+* `P'Access` and conversions to an access-to-subprogram type that has an
+  aspect.
+
+Precondition and postcondition belong to the subprogram too.
+
+## 2. Which tree to walk
+
+The trees are not those of the source any more: strict Ada is translated on
+the way (copy-back blocks, tasking operations, hidden constants with `@` in
+their names). Two choices were compared:
+
+* The pass before code generation (`Pre_Cg`) already collects reads and
+  updates for each operation (`PSC.Object_Access`), to find data races. But it
+  keeps one position for each object, where an error is wanted at each
+  reference; it uses what a called body *does* and not what its aspect *says*;
+  and it does not run for a program with errors.
+* A visitor of its own over the resolved trees, after the second pass.
+
+**Decision: a visitor of its own**, borrowing from `Pre_Cg` the knowledge of
+how to go through resolved calls and replaced trees. What the translation adds
+is recognized by two rules: a hidden object (with `@`) is never an error by
+itself, and an operation of `A2X` has an Unspecified aspect, so that a call of
+it is ignored but its operands are looked at.
+
+## 3. Rules to check
+
+| Rule | Paragraph | Tests |
+|---|---|---|
+| A name denotes, statically, an object or package | 9 | B612001 |
+| Which entities can have the aspect | 10, 14 | B612001, B612006 |
+| Each mode once, each entity once | 30 | B612001 |
+| References within the sets | 31 | B612002, B612003 |
+| Calls within the sets; excluded calls | 31 to 37 | B612004 |
+| `'Access` and conversions | 38 | B612005 |
+| Overriding within `Global'Class` of each ancestor | 40 | B612006 |
+
+**Excluded calls** (32 to 37): a call of a formal subprogram, or through a
+parameter or formal object of an access-to-subprogram type, is not charged to
+the subprogram that contains it but to its caller. So a call of an instance is
+charged with its actual subprograms, and a call with `P'Access` as an argument
+with the aspect of `P`.
+
+**Where the wording is unclear**: an operation may use the components of its
+own protected unit (G4); an anonymous access-to-subprogram type is Unspecified
+unless it says otherwise (G2, I10), since the literal reading makes
+ordinary calls of `Iterate` illegal; a constant only counts as a variable if
+its type has a controlled part (the permission in 41/5, G3); a call of an
+Unspecified subprogram is never reported (42/5 allows more).
+
+## 4. Steps
+
+Each step ends with its tests, the strict Ada tests, the notes, and a commit.
+
+1. **Syntax and names**: every form is accepted for every kind of entity, and
+   the aspect is kept in the tree. Errors in the aspect itself. C612001 to
+   C612004 (which must run, and stay free of errors in the later steps) and
+   B612001.
+2. **References** by the bodies of subprograms, protected operations, entries
+   and tasks. B612002, B612003.
+3. **Calls**, assertions, and the default from the library unit. B612004.
+4. **Access types** and conversions. B612005.
+5. **Global'Class**: overriding and dispatching calls. B612006.
+6. **The run-time library**: `Global` as in the RM where it can be true, once
+   the checks have been seen to work.
+
+## 5. Risks
+
+* False errors are worse than missed ones: they would reject correct
+  programs. Nothing is checked for an entity whose aspect is Unspecified,
+  which is the default, so a program without `Global` cannot be affected,
+  except through a `Pure` package. For those, the default `null` is used only
+  where another entity asks for it (`'Access`), and their bodies are checked
+  only if the aspect is given explicitly.
+* The bodies of generic units are analyzed once as a sample and once for
+  each instance. An error should be reported once.
+
+## Progress
+
+Nothing yet.
