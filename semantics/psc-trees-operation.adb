@@ -90,6 +90,9 @@ package body PSC.Trees.Operation is
       return Optional
                (Tree'(Trees.Tree with
                       Name => Name,
+                      Loop_Part => Not_A_Loop_Body,
+                      Loop_Is_Parallel => False,
+                      Loop_Leaves => Lists.Empty_List,
                       Operation_Kind => Operation_Kind,
                       Import_Clauses => Lists.Empty_List,
                       Operation_Inputs => Operation_Inputs,
@@ -104,6 +107,7 @@ package body PSC.Trees.Operation is
                       Is_Def => Is_Def,
                       Is_Expression_Function => Is_Expression_Function
                         or else (Operation_Kind = Lambda_Operation
+                          and then Not_Null (Statements)
                           and then Is_Single_Expression (Statements)),
                       Is_Import => Is_Import,
                       Is_Formal => False,
@@ -293,12 +297,14 @@ package body PSC.Trees.Operation is
                Index := Index - 1;
                if Index = 0 then
                   T.Statements := New_Operand;
+                  return;
                end if;
             end if;
             if Not_Null (T.Op_Equiv) then
                Index := Index - 1;
                if Index = 0 then
                   T.Op_Equiv := New_Operand;
+                  return;
                end if;
             end if;
             pragma Assert (Not_Null (T.Op_Location));

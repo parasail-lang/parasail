@@ -19005,7 +19005,9 @@ package body PSC.Trees.Semantics.Dynamic is
             --  No code to generate for a "null" statement
             null;
          when Return_Stmt =>
-            if Static.Inside_Parallel_Construct (Visitor.Decl_Region) then
+            if not T.Only_Assigns
+              and then Static.Inside_Parallel_Construct (Visitor.Decl_Region)
+            then
                --  See comment in Pre_CG pass about when to cancel parallel
                --  threads when in an "extended" return.  For now
                --  we will cancel before starting the extended return.
@@ -19023,7 +19025,8 @@ package body PSC.Trees.Semantics.Dynamic is
                --  TBD: Handle multiple outputs
                declare
                   Enclosing_Operation : constant Operation_Sem_Ptr :=
-                    Static.Find_Enclosing_Operation (Visitor.Decl_Region);
+                    Static.Find_Enclosing_Operation
+                      (Visitor.Decl_Region, Skip_Loop_Bodies => True);
                   Outputs : Lists.List renames
                     Operation.Tree (Tree_Ptr_Of
                                        (Enclosing_Operation.Definition).all).
@@ -19157,6 +19160,10 @@ package body PSC.Trees.Semantics.Dynamic is
                      end;
                   end if;
                end;
+            end if;
+
+            if T.Only_Assigns then
+               return;
             end if;
 
             --  Return from operation

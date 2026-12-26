@@ -46,8 +46,22 @@ package PSC.Trees.Operation is
    subtype Operation_Type_Specifier is Operation_Kind_Enum
      range Func_Type_Specifier .. Protected_Proc_Type;
 
+   type Loop_Body_Enum is
+     (Not_A_Loop_Body, Loop_Call, Unresolved_Loop_Body, Loop_Body);
+   --  Loop_Body is a lambda expression with the statements of a loop that has
+   --  a procedural iterator (see Make_Procedural_Loop in the parser for
+   --  strict Ada).  It is unresolved until the types of its parameters are
+   --  known; then it is copied.  Loop_Call is a local procedure that contains
+   --  just the call of the iterating procedure.
+   --  A return statement inside of these is for an enclosing operation.
+
    type Tree is new Trees.Tree with record
       Name : Optional_Tree; --  Qualified or Identifier
+      Loop_Part : Loop_Body_Enum := Not_A_Loop_Body;
+      Loop_Is_Parallel : Boolean := False;
+      Loop_Leaves : List;
+      --  For a loop body, the statements that leave the loop.  These are used
+      --  only for error messages, and are not operands.
       Operation_Kind : Operation_Kind_Enum := Function_Operation;
       Import_Clauses : List;
       Operation_Inputs : List;

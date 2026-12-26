@@ -1637,6 +1637,86 @@ package body PSC.Interpreter.Ada202x_Builtins is
         (Context, Adjust_Object, Params, Mark => 0);
    end Adjusted_Copy;
 
+   -------- Loops with a procedural iterator --------
+
+   protected Loop_Tokens is
+      procedure Next (Token : out Word_Type);
+   private
+      Last : Word_Type := 0;
+   end Loop_Tokens;
+
+   protected body Loop_Tokens is
+      procedure Next (Token : out Word_Type) is
+      begin
+         Last := Word_Type'Succ (Last);
+         Token := Last;
+      end Next;
+   end Loop_Tokens;
+
+   procedure New_Loop_Token
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func New_Token() -> Integer
+   pragma Export (Ada, New_Loop_Token, "_psc_new_loop_token");
+
+   procedure New_Loop_Token
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Token : Word_Type;
+   begin
+      Loop_Tokens.Next (Token);
+      Store_Word (Params, 0, Token);
+   end New_Loop_Token;
+
+   procedure Execute_Loop
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Execute(Token : Integer; Loop_Call : func())
+   --  Call Loop_Call, and return also after Leave (Token)
+   pragma Export (Ada, Execute_Loop, "_psc_execute_loop");
+
+   procedure Execute_Loop
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Token   : constant Word_Type := Fetch_Word (Params, 0);
+      Args    : aliased Word_Type := 0;
+      Shifted : Exec_Context := Context;
+   begin
+      --  Leave the parameters of the built-in alone
+      Shifted.Start_Callee_Locals := 100;
+      Call_Through_Operation_Desc_Exported
+        (Shifted, Fetch_Word (Params, 1), Args'Unchecked_Access);
+   exception
+      when Raised_In_Program =>
+         if Current_Exception (Context.Server_Index) /= -Token
+           or else Is_Aborting (Context.Server_Index)
+         then
+            raise;
+         end if;
+         Set_Current_Exception (Context.Server_Index, Null_Virtual_Address);
+   end Execute_Loop;
+
+   procedure Leave_Loop
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Leave(Token : Integer)
+   pragma Export (Ada, Leave_Loop, "_psc_leave_loop");
+
+   procedure Leave_Loop
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Raise_Leave_Loop (Context, Fetch_Word (Params, 0));
+   end Leave_Loop;
+
    procedure Finalize_Component
      (Context     : in out Exec_Context;
       Params      : Word_Ptr;
@@ -1747,6 +1827,12 @@ begin
 
    Register_Builtin
      (String_Lookup ("#adjusted_copy"), Adjusted_Copy'Access);
+   Register_Builtin
+     (String_Lookup ("#new_loop_token"), New_Loop_Token'Access);
+   Register_Builtin
+     (String_Lookup ("#execute_loop"), Execute_Loop'Access);
+   Register_Builtin
+     (String_Lookup ("#leave_loop"), Leave_Loop'Access);
    Register_Builtin
      (String_Lookup ("#finalize_component"), Finalize_Component'Access);
 

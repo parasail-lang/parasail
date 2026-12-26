@@ -162,8 +162,9 @@ for no gain.
   short strings. So `Integer` and `Long_Integer` have the same range and
   representation, which Ada permits. They are still *distinct types*:
   `Long_Integer` is a new type, not a subtype, so that overloading and
-  required conversions work. With no `Short_Integer` or `Long_Long_Integer`,
-  the ACATS tests for those are legitimately not applicable.
+  required conversions work. (`Long_Long_Integer` was added later, the same way.)
+  With no `Short_Integer`,
+  the ACATS tests for it are legitimately not applicable.
 * **Implicit references:** the grammar makes plain identifiers such as
   `Integers` and `Array_Types`. Strict units use full `A2X.Core.*` names,
   marked compiler-generated so that they bypass visibility and a user's own

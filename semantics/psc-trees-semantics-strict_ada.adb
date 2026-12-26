@@ -5149,4 +5149,245 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return (if Bytes = 8 then 0 elsif Low < 0 then -Bytes else Bytes);
    end Stream_Bytes;
 
+   function Is_Concurrent_Operation
+     (Name : Optional_Tree; From : Region_Ptr) return Boolean is
+     (Not_Null (Concurrent_Call
+        (Name, Lists.Empty_List, From, Find_Source_Pos (Name))));
+
+   function Inherited_Null_Procedures
+     (Decls : Lists.List; From : Region_Ptr) return Lists.List
+   is
+      Result : Lists.List;
+
+      function Module_Of (Sym : Sym_Ptr) return Optional_Tree is
+      --  Return the declaration of the module for a type, or a null tree
+         Unit : Sym_Ptr;
+      begin
+         if Sym /= null and then Sym.Enclosing_Region /= null then
+            Unit := Lookup_In_Region (Sym.Enclosing_Region, Sym.Str);
+            while Unit /= null loop
+               if Unit.Kind = Module_Sym_Kind and then Not_Null (Unit.Definition)
+                 and then Tree_Ptr_Of (Unit.Definition).all in Module.Tree
+                 and then Module.Tree
+                   (Tree_Ptr_Of (Unit.Definition).all).Treat_As_Type
+               then
+                  return Unit.Definition;
+               end if;
+               Unit := Next_Homonym_In_Region (Unit);
+            end loop;
+         end if;
+         return Null_Optional_Tree;
+      end Module_Of;
+
+      function Param_Type (Param : Optional_Tree) return Optional_Tree is
+        (if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+         then Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type
+         else Null_Optional_Tree);
+
+      function Is_For (Op_Sym, Its_Type : Sym_Ptr) return Boolean is
+      --  Return True if a parameter of the operation is of the given type
+         Inputs : Lists.List;
+      begin
+         if Op_Sym.Kind /= Operation_Sym_Kind
+           or else Is_Null (Op_Sym.Definition)
+           or else Tree_Ptr_Of (Op_Sym.Definition).all not in Operation.Tree
+         then
+            return False;
+         end if;
+         Inputs := Operation.Tree
+           (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs;
+         return (for some I in 1 .. Lists.Length (Inputs) =>
+           Not_Null (Param_Type (Lists.Nth_Element (Inputs, I)))
+           and then Type_Symbol
+             (Param_Type (Lists.Nth_Element (Inputs, I)),
+              Op_Sym.Enclosing_Region) = Its_Type);
+      end Is_For;
+
+      function Is_Declared
+        (Its_Type : Sym_Ptr; Name : Strings.U_String; Num_Inputs : Natural)
+         return Boolean is
+      --  Return True if there is such an operation of Its_Type or of one of
+      --  its ancestors
+         Next : Sym_Ptr := Its_Type;
+         Op_Sym : Sym_Ptr;
+      begin
+         for I in 1 .. Max_Chain loop
+            exit when Next = null or else Next.Enclosing_Region = null;
+            Op_Sym := Lookup_In_Region (Next.Enclosing_Region, Name);
+            while Op_Sym /= null loop
+               if Is_For (Op_Sym, Next)
+                 and then Lists.Length (Operation.Tree
+                   (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs) =
+                     Num_Inputs
+               then
+                  return True;
+               end if;
+               Op_Sym := Next_Homonym_In_Region (Op_Sym);
+            end loop;
+            Next := Declared_Type (Record_Parent (Next));
+         end loop;
+         return False;
+      end Is_Declared;
+
+      procedure Relocate
+        (Params : Lists.List; Interface_Sym, Its_Type : Sym_Ptr) is
+      --  Replace the names of the types of Params, which are visible where
+      --  the interface is declared, with names that are visible in From.
+      --  Replace the interface with Its_Type.
+      begin
+         for I in 1 .. Lists.Length (Params) loop
+            declare
+               Param : Trees.Tree'Class renames
+                 Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all;
+
+               procedure Replace (Mark : in out Optional_Tree) is
+                  Sym : Sym_Ptr;
+               begin
+                  if Is_Null (Mark) then
+                     return;
+                  elsif Tree_Ptr_Of (Mark).all in Qualifier.Tree then
+                     Replace (Qualifier.Tree (Tree_Ptr_Of (Mark).all).Operand);
+                     return;
+                  elsif Tree_Ptr_Of (Mark).all in Operation.Tree then
+                     Relocate
+                       (Operation.Tree
+                          (Tree_Ptr_Of (Mark).all).Operation_Inputs,
+                        Interface_Sym, Its_Type);
+                     Relocate
+                       (Operation.Tree
+                          (Tree_Ptr_Of (Mark).all).Operation_Outputs,
+                        Interface_Sym, Its_Type);
+                     return;
+                  end if;
+                  Sym := Type_Symbol (Mark, Interface_Sym.Enclosing_Region);
+                  if Sym = Interface_Sym then
+                     Mark := Identifier.Make
+                       (Its_Type.Str, Find_Source_Pos (Mark));
+                  elsif Sym /= null then
+                     Mark := Reference_To
+                       (Sym, From, Find_Source_Pos (Mark));
+                  end if;
+               end Replace;
+            begin
+               if Param in Param_Decl.Tree then
+                  Replace (Param_Decl.Tree (Param).Param_Type);
+               end if;
+            end;
+         end loop;
+      end Relocate;
+
+      procedure Add_From (Interface_Sym, Its_Type : Sym_Ptr) is
+      --  Add the null procedures of the interface that Its_Type inherits
+         Next : Sym_Ptr;
+
+         function Is_Same (New_Op, Op : Operation.Tree) return Boolean is
+         --  Return True if New_Op, from another progenitor of the same type,
+         --  has the name and number of parameters of Op
+           (Strings."="
+              (Identifier.Tree (Tree_Ptr_Of (New_Op.Name).all).Str,
+               Identifier.Tree (Tree_Ptr_Of (Op.Name).all).Str)
+            and then Lists.Length (New_Op.Operation_Inputs) =
+              Lists.Length (Op.Operation_Inputs)
+            and then
+              (for some I in 1 .. Lists.Length (New_Op.Operation_Inputs) =>
+                 Type_Symbol
+                   (Param_Type
+                      (Lists.Nth_Element (New_Op.Operation_Inputs, I)),
+                    From) = Its_Type));
+
+         procedure Add_Op (Op : Operation.Tree) is
+            New_Op : Optional_Tree;
+         begin
+            if not Op.Is_Def or else Is_Null (Op.Statements)
+              or else Is_Null (Op.Name)
+              or else Tree_Ptr_Of (Op.Name).all not in Identifier.Tree
+              or else Tree_Ptr_Of (Op.Statements).all not in Control_Stmt.Tree
+              or else Control_Stmt."/="
+                (Control_Stmt.Tree (Tree_Ptr_Of (Op.Statements).all).Kind,
+                 Control_Stmt.Null_Stmt)
+              or else Is_Declared
+                (Its_Type, Identifier.Tree (Tree_Ptr_Of (Op.Name).all).Str,
+                 Lists.Length (Op.Operation_Inputs))
+              or else
+                (for some I in 1 .. Lists.Length (Result) =>
+                   Is_Same (Operation.Tree
+                     (Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all), Op))
+            then
+               return;
+            end if;
+            New_Op := Instances.Copy_Unanalyzed (Optional (Op));
+            Relocate
+              (Operation.Tree (Tree_Ptr_Of (New_Op).all).Operation_Inputs,
+               Interface_Sym, Its_Type);
+            Lists.Append (Result, New_Op);
+         end Add_Op;
+      begin
+         if Interface_Sym = null
+           or else Interface_Sym.Enclosing_Region = null
+           or else Interface_Sym.Enclosing_Region.Associated_Symbol = null
+         then
+            return;
+         end if;
+         --  The operations are declared next to it
+         Next := null;
+         for Index in 1 .. Num_Symbols_In_Region
+           (Interface_Sym.Enclosing_Region)
+         loop
+            Next := Nth_Symbol_In_Region
+              (Interface_Sym.Enclosing_Region, Index);
+            if Next /= null and then Is_For (Next, Interface_Sym) then
+               Add_Op (Operation.Tree (Tree_Ptr_Of (Next.Definition).all));
+            end if;
+         end loop;
+      end Add_From;
+
+      procedure Add_All
+        (Mod_Tree : Optional_Tree; Region : Region_Ptr; Its_Type : Sym_Ptr;
+         Depth : Natural) is
+      --  Add those from all of the progenitors in Mod_Tree
+      begin
+         if Is_Null (Mod_Tree) or else Depth > 20 then
+            return;
+         end if;
+         declare
+            Progenitors : constant Lists.List := Module.Tree
+              (Tree_Ptr_Of (Mod_Tree).all).Implements_Interfaces;
+         begin
+            for I in 1 .. Lists.Length (Progenitors) loop
+               declare
+                  Item : constant Optional_Tree :=
+                    Lists.Nth_Element (Progenitors, I);
+                  Sym : constant Sym_Ptr := Declared_Type (Type_Symbol
+                    ((if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+                      then Param_Type (Item) else Item), Region));
+               begin
+                  Add_From (Sym, Its_Type);
+                  if Sym /= null then
+                     Add_All
+                       (Module_Of (Sym), Sym.Enclosing_Region, Its_Type,
+                        Depth + 1);
+                  end if;
+               end;
+            end loop;
+         end;
+      end Add_All;
+   begin
+      for I in 1 .. Lists.Length (Decls) loop
+         declare
+            Decl : constant Optional_Tree := Lists.Nth_Element (Decls, I);
+            Sym : Sym_Ptr;
+         begin
+            if Not_Null (Decl) and then Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+            then
+               Sym := Type_Symbol
+                 (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name, From);
+               if Sym /= null then
+                  Add_All (Module_Of (Sym), From, Sym, 0);
+               end if;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Inherited_Null_Procedures;
+
 end PSC.Trees.Semantics.Strict_Ada;

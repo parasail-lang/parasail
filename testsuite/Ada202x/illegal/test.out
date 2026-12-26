@@ -32,7 +32,7 @@ literals.adb:7:22: Error: digit too large for the base
 Exit status 1
 4 5 6 7 
 *** membership
-membership.adb:12:14: Error: The tested value has type Small is new # 3 Integer<>:
+membership.adb:12:14: Error: The tested value has type Small is new # 4 Integer<>:
 membership.adb:12:14: Info:   Integer
 membership.adb:14:14: Error: The tested value has type Color is new # 7 Enum<>:
 membership.adb:14:14: Info:   Small

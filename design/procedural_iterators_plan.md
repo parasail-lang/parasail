@@ -142,4 +142,35 @@ Each step ends with its tests, the strict Ada tests, the notes, and a commit.
 
 ## Progress
 
-Nothing yet.
+**Steps 1 to 3 are done** (2026-12-26): C553001, C553002, C553003, C553005 and
+C553006 pass. Our own tests are in `testsuite/Ada2Y/procedural_iterators`. GNAT
+does not know this syntax, so the expected output was checked by hand.
+
+What differs from the plan, or was learned:
+
+* The lambda is copied *without* its semantic information for each candidate
+  procedure (`Instances.Copy_Unanalyzed`). `Substitute_In_Tree`, which other
+  lambdas use, keeps some of it, and that is wrong for statements.
+* `"<>last"` is the name of the operand for a loop without a box. See
+  `Canonicalize_Operand_List`.
+* A return statement in the loop first evaluates and assigns its value
+  (`Control_Stmt.Only_Assigns`), then leaves the loop; the `return` behind the
+  call has no value.
+* `Leave` raises an occurrence with a negative number, minus the token.
+  `Is_Leaving_Loop` in the interpreter recognizes it, so that `others` doesn't.
+* `for (X) of Choice.all loop` needs a call around the dereference, which is
+  itself a call of `"deref"` in the tree.
+* Renaming an entry or a protected subprogram gives a procedure whose body
+  makes the call (`Make_Body_Of_Renaming`).
+
+Problems that had nothing to do with loops, now fixed:
+
+* Null procedures of an interface were not inherited by a type that has the
+  interface as a progenitor other than its parent.
+  `Strict_Ada.Inherited_Null_Procedures` declares them.
+* `Obj.Op (X)`, with `X` of a scalar subtype with bounds of its own, compared
+  `X` with the wrong formal parameter (`With_Copy_Back`).
+* A protected operation with a parameter of an anonymous
+  access-to-subprogram type raised `Constraint_Error` in the compiler.
+* `Operation.Set_Nth_Operand` changed too many operands: two `return`s were
+  missing.

@@ -3454,6 +3454,17 @@ package PSC.Interpreter is
    pragma No_Return (Raise_Abort);
    --  Raise Raised_In_Program without an exception occurrence
 
+   procedure Raise_Leave_Loop
+     (Context : in out Exec_Context; Token : Word_Type);
+   pragma No_Return (Raise_Leave_Loop);
+   --  Raise Raised_In_Program with minus Token instead of an exception
+   --  occurrence.  No handler applies to it.  See Execute_Loop in
+   --  PSC.Interpreter.Finalization.
+
+   function Is_Leaving_Loop (Excep_Obj : Word_Type) return Boolean is
+     (Excep_Obj in -2 ** 40 .. -1);
+   --  Return True if Excep_Obj was made by Raise_Leave_Loop
+
    function Current_Exception (Server_Index : Thread_Server_Index)
      return Word_Type;
    procedure Set_Current_Exception

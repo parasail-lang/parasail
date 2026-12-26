@@ -889,8 +889,14 @@ package body PSC.Trees.Semantics.Info is
                   Param_Tree : Param_Decl.Tree renames
                     Param_Decl.Tree (Elem_Tree);
                   Resolved_Param_Type : Type_Sem_Ptr := Resolved_Type (Elem);
+                  Param_Type_Sem : constant Sem_Ptr :=
+                    Underlying_Sem_Info (Param_Tree.Param_Type);
                   Unresolved_Param_Type : constant Type_Sem_Ptr :=
-                    Type_Sem_Ptr (Underlying_Sem_Info (Param_Tree.Param_Type));
+                    (if Param_Type_Sem /= null
+                       and then Param_Type_Sem.all in Operation_Semantic_Info
+                     then Operation_Sem_Ptr (Param_Type_Sem).Func_Type_Sem
+                     --  An anonymous access-to-subprogram type
+                     else Type_Sem_Ptr (Param_Type_Sem));
                begin
                   Put (Str, Param_Decl.Param_Kind_Image
                     (Param_Tree.Kind, Param_Tree.Locking));

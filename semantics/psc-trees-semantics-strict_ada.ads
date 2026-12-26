@@ -436,4 +436,16 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the number of bytes that a value of a scalar type takes in a
    --  stream, negative if the type is signed, or zero if that is not known
 
+   function Is_Concurrent_Operation
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name, as in Object.Op or Object.Op (Index), is an entry
+   --  or a protected subprogram
+
+   function Inherited_Null_Procedures
+     (Decls : Lists.List; From : Symbols.Region_Ptr) return Lists.List;
+   --  Return declarations for the null procedures that types in Decls inherit
+   --  from their progenitors (RM 3.9.2, 3.9.4).  Decls are the declarations
+   --  of a package, whose region is From.  Null procedures that are
+   --  overridden, or inherited from the parent type, are left out.
+
 end PSC.Trees.Semantics.Strict_Ada;

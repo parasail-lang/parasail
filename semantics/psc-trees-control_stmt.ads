@@ -63,6 +63,9 @@ package PSC.Trees.Control_Stmt is
       Applies_To : Exitable_Construct_Enum;
       Id : Optional_Tree;
       Values : Optional_Tree;
+      Only_Assigns : Boolean := False;
+      --  True for a return statement that just sets the result of the
+      --  function.  Used in the body of a loop with a procedural iterator.
    end record;
 
    function Make

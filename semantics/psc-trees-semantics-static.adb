@@ -2356,7 +2356,8 @@ package body PSC.Trees.Semantics.Static is
    end Immediately_Enclosing_Module_Interface;
 
    function Find_Enclosing_Operation
-     (Decl_Region : Symbols.Region_Ptr) return Operation_Sem_Ptr is
+     (Decl_Region : Symbols.Region_Ptr; Skip_Loop_Bodies : Boolean := False)
+      return Operation_Sem_Ptr is
       --  Return semantic info for enclosing operation, or null if none.
       use Symbols;
       Encloser : Region_Ptr := Decl_Region;
@@ -2367,6 +2368,12 @@ package body PSC.Trees.Semantics.Static is
            and then Encloser.Associated_Symbol.Sem_Info /= null
            and then Encloser.Associated_Symbol.Sem_Info.all in
              Operation_Semantic_Info
+           and then not
+             (Skip_Loop_Bodies
+              and then Operation."/="
+                (Operation.Tree (Tree_Ptr_Of (Operation_Sem_Ptr
+                   (Encloser.Associated_Symbol.Sem_Info).Definition).all)
+                     .Loop_Part, Operation.Not_A_Loop_Body))
          then
             --  Found it
             if Debug_Second_Pass then
@@ -3549,6 +3556,20 @@ package body PSC.Trees.Semantics.Static is
                Finish_Instance (Unit, Decl_Region, Pkg_Region, Pkg_Sym);
             end if;
             Visit (T.Block_Body, Visitor);
+            declare
+               New_Decls : constant Lists.List :=
+                 Strict_Ada.Inherited_Null_Procedures
+                   (Unit.Module_Exports, Pkg_Region);
+            begin
+               if not Lists.Is_Empty (New_Decls) then
+                  First_Pass_List (Pkg_Region, New_Decls);
+                  T.Block_Body := Binary.Make
+                    (Operator => Binary.Then_Stmt_Op,
+                     Left_Operand => T.Block_Body,
+                     Right_Operand => Instances.Sequence (New_Decls),
+                     Source_Pos => Block_Stmt.Find_Source_Pos (T));
+               end if;
+            end;
             if Not_Null (Unit.Instance_Of) and then Not_Null (Unit.Subprogram)
             then
                Finish_Instance (Unit, Decl_Region, Pkg_Region, Pkg_Sym);
@@ -3648,6 +3669,26 @@ package body PSC.Trees.Semantics.Static is
       Generic_Of_Body : Instances.Template_Index := Instances.No_Template;
       use type Instances.Template_Index;
 
+
+      procedure Add_Null_Procedures (Decls : in out Lists.List);
+      --  Add the null procedures that types in Decls inherit from interfaces
+
+      procedure Add_Null_Procedures (Decls : in out Lists.List) is
+      begin
+         if not T.Treat_As_Type
+           and then Symbols.Is_Strict_Ada_Region (Mod_Region)
+         then
+            declare
+               New_Decls : constant Lists.List :=
+                 Strict_Ada.Inherited_Null_Procedures (Decls, Mod_Region);
+            begin
+               First_Pass_List (Mod_Region, New_Decls);
+               for I in 1 .. Lists.Length (New_Decls) loop
+                  Lists.Append (Decls, Lists.Nth_Element (New_Decls, I));
+               end loop;
+            end;
+         end if;
+      end Add_Null_Procedures;
    begin   --  Module_Action
 
       if Not_Null (T.Renamed) then
@@ -4214,6 +4255,7 @@ package body PSC.Trees.Semantics.Static is
                   Treat_As_Type_Indicator (Mod_Sem) & ':');
             end if;
             First_Pass_List (Mod_Region, T.Class_Locals);
+            Add_Null_Procedures (T.Class_Locals);
          end if;
 
          if not Lists.Is_Empty (T.Module_Exports)
@@ -4231,6 +4273,7 @@ package body PSC.Trees.Semantics.Static is
                Finish_Instance (T, Enc_Region, Mod_Region, New_Mod);
             end if;
             First_Pass_List (Mod_Region, T.Module_Exports);
+            Add_Null_Procedures (T.Module_Exports);
             First_Pass_List (Mod_Region, T.Module_New_Exports);
             First_Pass_List (Mod_Region, T.Module_Implements);
             if T.Is_Interface and then Not_Null (T.Instance_Of)
@@ -4804,6 +4847,13 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if Not_Null (T.Op_Equiv)
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Strict_Ada.Is_Concurrent_Operation
+          (T.Op_Equiv, Visitor.Decl_Region)
+      then
+         --  An entry or protected subprogram that is renamed
+         Instances.Make_Body_Of_Renaming (New_Op.Definition);
+      elsif Not_Null (T.Op_Equiv)
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
         and then Tree_Ptr_Of (T.Op_Equiv).all in
           Identifier.Tree | Selection.Tree
@@ -9693,15 +9743,19 @@ package body PSC.Trees.Semantics.Static is
 
       --  Create a copy of the original lambda expression
       declare
+         Is_Loop_Body : constant Boolean :=
+           Operation."=" (Lambda_Tree.Loop_Part,
+                          Operation.Unresolved_Loop_Body);
          Lambda_Copy_Ot : constant Optional_Tree :=
-           Substitute_In_Tree
+           (if Is_Loop_Body
+            then Instances.Copy_Unanalyzed (Resolved_Op_Sem.Definition)
+            else Substitute_In_Tree
              (Resolved_Op_Sem.Definition, Assoc_Type_Region => null,
-              Always_Copy_Tree => True);
+              Always_Copy_Tree => True));
          Lambda_Copy :
            Operation.Tree renames
            Operation.Tree (Tree_Ptr_Of (Lambda_Copy_Ot).all);
-         Lambda_Op_Sem : Operation_Sem_Ptr :=
-           Resolved_Op_Ptr (Lambda_Copy.Sem_Info).Op_Sem;
+         Lambda_Op_Sem : Operation_Sem_Ptr := Resolved_Op_Sem.Op_Sem;
          Interp_Added : Boolean := False;
          Enclosing_Region : constant Region_Ptr :=
            Lambda_Op_Sem.Nested_Region.Enclosing_Region;
@@ -9716,8 +9770,6 @@ package body PSC.Trees.Semantics.Static is
                    (Tree_Ptr_Of
                       (Lists.Nth_Element
                          (Lambda_Copy.Operation_Inputs, I)).all);
-               Param_Sem : constant Param_Sem_Ptr :=
-                 Param_Sem_Ptr (Nth_Lambda_Param.Sem_Info);
                Nth_Func_Type_Param :
                  Param_Decl.Tree renames
                  Param_Decl.Tree
@@ -9726,8 +9778,12 @@ package body PSC.Trees.Semantics.Static is
                          (Target_Func_Tree.Operation_Inputs, I)).all);
             begin
                Nth_Lambda_Param.Param_Type := Nth_Func_Type_Param.Param_Type;
-               Param_Sem.Resolved_Type :=
-                 Resolved_Type (Nth_Lambda_Param.Param_Type);
+               if Is_Loop_Body then
+                  Nth_Lambda_Param.Kind := Nth_Func_Type_Param.Kind;
+               else
+                  Param_Sem_Ptr (Nth_Lambda_Param.Sem_Info).Resolved_Type :=
+                    Resolved_Type (Nth_Lambda_Param.Param_Type);
+               end if;
             end;
          end loop;
 
@@ -9739,6 +9795,9 @@ package body PSC.Trees.Semantics.Static is
 
          --  Rerun first pass on lambda_copy after nulling out sem info
          Lambda_Copy.Sem_Info := null;
+         if Is_Loop_Body then
+            Lambda_Copy.Loop_Part := Operation.Loop_Body;
+         end if;
          First_Pass (Enclosing_Region, Lambda_Copy_Ot);
 
          --  Get new op-sem
@@ -15408,7 +15467,13 @@ package body PSC.Trees.Semantics.Static is
                         Operand_Name_Str : constant Strings.U_String :=
                           Identifier.Tree (Operand_Name_Tree).Str;
                      begin
-                        Formal_Index := Lookup_Formal_Name (Operand_Name_Str);
+                        if Strings.To_String (Operand_Name_Str) = "<>last" then
+                           --  A procedural iterator without "<>"
+                           Formal_Index := Num_Formals;
+                        else
+                           Formal_Index :=
+                             Lookup_Formal_Name (Operand_Name_Str);
+                        end if;
                         if Formal_Index = 0 then
                            if Debug_Second_Pass then
                               Put_Line
@@ -18358,6 +18423,10 @@ package body PSC.Trees.Semantics.Static is
 
       New_Actuals : Lists.List;
 
+      Num_Implicit : Natural := 0;
+      --  Number of parameters in front of those in Call.  In Obj.Op (X), Obj
+      --  is the first parameter.
+
       procedure Check_Actual (Index : Positive; Inputs : Lists.List) is
       --  Append the actual parameter to New_Actuals, or its replacement
          Actual : constant Optional_Tree := Lists.Nth_Element
@@ -18490,8 +18559,8 @@ package body PSC.Trees.Semantics.Static is
                   Formal := Lists.Nth_Element (Inputs, I);
                end if;
             end loop;
-         elsif Index <= Lists.Length (Inputs) then
-            Formal := Lists.Nth_Element (Inputs, Index);
+         elsif Index + Num_Implicit <= Lists.Length (Inputs) then
+            Formal := Lists.Nth_Element (Inputs, Index + Num_Implicit);
          end if;
 
          if Is_Null (Formal) or else Is_Null (Value)
@@ -18580,6 +18649,20 @@ package body PSC.Trees.Semantics.Static is
           Operation.Tree
       then
          return Null_Optional_Tree;
+      end if;
+
+      if Tree_Ptr_Of (Invocation.Tree (Tree_Ptr_Of (Call).all).Prefix).all in
+          Selection.Tree | Invocation.Tree
+        and then Not_Null (Sem_Ptr (Sem_Info (Call)).Definition)
+        and then Tree_Ptr_Of (Sem_Ptr (Sem_Info (Call)).Definition).all in
+          Invocation.Tree
+      then
+         Num_Implicit := Integer'Max
+           (0, Lists.Length
+              (Invocation.Tree (Tree_Ptr_Of
+                 (Sem_Ptr (Sem_Info (Call)).Definition).all).Operands)
+            - Lists.Length
+              (Invocation.Tree (Tree_Ptr_Of (Call).all).Operands));
       end if;
 
       for I in 1 ..
@@ -24254,7 +24337,14 @@ package body PSC.Trees.Semantics.Static is
          return Operation_Sem_Ptr (T.Sem_Info);
       end Declared_Op;
 
-      Op_Sem : constant Operation_Sem_Ptr := Declared_Op;
+      Is_Resolved_Lambda : constant Boolean :=
+        T.Sem_Info /= null and then T.Sem_Info.all in Resolved_Operation_Info;
+      --  True if this lambda expression is visited again, as part of a tree
+      --  that was replaced by an equivalent one
+
+      Op_Sem : constant Operation_Sem_Ptr :=
+        (if Is_Resolved_Lambda then Resolved_Op_Ptr (T.Sem_Info).Op_Sem
+         else Declared_Op);
       Op_Region : constant Symbols.Region_Ptr := Op_Sem.Nested_Region;
 
       New_Op : constant Symbols.Sym_Ptr := Op_Sem.Associated_Symbol;
@@ -24540,7 +24630,11 @@ package body PSC.Trees.Semantics.Static is
 
       use type Operation.Operation_Kind_Enum;
 
-   begin  --  Operation_Action
+   begin
+      if Is_Resolved_Lambda then
+         return;
+      end if;
+  --  Operation_Action
 
       if Debug_Second_Pass then
          Put_Line
@@ -30319,7 +30413,8 @@ package body PSC.Trees.Semantics.Static is
             --  If this is a return statement, provide target type
             declare
                Enclosing_Operation : constant Operation_Sem_Ptr :=
-                 Find_Enclosing_Operation (Visitor.Decl_Region);
+                 Find_Enclosing_Operation
+                   (Visitor.Decl_Region, Skip_Loop_Bodies => True);
             begin
                if Debug_Second_Pass then
                   Put_Line

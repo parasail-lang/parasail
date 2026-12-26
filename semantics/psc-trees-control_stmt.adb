@@ -60,7 +60,8 @@ package body PSC.Trees.Control_Stmt is
                   Kind => Kind,
                   Applies_To => Applies_To,
                   Id => Id,
-                  Values => Values));
+                  Values => Values,
+                  Only_Assigns => False));
 
       Set_Source_Pos (Result, Source_Pos);
 

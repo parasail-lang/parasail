@@ -10597,6 +10597,7 @@ package body PSC.Interpreter is
 
          elsif Master_Extra.Handler_Info.Kind = Not_A_Handler
            or else Is_Aborting (Server_Index)
+           or else Is_Leaving_Loop (Master_Extra.Excep_Occurrence)
          then
             --  Continue the propagation, if any, after the clean up
             Propagate := Master_Extra.Excep_Raised;
@@ -22112,6 +22113,13 @@ package body PSC.Interpreter is
       raise Raised_In_Program;
    end Raise_Abort;
 
+   procedure Raise_Leave_Loop
+     (Context : in out Exec_Context; Token : Word_Type) is
+   begin
+      Server_Info_Array (Context.Server_Index).Cur_Excep := -Token;
+      raise Raised_In_Program;
+   end Raise_Leave_Loop;
+
    function Current_Exception (Server_Index : Thread_Server_Index)
      return Word_Type is (Server_Info_Array (Server_Index).Cur_Excep);
 
@@ -22126,7 +22134,7 @@ package body PSC.Interpreter is
       return Word_Type is
    begin
       if Object = Null_Virtual_Address or else Is_Special_Large_Value (Object)
-        or else Is_Large_Null (Object)
+        or else Is_Large_Null (Object) or else Is_Leaving_Loop (Object)
       then
          return Object;
       end if;

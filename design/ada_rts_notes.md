@@ -562,15 +562,18 @@ Found and fixed on the way, though not about streams:
   (`Instances.Make_Body_Of_Renaming`). It used to fail with "Compiled code not
   available" if a call came first.
 * `use Stream_IO;` is found when `Ada.Streams` is used.
+* `Standard.Long_Long_Integer` exists. It is a type of its own with the range of
+  `Integer`. The expected output of two tests has another serial number for a
+  type because of it.
 
 ## Ada 2022 features that are missing
 
 ACATS 4.2 has no test for either of these, so its results don't show them.
 Checked on 2026-12-26 with small programs:
 
-* **Procedural iterators** (5.5.3), `for (X) of Iterate (1, 4) loop`: a syntax
-  error in strict Ada. Nothing in the grammar, the semantics or the aspects
-  (`Allows_Exit`, `Parallel_Iterator`) refers to them.
+* **Procedural iterators** (5.5.3), `for (X) of Iterate (1, 4) loop`: were
+  missing, now being added. See `procedural_iterators_plan.md`, which also lists
+  what else was fixed on the way.
 * **`Global` and `Global'Class`** (6.1.2): `Global => null` and
   `Global'Class => null` are accepted and **ignored**, so a subprogram that
   breaks its promise is not reported. Every other form (`in out Count`, `in all`,

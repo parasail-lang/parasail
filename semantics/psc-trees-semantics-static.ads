@@ -429,8 +429,10 @@ private package PSC.Trees.Semantics.Static is
    --  or null if none.
 
    function Find_Enclosing_Operation
-     (Decl_Region : Symbols.Region_Ptr)
+     (Decl_Region : Symbols.Region_Ptr; Skip_Loop_Bodies : Boolean := False)
       return Operation_Sem_Ptr;
+   --  If Skip_Loop_Bodies then ignore the operations that represent the body
+   --  of a loop with a procedural iterator
    --  Return semantic info for enclosing operation, or null if none.
 
    function Find_Enclosing_Stmt

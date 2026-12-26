@@ -23,7 +23,7 @@ never_instantiated.adb:28:17: Error: There is no operator < for Item:
 never_instantiated.adb:28:17: Info:   B.X < B.X
 never_instantiated.adb:34:10: Error: use of Show not resolved:
 never_instantiated.adb:34:10: Info:   Show(B.N)
-never_instantiated.adb:34:18: Info: operand's type (G<>.)Int is new # 4 Integer<> does not match param type (G<>.)Item is record ...
+never_instantiated.adb:34:18: Info: operand's type (G<>.)Int is new # 5 Integer<> does not match param type (G<>.)Item is record ...
 never_instantiated.adb:34:18: Info: operand B.N does not match X : Item
 never_instantiated.adb:35:10: Error: use of Show not resolved:
 never_instantiated.adb:35:10: Info:   Show(B.X, 2)

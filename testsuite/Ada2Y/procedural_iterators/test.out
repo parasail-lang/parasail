@@ -1,0 +1,58 @@
+*** basics.adb
+Sum is 10
+ 1 2 3
+ 4 6
+ 9
+Value is 16
+Value is 20
+ 3 6 9
+ 1 -> 1; 2 -> 4; 3 -> 9;
+Exit status 0
+*** kinds.adb
+loud
+item 1
+item 2
+ 1 10
+ 2 20
+ 3 30
+ 1-10
+ 2-20
+ 3-30
+ 1 2 2 1
+RED GREEN BLUE 
+Exit status 0
+*** leaving.adb
+exit
+ 1
+ 2
+  finalized
+exit from an outer loop
+ 1 1
+ 1 2
+  finalized
+  finalized
+return
+  finalized
+ 7
+  not left
+  finalized
+-1
+  stop at 4
+  finalized
+goto
+ 1
+ 3
+  not left
+  finalized
+  finalized
+exception
+  exception in Count
+  finalized
+handled
+exit from an inner loop only
+ 1
+ 1
+ 2
+  not left
+  finalized
+Exit status 0

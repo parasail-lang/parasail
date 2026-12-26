@@ -138,6 +138,9 @@ package PSC.Trees.Semantics.Instances is
    --  If that is a relational operator, return an expression function that
    --  calls it, since these are not operations in the library.
 
+   function Copy_Unanalyzed (OT : Optional_Tree) return Optional_Tree;
+   --  Return a complete copy of a tree, without semantic information
+
    procedure Make_Body_Of_Renaming (Decl : Optional_Tree);
    --  Turn Decl, a renaming of a subprogram, into a body that calls the
    --  subprogram.  This is needed if it completes a declaration, since there

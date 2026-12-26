@@ -1700,6 +1700,16 @@ iterator :
         $$ := (One_Tree, Make_Iterator
                  ($1.Tree, $5.Is_Present, $3.Tree, $6.Tree));
     }
+--  Procedural iterators, which are allowed only in loop statements
+  | '(' id_list ')' OF_kw name {
+        $$ := (One_Tree, Make_Procedural_Iterator
+                 (Make_Parameters
+                    ($2.List, Param_Decl.Default_Param, Null_Optional_Tree,
+                     Null_Optional_Tree), $5));
+    }
+  | '(' parameter_list ')' OF_kw name {
+        $$ := (One_Tree, Make_Procedural_Iterator ($2.List, $5));
+    }
   ;
 
 opt_REVERSE_kw : {
@@ -2052,6 +2062,7 @@ assoc :
            Referent => $3.Tree));
     }
   | FOR_kw iterator opt_filter REFERS_TO assoc_value {
+        Check_Not_Procedural ($2.Tree);
         $$ := (One_Tree, For_Loop_Construct.Make
           (Source_Pos => $1.Source_Pos,
            Kind => For_Loop_Construct.Container_Comprehension,
@@ -2155,11 +2166,13 @@ case_expression_alternative :
 
 quantified_expression :
     FOR_kw ALL_kw iterator opt_filter REFERS_TO any_expression {
+        Check_Not_Procedural ($3.Tree);
         $$ := (One_Tree, Make_Quantified
           (For_Loop_Construct.Univ_Quantified_Expr, $3.Tree, $4.List,
            $6.Tree, $1));
     }
   | FOR_kw SOME_kw iterator opt_filter REFERS_TO any_expression {
+        Check_Not_Procedural ($3.Tree);
         $$ := (One_Tree, Make_Quantified
           (For_Loop_Construct.Existential_Quantified_Expr, $3.Tree, $4.List,
            $6.Tree, $1));
@@ -5563,6 +5576,10 @@ package body Ada_Strict_Parser is
       return Result;
    end Make_Extended_Return;
 
+   function Only_Assigns (Extended_Return : Optional_Tree) return Boolean;
+   --  Return True if this block is inside the body of a loop with a procedural
+   --  iterator, so that its return statement only sets the result
+
    procedure Change_Class_Wide_Returns (Op : Operation.Tree) is
    --  Op is the body of a function, which might have a class-wide result.
    --  Then change
@@ -5593,6 +5610,8 @@ package body Ada_Strict_Parser is
                  (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
                   Null_Optional_Tree, Info.Name, Info.Token);
             begin
+               Control_Stmt.Tree (Tree_Ptr_Of (Return_It).all).Only_Assigns :=
+                 Only_Assigns (Info.Block);
                Block_Stmt.Tree (Tree_Ptr_Of (Info.Block).all).Block_Body :=
                  Then_Statement
                    (Info.Decls,
@@ -5810,6 +5829,11 @@ package body Ada_Strict_Parser is
       end if;
    end Make_Alternative;
 
+   function Is_Procedural (Iter : Optional_Tree; Is_Parallel : Boolean := False)
+     return Boolean;
+   --  Return True if Iter is a procedural iterator.  Remember whether the loop
+   --  is parallel.
+
    function Make_For_Loop
      (Iter : Optional_Tree; Filter : Lists.List; Statements : Optional_Tree;
       Token : YYSType; Is_Parallel : Boolean := False)
@@ -5821,7 +5845,7 @@ package body Ada_Strict_Parser is
          Filter => Filter,
          Loop_Body => Statements,
          Direction =>
-           (if Is_Parallel then For_Loop_Construct.Concurrent_Str
+           (if Is_Parallel and then not Is_Procedural (Iter, True) then For_Loop_Construct.Concurrent_Str
             else PSC.Strings.Null_U_String),
          End_With_Values => Null_Optional_Tree,
          Check_Label => True,
@@ -6110,6 +6134,364 @@ package body Ada_Strict_Parser is
       end loop;
    end Finish_Loop;
 
+   ----------------- Procedural iterators -----------------
+
+   --  If no statement leaves it, the loop
+   --
+   --     for (X, Y) of Iterate (A, P => <>) when F loop S; end loop;
+   --
+   --  becomes
+   --
+   --     Iterate (A, P => lambda (X, Y) -> if F then S; end if);
+   --
+   --  The lambda gets the types and modes of X and Y from P when the call is
+   --  resolved.  Without "<>", the name of the parameter is "<>last", which
+   --  Canonicalize_Operand_List understands.  Otherwise the loop becomes
+   --
+   --     declare
+   --        Leave@N : Integer := 0;
+   --        Token@N : Integer := Procedural_Loops.New_Token;
+   --        procedure Loop_Call@N is begin Iterate (...); end;
+   --     begin
+   --        Procedural_Loops.Execute (Token@N, Loop_Call@N);
+   --        if Leave@N = 1 then <first statement that left it>; end if;
+   --        ...
+   --     end;
+   --
+   --  and the statements that leave it are replaced with
+   --  "Leave@N := 1; Procedural_Loops.Leave (Token@N);".
+   --  The original statements might have to leave an enclosing loop as well.
+
+   function Is_Dereference (OT : Optional_Tree) return Boolean is
+   --  Return True for Name.all
+     (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Invocation.Tree
+      and then Id_Str (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix) =
+        """deref""");
+
+   function Make_Procedural_Iterator (Params : Lists.List; Name : YYSType)
+     return Optional_Tree is
+      Loop_Body : constant Optional_Tree := Make_Operation
+        (Null_Optional_Tree, Operation.Lambda_Operation, Params,
+         Null_Optional_Tree);
+   begin
+      Operation.Tree (Tree_Ptr_Of (Loop_Body).all).Loop_Part :=
+        Operation.Unresolved_Loop_Body;
+      return Reference.Make
+        (Key => Loop_Body,
+         Referent =>
+           (if Is_Dereference (Name.Tree)
+            then Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Name.Tree,
+               Operands => Lists.Empty_List)
+            else Make_Call (Name)));
+   end Make_Procedural_Iterator;
+
+   function Is_Procedural (Iter : Optional_Tree; Is_Parallel : Boolean := False)
+     return Boolean is
+   begin
+      if Is_Null (Iter) or else Tree_Ptr_Of (Iter).all not in Reference.Tree
+      then
+         return False;
+      end if;
+      if Is_Parallel then
+         Operation.Tree
+           (Tree_Ptr_Of (Reference.Tree (Tree_Ptr_Of (Iter).all).Key).all)
+           .Loop_Is_Parallel := True;
+      end if;
+      return True;
+   end Is_Procedural;
+
+   procedure Check_Not_Procedural (Iter : in out Optional_Tree) is
+   begin
+      if Is_Procedural (Iter) then
+         Yyerror
+           ("A procedural iterator is allowed only in a loop statement",
+            At_Token => (One_Tree, Reference.Tree
+              (Tree_Ptr_Of (Iter).all).Referent));
+         Iter := Make_Iterator
+           (Id_Tree ("Error@", Find_Source_Pos (Iter)), False,
+            Null_Optional_Tree, Id_Tree ("Error@", Find_Source_Pos (Iter)),
+            Iterator.Each_Value);
+      end if;
+   end Check_Not_Procedural;
+
+   function Loop_Name (Name : String; Pos : Src_Pos) return Optional_Tree is
+     (Qualified_Name.Make
+        (Prefix => Core_Name ("Procedural_Loops", Pos),
+         Id => Id_Tree (Name, Pos)));
+
+   function Loop_Support_Call
+     (Name : String; Operands : Lists.List; Pos : Src_Pos)
+      return Optional_Tree is
+     (Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Loop_Name (Name, Pos),
+         Operands => Operands,
+         Source_Pos => Pos));
+
+   function Subprogram_Body
+     (Name : Optional_Tree; Inputs : Lists.List; Result_Type : Optional_Tree;
+      Statements : Optional_Tree) return Optional_Tree;
+
+   function Integer_Variable (Name, Value : Optional_Tree)
+     return Optional_Tree is
+     (Obj_Decl.Make
+        (Name => Identifier.Tree (Tree_Of (Name)),
+         Is_Var => True,
+         Is_Const => False,
+         Is_Ref => False,
+         Is_Optional => False,
+         Obj_Type => Standard_Name ("Integer", Find_Source_Pos (Name)),
+         Obj_Value => Value));
+
+   function Only_Assigns (Extended_Return : Optional_Tree) return Boolean is
+      Item : constant Optional_Tree :=
+        Block_Stmt.Tree (Tree_Ptr_Of (Extended_Return).all).Block_Body;
+   begin
+      return Not_Null (Item)
+        and then Tree_Ptr_Of (Item).all in Control_Stmt.Tree
+        and then Control_Stmt.Tree (Tree_Ptr_Of (Item).all).Only_Assigns;
+   end Only_Assigns;
+
+   function Is_Box (OT : Optional_Tree) return Boolean is
+      use type Binary.Binary_Operator_Enum;
+   begin
+      if Is_Null (OT) or else Tree_Ptr_Of (OT).all not in Binary.Tree then
+         return False;
+      end if;
+      declare
+         T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (OT).all);
+      begin
+         return T.Operator = Binary.Closed_Interval_Op
+           and then Is_Null (T.Left_Operand)
+           and then Is_Null (T.Right_Operand);
+      end;
+   end Is_Box;
+
+   function Make_Procedural_Loop (Statement : Optional_Tree)
+     return Optional_Tree is
+      Stmt : For_Loop_Construct.Tree renames
+        For_Loop_Construct.Tree (Tree_Ptr_Of (Statement).all);
+      Iter : Reference.Tree renames Reference.Tree
+        (Tree_Ptr_Of (Lists.Nth_Element (Stmt.Iterators, 1)).all);
+      Pos : constant Src_Pos := Find_Source_Pos (Statement);
+      Loop_Body : constant Optional_Tree := Iter.Key;
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Loop_Body).all);
+      Call : constant Optional_Tree := Iter.Referent;
+      Label : constant String := Lower (Id_Str (Stmt.Label));
+
+      Number : Natural := 0;
+      Leaves : Lists.List;
+      --  The statements to be executed after the call
+      Inner_Labels : Name_Vectors.Vector;
+
+      function Numbered (Name : String) return Optional_Tree is
+        (Id_Tree (Generated_Name (Name, Number), Pos));
+
+      function Leave_By (Outside : Optional_Tree; Source : Src_Pos)
+        return Optional_Tree is
+      --  Return the statements that leave the loop and then execute Outside
+      begin
+         if Number = 0 then
+            Num_Generated_Loops := Num_Generated_Loops + 1;
+            Number := Num_Generated_Loops;
+         end if;
+         Lists.Append (Leaves, Outside);
+         return Sequence (Lists.Make
+           ((Assign_Stmt.Make
+               (Assign_Stmt.Assign_Op, Numbered ("Leave"),
+                Id_Tree (Trim (Positive'Image (Lists.Length (Leaves))), Pos)),
+             Loop_Support_Call
+               ("Leave", Lists.Make ((1 => Numbered ("Token"))), Source))));
+      end Leave_By;
+
+      function Replaced (OT : Optional_Tree; Is_In_Loop : Boolean)
+        return Optional_Tree;
+      --  Return OT with the statements that leave the loop replaced.
+      --  Is_In_Loop is True within a loop inside of this one.
+
+      procedure Replace_In (OT : Optional_Tree; Is_In_Loop : Boolean) is
+      begin
+         if Is_Null (OT) then
+            return;
+         end if;
+         declare
+            T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+            Is_Loop : constant Boolean :=
+              T in While_Stmt.Tree | For_Loop_Construct.Tree;
+            Has_Label : constant Boolean := Is_Loop
+              and then Not_Null (Compound_Stmt.Tree'Class (T).Label);
+         begin
+            if T in Operation.Tree | Module.Tree | Type_Decl.Tree
+              | Identifier.Tree | Invocation.Tree
+            then
+               return;
+            end if;
+            if Has_Label then
+               Inner_Labels.Append
+                 (Lower (Id_Str (Compound_Stmt.Tree'Class (T).Label)));
+            end if;
+            if T in Block_Stmt.Tree then
+               Block_Stmt.Tree (T).Block_Body :=
+                 Replaced (Block_Stmt.Tree (T).Block_Body, Is_In_Loop);
+            elsif T in For_Loop_Construct.Tree then
+               For_Loop_Construct.Tree (T).Loop_Body := Replaced
+                 (For_Loop_Construct.Tree (T).Loop_Body, True);
+            else
+               for I in 1 .. Num_Operands (T) loop
+                  declare
+                     Old_Item : constant Optional_Tree := Nth_Operand (T, I);
+                     New_Item : constant Optional_Tree :=
+                       Replaced (Old_Item, Is_In_Loop or Is_Loop);
+                     use type Tree_Ptr;
+                  begin
+                     if Not_Null (New_Item)
+                       and then Tree_Ptr_Of (Old_Item) /=
+                         Tree_Ptr_Of (New_Item)
+                     then
+                        Set_Nth_Operand (T, I, New_Item);
+                     end if;
+                  end;
+               end loop;
+            end if;
+            if Has_Label then
+               Inner_Labels.Delete_Last;
+            end if;
+         end;
+      end Replace_In;
+
+      function Replaced (OT : Optional_Tree; Is_In_Loop : Boolean)
+        return Optional_Tree is
+      begin
+         if Is_Null (OT) or else Tree_Ptr_Of (OT).all not in Control_Stmt.Tree
+         then
+            Replace_In (OT, Is_In_Loop);
+            return OT;
+         end if;
+         declare
+            T : Control_Stmt.Tree renames
+              Control_Stmt.Tree (Tree_Ptr_Of (OT).all);
+            Source : constant Src_Pos := Find_Source_Pos (OT);
+            Id : constant String := Lower (Id_Str (T.Id));
+         begin
+            if T.Kind in Control_Stmt.Null_Stmt or else T.Only_Assigns
+              or else
+                (T.Kind in Control_Stmt.Exit_Stmt
+                 and then (if Is_Null (T.Id) then Is_In_Loop
+                           else Inner_Labels.Contains (Id)))
+            then
+               return OT;
+            end if;
+            Lists.Append (Op.Loop_Leaves, OT);
+            if T.Kind in Control_Stmt.Exit_Stmt then
+               return Leave_By
+                 ((if Is_Null (T.Id) or else Id = Label
+                   then Null_Optional_Tree else OT), Source);
+            elsif Is_Null (T.Values) then
+               return Leave_By (OT, Source);
+            else
+               T.Only_Assigns := True;
+               Replace_In (T.Values, Is_In_Loop);
+               return Sequence (Lists.Make
+                 ((OT,
+                   Leave_By
+                     (Control_Stmt.Make
+                        (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+                         Null_Optional_Tree, Null_Optional_Tree, Source),
+                      Source))));
+            end if;
+         end;
+      end Replaced;
+
+      procedure Add_Loop_Body is
+      --  Add the lambda expression to the operands of the call
+         T : Invocation.Tree renames
+           Invocation.Tree (Tree_Ptr_Of (Call).all);
+         Operands : Lists.List;
+         Num_Boxes : Natural := 0;
+      begin
+         for I in 1 .. Lists.Length (T.Operands) loop
+            declare
+               Item : Optional_Tree := Lists.Nth_Element (T.Operands, I);
+               Is_Named : constant Boolean :=
+                 Tree_Ptr_Of (Item).all in Reference.Tree;
+               Value : constant Optional_Tree :=
+                 (if Is_Named
+                  then Reference.Tree (Tree_Ptr_Of (Item).all).Referent
+                  else Item);
+            begin
+               if Is_Box (Value) then
+                  Num_Boxes := Num_Boxes + 1;
+                  if Num_Boxes > 1 then
+                     Yyerror ("Only one <> is allowed here",
+                       At_Token => (One_Token, Find_Source_Pos (Value),
+                                    others => <>));
+                  elsif Is_Named then
+                     Reference.Tree (Tree_Ptr_Of (Item).all).Referent :=
+                       Loop_Body;
+                  else
+                     Item := Loop_Body;
+                  end if;
+               end if;
+               Lists.Append (Operands, Item);
+            end;
+         end loop;
+         if Num_Boxes = 0 then
+            Lists.Append (Operands, Reference.Make
+              (Key => Id_Tree ("<>last", Pos), Referent => Loop_Body));
+         end if;
+         T.Operands := Operands;
+      end Add_Loop_Body;
+
+   begin
+      Op.Is_Def := True;
+      Op.Statements := Replaced (Stmt.Loop_Body, False);
+      if Not_Null (Stmt.Filter) then
+         Op.Statements := Make_If
+           (Nth_Operand (Tree_Ptr_Of (Stmt.Filter).all, 1), Op.Statements,
+            Null_Optional_Tree, Pos);
+      end if;
+      Add_Loop_Body;
+      if Number = 0 then
+         return Call;
+      end if;
+
+      declare
+         Loop_Call : constant Optional_Tree := Subprogram_Body
+           (Numbered ("Loop_Call"), Lists.Empty_List, Null_Optional_Tree,
+            Call);
+         Statements : Lists.List := Lists.Make
+           ((1 => Loop_Support_Call
+               ("Execute",
+                Lists.Make ((Numbered ("Token"), Numbered ("Loop_Call"))),
+                Pos)));
+      begin
+         Operation.Tree (Tree_Ptr_Of (Loop_Call).all).Loop_Part :=
+           Operation.Loop_Call;
+         for I in 1 .. Lists.Length (Leaves) loop
+            if Not_Null (Lists.Nth_Element (Leaves, I)) then
+               Lists.Append (Statements, Make_If
+                 (Loop_Support_Call
+                    ("Is_Equal",
+                     Lists.Make
+                       ((Numbered ("Leave"),
+                         Id_Tree (Trim (Positive'Image (I)), Pos))), Pos),
+                  Lists.Nth_Element (Leaves, I), Null_Optional_Tree, Pos));
+            end if;
+         end loop;
+         return Make_Block
+           (Lists.Make
+              ((Integer_Variable (Numbered ("Leave"), Id_Tree ("0", Pos)),
+                Integer_Variable
+                  (Numbered ("Token"),
+                   Loop_Support_Call ("New_Token", Lists.Empty_List, Pos)),
+                Loop_Call)),
+            Sequence (Statements), Pos);
+      end;
+   end Make_Procedural_Loop;
+
    function Label_Statement
      (Statement, Start_Label, End_Label : Optional_Tree)
       return Optional_Tree is
@@ -6130,6 +6512,12 @@ package body Ada_Strict_Parser is
       Stmt.Label := Start_Label;
       if Stmt not in Block_Stmt.Tree then
          Finish_Loop (Statement);
+         if Stmt in For_Loop_Construct.Tree
+           and then Is_Procedural
+             (Lists.Nth_Element (For_Loop_Construct.Tree (Stmt).Iterators, 1))
+         then
+            return Make_Procedural_Loop (Statement);
+         end if;
       end if;
       return Statement;
    end Label_Statement;

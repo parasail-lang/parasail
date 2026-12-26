@@ -295,6 +295,9 @@ package body PSC.Trees.Semantics.Instances is
       return Result;
    end Deep_Copy;
 
+   function Copy_Unanalyzed (OT : Optional_Tree) return Optional_Tree is
+     (Deep_Copy (OT));
+
    function Deep_Copy (List : Lists.List) return Lists.List is
       Result : Lists.List;
    begin

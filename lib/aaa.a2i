@@ -4994,6 +4994,7 @@ package Standard is
     subtype Natural is Integer;
     subtype Positive is Integer;
     type Long_Integer is new A2X.Core.Integers.Integer;
+    type Long_Long_Integer is new A2X.Core.Integers.Integer;
     type Short_Integer is new A2X.Core.Integers(-2**15 .. 2**15-1).Integer;
     type Float is new A2X.Core.Floats.Float;
     type Long_Float is new A2X.Core.Floats.Float;
@@ -5285,6 +5286,22 @@ package A2X.Core.Address_Values is
       return Standard.Integer
       with Import, External_Name => #heap_address_of;
 end A2X.Core.Address_Values;
+
+package A2X.Core.Procedural_Loops is
+    -- Used for a loop with a procedural iterator that is left by an exit,
+    -- return, goto or requeue statement.  See Make_Procedural_Loop in
+    -- ada_parser/ada_strict.y.
+    function New_Token return Standard.Integer
+      with Import, External_Name => #new_loop_token;
+    procedure Execute
+      (Token : Standard.Integer; Loop_Call : access procedure ())
+      with Import, External_Name => #execute_loop;
+      -- Calls Loop_Call.  Returns when it does, or after Leave (Token).
+    procedure Leave(Token : Standard.Integer)
+      with Import, External_Name => #leave_loop;
+    function Is_Equal(Left, Right : Standard.Integer)
+      return Standard.Boolean is (Left = Right);
+end A2X.Core.Procedural_Loops;
 
 package A2X.Core.Tags is
     -- For Ada.Tags and the attribute Tag.  A tag is the index of the type
