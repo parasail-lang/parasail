@@ -237,6 +237,10 @@ local-install:
 	-cp -p documentation/ada202x_ref_manual/*.pdf install/share/doc/ada202x
 	-cp -p documentation/ada202x_release_notes*.txt install/share/doc/ada202x
 	-cp -p ada202x_examples/*.a2? install/share/examples/ada202x
+	$(RM) install/share/examples/ada
+	@mkdir -p install/share/examples/ada/errors
+	-cp -p ada_examples/*.ad? ada_examples/README.md install/share/examples/ada
+	-cp -p ada_examples/errors/*.ad? install/share/examples/ada/errors
 	-cp -p build/bin/ada202x_main install/bin/a2xi
 	-cp -p share/ada202x_tools/* install/share/tools/ada202x
 	$(RM) install/share/examples/javallel
