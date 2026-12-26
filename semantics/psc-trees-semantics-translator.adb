@@ -24,6 +24,7 @@ with System.Storage_Elements;
 with PSC.Interpreter.Builtins;
 with PSC.Languages;
 with PSC.Messages;
+with GNAT.SHA1;
 with PSC.Per_File_Strings;
 with PSC.Strings;
 with PSC.String_Streams;
@@ -1760,6 +1761,34 @@ package body PSC.Trees.Semantics.Translator is
         (Params, 0,
          To_Univ_String_Word (PFS.Nth_String (PFST, Index), Target));
    end PFS_Nth_Elem;
+
+   procedure PFS_Nth_Elem_Digest
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, PFS_Nth_Elem_Digest, "_psc_pfs_nth_elem_digest");
+
+   procedure PFS_Nth_Elem_Digest
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Nth_Elem_Digest(Per_File_String_Table; Local_Index)
+      --    -> Univ_String
+      --    is import (#pfs_nth_elem_digest)
+      PFST : constant PFS.Per_File_String_Table_Ptr :=
+        To_PFS_Ptr (Fetch_Word_Ptr (Params, 1));
+      Str : constant String := Strings.To_String
+        (Strings.To_U_String
+           (PFS.Nth_String
+              (PFST, PFS.Local_String_Index (Fetch_Word (Params, 2)))));
+      Target : constant Word_Type := Fetch_Word (Params, 0);
+   begin
+      Store_Word
+        (Params, 0,
+         To_Univ_String_Word
+           (Strings.Index (Strings.String_Lookup (GNAT.SHA1.Digest (Str))),
+            Target));
+   end PFS_Nth_Elem_Digest;
 
    procedure PFS_Reset
      (Context : in out Exec_Context;
@@ -7332,6 +7361,10 @@ begin  --  PSC.Trees.Semantics.Translator;
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#pfs_create"),
       PFS_Create'Access);
+
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#pfs_nth_elem_digest"),
+      PFS_Nth_Elem_Digest'Access);
 
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#pfs_get_local_index"),

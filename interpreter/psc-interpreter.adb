@@ -632,20 +632,12 @@ package body PSC.Interpreter is
 
    Type_Name_Map : Type_Name_Maps.Hash_Table;
 
-   --  Table mapping old type-descriptor indices to new type descriptors
-
-   function Type_Index_Hash (Index : Type_Index) return Strings.Hash_Type;
-   --  Hash for Type_Index type
-
-   package Reconstructed_Type_Desc_Map is new PSC.Hash_Tables
-     (Element_Type => Type_Descriptor_Ptr,
-      Key_Type     => Type_Index,
-      Hash_Type    => Strings.Hash_Type,
-      Hash         => Type_Index_Hash);
+   Desc_Strings : String_Table_Ptr := null;
+   --  The strings of the type descriptor that is being reconstructed.
+   --  This happens in one thread, before the main program starts.
 
    type Buffered_Desc_Reader
      (Data     : access String_Streams.Stream_Rep_Array;
-      Type_Map : access Reconstructed_Type_Desc_Map.Hash_Table;
       Strings  : access String_Table_Type;
       Pass     : Natural)  --  Used to communicate which pass we are in
      is new Per_File_Strings.Buffered_Reader_With_Strings (Data, Strings)
@@ -1146,6 +1138,14 @@ package body PSC.Interpreter is
    --  The result is always a ref if Ancestor_Type_Desc is polymorphic.
    pragma Export
      (Ada, Select_Ancestor_Of_Poly_Obj, "_psc_select_ancestor_of_poly_obj");
+
+   function Reconstructed_String (Object : Word_Ptr)
+     return Per_File_Strings.String_As_Word_Type;
+   --  Return the string represented by Object (see Streamed_Object_Table)
+
+   function Stream_After (Object : Word_Ptr; Num_Words : Natural)
+     return Stream_Rep_Ptr;
+   --  Return the bytes that follow the first Num_Words words of Object
 
    procedure Select_Polymorphic_Ancestor_Part
      (Context     : in out Exec_Context;
@@ -11883,6 +11883,22 @@ package body PSC.Interpreter is
          use Per_File_Strings;
 
          Result : Word_Type := Target;
+
+         function Without_Indices return Type_Descriptor;
+         --  Return a copy of the type descriptor without what has a meaning
+         --  only in this run, so that compiling different files gives the
+         --  same stream.  Reconstruct_Type_Descriptors fills these fields in.
+
+         function Without_Indices return Type_Descriptor is
+         begin
+            return Copy : Type_Descriptor := Type_Desc.all do
+               Copy.Index := 0;
+               Copy.Location := Null_Object_Locator;
+               Copy.Next_Unfinished := null;
+               Copy.Prev_Unfinished := null;
+            end return;
+         end Without_Indices;
+
       begin  --  Generate_Stream_Rep
 
          if Type_Desc = null then
@@ -11899,7 +11915,7 @@ package body PSC.Interpreter is
             begin
                --  NOTE: Type_Desc.Stream_Rep is null at this point so
                --        won't be writing a non-null access value to stream.
-               Type_Descriptor'Output (Local_Stream'Access, Type_Desc.all);
+               Type_Descriptor'Output (Local_Stream'Access, Without_Indices);
 
                --  Retrieve the stream
                Stream_To_Basic_Array
@@ -11914,7 +11930,7 @@ package body PSC.Interpreter is
             begin
                --  NOTE: Type_Desc.Stream_Rep is null at this point so
                --        won't be writing a non-null access value to stream.
-               Type_Descriptor'Output (Local_Stream'Access, Type_Desc.all);
+               Type_Descriptor'Output (Local_Stream'Access, Without_Indices);
 
                --  Retrieve the stream
                Stream_To_Basic_Array
@@ -12653,13 +12669,11 @@ package body PSC.Interpreter is
       ----------------------------------
 
       procedure Reconstruct_Type_Descriptors
-        (Num_Entries : Stream_Local_Count;
-         Stream_Rep_Table : Stream_Rep_Table_Type;
-         String_Table     : String_Table_Ptr;
-         Type_Desc_Table  : out Type_Desc_Table_Type) is
+        (Num_Entries     : Stream_Local_Count;
+         Objects         : Streamed_Object_Table;
+         Type_Desc_Table : out Type_Desc_Table_Type) is
 
          use String_Streams;
-         Recon_Map : aliased Reconstructed_Type_Desc_Map.Hash_Table;
          Type_Desc_Is_Incomplete : array (1 .. Num_Entries) of aliased Boolean
            := (others => False);
          use Per_File_Strings;
@@ -12679,7 +12693,28 @@ package body PSC.Interpreter is
             end if;
          end Op_Map_Or_Type;
 
+         function Stream_Of (I : Stream_Local_Index) return Stream_Rep_Ptr;
+         --  Return the stream for the Ith type descriptor, and put the
+         --  strings that it uses into Desc_Strings
+
+         function Stream_Of (I : Stream_Local_Index) return Stream_Rep_Ptr is
+            Num_Strings : constant Natural :=
+              Natural (Fetch_Word (Objects (I), 1));
+         begin
+            for S in 1 .. Num_Strings loop
+               Desc_Strings (Local_String_Index (S)) :=
+                 Reconstructed_String
+                   (Fetch_Word_Ptr
+                      (Objects (I), Offset_Within_Area (S + 1)));
+            end loop;
+            return Stream_After (Objects (I), Num_Words => Num_Strings + 2);
+         end Stream_Of;
+
       begin  --  Reconstruct_Type_Descriptors
+         if Desc_Strings = null then
+            Desc_Strings := new String_Table_Type;
+         end if;
+
          if Debug_Type_Descs then
             Ada.Text_IO.Put_Line ("Reconstructing" &
               Stream_Local_Count'Image (Num_Entries) & " types, pass 1");
@@ -12688,13 +12723,10 @@ package body PSC.Interpreter is
          --  In the first pass, create type descriptors.
          for I in 1 .. Num_Entries loop
             declare
-               use Reconstructed_Type_Desc_Map;
                Local_Stream : aliased Buffered_Reader_With_Strings
-                                        (Stream_Rep_Table (I), String_Table);
+                                        (Stream_Of (I), Desc_Strings);
                Recon_Type_Desc : Type_Descriptor renames
                  Type_Descriptor'Input (Local_Stream'Access);
-               Orig_Index   : constant Type_Index := Recon_Type_Desc.Index;
-               Existing_TD  : Element_Ref;
             begin
                if Debug_Type_Descs then
                   Ada.Text_IO.Put_Line ("Pass 1 done on " &
@@ -12703,22 +12735,6 @@ package body PSC.Interpreter is
                end if;
                Type_Desc_Table (I) := Install_Type_Desc_By_Name
                  (Recon_Type_Desc, Type_Desc_Is_Incomplete (I)'Access);
-
-               --  Add this type desc to the mapping indexed by its orig index
-               Enter_Element
-                 (Recon_Map, Key => Orig_Index, Elem => Type_Desc_Table (I),
-                  Existing_Elem => Existing_TD);
-
-               if Existing_TD /= null and then Debug_Type_Descs then
-                  Put_Line (" Reconstruct_Type_Descriptors: " &
-                    Op_Map_Or_Type (Existing_TD.all.all) &
-                    Strings.To_String (Existing_TD.all.Name) &
-                    " has same index" &
-                    Type_Index'Image (Orig_Index) & " as " &
-                    Op_Map_Or_Type (Recon_Type_Desc) &
-                    Strings.To_String (Recon_Type_Desc.Name) &
-                    " in local slot" & Stream_Local_Count'Image (I));
-               end if;
             end;
          end loop;
 
@@ -12738,9 +12754,8 @@ package body PSC.Interpreter is
                end if;
                declare
                   Local_Stream : aliased Buffered_Desc_Reader
-                    (Stream_Rep_Table (I),
-                     Type_Map => Recon_Map'Access,
-                     Strings  => String_Table,
+                    (Stream_Of (I),
+                     Strings  => Desc_Strings,
                      Pass     => 2);
                   Saved_TD     : constant Type_Descriptor :=
                                             Type_Desc_Table (I).all;
@@ -12784,9 +12799,8 @@ package body PSC.Interpreter is
                end if;
                declare
                   Local_Stream : aliased Buffered_Desc_Reader
-                    (Stream_Rep_Table (I),
-                     Type_Map => Recon_Map'Access,
-                     Strings  => String_Table,
+                    (Stream_Of (I),
+                     Strings  => Desc_Strings,
                      Pass     => 3);
                   Saved_TD     : constant Type_Descriptor :=
                                             Type_Desc_Table (I).all;
@@ -12815,9 +12829,6 @@ package body PSC.Interpreter is
                --  end if;
             end if;
          end loop;
-
-         --  Reclaim storage of recon map.
-         Reconstructed_Type_Desc_Map.Reclaim (Recon_Map);
       end Reconstruct_Type_Descriptors;
 
       ------------------------------
@@ -12934,38 +12945,39 @@ package body PSC.Interpreter is
    procedure Type_Desc_Ptr_Read
      (Stream : access Ada.Streams.Root_Stream_Type'Class;
       Item : out Type_Descriptor_Ptr) is
-   --  Read the type-desc index and has_op_map flag and return
+   --  Read what Type_Desc_Ptr_Write writes, and return
    --  a pointer to a type desc that might not be fully filled in yet.
-      Index : Type_Index;
-      Has_Op_Map : Boolean;
-      use String_Streams;
+      use type Strings.U_String;
    begin
-      Type_Index'Read (Stream, Index);
-      Boolean'Read (Stream, Has_Op_Map);
-
       --  Return null by default;
       Item := null;
 
-      if Index /= 0 and then Stream.all in Buffered_Desc_Reader then
-         --  We have a mapping from old index to new type-desc
+      if Stream.all in Per_File_Strings.Buffered_Reader_With_Strings'Class then
          declare
-            use Reconstructed_Type_Desc_Map;
-            Recon_Map : Hash_Table
-              renames Buffered_Desc_Reader (Stream.all).Type_Map.all;
-            Recon_Elem : constant Element_Ref := Find_Element
-                                                   (Recon_Map, Index);
+            Name : constant Strings.U_String := Strings.U_String'Input (Stream);
+            Has_Op_Map : constant Boolean := Boolean'Input (Stream);
          begin
-            if Recon_Elem /= null then
-               --  We have a new type desc for this old index
-               Item := Recon_Elem.all;
-            else
-               Put_Line ("Type_Desc_Ptr_Read Index =" &
-                 Type_Index'Image (Index) & " (Op_Map=" &
-                 Boolean'Image (Has_Op_Map)(1) & ") not in map");
+            if Name /= Strings.Null_U_String
+              and then Stream.all in Buffered_Desc_Reader
+            then
+               --  All type descriptors of the file exist by now
+               Item := Type_Descriptor_Ops.Get_Type_Desc_By_Name (Name);
+               if Item = null then
+                  Put_Line ("Type_Desc_Ptr_Read: " & Strings.To_String (Name) &
+                    " (Op_Map=" & Boolean'Image (Has_Op_Map)(1) &
+                    ") does not exist");
+               end if;
             end if;
          end;
+      else
+         declare
+            Index : constant Type_Index := Type_Index'Input (Stream);
+            Has_Op_Map : constant Boolean := Boolean'Input (Stream);
+            pragma Unreferenced (Index, Has_Op_Map);
+         begin
+            null;
+         end;
       end if;
-
    end Type_Desc_Ptr_Read;
 
    -------------------------
@@ -12975,16 +12987,18 @@ package body PSC.Interpreter is
    procedure Type_Desc_Ptr_Write
      (Stream : access Ada.Streams.Root_Stream_Type'Class;
       Item : Type_Descriptor_Ptr) is
-   --  Write out the type-desc index and a has_op_map flag
-   --  rather than the type desc ptr itself
+   --  Write out the name of the type and a has_op_map flag
+   --  rather than the type desc ptr itself.  (If the stream has no string
+   --  table, write the type-desc index instead of the name.)
    begin
-      if Item = null then
-         Type_Index'Write (Stream, 0);
-         Boolean'Write (Stream, False);
+      if Stream.all in Per_File_Strings.Buffered_Stream_With_PFS'Class then
+         Strings.U_String'Write
+           (Stream,
+            (if Item = null then Strings.Null_U_String else Item.Name));
       else
-         Type_Index'Write (Stream, Item.Index);
-         Boolean'Write (Stream, Item.Has_Op_Map);
+         Type_Index'Write (Stream, (if Item = null then 0 else Item.Index));
       end if;
+      Boolean'Write (Stream, Item /= null and then Item.Has_Op_Map);
    end Type_Desc_Ptr_Write;
 
    --------------------------------------
@@ -22250,27 +22264,58 @@ package body PSC.Interpreter is
    -------------------------
 
    procedure Reconstruct_Strings
-     (Num_Entries : Stream_Local_Count;
-      Stream_Rep_Table : Stream_Rep_Table_Type;
-      String_Table  : out String_Table_Type) is
+     (Num_Entries  : Stream_Local_Count;
+      Objects      : Streamed_Object_Table;
+      String_Table : out String_Table_Type) is
    --  Reconstruct Univ_String values from their stream representations
 
-      use String_Streams;
    begin
       if Debug_Type_Descs then
          Ada.Text_IO.Put_Line ("Reconstructing" & Stream_Local_Count'Image
            (Num_Entries) & " string entries");
       end if;
       for I in 1 .. Num_Entries loop
-         declare
-            Local_Stream : aliased Buffered_Reader (Stream_Rep_Table (I));
-         begin
-            String_Table (Per_File_Strings.Local_String_Index (I)) :=
-              Per_File_Strings.String_As_Word_Type
-                (Strings.U_String_Index'Input (Local_Stream'Access));
-         end;
+         String_Table (Per_File_Strings.Local_String_Index (I)) :=
+           Reconstructed_String (Objects (I));
       end loop;
    end Reconstruct_Strings;
+
+   --------------------------
+   -- Reconstructed_String --
+   --------------------------
+
+   function Reconstructed_String (Object : Word_Ptr)
+     return Per_File_Strings.String_As_Word_Type is
+      Index : Word_Type := Fetch_Word (Object, 0);
+   begin
+      if Index = 0 then
+         --  First use
+         declare
+            Local_Stream : aliased String_Streams.Buffered_Reader
+              (Stream_After (Object, Num_Words => 1));
+         begin
+            Index := Word_Type
+              (Strings.U_String_Index'Input (Local_Stream'Access));
+            Store_Word (Object, 0, Index);
+         end;
+      end if;
+      return Per_File_Strings.String_As_Word_Type (Index);
+   end Reconstructed_String;
+
+   ------------------
+   -- Stream_After --
+   ------------------
+
+   function Stream_After (Object : Word_Ptr; Num_Words : Natural)
+     return Stream_Rep_Ptr is
+      function To_Stream_Rep_Ptr is
+        new Ada.Unchecked_Conversion (System.Address, Stream_Rep_Ptr);
+      use System.Storage_Elements;
+   begin
+      return To_Stream_Rep_Ptr
+        (Object.all'Address +
+           Storage_Offset (Num_Words * (Word_Type'Size / System.Storage_Unit)));
+   end Stream_After;
 
    -----------------------
    -- Reconstruct_Value --
@@ -23644,16 +23689,6 @@ package body PSC.Interpreter is
          return Word_Type (Strings.Index (Str));
       end if;
    end To_Word_Type;
-
-   ---------------------
-   -- Type_Index_Hash --
-   ---------------------
-
-   function Type_Index_Hash (Index : Type_Index) return Strings.Hash_Type is
-   --  Hash for Type_Index type
-   begin
-      return Strings.Hash_Type (Index);
-   end Type_Index_Hash;
 
    ---------------------------------
    -- Virtual_To_Physical_Address --

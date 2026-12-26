@@ -80,6 +80,11 @@ interface PSC::Per_File_String_Table<> is
       is import (#pfs_nth_elem)
     //  Nth string in the table
 
+    func Nth_Elem_Digest(Per_File_String_Table; Local_Index) -> Univ_String
+      is import (#pfs_nth_elem_digest)
+    //  SHA-1 digest of the string, in hexadecimal.  Used to name the
+    //  representation of the string in LLVM code.
+
     func Nth_Elem_As_Stream(Per_File_String_Table; Local_Index)
       -> Info_Stream <Univ_String>
     //  Nth String in the table as a byte-stream

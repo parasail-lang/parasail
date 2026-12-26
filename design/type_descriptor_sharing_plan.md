@@ -52,25 +52,35 @@ Section 4 is about keeping it.
 
 ## 3. Steps
 
-### Step 1: streams that mean the same in every file
+### Step 1: streams that mean the same in every file (done)
 
-Replace the two kinds of numbers.  Each descriptor gets its own small tables:
+Each descriptor and each string is now an object of its own (see
+`Streamed_Object_Table` in `interpreter/psc-interpreter.ads`):
 
-    @"T$Desc" = linkonce_odr constant { header, strings, types, stream }
+    @"$str.<digest>" = { cell, stream }
+    @"T$Desc"        = { cell, N, addresses of N strings, stream }
 
-- `strings`: pointers to the string constants that the stream uses; an index
-  in the stream is an index in this table
-- `types`: pointers to the `$Desc` of the other types that it uses
+The strings are those that the stream of the descriptor uses, numbered by first
+use, so an index in the stream does not depend on the file.  One descriptor
+refers to another by its *name* instead of its `Type_Index`; the plan had a
+second table with pointers to the other descriptors, but a name is a string
+like any other, and types are looked up by name at run time anyway.  `Index`,
+`Location` and the list of unfinished types, which have a meaning only within
+one run, are cleared before the descriptor is written.
 
-Number both by first use while writing the stream.  The result then depends
-only on the descriptor.  The `Type_Index` of the compiler's run is no longer
-written (`Index` and `Location` are filled in at run time already).
+A string is named by the SHA-1 digest of its contents.  `Type_Desc_Link_Name`
+gives different names to any two types (`Make_Link_Name` replaces several
+characters by "$", and does not keep them apart).
 
-A pointer also makes the linker bring in what a descriptor needs, and finds
-errors when linking that now show up as "Type descriptor for X is missing".
+The run-time procedures have new names, `_psc_init_strings` and
+`_psc_init_type_descriptors`, so that linking an old object file fails instead
+of producing a program that crashes.  **After getting this version, compile
+the libraries and the compiler again** (`bin/a2xc.csh -i -O2 -b3`; `-i` because
+the old compiler program cannot be linked with the new run-time).
 
-Check: compare the copies in all files of the libraries, which must be the
-same byte for byte.  Keep this check as a test (see section 4).
+Result: 9,042 copies of 2,939 descriptors and 25,081 copies of 7,420 strings in
+the files of the libraries and the compiler, and all copies of each are the
+same, byte for byte.  `testsuite/Ada2Y/descriptors.py` checks this.
 
 ### Step 2: linkage
 

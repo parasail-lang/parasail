@@ -6251,6 +6251,45 @@ class PSC::Translate is
                Original_Name | "\"";
    end func Init_Anon_Const_Alias
 
+   func Type_Desc_Link_Name(Type_Desc : Reflection::Type_Descriptor)
+     -> String is
+      //  The name of the object that represents a type descriptor.
+      //  Unlike Make_Link_Name, this gives different names to any two types,
+      //  since the linker might keep only one object with a given name.
+      var Name := Replace(Unique_Name(Type_Desc), "\\", "\\5C");
+      Name := Replace(Name, "\"", "\\22");
+      //  An "@" would indicate a version in ELF
+      return '"' | Replace(Name, "@", "\\01at") | "$Desc\"";
+   end func Type_Desc_Link_Name
+
+   func String_Object
+     (Strs : Per_File_String_Table;
+      Index : Per_File_String_Table::Local_Index;
+      var Emitted : Set<Univ_String>; var Definition : String) -> String is
+      //  Return the address, as an "i8*" constant, of the object that
+      //  represents the given element of a string table (see
+      //  Streamed_Object_Table in psc-interpreter.ads).
+      //  Set Definition to the definition of the object, or to "" if its
+      //  digest is already in Emitted.
+      const Digest := Strs.Nth_Elem_Digest(Index);
+      const S := Strs.Nth_Elem_As_Stream(Index);
+      const Obj_Type := "{i64, [" | Length(S) | " x i8]}";
+
+      if Digest in Emitted then
+         Definition := "";
+      else
+         Emitted |= Digest;
+         Definition := "@\"$str." | Digest | "\" = internal global " |
+           Obj_Type | " {i64 0, [" | Length(S) | " x i8] ";
+         for each Str of To_String_Vec(S) forward loop
+            Definition |= Str;
+         end loop
+         Definition |= "}\n";
+      end if
+
+      return "bitcast (" | Obj_Type | "* @\"$str." | Digest | "\" to i8*)";
+   end func String_Object
+
  exports
 
    func Compile(File_Name : String;
@@ -6383,9 +6422,13 @@ class PSC::Translate is
          Add_Types_In_Value(LL, LL.PFC.Nth_Elem(I));
       end loop
 
+      //  Digests of the strings that have been emitted
+      var Strings_Emitted : Set<Univ_String> := [];
+
       if LL.PFT.Num_Elems() > 0 then
-         //  Output stream data into arrays
-         //  and build table to access those arrays
+         //  Output an object for each type descriptor (see
+         //  Streamed_Object_Table in psc-interpreter.ads),
+         //  and build a table of them
          const Descs_Type := "[`(LL.PFT.Num_Elems()) x i64*]";
          var Streams : String := 
             "@$Type_Desc_Streams = internal constant [" |
@@ -6397,21 +6440,37 @@ class PSC::Translate is
          //  out its contents
          for (I in 1 .. LL.PFT.Num_Elems(); Sep := "" then ", ") forward loop
             const Elem := LL.PFT.Nth_Elem(I);
-            const Name := Make_Link_Name(Unique_Name(Elem));
-            const Old := LL.PFS.Num_Elems();
-            const S := Stream(Elem, LL.PFS);
-            const Len := Length(S);
-            if Debug_Strings then
-               Println(File_Name | ": " |
-                 Old | " -> " | LL.PFS.Num_Elems());
-            end if
-            LL |= "@`(Name) = internal constant [" | // tbd was "linkonce"
-               Len | " x i8] ";
+            const Name := Type_Desc_Link_Name(Elem);
+
+            //  The type descriptor has a string table of its own, so that
+            //  its representation is the same in all files that need it
+            var Dummy : Univ_Integer := 0;
+            var Strs : Per_File_String_Table := Create(Dummy);
+            const S := Stream(Elem, Strs);
+            const Num_Strs := Strs.Num_Elems();
+
+            var Str_Ptrs : String := "[";
+            for (J in 1 .. Num_Strs; Comma := "" then ", ") forward loop
+               var Def : String := "";
+               Str_Ptrs |= Comma | "i8* " |
+                 String_Object(Strs, J, Strings_Emitted, Def);
+               if Def != "" then
+                  LL |= Def;
+               end if
+            end loop
+            Str_Ptrs |= "]";
+            Reset(Strs);
+
+            const Obj_Type := "{i64, i64, [`(Num_Strs) x i8*], [" |
+              Length(S) | " x i8]}";
+            LL |= "@`(Name) = internal global `(Obj_Type) " |
+              "{i64 0, i64 `(Num_Strs), [`(Num_Strs) x i8*] " | Str_Ptrs |
+              ", [" | Length(S) | " x i8] ";
             LL |= To_String_Vec(S);
-            LL |= "\n";
-            //  Point to corresponding stream
-            Streams |= (Sep | "\n i8* bitcast ([" | Len |
-               " x i8]* @`(Name) to i8*)");
+            LL |= "}\n";
+            //  Point to corresponding object
+            Streams |= (Sep | "\n i8* bitcast (" | Obj_Type |
+               "* @`(Name) to i8*)");
             //  Initialize Descriptors to null
             if I mod 5 == 0 then
                Descs |= (Sep | "\n i64* null");
@@ -6428,14 +6487,13 @@ class PSC::Translate is
 
          //  call Reconstruct_Type_Descriptors
          Init_Func |= Ind | "%_desc = load i64**, i64*** @$Types\n";
-         LL.Declare("_psc_reconstruct_type_descriptors",
-                    "void @_psc_reconstruct_type_descriptors" | 
-            "(i16, i8**, i64*, i64**)");
-         Init_Func |= Ind | "call void @_psc_reconstruct_type_descriptors(i16 "
+         LL.Declare("_psc_init_type_descriptors",
+                    "void @_psc_init_type_descriptors(i16, i8**, i64**)");
+         Init_Func |= Ind | "call void @_psc_init_type_descriptors(i16 "
             | LL.PFT.Num_Elems() | ", i8** " | 
             "bitcast ([" | LL.PFT.Num_Elems() |
             " x i8*]* @$Type_Desc_Streams to i8**)," |
-            " i64* %_Str_Tab, i64** %_desc)\n";
+            " i64** %_desc)\n";
 
       end if
 
@@ -6605,14 +6663,13 @@ class PSC::Translate is
          //  Iterate throught the per file String table and stream out
          //  its contents
          for (I in 1 .. LL.PFS.Num_Elems(); Sep := "" then ", ") forward loop
-            const S := LL.PFS.Nth_Elem_As_Stream(I);
-            LL |= "@$str_stream`(I) = internal constant [" |
-               Length(S) | " x i8] ";
-            LL |= To_String_Vec(S);
-            LL |= "\n";
-            //  Point to corresponding stream
-            Streams |= (Sep | "\ni8* bitcast ([" | Length(S) |
-               " x i8]* @$str_stream`(I) to i8*)");
+            //  Point to corresponding object
+            var Def : String := "";
+            Streams |= (Sep | "\ni8* " |
+              String_Object(LL.PFS, I, Strings_Emitted, Def));
+            if Def != "" then
+               LL |= Def;
+            end if
             //  Initialize String_Table to 0s.
             //  Will be filled in Reconstruct_Strings
             if I mod 10 == 0 then
@@ -6631,12 +6688,12 @@ class PSC::Translate is
          //  Put call on reconstruct_strings at front of Init_Func so
          //  string table can be used while reconstructing
          //  other tables.
-         LL.Declare("_psc_reconstruct_strings",
-                    "void @_psc_reconstruct_strings(i16, i8**, i64*)")
+         LL.Declare("_psc_init_strings",
+                    "void @_psc_init_strings(i16, i8**, i64*)")
 
          //  Make the call on Reconstruct_Strings
          Init_Func_Hdr |= Ind | "%_Str_Tab = load i64*, i64** @$Strings\n";
-         Init_Func_Hdr |= Ind | "call void @_psc_reconstruct_strings(i16 " |
+         Init_Func_Hdr |= Ind | "call void @_psc_init_strings(i16 " |
             LL.PFS.Num_Elems() | ", i8** " | 
             "bitcast ([" | LL.PFS.Num_Elems() |
             " x i8*]* @$Str_Streams to i8**), i64* %_Str_Tab)\n";

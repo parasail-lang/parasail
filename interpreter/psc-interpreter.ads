@@ -836,8 +836,17 @@ package PSC.Interpreter is
    subtype Stream_Local_Index is
      Stream_Local_Count range 1 .. Stream_Local_Count'Last;
 
-   type Stream_Rep_Table_Type is
-     array (Stream_Local_Index) of Stream_Rep_Ptr;
+   type Streamed_Object_Table is
+     array (Stream_Local_Index) of Word_Ptr;
+   --  Addresses of the strings or type descriptors that a compiled file uses.
+   --  A string is represented by
+   --     { cell, bytes of the stream }
+   --  and a type descriptor by
+   --     { cell, N, addresses of N strings, bytes of the stream }
+   --  A cell is a word that is initially zero.  Once the string or type
+   --  descriptor has been reconstructed, it holds its index or its address.
+   --  The strings are those that the stream of the type descriptor uses, so
+   --  the representation is the same in all files that use the type.
 
    subtype Stream_Element_Array_Ptr is
      String_Streams.Stream_Element_Array_Ptr;
@@ -848,11 +857,11 @@ package PSC.Interpreter is
    type String_Table_Ptr is access String_Table_Type;
 
    procedure Reconstruct_Strings
-     (Num_Entries : Stream_Local_Count;
-      Stream_Rep_Table : Stream_Rep_Table_Type;
-      String_Table  : out String_Table_Type);
+     (Num_Entries  : Stream_Local_Count;
+      Objects      : Streamed_Object_Table;
+      String_Table : out String_Table_Type);
    --  Reconstruct Univ_String values from their stream representations
-   pragma Export (Ada, Reconstruct_Strings, "_psc_reconstruct_strings");
+   pragma Export (Ada, Reconstruct_Strings, "_psc_init_strings");
 
    function Reconstruct_Value (Stream_Rep : Stream_Rep_Ptr;
      String_Table : String_Table_Ptr) return Word_Type;
@@ -870,14 +879,15 @@ package PSC.Interpreter is
      (Stream : access Ada.Streams.Root_Stream_Type'Class;
       Item : Type_Descriptor_Ptr);
    for Type_Descriptor_Ptr'Write use Type_Desc_Ptr_Write;
-   --  Write out the type-desc index and a has_op_map flag
-   --  rather than the type desc ptr itself
+   --  Write out the name of the type and a has_op_map flag
+   --  rather than the type desc ptr itself.  (If the stream has no string
+   --  table, write the type-desc index instead of the name.)
 
    procedure Type_Desc_Ptr_Read
      (Stream : access Ada.Streams.Root_Stream_Type'Class;
       Item : out Type_Descriptor_Ptr);
    for Type_Descriptor_Ptr'Read use Type_Desc_Ptr_Read;
-   --  Read the type-desc index and has_op_map flag and return
+   --  Read what Type_Desc_Ptr_Write writes, and return
    --  a pointer to a type desc that might not be fully filled in yet.
 
    ------------------
@@ -2912,13 +2922,12 @@ package PSC.Interpreter is
 
       procedure Reconstruct_Type_Descriptors
         (Num_Entries : Stream_Local_Count;
-         Stream_Rep_Table : Stream_Rep_Table_Type;
-         String_Table     : String_Table_Ptr;
-         Type_Desc_Table  : out Type_Desc_Table_Type);
+         Objects         : Streamed_Object_Table;
+         Type_Desc_Table : out Type_Desc_Table_Type);
       --  Fill in per-file Type_Desc_Table by reconstructing type descriptors
-      --  given their stream representation and a string table.
+      --  given their stream representation.
       pragma Export (Ada, Reconstruct_Type_Descriptors,
-        "_psc_reconstruct_type_descriptors");
+        "_psc_init_type_descriptors");
 
       type Finish_Type_Descriptor_Type is access procedure
         (Type_Desc : Type_Descriptor_Ptr;
