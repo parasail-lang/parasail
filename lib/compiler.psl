@@ -265,6 +265,30 @@ class PSC::Translate is
       end if
    end func Make_Link_Name
 
+   func Unique_Link_Name(Type_Desc : Reflection::Type_Descriptor;
+                         Suffix : String) -> String is
+      //  A link name for something that belongs to a type descriptor.
+      //  Unlike Make_Link_Name, this gives different names to any two types.
+      var Name := Replace(Unique_Name(Type_Desc), "\\", "\\5C");
+      Name := Replace(Name, "\"", "\\22");
+      //  An "@" would indicate a version in ELF
+      return '"' | Replace(Name, "@", "\\01at") | Suffix | '"';
+   end func Unique_Link_Name
+
+   func Type_Desc_Link_Name(Type_Desc : Reflection::Type_Descriptor)
+     -> String is
+     //  The name of the object that represents a type descriptor.
+     //  The linker keeps only one object with a given name.  The name
+     //  includes a digest of the descriptor, since that of a type can
+     //  depend on what the type is compiled with.
+     (Unique_Link_Name(Type_Desc, "$Desc." | Type_Desc.Digest()));
+
+   func Type_Desc_Cell_Name(Type_Desc : Reflection::Type_Descriptor)
+     -> String is
+     //  The name of the variable that holds the address of a type descriptor
+     //  at run time.  There is one in an executable, for all files.
+     (Unique_Link_Name(Type_Desc, "$Cell"));
+
    //  Turn a designator into the corresponding exported built-in function name
    func Builtin_Name(Desig : String) -> String is
       if Desig == "#close_output_file" or Desig == "#close_input_file" then
@@ -1614,16 +1638,10 @@ class PSC::Translate is
 
          const UID := UI | (UID_Extra == 0? "" : ("_" | UID_Extra));
 
-         const Desc_Ptr_Ptr := "%_desc_ptr_ptr" | UID;
-         const Desc_Ptr     := "%_desc_ptr"     | UID;
          const Type_Index := TLO.TLO_T.Get_Local_Index(Type_Desc);
-           //  Index into streamed type descriptors
+           //  This adds the type to those that the file needs, if necessary
 
-         TLO |= Desc_Ptr_Ptr | " = load i64**, i64*** @$Types";
-         TLO |= Desc_Ptr | " = getelementptr i64*, i64** " | 
-            Desc_Ptr_Ptr | ", i64 " | Type_Index-1;
-         TLO.Ends_With_Type_Index()  //  Remember we used a type index
-         TLO |= Gets | " = load i64*, i64** " | Desc_Ptr;
+         TLO |= Gets | " = load i64*, i64** @" | Type_Desc_Cell_Name(Type_Desc);
 
          //  Remember type descriptor associated with VM Reg
          Set_VM_Reg_Type_Desc (Gets, Type_Desc);
@@ -6251,20 +6269,6 @@ class PSC::Translate is
                Original_Name | "\"";
    end func Init_Anon_Const_Alias
 
-   func Type_Desc_Link_Name(Type_Desc : Reflection::Type_Descriptor)
-     -> String is
-      //  The name of the object that represents a type descriptor.
-      //  The linker keeps only one object with a given name.  So, unlike
-      //  Make_Link_Name, this gives different names to any two types, and the
-      //  name includes a digest of the descriptor, since that of a type can
-      //  depend on what the type is compiled with.
-      var Name := Replace(Unique_Name(Type_Desc), "\\", "\\5C");
-      Name := Replace(Name, "\"", "\\22");
-      //  An "@" would indicate a version in ELF
-      return '"' | Replace(Name, "@", "\\01at") | "$Desc." |
-        Type_Desc.Digest() | '"';
-   end func Type_Desc_Link_Name
-
    func Start_Shared(Name : String; Comdat : Bool) -> String is
       //  Return the start of the definition of an object of which the linker
       //  keeps only one, if several files define an object with that name.
@@ -6448,12 +6452,11 @@ class PSC::Translate is
          //  Output an object for each type descriptor (see
          //  Streamed_Object_Table in psc-interpreter.ads),
          //  and build a table of them
-         const Descs_Type := "[`(LL.PFT.Num_Elems()) x i64*]";
          var Streams : String := 
             "@$Type_Desc_Streams = internal constant [" |
             LL.PFT.Num_Elems() | " x i8*] [";
-         var Descs : String := "@$Type_Descriptors = internal global " |
-            Descs_Type | "\n[";
+         var Cells : String := "@$Type_Desc_Cells = internal constant [" |
+            LL.PFT.Num_Elems() | " x i64**] [";
 
          //  Iterate through the per file Type Descriptor table and stream
          //  out its contents
@@ -6480,40 +6483,36 @@ class PSC::Translate is
             Str_Ptrs |= "]";
             Reset(Strs);
 
-            const Obj_Type := "{i64, i64, [`(Num_Strs) x i8*], [" |
+            const Obj_Type := "{i64, [`(Num_Strs) x i8*], [" |
               Length(S) | " x i8]}";
             LL |= Start_Shared(Name, Comdat) | Obj_Type | " " |
-              "{i64 0, i64 `(Num_Strs), [`(Num_Strs) x i8*] " | Str_Ptrs |
+              "{i64 `(Num_Strs), [`(Num_Strs) x i8*] " | Str_Ptrs |
               ", [" | Length(S) | " x i8] ";
             LL |= To_String_Vec(S);
             LL |= "}" | End_Shared(Comdat);
             //  Point to corresponding object
             Streams |= (Sep | "\n i8* bitcast (" | Obj_Type |
                "* @`(Name) to i8*)");
-            //  Initialize Descriptors to null
-            if I mod 5 == 0 then
-               Descs |= (Sep | "\n i64* null");
-            else
-               Descs |= (Sep | "i64* null");
-            end if
+
+            //  Files that use the same type share its cell
+            const Cell := Type_Desc_Cell_Name(Elem);
+            LL |= "@" | Cell | " = common global i64* null\n";
+            Cells |= (Sep | "\n i64** @" | Cell);
          end loop
          Streams |= "]";
-         Descs |= "]";
+         Cells |= "]";
          LL |= Streams;
-         LL |= Descs;
-         LL |= "@$Types = internal constant i64** bitcast (" | Descs_Type | 
-            "* @$Type_Descriptors to i64**)";
+         LL |= Cells;
 
-         //  call Reconstruct_Type_Descriptors
-         Init_Func |= Ind | "%_desc = load i64**, i64*** @$Types\n";
-         LL.Declare("_psc_init_type_descriptors",
-                    "void @_psc_init_type_descriptors(i16, i8**, i64**)");
-         Init_Func |= Ind | "call void @_psc_init_type_descriptors(i16 "
-            | LL.PFT.Num_Elems() | ", i8** " | 
+         //  Create the type descriptors that no other file has created yet
+         LL.Declare("_psc_init_type_desc_cells",
+                    "void @_psc_init_type_desc_cells(i16, i8**, i64***)");
+         Init_Func |= Ind | "call void @_psc_init_type_desc_cells(i16 "
+            | LL.PFT.Num_Elems() | ", i8** " |
             "bitcast ([" | LL.PFT.Num_Elems() |
-            " x i8*]* @$Type_Desc_Streams to i8**)," |
-            " i64** %_desc)\n";
-
+            " x i8*]* @$Type_Desc_Streams to i8**), i64*** " |
+            "bitcast ([" | LL.PFT.Num_Elems() |
+            " x i64**]* @$Type_Desc_Cells to i64***))\n";
       end if
 
       //  Initialize the compile-time constants

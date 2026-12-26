@@ -12740,7 +12740,7 @@ package body PSC.Interpreter is
       procedure Reconstruct_Type_Descriptors
         (Num_Entries     : Stream_Local_Count;
          Objects         : Streamed_Object_Table;
-         Type_Desc_Table : out Type_Desc_Table_Type) is
+         Type_Desc_Cells : Type_Desc_Cell_Table) is
 
          use String_Streams;
          Type_Desc_Is_Incomplete : array (1 .. Num_Entries) of aliased Boolean
@@ -12768,15 +12768,15 @@ package body PSC.Interpreter is
 
          function Stream_Of (I : Stream_Local_Index) return Stream_Rep_Ptr is
             Num_Strings : constant Natural :=
-              Natural (Fetch_Word (Objects (I), 1));
+              Natural (Fetch_Word (Objects (I), 0));
          begin
             for S in 1 .. Num_Strings loop
                Desc_Strings (Local_String_Index (S)) :=
                  Reconstructed_String
                    (Fetch_Word_Ptr
-                      (Objects (I), Offset_Within_Area (S + 1)));
+                      (Objects (I), Offset_Within_Area (S)));
             end loop;
-            return Stream_After (Objects (I), Num_Words => Num_Strings + 2);
+            return Stream_After (Objects (I), Num_Words => Num_Strings + 1);
          end Stream_Of;
 
       begin  --  Reconstruct_Type_Descriptors
@@ -12789,22 +12789,25 @@ package body PSC.Interpreter is
               Stream_Local_Count'Image (Num_Entries) & " types, pass 1");
          end if;
          --  Do this in three passes.
-         --  In the first pass, create type descriptors.
+         --  In the first pass, create type descriptors, except for those that
+         --  another file has created already.
          for I in 1 .. Num_Entries loop
-            declare
-               Local_Stream : aliased Buffered_Reader_With_Strings
-                                        (Stream_Of (I), Desc_Strings);
-               Recon_Type_Desc : Type_Descriptor renames
-                 Type_Descriptor'Input (Local_Stream'Access);
-            begin
-               if Debug_Type_Descs then
-                  Ada.Text_IO.Put_Line ("Pass 1 done on " &
-                    Op_Map_Or_Type (Recon_Type_Desc) &
-                    Strings.To_String (Recon_Type_Desc.Name));
-               end if;
-               Type_Desc_Table (I) := Install_Type_Desc_By_Name
-                 (Recon_Type_Desc, Type_Desc_Is_Incomplete (I)'Access);
-            end;
+            if Type_Desc_Cells (I).all = null then
+               declare
+                  Local_Stream : aliased Buffered_Reader_With_Strings
+                                           (Stream_Of (I), Desc_Strings);
+                  Recon_Type_Desc : Type_Descriptor renames
+                    Type_Descriptor'Input (Local_Stream'Access);
+               begin
+                  if Debug_Type_Descs then
+                     Ada.Text_IO.Put_Line ("Pass 1 done on " &
+                       Op_Map_Or_Type (Recon_Type_Desc) &
+                       Strings.To_String (Recon_Type_Desc.Name));
+                  end if;
+                  Type_Desc_Cells (I).all := Install_Type_Desc_By_Name
+                    (Recon_Type_Desc, Type_Desc_Is_Incomplete (I)'Access);
+               end;
+            end if;
          end loop;
 
          if Debug_Type_Descs then
@@ -12819,7 +12822,7 @@ package body PSC.Interpreter is
             if Type_Desc_Is_Incomplete (I) then
                if Debug_Type_Descs then
                   Ada.Text_IO.Put_Line ("Pass 2 starting on " &
-                    Strings.To_String (Type_Desc_Table (I).Name));
+                    Strings.To_String (Type_Desc_Cells (I).all.Name));
                end if;
                declare
                   Local_Stream : aliased Buffered_Desc_Reader
@@ -12827,27 +12830,27 @@ package body PSC.Interpreter is
                      Strings  => Desc_Strings,
                      Pass     => 2);
                   Saved_TD     : constant Type_Descriptor :=
-                                            Type_Desc_Table (I).all;
+                                            Type_Desc_Cells (I).all.all;
                begin
                   --  Overwrite entry
-                  Type_Desc_Table (I).all :=
+                  Type_Desc_Cells (I).all.all :=
                     Type_Descriptor'Input (Local_Stream'Access);
 
                   --  Fix some fields up
-                  Type_Desc_Table (I).Index    := Saved_TD.Index;
-                  Type_Desc_Table (I).Location := Saved_TD.Location;
+                  Type_Desc_Cells (I).all.Index    := Saved_TD.Index;
+                  Type_Desc_Cells (I).all.Location := Saved_TD.Location;
                   Type_Desc_Is_Incomplete (I) := Local_Stream.Is_Incomplete;
                end;
                if Debug_Type_Descs then
                   Ada.Text_IO.Put_Line ("Pass 2 done on " &
-                    Op_Map_Or_Type (Type_Desc_Table (I).all) &
-                    Strings.To_String (Type_Desc_Table (I).Name));
+                    Op_Map_Or_Type (Type_Desc_Cells (I).all.all) &
+                    Strings.To_String (Type_Desc_Cells (I).all.Name));
                end if;
             else
                if Debug_Type_Descs then
                   Ada.Text_IO.Put_Line ("Pass 2 skipped on " &
-                    Op_Map_Or_Type (Type_Desc_Table (I).all) &
-                    Strings.To_String (Type_Desc_Table (I).Name));
+                    Op_Map_Or_Type (Type_Desc_Cells (I).all.all) &
+                    Strings.To_String (Type_Desc_Cells (I).all.Name));
                end if;
             end if;
          end loop;
@@ -12864,7 +12867,7 @@ package body PSC.Interpreter is
             if Type_Desc_Is_Incomplete (I) then
                if Debug_Type_Descs then
                   Ada.Text_IO.Put_Line ("Pass 3 starting on " &
-                    Strings.To_String (Type_Desc_Table (I).Name));
+                    Strings.To_String (Type_Desc_Cells (I).all.Name));
                end if;
                declare
                   Local_Stream : aliased Buffered_Desc_Reader
@@ -12872,29 +12875,29 @@ package body PSC.Interpreter is
                      Strings  => Desc_Strings,
                      Pass     => 3);
                   Saved_TD     : constant Type_Descriptor :=
-                                            Type_Desc_Table (I).all;
+                                            Type_Desc_Cells (I).all.all;
                begin
                   --  Should no longer be marked as incomplete
                   pragma Assert (not Local_Stream.Is_Incomplete);
 
                   --  Overwrite entry
-                  Type_Desc_Table (I).all :=
+                  Type_Desc_Cells (I).all.all :=
                     Type_Descriptor'Input (Local_Stream'Access);
 
                   --  Fix some fields up
-                  Type_Desc_Table (I).Index    := Saved_TD.Index;
-                  Type_Desc_Table (I).Location := Saved_TD.Location;
+                  Type_Desc_Cells (I).all.Index    := Saved_TD.Index;
+                  Type_Desc_Cells (I).all.Location := Saved_TD.Location;
                end;
                if Debug_Type_Descs then
                   Ada.Text_IO.Put_Line ("Pass 3 done on " &
-                    Op_Map_Or_Type (Type_Desc_Table (I).all) &
-                    Strings.To_String (Type_Desc_Table (I).Name));
+                    Op_Map_Or_Type (Type_Desc_Cells (I).all.all) &
+                    Strings.To_String (Type_Desc_Cells (I).all.Name));
                end if;
             else
                null;  --  Debugging is too verbose here.
                --  if Debug_Type_Descs then
                --     Ada.Text_IO.Put_Line ("Pass 3 skipped on " &
-               --       Strings.To_String (Type_Desc_Table (I).Name));
+               --       Strings.To_String (Type_Desc_Cells (I).all.Name));
                --  end if;
             end if;
          end loop;

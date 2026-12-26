@@ -79,7 +79,6 @@ interface PSC::LLVM_Printer<> is
      TLO_C : Per_File_Constants;
      TLO_S : Per_File_String_Table;
      LLVM : ZVector<ZVector<String>>;
-     Type_Index_Usage : Vector<LLVM_Pos>;
      String_Index_Usage : Vector<LLVM_Pos>;
      Func_Decls : Ordered_Map<String, String>;
      Const_Decls : Set<String>;
@@ -253,9 +252,6 @@ interface PSC::LLVM_Top_Level_Op<> is
    //  One newline will be added after the given String
    func Add_Instr(var P : LLVM_Top_Level_Op; Instr : String);
    op "|="(var P : LLVM_Top_Level_Op; Instr : String) is Add_Instr;
-
-   //  Remember that most recent instruction ended with a type index
-   func Ends_With_Type_Index(var P : LLVM_Top_Level_Op);
 
    //  Remember that most recent instruction ended with a string index
    func Ends_With_String_Index(var P : LLVM_Top_Level_Op);

@@ -111,8 +111,8 @@ What came up:
 - **Exported weak symbols are expensive on macOS.**  The dynamic loader looks at
   each of them when the program starts, which took 14 ms more.  So compiled Ada
   programs are linked with `-no_exported_symbols` there.
-- **Constants** of large types remain as they were.  Their streams use the string
-  table of the file, and there are few that occur in more than one file.
+- **Constants** of large types remain as they were: their streams use the string
+  table of the file.  How many occur in several files has not been measured.
 
 | `word_count.exe` | before | after |
 |---|---|---|
@@ -122,25 +122,39 @@ What came up:
 | size, without symbols | 12,421,072 | 9,563,632 |
 | time to start | 42 ms | 40 ms |
 
-### Step 3: one cell for each descriptor
+### Step 3: one cell for each descriptor (done)
 
-Now each file has a table `@$Types`, and code that needs a descriptor loads
-the address of the table, then the entry.  Instead:
+Before, each file had a table `@$Types`, and code that needed a descriptor
+loaded the address of the table, then the entry.  Now there is one variable
+for each type name in an executable:
 
-    @"T$Cell" = common global ptr null
+    @"T$Cell" = common global i64* null
 
-Code loads the cell of the type directly: one load instead of two, and one
-cell in the program instead of one entry for each file.  Initialization walks
-the list of the file, skips a type whose cell is not null, and fills the
-others.  A descriptor is thus read once instead of up to 67 times.
+Code loads the cell of the type directly: one load instead of two.  Here
+`common` linkage fits, since the initial value is null; it needs no `comdat`.
 
-The three passes stay, since types refer to one another; they work on the
-types that were new in this file.  Because `types` lists what a descriptor
-needs, the set can be completed before the first pass, so a file never depends
-on another one having been initialized first.
+Each file has a list of the objects and cells of the types that it uses, and
+passes it to `_psc_init_type_desc_cells`.  This skips a type whose cell is not
+null, and creates the others.  So a descriptor is read once, where before it was
+read by every file that uses the type.  The three passes stay, since
+types refer to one another, and work on the types that are new in this file.
 
-The cells must be filled before any code runs that uses them, and by one
-thread.  Both hold now for the tables.
+The descriptors that a type needs are in the list of the same file, so no file
+depends on another one having been initialized first.  The cells are filled
+before the main program starts, by one thread.
+
+| `word_count.exe` | before step 1 | step 2 | step 3 |
+|---|---|---|---|
+| descriptors read when it starts | 4,840 | 4,840 | 1,948 |
+| time to start (median) | 45 ms | 42 ms | 37 ms |
+| size | 17,796,912 | 14,801,504 | 15,079,424 |
+| size, without symbols | 12,421,072 | 9,563,632 | 9,629,696 |
+
+The program grows a little again because of the names of the cells.
+
+The code that renumbered types when the tables of all operations of a file
+were combined (`Type_Index_Usage`) is gone.  Strings still have a table for each
+file (`@$Strings`), and could have cells in the same way.
 
 ### Step 4: one copy of the code of an instance
 
@@ -175,15 +189,16 @@ regions are the difficult parts.
   so the libraries remain single object files made with `ld -r`.
 - **ParaSail and Sparkel** use the same compiler; `pslc.csh` must keep working.
 
-## 5. Order, and how to know that it works
+## 5. State
 
-Step 1 comes with its check and can be put in alone, with `internal` linkage
-kept.  Then step 2, then step 3.  Each change of the format means compiling the
-libraries and the compiler again (about 3 minutes).  After step 3:
+Steps 1 to 3 are done, with macOS and LLVM 22.  After each, these gave the same
+results as before: `testsuite/Ada2Y/compiled.py`, the regression suites of all five
+languages, and 17 of the tests in `testsuite/ParaSail` with compiled code.
+`testsuite/Ada2Y/descriptors.py` checks that all files agree on each type.
 
-- number of copies of each name in the executable: 1
-- `word_count.exe` smaller by about 1.6 MB of 20 MB.  Most of the rest is the
-  run-time, so the size of a small program improves less than the ratio in the
-  table suggests; reading each descriptor once is the other gain.
-- `testsuite/Ada2Y/compiled.py` as before, and a sample of
-  `testsuite/ParaSail/*/test-c.sh`
+Not done or not tested:
+
+- running compiled programs on Linux (only linking ELF files was tested)
+- `pslc.csh -b1` to `-b3`, the ParaSail compiler compiled by itself
+- step 4 and step 5
+- cells for strings, and shared constants

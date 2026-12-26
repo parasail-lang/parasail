@@ -252,7 +252,6 @@ class PSC::LLVM_Printer is
      TLO_C : Per_File_Constants;
      TLO_S : Per_File_String_Table;
      LLVM : ZVector<ZVector<String>>;
-     Type_Index_Usage : Vector<LLVM_Pos>;
      String_Index_Usage : Vector<LLVM_Pos>;
      Func_Decls : Ordered_Map<String, String>;
      Const_Decls : Set<String>;
@@ -353,12 +352,9 @@ class PSC::LLVM_Printer is
          end if
       end func Replace_Local_Indices;
 
-      //  Map from per-TLO type index to per-file type index
-      var Local_Type_Map : Array<Int, Indexed_By => Int> :=
-         Create(1..TLO_T.Num_Elems(), 0)
-
+      //  Add the types to those that the file needs
       for I in 1 .. TLO_T.Num_Elems() forward loop
-         Local_Type_Map[I] := P.PFT.Get_Local_Index(TLO_T.Nth_Elem(I))
+         const Type_Index := P.PFT.Get_Local_Index(TLO_T.Nth_Elem(I))
       end loop
 
       for I in 1 .. TLO_C.Num_Elems() forward loop
@@ -413,10 +409,6 @@ class PSC::LLVM_Printer is
 
       const Orig_Len := |P.LLVM|
       P.LLVM |= LLVM
-
-      //  Replace local type indices
-      Replace_Local_Indices
-        (Orig_Len, Type_Index_Usage, Local_Type_Map)
 
       //  Replace local string indices
       Replace_Local_Indices
@@ -757,8 +749,7 @@ class PSC::LLVM_Top_Level_Op<> is
    //  This is an index into the LLVM vector where "alloca"s should be added.
    var Header_Index_In_LLVM := 0;
 
-   //  Remember lines in LLVM that end with a local type or string index
-   var Type_Index_Usage : Vector<LLVM_Printer::LLVM_Pos> := [];
+   //  Remember lines in LLVM that end with a local string index
    var String_Index_Usage : Vector<LLVM_Printer::LLVM_Pos> := [];
 
    //  Set of labels
@@ -1113,19 +1104,6 @@ class PSC::LLVM_Top_Level_Op<> is
       end if
 
    end func Add_Instr
-
-   //  Remember that most recent instruction ended with a type index
-   func Ends_With_Type_Index(var P : LLVM_Top_Level_Op) is
-      //  Remember zero-based indices into LLVM and buffer
-      const Adjust := P.Inline_Context_Stack.Is_Empty()? 0:
-                        P.Inline_Context_Stack.Top().Tot_Lines;
-
-      if Verbose_Debug then
-         Println("Ends_With_Type_Index, |P.LLVM| = " | |P.LLVM| |
-           ", Adjust = `(Adjust), |P.Buffer|-1 = " | |P.Buffer|-1);
-      end if
-      "|="(P.Type_Index_Usage, Elem => (|P.LLVM|, Adjust + |P.Buffer|-1));
-   end func Ends_With_Type_Index
 
    //  Remember that most recent instruction ended with a string index
    func Ends_With_String_Index(var P : LLVM_Top_Level_Op) is
@@ -1561,7 +1539,7 @@ class PSC::LLVM_Top_Level_Op<> is
       //  Incorporate TLO information into per-file tables
       Incorporate_TLO_Tables(LL, TLO.TLO_Index,
         TLO.TLO_T, TLO.TLO_C, TLO.TLO_S,
-        TLO.LLVM, TLO.Type_Index_Usage, TLO.String_Index_Usage,
+        TLO.LLVM, TLO.String_Index_Usage,
         TLO.Func_Decls, TLO.Const_Decls, TLO.Local_Funcs,
         TLO.Module_Op_Info,
         TLO.MD_Nodes, TLO.Source_Position_Nodes, TLO.Subprogram_MDs,

@@ -842,9 +842,10 @@ package PSC.Interpreter is
    --  A string is represented by
    --     { cell, bytes of the stream }
    --  and a type descriptor by
-   --     { cell, N, addresses of N strings, bytes of the stream }
-   --  A cell is a word that is initially zero.  Once the string or type
-   --  descriptor has been reconstructed, it holds its index or its address.
+   --     { N, addresses of N strings, bytes of the stream }
+   --  The cell is a word that is initially zero.  Once the string has been
+   --  reconstructed, it holds its index.  The cell of a type descriptor is
+   --  separate (see Type_Desc_Cell_Table).
    --  The strings are those that the stream of the type descriptor uses, so
    --  the representation is the same in all files that use the type.
 
@@ -2925,17 +2926,21 @@ package PSC.Interpreter is
       --  same name can be different, for example if a library was compiled
       --  together with other files than a program.
 
-      type Type_Desc_Table_Type is
-        array (Stream_Local_Index) of Type_Descriptor_Ptr;
+      type Type_Desc_Cell is access all Type_Descriptor_Ptr;
+      type Type_Desc_Cell_Table is
+        array (Stream_Local_Index) of Type_Desc_Cell;
+      --  Compiled code finds a type descriptor by means of its cell.
+      --  There is one cell for each type name in an executable, shared by all
+      --  files that use the type.
 
       procedure Reconstruct_Type_Descriptors
         (Num_Entries : Stream_Local_Count;
          Objects         : Streamed_Object_Table;
-         Type_Desc_Table : out Type_Desc_Table_Type);
-      --  Fill in per-file Type_Desc_Table by reconstructing type descriptors
-      --  given their stream representation.
+         Type_Desc_Cells : Type_Desc_Cell_Table);
+      --  Fill in the cells that are still null, by reconstructing the type
+      --  descriptors given their stream representation.
       pragma Export (Ada, Reconstruct_Type_Descriptors,
-        "_psc_init_type_descriptors");
+        "_psc_init_type_desc_cells");
 
       type Finish_Type_Descriptor_Type is access procedure
         (Type_Desc : Type_Descriptor_Ptr;
