@@ -1,0 +1,112 @@
+*** use_library_instances, -share none
+< 42 43>
+< 1 2>
+TRUE
+< 11>
+< 12>
+< 11>
+ 4 9 12
+ 6FALSE
+ 12497500 10000
+Exit status 0
+*** use_library_instances, -share library
+< 42 43>
+< 1 2>
+TRUE
+< 12>
+< 12>
+< 12>
+ 4 9 12
+ 6FALSE
+ 12497500 10000
+Exit status 0
+*** use_library_instances, -share all
+< 42 43>
+< 1 2>
+TRUE
+< 12>
+< 12>
+< 12>
+ 4 9 12
+ 6FALSE
+ 12497500 10000
+Exit status 0
+*** local_instances, -share none
+< 1>
+< 5>
+TRUEFALSE
+< 4>
+< 3>
+TRUE
+< 8>
+<null>
+TRUE
+z 6
+range check
+Exit status 0
+*** local_instances, -share library
+< 1>
+< 5>
+TRUEFALSE
+< 4>
+< 3>
+TRUE
+< 8>
+<null>
+TRUE
+z 6
+range check
+Exit status 0
+*** local_instances, -share all
+< 1>
+< 5>
+TRUEFALSE
+< 4>
+< 3>
+TRUE
+< 8>
+<null>
+TRUE
+z 6
+range check
+Exit status 0
+*** nested_generics, -share none
+- 1- 2FALSE
+- 2- 1FALSE
+*yes*noFALSE
+TRUE
+Exit status 0
+*** nested_generics, -share library
+- 1- 2FALSE
+- 2- 1FALSE
+*yes*noFALSE
+TRUE
+Exit status 0
+*** nested_generics, -share all
+- 1- 2FALSE
+- 2- 1FALSE
+*yes*noFALSE
+TRUE
+Exit status 0
+*** use_clause_on_body, -share none
+ 4 4
+Exit status 0
+*** use_clause_on_body, -share library
+ 4 4
+Exit status 0
+*** use_clause_on_body, -share all
+ 4 4
+Exit status 0
+*** What is shared
+Shared: Sums by IS1
+Shared: Sums by RS
+Shared: Shown by IL
+Shared: Shown by IL2
+Shared: Shown by RL
+Shared: Fold by Dif@Instance_12
+Shared: Fold by Sum@Instance_13
+*** Bad rule
+Fatal error: -share must be followed by none, library, all or report.
+---- All done ----
+
+Exit status 2

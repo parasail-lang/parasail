@@ -35,6 +35,9 @@ package PSC.Messages is
    --  Set by a parser that repairs syntax errors: the number of those
    --  in all files so far where the result should not be analyzed
 
+   Is_Duplicate : Boolean := False;
+   --  True if the latest message had been given already, and was left out
+
    Skip_Info : Boolean := False;
    --  If True, do not write out messages of kind "Info".  This is set when an
    --  error message needs no further explanation.

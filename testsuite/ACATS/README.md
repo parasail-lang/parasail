@@ -33,8 +33,7 @@ With `--out DIR`:
 
 `expected_pass_26.txt` and `expected_pass_42.txt` list the tests that pass now.
 `expected_pass_42_b.txt` does the same for B tests.
-4.2 is the main list since phase 3 of `design/ada_rts_plan.md`; 2.6 is kept as a
-second check.
+Only 4.2 is used now. 2.6 is redundant with it, and its list is as of 2026-12-26.
 Add to them as more tests pass. Do not remove a test to hide a regression.
 
 The runner uses the `Report` and other support units of the suite. The directory

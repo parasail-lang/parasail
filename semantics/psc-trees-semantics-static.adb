@@ -3001,6 +3001,42 @@ package body PSC.Trees.Semantics.Static is
    --  Generic units that are to be analyzed themselves; Unit is the spec of the
    --  sample instance.  See Check_Generic_Units.
 
+   Shared_Units : Pending_Body_Vectors.Vector;
+   --  The specs and bodies of generic units that are shared by their instances
+
+   Num_Analyzed : array (Boolean) of Natural := (others => 0);
+   --  How many of Shared_Units have been through the second pass if they are
+   --  an interface (True), or a body (False)
+
+   Shared_Parent : Symbols.Region_Ptr := null;
+   --  Where the names in the body of the shared unit that is in the first
+   --  pass are looked up; null for its declaration
+
+   Second_Pass_Has_Begun : Boolean := False;
+   --  True once the second pass has reached the shared units
+
+   procedure Share_Unit (Template : Instances.Template_Index;
+     Region : Symbols.Region_Ptr) is
+   --  Make the shared unit if there is none.  Region is where the generic
+   --  unit is declared.
+      Unit : Optional_Tree;
+   begin
+      if not Instances.Is_Shared (Template) then
+         for Is_Interface in reverse Boolean loop
+            Unit := Instances.Make_Shared (Template, Is_Interface);
+            Shared_Units.Append ((Region, Unit));
+            if not Is_Interface then
+               Shared_Parent := Instances.Body_Region (Template);
+            end if;
+            First_Pass (Region, Unit);
+         end loop;
+         if Second_Pass_Has_Begun then
+            --  The body can wait; see Finish_Second_Pass
+            Second_Pass_Of_Shared_Units (Is_Interface => True);
+         end if;
+      end if;
+   end Share_Unit;
+
    Pending_Bodies : Pending_Body_Vectors.Vector;
    --  Bodies of instances whose generic body has not been seen yet
 
@@ -3171,6 +3207,128 @@ package body PSC.Trees.Semantics.Static is
       return True;
    end Needs_Sample;
 
+   function Is_In_Instance (Region : Symbols.Region_Ptr) return Boolean is
+   --  Return True if Region is within an expanded instance
+      R : Symbols.Region_Ptr := Region;
+   begin
+      while R /= null loop
+         if R.Lookup_Parent /= null then
+            return True;
+         end if;
+         R := R.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_In_Instance;
+
+   function Is_In_Subprogram (Region : Symbols.Region_Ptr) return Boolean is
+      R : Symbols.Region_Ptr := Region;
+   begin
+      while R /= null loop
+         if R.Kind not in Library_Region_Kind | Module_Region_Kind then
+            return True;
+         end if;
+         R := R.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_In_Subprogram;
+
+   function Is_Shared_Instance
+     (Template : Instances.Template_Index; Unit : Module.Tree;
+      Region, Generic_Region : Symbols.Region_Ptr) return Boolean is
+   --  Return True if the body of the instance Unit, in Region, can call the
+   --  shared body of the generic unit that is declared in Generic_Region.
+   --  Otherwise the instance is expanded, which is always possible.
+      Sym : Symbols.Sym_Ptr;
+      Formals : Lists.List;
+
+      function Not_Shared (Reason : String) return Boolean is
+      --  Return False, and list the reason if desired
+      begin
+         if Report_Sharing then
+            Put_Line
+              ("Not shared: " & Subtree_Image (Unit.Name) & ", " & Reason);
+         end if;
+         return False;
+      end Not_Shared;
+   begin
+      if Sharing = None
+        or else (Sharing = Library_Level and then Is_In_Subprogram (Region))
+        or else Instances.Is_Sample (Unit)
+      then
+         return False;
+      elsif Is_In_Subprogram (Generic_Region) then
+         --  The shared unit is analyzed before the declarations that it can
+         --  refer to
+         return Not_Shared ("generic unit in a subprogram");
+      elsif Is_In_Instance (Generic_Region) then
+         return Not_Shared ("generic unit in an instance");
+      elsif Instances.Why_Not_Shared (Template) /= "" then
+         return Not_Shared (Instances.Why_Not_Shared (Template));
+      end if;
+      Sym := Lookup_In_Region
+        (Region, Strings.String_Lookup
+           (Strings.Simple_Name (Subtree_Image (Unit.Name))));
+      while Sym /= null
+        and then (Sym.Kind /= Module_Sym_Kind
+                  or else Sym.Nested_Region = null
+                  or else (Not_Null (Sym.Definition)
+                           and then not Module.Tree
+                             (Tree_Ptr_Of (Sym.Definition).all).Is_Interface))
+      loop
+         Sym := Next_Homonym_In_Region (Sym);
+      end loop;
+      if Sym = null then
+         return Not_Shared ("instance not found");
+      end if;
+      Formals := Instances.Formals (Template);
+      for I in 1 .. Lists.Length (Formals) loop
+         declare
+            T : Trees.Tree'Class renames
+              Tree_Ptr_Of (Lists.Nth_Element (Formals, I)).all;
+            Actual : constant Symbols.Sym_Ptr :=
+              (if T in Type_Decl.Tree
+               then Strict_Ada.Type_Symbol
+                 (Copy_Tree (Type_Decl.Tree (T).Name), Sym.Nested_Region)
+               elsif T in Param_Decl.Tree
+               then Strict_Ada.Type_Symbol
+                 (Instances.Deep_Copy (Param_Decl.Tree (T).Param_Type),
+                  Sym.Nested_Region)
+               else null);
+         begin
+            if T not in Type_Decl.Tree and then Is_In_Subprogram (Region) then
+               --  The parameters of a shared unit are determined only once,
+               --  while a subprogram can be called many times
+               return Not_Shared ("formal object or subprogram, local");
+            elsif T in Operation.Tree then
+               null;
+            elsif Actual = null or else Strict_Ada.Is_Array (Actual) then
+               return Not_Shared ("array as actual");
+            elsif T not in Type_Decl.Tree then
+               null;
+            elsif Strict_Ada.Is_Record (Actual) then
+               if Instances.Has_Uninitialized (Template)
+                 or else Strict_Ada.Has_Discriminants (Actual)
+                 or else Strict_Ada.Is_Tagged (Actual)
+                 or else Has_Controlled_Types
+               then
+                  --  The components might have initial values, or a value
+                  --  might need more than a copy.
+                  --  TBD: Look only for controlled parts of this type.  They
+                  --       are not known in the first pass.
+                  return Not_Shared ("kind of record as actual");
+               end if;
+            elsif not Strict_Ada.Is_Scalar (Actual)
+              or else Strict_Ada.Find (Actual, "Initial") /= null
+            then
+               --  It is not a scalar type, or it has a default value.
+               --  TBD: Access types need a "=?".
+               return Not_Shared ("access or other type as actual");
+            end if;
+         end;
+      end loop;
+      return True;
+   end Is_Shared_Instance;
+
    procedure Finish_Instance
      (Unit : Module.Tree; Decl_Region, Instance_Region : Symbols.Region_Ptr;
       Instance_Sym : Symbols.Sym_Ptr) is
@@ -3255,6 +3413,17 @@ package body PSC.Trees.Semantics.Static is
       elsif not Instances.Has_Body (Template) and then not All_Bodies_Seen
       then
          Postponed := True;
+      elsif Is_Shared_Instance
+        (Template, Unit, Region, Find_Unit (Name, Region).Enclosing_Region)
+      then
+         Share_Unit
+           (Template, Find_Unit (Name, Region).Enclosing_Region);
+         Instances.Forward_Body (Template, Unit, Parent);
+         if Report_Sharing then
+            Put_Line
+              ("Shared: " & Subtree_Image (Name) & " by "
+               & Subtree_Image (Unit.Name));
+         end if;
       else
          Instances.Expand_Body (Template, Unit, Parent);
       end if;
@@ -3494,6 +3663,9 @@ package body PSC.Trees.Semantics.Static is
                return;
             end if;
          end;
+      elsif T.Is_Shared then
+         Lookup_Parent := Shared_Parent;
+         Shared_Parent := null;
       end if;
 
       if Not_Null (Module_Prefix) then
@@ -3572,6 +3744,7 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if T.Is_Interface and then T.Has_Formals and then not T.Treat_As_Type
+        and then not T.Is_Shared
         and then Is_Strict_Ada_Region (Mod_Region)
       then
          --  This is a generic unit
@@ -18052,6 +18225,21 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Report_Unknown_Selector;
 
+   function Is_Marked_Operator (Name : Optional_Tree) return Boolean is
+   --  Return True for the name of an operator with a '!' in front
+     (Tree_Ptr_Of (Name).all in Identifier.Tree
+      and then Ada.Strings.Fixed.Head
+        (Strings.To_String (Identifier.Tree (Tree_Ptr_Of (Name).all).Str), 2) =
+          "!" & '"');
+
+   function Without_Mark (Name : Optional_Tree) return Optional_Tree is
+      Str : constant String :=
+        Strings.To_String (Identifier.Tree (Tree_Ptr_Of (Name).all).Str);
+   begin
+      return Identifier.Make
+        (Str (Str'First + 1 .. Str'Last), Find_Source_Pos (Name));
+   end Without_Mark;
+
    procedure Resolve_Operation_Name
      (Op_Name : Optional_Tree; Signature : Operation_Sem_Ptr;
       Chosen_Assoc_Type_Region : out Type_Region_Ptr;
@@ -22039,14 +22227,46 @@ package body PSC.Trees.Semantics.Static is
       is
       Interface_Op : Symbols.Sym_Ptr :=
         Next_Homonym_In_Region (Op_Sem.Associated_Symbol, Orig_Region);
+      First_Match : Symbols.Sym_Ptr := null;
+
+      function Has_Same_Names (Other : Symbols.Sym_Ptr) return Boolean is
+      --  Return True if the inputs of Other have the names of those of Op_Sem
+         Inputs : Lists.List renames Operation.Tree
+           (Tree_Ptr_Of (Op_Sem.Definition).all).Operation_Inputs;
+         Other_Inputs : Lists.List renames Operation.Tree
+           (Tree_Ptr_Of (Other.Definition).all).Operation_Inputs;
+      begin
+         return
+           (for all I in 1 .. Lists.Length (Inputs) =>
+              Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all not in
+                Param_Decl.Tree
+              or else Tree_Ptr_Of (Lists.Nth_Element (Other_Inputs, I)).all
+                not in Param_Decl.Tree
+              or else Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
+                (Lists.Nth_Element (Inputs, I)).all).Name) =
+                  Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
+                    (Lists.Nth_Element (Other_Inputs, I)).all).Name));
+      end Has_Same_Names;
    begin
       while Interface_Op /= null loop
-         exit when Interface_Op.Sem_Info /= null
+         if Interface_Op.Sem_Info /= null
            and then Interface_Op.Sem_Info.all in Operation_Semantic_Info
            and then Signatures_And_Modes_Match
-             (Operation_Sem_Ptr (Interface_Op.Sem_Info), Op_Sem);
+             (Operation_Sem_Ptr (Interface_Op.Sem_Info), Op_Sem)
+         then
+            if First_Match = null then
+               First_Match := Interface_Op;
+            end if;
+            --  Two subprograms in an instance can have the same types because
+            --  of the actual parameters, so look at the names as well
+            exit when not Symbols.Is_Strict_Ada_Region (Orig_Region)
+              or else Has_Same_Names (Interface_Op);
+         end if;
          Interface_Op := Next_Homonym_In_Region (Interface_Op, Orig_Region);
       end loop;
+      if Interface_Op = null and then not Is_In_Instance (Orig_Region) then
+         Interface_Op := First_Match;
+      end if;
 
       if Interface_Op /= null then
          if Complain_If_Different then
@@ -23092,9 +23312,52 @@ package body PSC.Trees.Semantics.Static is
 
    Is_Finishing_Second_Pass : Boolean := False;
 
+   procedure Second_Pass_Of_Shared_Units (Is_Interface : Boolean) is
+      First, Last : Positive;
+   begin
+      Second_Pass_Has_Begun := True;
+      --  Analyzing a unit can add others
+      while Num_Analyzed (Is_Interface) < Shared_Units.Last_Index loop
+         First := Num_Analyzed (Is_Interface) + 1;
+         Last := Shared_Units.Last_Index;
+         Num_Analyzed (Is_Interface) := Last;
+         for Mode in Interface_Params .. Exprs_Only loop
+            for I in First .. Last loop
+               declare
+                  Next : constant Pending_Body := Shared_Units (I);
+               begin
+                  if Module.Tree (Tree_Ptr_Of (Next.Unit).all).Is_Interface =
+                      Is_Interface
+                    and then (Is_Interface = (Mode /= Decls_And_Exprs))
+                  then
+                     Second_Pass_List
+                       (Next.Decl_Region, Lists.Make ((1 => Next.Unit)),
+                        Context =>
+                          (if Next.Decl_Region = Symbols.Library_Region
+                           then Standalone_Item_Context
+                           elsif Is_Interface then Interface_Item_Context
+                           else Local_Class_Item_Context),
+                        Mode => Mode);
+                  end if;
+               end;
+            end loop;
+         end loop;
+      end loop;
+   end Second_Pass_Of_Shared_Units;
+
+   procedure For_Each_Shared_Unit
+     (Action : not null access procedure
+        (Region : Symbols.Region_Ptr; Unit : Lists.List)) is
+   begin
+      for Next of Shared_Units loop
+         Action (Next.Decl_Region, Lists.Make ((1 => Next.Unit)));
+      end loop;
+   end For_Each_Shared_Unit;
+
    procedure Check_Generic_Units is
       Prior_Count : Natural;
    begin
+      Is_Checking_Samples := True;
       while not Pending_Samples.Is_Empty loop
          declare
             Next : constant Pending_Body := Pending_Samples.First_Element;
@@ -23130,6 +23393,7 @@ package body PSC.Trees.Semantics.Static is
             end if;
          end;
       end loop;
+      Is_Checking_Samples := False;
    end Check_Generic_Units;
 
    procedure Finish_Second_Pass is
@@ -24465,6 +24729,15 @@ package body PSC.Trees.Semantics.Static is
                declare
                   Overridden_Op : Operation_Sem_Ptr := null;
 
+                  Is_Equality_Of_Record : constant Boolean :=
+                    not Mod_Sem.Is_Tagged
+                    and then Is_Predefined_Comparison (Optional (T'Access));
+                  --  The type declaration is not finished yet, so the types
+                  --  of the operands do not match the current instance.  The
+                  --  operation is needed when the type is an actual parameter
+                  --  of a shared generic unit.
+                  --  TBD: Numbering it in a tagged type affects dispatching
+
                   --  See whether operation has any operands of a locally
                   --  declared type, and if so, copy it to each such type's
                   --  module and analyze it.
@@ -24479,6 +24752,7 @@ package body PSC.Trees.Semantics.Static is
                   if Num_Local_Operand_Types > 0
                     or else Has_Current_Instance_Operand
                       (Op_Sem, Mod_Sem.Cur_Inst_Sem)
+                    or else Is_Equality_Of_Record
                   then
                      --  Scan for preexisting operation with same signature
                      Overridden_Op :=
@@ -24839,27 +25113,45 @@ package body PSC.Trees.Semantics.Static is
                end;
             end;
          elsif Not_Null (T.Op_Equiv) then
-            --  Look up equivalence in enclosing region
+            --  Look up equivalence in enclosing region.
+            --  An operator that is the actual parameter of an instance is
+            --  marked (see Instances).  If the user has not declared it for
+            --  these types, then it is the predefined one, without the mark.
+            loop
+               --  Make sure that sem-info starts out empty
+               Set_Sem_Info (T.Op_Equiv, null);
 
-            --  Make sure that sem-info starts out empty
-            Set_Sem_Info (T.Op_Equiv, null);
+               Second_Pass
+                 (New_Op.Enclosing_Region, T.Op_Equiv, Context => Op_Context);
 
-            Second_Pass
-              (New_Op.Enclosing_Region, T.Op_Equiv, Context => Op_Context);
+               if Mod_Sem /= null then
+                  --  Include enclosing module's region
+                  Add_Type_Region_For_Operation_Name
+                    (T.Op_Equiv, Mod_Sem.Cur_Inst_Sem);
+               end if;
 
-            if Mod_Sem /= null then
-               --  Include enclosing module's region
-               Add_Type_Region_For_Operation_Name
-                 (T.Op_Equiv, Mod_Sem.Cur_Inst_Sem);
-            end if;
+               --  Include regions associated with parameter types,
+               --  in case we are renaming an operation from another module.
+               Add_Param_Regions_For_Operation_Name
+                 (T.Op_Equiv, T.Operation_Inputs);
 
-            --  Include regions associated with parameter types,
-            --  in case we are renaming an operation from another module.
-            Add_Param_Regions_For_Operation_Name
-              (T.Op_Equiv, T.Operation_Inputs);
+               Add_Param_Regions_For_Operation_Name
+                 (T.Op_Equiv, T.Operation_Outputs);
 
-            Add_Param_Regions_For_Operation_Name
-              (T.Op_Equiv, T.Operation_Outputs);
+               exit when not Is_Marked_Operator (T.Op_Equiv);
+               declare
+                  Interp : Optional_Tree;
+                  Ambiguity : Ambiguity_List := null;
+               begin
+                  if Sem_Info (T.Op_Equiv) /= null then
+                     Find_Interp_Of_Signature
+                       (T.Op_Equiv, Op_Sem, Interp, Chosen_Assoc_Type_Region,
+                        Ambiguity, null, Require_Exact_Type_Match => False);
+                  end if;
+                  exit when Not_Null (Interp);
+               end;
+               T.Op_Equiv := Without_Mark (T.Op_Equiv);
+            end loop;
 
             --  Now resolve the Op_Equiv operation name
             Resolve_Operation_Name
@@ -24886,6 +25178,15 @@ package body PSC.Trees.Semantics.Static is
                          (Sym_Ref_Ptr (Sem_Info (Resolved_Tree (T.Op_Equiv)))
                             .Prefix_Type_Region);
                      --  TBD: Should this be Chosen_Assoc_Type_Region?
+                  elsif Chosen_Assoc_Type_Region /= null
+                    and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+                    and then not Is_Strict_Ada_Region
+                      (Op_Sem.Equiv_To.Associated_Symbol.Enclosing_Region)
+                  then
+                     --  An operator of a predefined type, found through the
+                     --  types of the parameters
+                     Op_Sem.Equiv_From_Type :=
+                       Type_Sem_Ptr (Chosen_Assoc_Type_Region);
                   end if;
                end if;
             end;
@@ -27399,7 +27700,14 @@ package body PSC.Trees.Semantics.Static is
                         then
                            --  Normally the code generator finds this, but
                            --  there is no code for a generic unit
-                           Sem_Error (Original_LHS, "LHS not a variable");
+                           declare
+                              Prior_Count : constant Natural :=
+                                Sem_Error_Count;
+                           begin
+                              Sem_Error (Original_LHS, "LHS not a variable");
+                              Num_Late_Errors := Num_Late_Errors
+                                + (Sem_Error_Count - Prior_Count);
+                           end;
                         end if;
                         Slide_For_Assignment;
                         T.RHS := Strict_Ada.Checked

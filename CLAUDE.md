@@ -58,6 +58,10 @@ psli main.psl -I ../lib_dir -command main
   See `design/directory_search_plan.md`.
 - `-all-errors` reports every semantic error in strict Ada, even those that are
   probably due to an unknown name that was reported already.
+- `-share none|library|all|report` says which instances of generic units in strict
+  Ada call one shared copy of the body, if that is possible; the default is
+  `none`. `report` is `all` with a list. `A2XI_SHARE` in the environment sets the
+  default, to run a test suite both ways. See `design/ada_generic_sharing_plan.md`.
 - `-run` means the same as `-command`. If nothing follows it, the main
   procedure of the last `.adb` file named is executed.
 - `a2xi` parses `.ads` and `.adb` files (and `.ada .a .am .au .dep`, if named

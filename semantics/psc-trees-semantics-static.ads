@@ -139,6 +139,13 @@ private package PSC.Trees.Semantics.Static is
    --  Do the second pass for the bodies of instances of generic units in
    --  strict Ada, which are left until everything else has been done.
 
+
+   procedure Second_Pass_Of_Shared_Units (Is_Interface : Boolean);
+
+   procedure For_Each_Shared_Unit
+     (Action : not null access procedure
+        (Region : Symbols.Region_Ptr; Unit : Lists.List));
+
    procedure Check_Generic_Units;
    --  Analyze each generic unit in strict Ada, to report the errors in it even
    --  if there is no instance.  Do this after code generation, or when no

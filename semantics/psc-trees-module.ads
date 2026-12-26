@@ -61,6 +61,10 @@ package PSC.Trees.Module is
       --  errors in the unit.  It has no actual parameters, and Template
       --  identifies the generic unit.
 
+      Is_Shared : Boolean := False;
+      --  True for a generic unit of strict Ada that keeps its formal
+      --  parameters and is used by all of its instances
+
       Is_Tagged : Boolean := False;
       --  True if this represents a tagged type or interface in strict Ada
    end record;

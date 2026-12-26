@@ -16,6 +16,7 @@
 --                                                                          --
 -- The ParaSail language and implementation were originally developed by    --
 
+with Ada.Strings.Fixed;
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Vectors;
@@ -57,6 +58,7 @@ package body PSC.Trees.Semantics.Instances is
       Its_Body : Optional_Tree;
       --  This is a Module.Tree even for a generic subprogram
       Body_Region : Symbols.Region_Ptr;
+      Is_Shared : Boolean := False;
    end record;
 
    package Template_Vectors is new Ada.Containers.Vectors
@@ -85,6 +87,13 @@ package body PSC.Trees.Semantics.Instances is
    --  Return True for the name of an operator that is not an operation in the
    --  library
 
+   function Is_Operator (Name : String) return Boolean is
+     (Is_Relational (Name)
+        or else
+          Name in """+""" | """-""" | """*""" | """/""" | """**""" | """&"""
+            | """and""" | """or""" | """xor""" | """not""" | """abs"""
+            | """mod""" | """rem""");
+
    function Marked (Str : Strings.U_String) return Strings.U_String is
    --  Put a '!' on the front of Str if it is an ordinary identifier, or an
    --  operator that needs it
@@ -92,7 +101,7 @@ package body PSC.Trees.Semantics.Instances is
    begin
       if Name'Length > 0
         and then (Name (Name'First) in 'a' .. 'z' | 'A' .. 'Z'
-                  or else Is_Relational (Name)
+                  or else Is_Operator (Name)
                   or else Name (Name'First) = '!'
                   or else Character'Pos (Name (Name'First)) >= 128)
         and then Name /= "null"
@@ -104,6 +113,12 @@ package body PSC.Trees.Semantics.Instances is
          return Str;
       end if;
    end Marked;
+
+   Found_Uninitialized : Boolean := False;
+   --  Set to True if Deep_Copy copies a variable without an initial value
+
+   Found_Declaration : Boolean := False;
+   --  Set to True if Deep_Copy copies the declaration of a type or package
 
    Noter : Name_Noter := null;
    --  Called for each identifier that Deep_Copy copies
@@ -143,6 +158,15 @@ package body PSC.Trees.Semantics.Instances is
          T : Tree'Class renames Tree_Ptr_Of (Result).all;
       begin
          T.Sem_Info := null;
+         if T in Type_Decl.Tree | Module.Tree
+           or else (T in Block_Stmt.Tree
+                    and then Not_Null (Block_Stmt.Tree (T).Package_Tree))
+         then
+            Found_Declaration := True;
+         elsif T in Obj_Decl.Tree and then Is_Null (Obj_Decl.Tree (T).Obj_Value)
+         then
+            Found_Uninitialized := True;
+         end if;
          Copy (T.Pre_Annotation);
          Copy (T.Post_Annotation);
 
@@ -303,7 +327,8 @@ package body PSC.Trees.Semantics.Instances is
    begin
       Templates.Append
         ((Spec => Optional (Tree'Class (Spec)), Spec_Region => Region,
-          Its_Body => Null_Optional_Tree, Body_Region => null));
+          Its_Body => Null_Optional_Tree, Body_Region => null,
+          Is_Shared => False));
       Make_Empty (Spec);
       return Template_Index (Templates.Last_Index);
    end New_Template;
@@ -522,7 +547,12 @@ package body PSC.Trees.Semantics.Instances is
    --  Return the declaration that gives the formal parameter its meaning.
    --  Actual is null if there is none.
       T : Tree'Class renames Tree_Ptr_Of (Formal).all;
-      Value : Optional_Tree := Deep_Copy (Actual, Mark => True);
+      Value : Optional_Tree := Deep_Copy
+        (Actual, Mark => Is_Null (Actual)
+           or else T in Operation.Tree
+           or else Tree_Ptr_Of (Actual).all not in Identifier.Tree
+           or else not Is_Operator (Id_Str (Actual)));
+      --  "+" is a string if the formal is an object
    begin
       if T in Type_Decl.Tree then
          if Not_Null (Value) then
@@ -680,7 +710,8 @@ package body PSC.Trees.Semantics.Instances is
               Operation.Tree (Tree_Ptr_Of (Lists.Nth_Element (Result, 1)).all);
          begin
             Op.Op_Equiv := Null_Optional_Tree;
-            Op.Is_Formal := True;
+            --  It is visible if this is a formal package with "<>"
+            Op.Is_Formal := False;
          end;
       end if;
       return Result;
@@ -818,6 +849,355 @@ package body PSC.Trees.Semantics.Instances is
          Unit.Module_Implements := Deep_Copy (Its_Body.Module_Implements);
       end;
    end Expand_Body;
+
+   function Why_Not_Shared (Template : Template_Index) return String is
+      Info : Template_Info renames Templates (Positive (Template));
+      Spec : Module.Tree renames
+        Module.Tree (Tree_Ptr_Of (Info.Spec).all);
+
+      function Formal_Problem (Formal : Optional_Tree) return String is
+         T : Tree'Class renames Tree_Ptr_Of (Formal).all;
+      begin
+         if T in Type_Decl.Tree then
+            return
+              (if Subtree_Image (Module.Tree (Tree_Ptr_Of
+                 (Type_Decl.Tree (T).Type_Definition).all).Name) = "@Private"
+               then "" else "formal type that is not just private");
+         elsif T in Param_Decl.Tree then
+            return
+              (if Param_Decl.Tree (T).Kind in Param_Decl.Default_Param
+               then "" else "formal in out object");
+         else
+            return (if T in Operation.Tree then "" else "formal package");
+         end if;
+      end Formal_Problem;
+
+      function Item_Problem (OT : Optional_Tree) return String is
+      --  OT is declared in the package
+        (if Is_Null (OT) or else Tree_Ptr_Of (OT).all in Operation.Tree
+         then ""
+         elsif Tree_Ptr_Of (OT).all in Obj_Decl.Tree
+         then (if Obj_Decl.Tree (Tree_Ptr_Of (OT).all).Is_Var
+               then "variable" else "constant")
+         elsif Tree_Ptr_Of (OT).all in Type_Decl.Tree then "type"
+         elsif Tree_Ptr_Of (OT).all in Module.Tree then "nested package"
+         else "other declaration");
+
+      function List_Problem (Items : Lists.List; Place : String)
+        return String is
+      begin
+         for I in 1 .. Lists.Length (Items) loop
+            declare
+               Problem : constant String :=
+                 Item_Problem (Lists.Nth_Element (Items, I));
+            begin
+               if Problem /= "" then
+                  return Problem & Place;
+               end if;
+            end;
+         end loop;
+         return "";
+      end List_Problem;
+   begin
+      if Is_Null (Info.Its_Body) then
+         return "no body";
+      elsif Tree_Ptr_Of (Spec.Name).all not in Identifier.Tree then
+         --  TBD: A child unit is a module within another
+         return "child unit";
+      end if;
+      for I in 1 .. Lists.Length (Spec.Module_Formals) loop
+         declare
+            Problem : constant String :=
+              Formal_Problem (Lists.Nth_Element (Spec.Module_Formals, I));
+         begin
+            if Problem /= "" then
+               return Problem;
+            end if;
+         end;
+      end loop;
+      declare
+         Its_Body : Module.Tree renames
+           Module.Tree (Tree_Ptr_Of (Info.Its_Body).all);
+         In_Spec : constant String :=
+           List_Problem (Spec.Module_Exports, " in the declaration");
+         In_Body : constant String :=
+           List_Problem (Its_Body.Class_Locals, " in the body");
+         Ignore : Lists.List;
+      begin
+         if In_Spec /= "" then
+            return In_Spec;
+         elsif In_Body /= "" then
+            return In_Body;
+         elsif not Lists.Is_Empty (Spec.Module_Implements) then
+            return "private part";
+         elsif not Lists.Is_Empty (Its_Body.Module_Implements) then
+            return "statements in the body";
+         end if;
+         Found_Declaration := False;
+         Ignore := Deep_Copy (Its_Body.Class_Locals);
+         return
+           (if Found_Declaration then "type or package in a subprogram"
+            else "");
+      end;
+   end Why_Not_Shared;
+
+   function Body_Region (Template : Template_Index) return Symbols.Region_Ptr
+     is (Templates (Positive (Template)).Body_Region);
+
+   function Formals (Template : Template_Index) return Lists.List is
+     (Module.Tree (Tree_Ptr_Of (Templates (Positive (Template)).Spec).all)
+        .Module_Formals);
+
+   function Has_Uninitialized (Template : Template_Index) return Boolean is
+      Ignore : Lists.List;
+   begin
+      Found_Uninitialized := False;
+      Ignore := Deep_Copy (Module.Tree (Tree_Ptr_Of
+        (Templates (Positive (Template)).Its_Body).all).Class_Locals);
+      return Found_Uninitialized;
+   end Has_Uninitialized;
+
+   function Is_Sample (Unit : Module.Tree) return Boolean is
+     (Ada.Strings.Fixed.Tail (Subtree_Image (Unit.Name), 7) = "@Sample");
+
+   function Is_Shared (Template : Template_Index) return Boolean is
+     (Templates (Positive (Template)).Is_Shared);
+
+   function Shared_Name (Info : Template_Info; Pos : Position)
+     return Optional_Tree is
+      Name : constant Optional_Tree :=
+        Module.Tree (Tree_Ptr_Of (Info.Spec).all).Name;
+      Simple : constant Optional_Tree :=
+        Id (Strings.Simple_Name (Subtree_Image (Name)) & "@Shared", Pos);
+   begin
+      return
+        (if Is_Null (Prefix (Name)) then Simple
+         else Qualified_Name.Make
+           (Prefix => Deep_Copy (Prefix (Name)), Id => Simple));
+   end Shared_Name;
+
+   function Wrapper_Name (I : Positive) return String is
+   --  Return the name of the function or procedure of an instance that is
+   --  passed to the shared unit for the Ith formal parameter
+      Img : constant String := Positive'Image (I);
+   begin
+      return "@Actual_" & Img (Img'First + 1 .. Img'Last);
+   end Wrapper_Name;
+
+   function Value_Function
+     (Name : Optional_Tree; Formal : Optional_Tree;
+      Kind : Operation.Operation_Kind_Enum;
+      Value : Optional_Tree := Null_Optional_Tree) return Optional_Tree is
+   --  Return a function without parameters whose result has the type of the
+   --  formal object Formal.  If Value is not null, then it is the result.
+      Pos : constant Position := Find_Source_Pos (Formal);
+   begin
+      return Operation.Make
+        (Name => Name,
+         Operation_Kind => Kind,
+         Operation_Inputs => Lists.Empty_List,
+         Operation_Outputs => Lists.Make
+           ((1 => Param_Decl.Make
+              (Name => Null_Optional_Tree,
+               Kind => Param_Decl.Default_Param,
+               Locking => Param_Decl.Not_Locked,
+               Is_Optional => False,
+               Param_Type => Deep_Copy
+                 (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Param_Type),
+               Param_Default => Null_Optional_Tree))),
+         Preconditions => Null_Optional_Tree,
+         Postconditions => Null_Optional_Tree,
+         Is_Def => Not_Null (Value),
+         Is_Expression_Function => Not_Null (Value),
+         Statements =>
+           (if Is_Null (Value) then Null_Optional_Tree
+            else Invocation.Make
+              (Kind => Invocation.Class_Aggregate,
+               Prefix => Null_Optional_Tree,
+               Operands => Lists.Make ((1 => Value)),
+               Source_Pos => Pos)));
+   end Value_Function;
+
+   function Make_Shared (Template : Template_Index; Is_Interface : Boolean)
+     return Optional_Tree is
+      Info : Template_Info renames Templates (Positive (Template));
+      Spec : Module.Tree renames
+        Module.Tree (Tree_Ptr_Of (Info.Spec).all);
+      Pos : constant Position := Find_Source_Pos (Spec.Name);
+      Formals, Values : Lists.List;
+      Result : Optional_Tree;
+   begin
+      Info.Is_Shared := True;
+      for I in 1 .. Lists.Length (Spec.Module_Formals) loop
+         declare
+            Formal :  Optional_Tree :=
+              Deep_Copy (Lists.Nth_Element (Spec.Module_Formals, I));
+            T : Tree'Class renames Tree_Ptr_Of (Formal).all;
+         begin
+            if T in Type_Decl.Tree then
+               Type_Decl.Tree (T).Type_Definition := Invocation.Make
+                 (Kind => Invocation.Module_Instantiation,
+                  Prefix => Qualified_Name.Make
+                    (Prefix => Qualified_Name.Make
+                       (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+                     Id => Id ("Comparable", Pos)),
+                  Operands => Lists.Empty_List,
+                  Source_Pos => Pos);
+            elsif T in Param_Decl.Tree then
+               --  Pass a function that returns the value, since the value
+               --  might not be known until the instance is elaborated.
+               --  A function with the name of the formal calls it.
+               Lists.Append (Values, Value_Function
+                 (Deep_Copy (Param_Decl.Tree (T).Name), Formal,
+                  Operation.Function_Operation,
+                  Value =>
+                    (if Is_Interface then Null_Optional_Tree
+                     else Invocation.Make
+                       (Kind => Invocation.Operation_Call,
+                        Prefix => Id (Wrapper_Name (I), Pos),
+                        Operands => Lists.Empty_List,
+                        Source_Pos => Pos))));
+               Formal := Param_Decl.Make
+                 (Name => Id (Wrapper_Name (I), Pos),
+                  Kind => Param_Decl.Default_Param,
+                  Locking => Param_Decl.Not_Locked,
+                  Is_Optional => False,
+                  Param_Type => Value_Function
+                    (Null_Optional_Tree, Formal,
+                     Operation.Func_Type_Specifier),
+                  Param_Default => Null_Optional_Tree);
+            elsif T in Operation.Tree then
+               --  A parameter whose type is a subprogram type
+               declare
+                  Op : Operation.Tree renames Operation.Tree (T);
+                  Name : constant Optional_Tree := Op.Name;
+               begin
+                  Op.Op_Equiv := Null_Optional_Tree;
+                  Op.Name := Null_Optional_Tree;
+                  Op.Operation_Kind :=
+                    (if Lists.Is_Empty (Op.Operation_Outputs)
+                     then Operation.Proc_Type_Specifier
+                     else Operation.Func_Type_Specifier);
+                  Formal := Param_Decl.Make
+                    (Name => Name,
+                     Kind => Param_Decl.Default_Param,
+                     Locking => Param_Decl.Not_Locked,
+                     Is_Optional => False,
+                     Param_Type => Formal,
+                     Param_Default => Null_Optional_Tree);
+               end;
+            end if;
+            Lists.Append (Formals, Formal);
+         end;
+      end loop;
+      Lists.Append (Values,
+        (if Is_Interface then Deep_Copy (Spec.Module_Exports)
+         else Deep_Copy
+           (Module.Tree (Tree_Ptr_Of (Info.Its_Body).all).Class_Locals)));
+      Result := Module.Make
+        (Name => Shared_Name (Info, Pos),
+         Add_On_Label => Lists.Empty_List,
+         Is_Interface => Is_Interface,
+         Is_Abstract => False,
+         Is_Private => False,
+         Is_Concurrent => False,
+         Is_Limited => True,
+         Has_Formals => True,
+         Module_Formals => Formals,
+         Extends_Interface => Null_Optional_Tree,
+         Implements_Interfaces => Lists.Empty_List,
+         Class_Locals =>
+           (if Is_Interface then Lists.Empty_List else Values),
+         Module_Exports =>
+           (if Is_Interface then Values else Lists.Empty_List),
+         Module_New_Exports => Lists.Empty_List,
+         Module_Implements => Lists.Empty_List);
+      Module.Tree (Tree_Ptr_Of (Result).all).Is_Shared := True;
+      Module.Tree (Tree_Ptr_Of (Result).all).Import_Clauses := Module.Tree
+        (Tree_Ptr_Of (if Is_Interface then Info.Spec else Info.Its_Body).all)
+          .Import_Clauses;
+      return Result;
+   end Make_Shared;
+
+   procedure Forward_Body
+     (Template : Template_Index; Unit : in out Module.Tree;
+      Parent : out Symbols.Region_Ptr) is
+      Info : constant Template_Info := Templates (Positive (Template));
+      Spec : Module.Tree renames
+        Module.Tree (Tree_Ptr_Of (Info.Spec).all);
+      Pos : constant Position := Find_Source_Pos (Spec.Name);
+
+      function Shared_Instance return Optional_Tree is
+         Actuals : Lists.List;
+      begin
+         for I in 1 .. Lists.Length (Spec.Module_Formals) loop
+            declare
+               Formal : constant Optional_Tree :=
+                 Lists.Nth_Element (Spec.Module_Formals, I);
+            begin
+               Lists.Append (Actuals,
+                 (if Tree_Ptr_Of (Formal).all in Type_Decl.Tree
+                  then Deep_Copy (Name_Of_Formal (Formal))
+                  else Id (Wrapper_Name (I), Pos)));
+            end;
+         end loop;
+         return Invocation.Make
+           (Kind => Invocation.Module_Instantiation,
+            Prefix => Shared_Name (Info, Pos),
+            Operands => Actuals,
+            Source_Pos => Pos);
+      end Shared_Instance;
+   begin
+      Parent := Info.Body_Region;
+      --  The actual for a formal subprogram can be an operator, attribute or
+      --  entry, so pass a subprogram that calls it.
+      for I in 1 .. Lists.Length (Spec.Module_Formals) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (Spec.Module_Formals, I)).all in
+           Operation.Tree
+         then
+            declare
+               Decl : constant Optional_Tree :=
+                 Deep_Copy (Lists.Nth_Element (Spec.Module_Formals, I));
+               Op : Operation.Tree renames
+                 Operation.Tree (Tree_Ptr_Of (Decl).all);
+            begin
+               Op.Op_Equiv := Deep_Copy (Op.Name);
+               Op.Name := Id (Wrapper_Name (I), Pos);
+               Op.Is_Def := True;
+               Make_Body_Of_Renaming (Decl);
+               Lists.Append (Unit.Class_Locals, Decl);
+            end;
+         elsif Tree_Ptr_Of (Lists.Nth_Element (Spec.Module_Formals, I)).all in
+           Param_Decl.Tree
+         then
+            declare
+               Formal : constant Optional_Tree :=
+                 Lists.Nth_Element (Spec.Module_Formals, I);
+            begin
+               Lists.Append (Unit.Class_Locals, Value_Function
+                 (Id (Wrapper_Name (I), Pos), Formal,
+                  Operation.Function_Operation,
+                  Value => Deep_Copy (Name_Of_Formal (Formal))));
+            end;
+         end if;
+      end loop;
+      for I in 1 .. Lists.Length (Spec.Module_Exports) loop
+         declare
+            Decl : constant Optional_Tree :=
+              Deep_Copy (Lists.Nth_Element (Spec.Module_Exports, I));
+            Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Decl).all);
+         begin
+            if not Op.Is_Def and then Is_Null (Op.Op_Equiv) then
+               Op.Op_Equiv := Qualified_Name.Make
+                 (Prefix => Shared_Instance, Id => Deep_Copy (Op.Name));
+               Op.Is_Def := True;
+               Make_Body_Of_Renaming (Decl);
+               Lists.Append (Unit.Class_Locals, Decl);
+            end if;
+         end;
+      end loop;
+   end Forward_Body;
 
    function As_Block_Body (Unit : Module.Tree) return Optional_Tree is
 

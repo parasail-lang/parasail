@@ -13,9 +13,11 @@ of actual subtypes, and a rule for falling back to macro expansion. The last
 one makes the change safe to do in steps, since a generic that sharing cannot
 handle yet keeps working as it does now.
 
-**Status:** step 1 is done (2026-12-26): each generic is analyzed once for its
-errors, and every instance is still expanded. See "Step 1 as built". The
-other steps are not started.
+**Status (2026-12-26):** step 1 is done: each generic is analyzed once for its
+errors. Step 2 is done in a different way than planned, and is off by default:
+with `-share library` or `-share all`, the bodies of instances call one shared
+copy of the body where that is possible. See "Step 1 as built" and "Step 2 as
+built", which also has the measurements.
 
 ## How it works now
 
@@ -270,6 +272,124 @@ constant as the default of a parameter. Both work now.
   formal promises: objects of a type with `(<>)` discriminants, assignment of a
   limited private type, static expressions with `'First` of a formal type.
 
+## Step 2 as built
+
+**The idea: share the body, not the package.** An instance keeps its own
+expanded *declaration*. Only its *body* is different: each subprogram calls the
+one with the same name in a shared unit.
+
+    package IS1 is new Sums (Integer, "+", 0);      --  becomes
+
+    package IS1 is
+       subtype T is Integer;  Zero : constant T := 0;  function "+" ...
+       function Three (X, Y, Z : T) return T;
+    end IS1;
+    package body IS1 is
+       function @Actual_2 (A, B : T) return T is (A + B);
+       function @Actual_3 return T is (Zero);
+       function Three (X, Y, Z : T) return T is
+         (Sums@Shared <T, @Actual_2, @Actual_3>.Three (X, Y, Z));
+    end IS1;
+
+`Sums@Shared` is a parameterized module as in ParaSail, analyzed and compiled
+once. This avoids most of the plan's hard parts:
+
+| Part of the plan | Why it is not needed |
+|------------------|----------------------|
+| hidden identity | types, constants and the instance itself are declared in the expanded declaration |
+| names of the instance, `use`, library units | the same |
+| constraints of the actuals | the forwarding subprogram has the profile of the instance, so it checks parameters and results |
+| elaboration of constants and formal objects | done in the declaration, in its place |
+
+It also gives the fallback for free, since the choice is made when the body of
+an instance is needed, and any instance can be expanded instead.
+
+**Where it is.** `Share_Unit`, `Is_Shared_Instance` and
+`Second_Pass_Of_Shared_Units` in `psc-trees-semantics-static.adb`;
+`Why_Not_Shared`, `Make_Shared` and `Forward_Body` in
+`psc-trees-semantics-instances.adb`.
+
+**What is shared.** Generic subprograms and packages whose declaration and body
+contain only subprograms, with formal private types, `in` objects and
+subprograms. The actual types are scalar types, and untagged records without
+discriminants, if the body has no variable without an initial value. An instance
+inside a subprogram is only shared if all formals are types (see below).
+`-share report` gives the reason for each instance that is not shared.
+
+**Findings**
+
+* **The parameters of a shared unit are determined once,** when the program
+  starts. They can't be local to a subprogram, which can be called many times or
+  recursively. The first version did not see this, and passed all tests; a loop
+  with a few thousand calls then ended in a memory error. This is the real
+  reason for the rule in the question at the top of this note: share only
+  outside of subprograms and tasks.
+* For the same reason a formal *object* is passed as a function that returns its
+  value. Its value may be known only when the instance is elaborated.
+* `=` of a formal private type needs the operation `"=?"` of the actual. The one
+  of a record had no number as an operation of its type, since the type was not
+  finished when it was analyzed. Untagged records have it now. Access types
+  need the same before they can be shared.
+* A shared unit can be created during the second pass, by an instance in a
+  subprogram. Then its declaration is analyzed at once, and its body at the end.
+
+**Bugs found on the way that also affected expanded instances:**
+
+* An operator as an actual, `new G (Character, "+")`, always meant the
+  predefined one, unless it was a relational operator.
+* A library-level instance with a predefined operator as actual caused an
+  internal error.
+* If an instance gives two subprograms the same types, the body of one was taken
+  for the other (A83009B). The names of the parameters decide now.
+
+**Tests.** `testsuite/Ada2Y/generic_sharing` runs each program in all modes and
+compares with GNAT. All 33 test directories of strict Ada give the same output
+with `A2XI_SHARE=all`, and ACATS 4.2 has the same 1584 passes as without
+sharing. That says less than it seems: most generics in the ACATS are declared
+inside a subprogram, and those are always expanded. Only 8 of the 2600 tests
+have a shared instance.
+
+**Measurements**
+
+| | Expanded | Shared |
+|---|---|---|
+| 120,000 calls of small operations on `Integer` | 0.62 s | 0.94 s |
+| the same on a record with two components | 1.08 s | 1.41 s |
+| program with 1 instance of a package with 40 subprograms, in all | 0.40 s | 0.41 s |
+| the same with 20 instances | 0.98 s | 0.61 s |
+
+So a call costs 30 to 50 percent more if the operation is small, and an
+instance of a large package costs 0.01 instead of 0.03 seconds.
+
+**Why instances are not shared.** Reasons given for the instances in the ACATS,
+library units included, with `-share report`:
+
+| Instances | Reason |
+|-----------|--------|
+| 1288 | generic unit declared in a subprogram |
+| 783 | a child unit, such as `Ada.Unchecked_Deallocation`; most have no body worth sharing |
+| 554 | a formal type that is not just private, mostly scalar (`Integer_IO`) |
+| 60 | no body |
+| 77 | types, constants, variables or packages in the declaration or body, formal packages |
+| 31 | type or package declared in a subprogram as actual |
+| 26 | formal `in out` object |
+| 25 | *(shared)* |
+| 7 | formal object or subprogram, instance in a subprogram |
+| 5 | generic declared in an instance, array or excluded record as actual |
+
+A generic unit declared in a subprogram can't be shared even with `all`: the
+shared unit is analyzed before the declarations that it can refer to. An earlier
+version tried it, and lost five ACATS tests.
+
+**Assessment.** Sharing makes programs slower and saves little time in analysis,
+so the default is `none`. The next steps would have to be done for scalar
+formals first (step 4), the largest group. Those need all the attributes and
+predefined operators as parameters of the shared unit, which makes calls slower
+still. The containers, where expansion costs most (about 0.1 s for each instance),
+need nearly everything: exported tagged types, state, and controlled types. The
+recommendation is to stop here until there is a reason other than speed, such
+as a code generator for which the size of the code matters.
+
 ## Order of the work
 
 | Step | Contents | Gives |
@@ -327,11 +447,13 @@ before going on.
    partly implemented in the dialect. Once strict Ada has it, `P.Box` and
    `Q.Box` can be the same type if `P` and `Q` both rename anonymous instances.
    So the hidden parameter for the identity must be left out for these.
-3. **Order (user, 2026-12-26).** Step 1, then the later steps, with this note
+3. **Forwarding bodies** (step 2, 2026-12-26) instead of sharing the package as
+   a whole. Since types are declared in the expanded declaration, instances
+   declare different types, as strict Ada requires.
+4. **Order (user, 2026-12-26).** Step 1, then the later steps, with this note
    updated and everything committed after each.
 
 ## Open question
 
-Is it acceptable that sharing makes a library-level instance slower than an
-instance in a subprogram? If not, a pragma or option could choose. To be
-measured after step 2.
+Whether to go on with steps 3 to 6, given the measurements in "Step 2 as
+built". Sharing makes a library-level instance slower, not faster.

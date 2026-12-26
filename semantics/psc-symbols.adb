@@ -18,6 +18,7 @@
 -- S. Tucker Taft.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Strings.Fixed;
 with System.Storage_Elements;
 with Ada.Characters.Handling;
 with Ada.Text_IO;
@@ -419,6 +420,13 @@ package body PSC.Symbols is
             end if;
 
             if Symbol_Included_In_Standard_Imports (Sym) then
+               return Sym;
+            end if;
+
+            if Ada.Strings.Fixed.Tail (Strings.To_String (Sym.Str), 7) =
+              "@Shared"
+            then
+               --  Instances of a generic unit of strict Ada use this
                return Sym;
             end if;
 

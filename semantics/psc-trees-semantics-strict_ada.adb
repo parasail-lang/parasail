@@ -379,6 +379,22 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Is_Array (Sym : Sym_Ptr) return Boolean is
      (Find (Sym, "Index_1") /= null);
 
+   function Is_Scalar (Sym : Sym_Ptr) return Boolean is
+      Its_Type : constant Sym_Ptr := Declared_Type (Sym);
+   begin
+      return Find (Sym, "First") /= null
+        or else
+          (Its_Type /= null
+           and then Its_Type.Enclosing_Region /= null
+           and then not Is_Strict_Ada_Region (Its_Type.Enclosing_Region)
+           and then Sym_Name (Its_Type) in
+             "Integer" | "Natural" | "Positive" | "Long_Integer"
+               | "Short_Integer" | "Long_Long_Integer" | "Float"
+               | "Long_Float" | "Short_Float" | "Boolean" | "Character"
+               | "Wide_Character" | "Wide_Wide_Character" | "Duration");
+      --  Package Standard is not in strict Ada
+   end Is_Scalar;
+
    function Row_Type
      (Sym : Sym_Ptr; Dimension : Positive) return Sym_Ptr is
       Result : Sym_Ptr := Sym;
@@ -1752,28 +1768,44 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Property.Tree (Tree_Ptr_Of (OT).all).Property_Id).all).Str) =
           "@Class");
 
-   function Is_Record (Sym : Sym_Ptr) return Boolean is
-   --  Return True if Sym is a record or private type, or a subtype of one.
-   --  Such a type has a module of the same name.
+   function Has_Module
+     (Sym : Sym_Ptr; Must_Be_Tagged : Boolean) return Boolean is
+   --  Return True if Sym, or the type it is derived from or is a subtype of,
+   --  has a module of the same name, which is that of a tagged type if
+   --  Must_Be_Tagged is True.
       Next : Sym_Ptr := Sym;
-      Module : Sym_Ptr;
+      Module_Sym : Sym_Ptr;
    begin
       for I in 1 .. Max_Chain loop
          exit when Next = null or else Next.Enclosing_Region = null;
-         Module := Lookup_In_Region (Next.Enclosing_Region, Next.Str);
-         while Module /= null loop
-            if Module.Kind = Module_Sym_Kind
-              and then Module.Nested_Region /= null
-              and then Is_Strict_Ada_Region (Module.Nested_Region)
+         Module_Sym := Lookup_In_Region (Next.Enclosing_Region, Next.Str);
+         while Module_Sym /= null loop
+            if Module_Sym.Kind = Module_Sym_Kind
+              and then Module_Sym.Nested_Region /= null
+              and then Is_Strict_Ada_Region (Module_Sym.Nested_Region)
+              and then
+                (not Must_Be_Tagged
+                 or else
+                   (Not_Null (Module_Sym.Definition)
+                    and then Tree_Ptr_Of (Module_Sym.Definition).all in
+                      Module.Tree
+                    and then Module.Tree
+                      (Tree_Ptr_Of (Module_Sym.Definition).all).Is_Tagged))
             then
                return True;
             end if;
-            Module := Next_Homonym_In_Region (Module);
+            Module_Sym := Next_Homonym_In_Region (Module_Sym);
          end loop;
          Next := Parent (Next);
       end loop;
       return False;
-   end Is_Record;
+   end Has_Module;
+
+   function Is_Record (Sym : Sym_Ptr) return Boolean is
+     (Has_Module (Sym, Must_Be_Tagged => False));
+
+   function Is_Tagged (Sym : Sym_Ptr) return Boolean is
+     (Has_Module (Sym, Must_Be_Tagged => True));
 
    function Unqualified_Boolean (Value : Optional_Tree)
      return Optional_Tree is

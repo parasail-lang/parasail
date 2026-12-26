@@ -158,6 +158,7 @@ package body PSC.Messages is
       if Skip_Info and then Message_Kind = "Info" then
          return;
       end if;
+      Is_Duplicate := False;
 
       if Sample_Index > 0 then
          --  Give the name of the generic unit, not of the hidden instance
@@ -231,6 +232,7 @@ package body PSC.Messages is
                               Existing_Elem => Existing_Elem);
             elsif Is_Present (Existing_Elem.all) then
                Error_File_Manager.Unlock_Error_File;  --  Unlock on way out
+               Is_Duplicate := True;
                return;  --------  Message already present  --------
             else
                --  Add to end of list of messages for this Src_Pos

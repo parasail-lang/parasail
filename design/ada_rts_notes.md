@@ -33,27 +33,31 @@ supported: ...".
 | 2.6 | 4 | 2333 | 677 | 968 | 397 | 128 | 91 | 72 |
 | 2.6 | 5 | 2333 | 807 | 716 | 402 | 234 | 100 | 74 |
 | 2.6 | 6 | 2333 | 1478 | 8 | 370 | 30 | 272 | 175 |
+| 2.6 | streams | 2333 | 1507 | 5 | 342 | 30 | 265 | 184 |
 | 4.2 | 1 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
 | 4.2 | 2 | 2600 | 184 | 1698 | 448 | 129 | 114 | 27 |
 | 4.2 | 3 | 2600 | 341 | 1413 | 629 | 135 | 60 | 22 |
 | 4.2 | 4 | 2600 | 686 | 1117 | 463 | 154 | 102 | 78 |
 | 4.2 | 5 | 2600 | 816 | 783 | 526 | 281 | 114 | 80 |
 | 4.2 | 6 | 2600 | 1531 | 16 | 523 | 40 | 315 | 175 |
+| 4.2 | streams | 2600 | 1571 | 7 | 485 | 41 | 313 | 183 |
+| 4.2 | generics, steps 1 and 2 | 2600 | 1584 | 7 | 477 | 33 | 313 | 186 |
 
-After phase 6, "Other" for 4.2 is 73 timeouts, 63 without a result, 27 not
-applicable, 9 to be inspected by hand and 3 with syntax errors. Passed, by
+In the last row, "Other" is 75 timeouts, 63 without a result, 27 not
+applicable, 9 to be inspected by hand and 12 with syntax errors. Passed, by
 chapter of 4.2:
 
 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | CA | CB | CC | CD | CE |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 25/30 | 198/392 | 259/389 | 85/102 | 60/104 | 30/66 | 80/144 | 182/259 | 41/79 | 39/49 | 71/121 | 65/177 | 228/254 |
+| 25/30 | 205/392 | 263/389 | 87/102 | 62/104 | 33/66 | 80/144 | 186/259 | 41/79 | 39/49 | 72/121 | 72/177 | 228/254 |
 
-And in the annexes: CXA 70/173, CXB 11/41, CXC 3/19, CXD 12/44, CXE 0/12,
-CXF 3/20, CXG 5/29, CXH 3/4; class A 55/73.
+And in the annexes: CXA 91/173, CXB 11/41, CXC 3/19, CXD 13/44, CXE 0/12,
+CXF 3/20, CXG 5/29, CXH 3/4; class A 56/73.
 
-**B tests** (4.2, 1438 tests, first graded in phase 6): 398 passed, 442 found
-only some of the errors, 469 found none, 54 reported an error on another line,
-42 crashed, 17 pending, 16 timed out.
+**B tests** (4.2, 1459 tests): 430 passed (398 after phase 6), 447 found
+only some of the errors, 443 found none, 59 reported an error on another line,
+47 crashed, 19 pending, 14 timed out. One test was lost, B71001L: it has a task
+body in a generic declaration, and there is now a second message about it.
 
 No test that passed after an earlier phase was lost. The passing tests are in
 `testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`. The rise in
@@ -559,6 +563,21 @@ Found and fixed on the way, though not about streams:
   available" if a call came first.
 * `use Stream_IO;` is found when `Ada.Streams` is used.
 
+## Ada 2022 features that are missing
+
+ACATS 4.2 has no test for either of these, so its results don't show them.
+Checked on 2026-12-26 with small programs:
+
+* **Procedural iterators** (5.5.3), `for (X) of Iterate (1, 4) loop`: a syntax
+  error in strict Ada. Nothing in the grammar, the semantics or the aspects
+  (`Allows_Exit`, `Parallel_Iterator`) refers to them.
+* **`Global` and `Global'Class`** (6.1.2): `Global => null` and
+  `Global'Class => null` are accepted and **ignored**, so a subprogram that
+  breaks its promise is not reported. Every other form (`in out Count`, `in all`,
+  `synchronized`, a list with modes) is a syntax error. The operation trees have
+  `Global_Read_List` and `Global_Update_List`, from ParaSail, which the strict
+  parser does not fill in.
+
 ## Known gaps after phase 6
 
 * **"Large object has null region chunk"** stops about two tests in each full
@@ -616,7 +635,18 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 * A child unit parsed before its parent failed with "Enclosing module not
   found". Units are now ordered parents first.
 
+* An operator as actual parameter of an instance always meant the predefined one,
+  unless it was relational; a library-level instance with a predefined operator
+  as actual caused an internal error.
+* Two subprograms with the same types in an instance: the body was matched with
+  the wrong declaration (A83009B).
+
 ## Bugs found and not fixed
+
+* A constant of a library package whose value depends on a variable of the
+  package, `C : constant Rec := (Start, 1);`, fails with an access check.
+  Constants are evaluated before all variables.
+* `Integer ((Clock - T0) * 1000)` with a `Duration` is "ambiguous".
 
 These are in the shared semantics or run time. Those marked * were reproduced
 with the `.a2x` dialect too.
@@ -650,6 +680,8 @@ with the `.a2x` dialect too.
 
 ## The ACATS
 
+* **Only 4.2 is run since 2026-12-26** (decision of the user), since 2.6 is
+  redundant with it. The 2.6 figures in the tables above are final.
 * 2.6 is in `../ACATS_26`; 4.2 was downloaded from ada-auth.org on 2026-12-25
   to `../ACATS_42`. GCC's copy has no B tests, so it is not a substitute.
 * The first 7 characters of a file name are the test name. The main program is

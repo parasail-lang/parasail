@@ -200,7 +200,7 @@ package body PSC.Syntax is
      (Flag = "-debug" or else Flag = "-listing" or else Flag = "-servers"
         or else Flag = "-parcalls" or else Flag = "-parloops"
         or else Flag = "-lang" or else Flag = "-language"
-        or else Flag = "-I");
+        or else Flag = "-I" or else Flag = "-share");
    --  Return True if Flag is followed on the command line by a value
 
    function Is_Standard_Library_File
@@ -911,6 +911,16 @@ package body PSC.Syntax is
       Main_File := Strings.Null_U_String;
       Used_Strict_Ada := False;
 
+      if Ada.Environment_Variables.Exists ("A2XI_SHARE") then
+         --  Same as "-share"; makes it possible to run test suites both ways
+         declare
+            Ignore : Boolean;
+         begin
+            PSC.Trees.Semantics.Set_Sharing
+              (Ada.Environment_Variables.Value ("A2XI_SHARE"), Ignore);
+         end;
+      end if;
+
       --  See whether a "-command" has been given.
       --  If so, eliminate extraneous output.
       for I in 1 .. Arg_Count loop
@@ -1229,6 +1239,26 @@ package body PSC.Syntax is
                         return;  --  quit now  --
                      end if;
                      Add_Directory (Include_Dirs, Include_Dirs_Given, Dir);
+                  end;
+
+               elsif Command_Arg = "-share" then
+                  --  Which instances share the body of a generic unit
+                  declare
+                     Rule : constant String :=
+                       (if Arg_Index < Arg_Count
+                        then Argument (Arg_Index + 1) else "");
+                     Is_Valid : Boolean;
+                  begin
+                     Arg_Index := Arg_Index + 1;
+                     PSC.Trees.Semantics.Set_Sharing (Rule, Is_Valid);
+                     if not Is_Valid then
+                        Put_Line (Standard_Error,
+                          "Fatal error: -share must be followed by none, " &
+                          "library, all or report.");
+                        Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
+                        return;  --  quit now  --
+                     end if;
                   end;
 
                elsif Command_Arg = "-all-errors" then

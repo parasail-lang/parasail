@@ -140,6 +140,12 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Record (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True for a record or private type, or an extension
 
+   function Is_Scalar (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Sym is known to be a scalar type or subtype
+
+   function Is_Tagged (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Sym is known to be a tagged type, or a subtype of one
+
    function Has_Composite_Components (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if the components of the array type Sym are arrays, records
    --  or controlled, so a string literal can't be a value of the type

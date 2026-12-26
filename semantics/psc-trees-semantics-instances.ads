@@ -83,6 +83,38 @@ package PSC.Trees.Semantics.Instances is
    --  the actual parameters it has declarations of its own, for example a
    --  new record type for a formal private type.  See Sample_Of.
 
+   function Why_Not_Shared (Template : Template_Index) return String;
+   --  Return an empty string if the bodies of the instances can call a shared
+   --  copy of the generic unit; otherwise return the reason why not
+
+   function Body_Region (Template : Template_Index) return Symbols.Region_Ptr;
+   --  Return the region in which names in the body are looked up
+
+   function Formals (Template : Template_Index) return Lists.List;
+   --  Return the formal parameters of the generic unit
+
+   function Has_Uninitialized (Template : Template_Index) return Boolean;
+   --  Return True if the body has a variable without an initial value that
+   --  might be of a formal type
+
+   function Is_Sample (Unit : Module.Tree) return Boolean;
+   --  Return True if Unit is the sample instance with which a generic unit is
+   --  analyzed
+
+   function Is_Shared (Template : Template_Index) return Boolean;
+   --  Return True if Make_Shared has been called for it
+
+   function Make_Shared (Template : Template_Index; Is_Interface : Boolean)
+     return Optional_Tree;
+   --  Return the spec or body of a module that represents the generic unit.
+   --  It keeps the formal parameters, like a generic in the other languages.
+
+   procedure Forward_Body
+     (Template : Template_Index; Unit : in out Module.Tree;
+      Parent : out Symbols.Region_Ptr);
+   --  Unit is the body of an instance of the template.  Fill in subprograms
+   --  that call those of the shared unit.
+
    function As_Block_Body (Unit : Module.Tree) return Optional_Tree;
    --  Return the declarations and statements of a package that is declared
    --  within a subprogram, as a sequence of statements

@@ -1057,7 +1057,11 @@ formal_item :
   | TYPE_kw id opt_discriminants IS_kw formal_type opt_aspects ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Type
-                    (Copy_Tree ($2.Tree), Known ($3), $5, Lists.Empty_List)))));
+                    (Copy_Tree ($2.Tree), Known ($3), $5, Lists.Empty_List),
+                  Is_Private => $5.Def_Kind = Record_Def
+                    and then $5.Def_Flags = (others => False)
+                    and then $3.Kind = Optional
+                    and then not $3.Is_Present))));
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type
@@ -5245,11 +5249,13 @@ package body Ada_Strict_Parser is
                      Operand => Id_Tree (Bound, Token.Source_Pos)),
          Id_Tree (Bound, Token.Source_Pos), Source_Pos => Token.Source_Pos));
 
-   function Formal_Type (Name : Optional_Tree; Sample : Lists.List)
+   function Formal_Type
+     (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False)
      return Optional_Tree is
    --  Sample has the declarations of a type that takes the place of an actual
    --  type when the generic unit itself is analyzed.  They are kept in a
-   --  module, which is never analyzed as such.
+   --  module, which is never analyzed as such.  Is_Private is True for a type
+   --  that is just "private"; see Can_Share in the semantic phase.
       Decls : Lists.List := Sample;
    begin
       Take_Pending (Decls);
@@ -5258,7 +5264,8 @@ package body Ada_Strict_Parser is
          Is_New_Type => False,
          Type_Definition => Lists.Nth_Element
            (Make_Package
-              (Id_Tree ("@Sample", Find_Source_Pos (Name)), True,
+              (Id_Tree ((if Is_Private then "@Private" else "@Sample"),
+                        Find_Source_Pos (Name)), True,
                Null_Optional_Tree, Lists.Empty_List, Decls,
                Lists.Empty_List).List, 1));
    end Formal_Type;

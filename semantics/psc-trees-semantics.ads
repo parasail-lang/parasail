@@ -214,6 +214,23 @@ package PSC.Trees.Semantics is
    --  Number of calls of Legality_Error that matter.  The driver takes back
    --  those for a file that turns out not to be needed.
 
+   Num_Late_Errors : Natural := 0;
+   --  How many of the errors counted in the second pass do not prevent the
+   --  code generation, which looks for more errors
+
+   Is_Checking_Samples : Boolean := False;
+   --  True while the generic units themselves are analyzed
+
+   type Sharing_Rule is (None, Library_Level, All_Instances);
+   Sharing : Sharing_Rule := None;
+   Report_Sharing : Boolean := False;
+   --  Which instances of generic units in strict Ada call a shared copy of the
+   --  body, if that is possible, and whether to list the shared units.
+
+   procedure Set_Sharing (Rule : String; Is_Valid : out Boolean);
+   --  Set Sharing and Report_Sharing from the value of the flag "-share":
+   --  "none", "library", "all", or "report", which is "all" with the list
+
    procedure Sem_Warning
      (S : String;
       Src_Pos : Source_Positions.Source_Position :=

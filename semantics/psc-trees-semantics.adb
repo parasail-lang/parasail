@@ -891,6 +891,18 @@ package body PSC.Trees.Semantics is
       Messages.Put_Warning (S, Src_Pos);
    end Sem_Warning;
 
+   procedure Set_Sharing (Rule : String; Is_Valid : out Boolean) is
+   begin
+      Is_Valid := Rule in "none" | "library" | "all" | "report";
+      if Is_Valid then
+         Sharing :=
+           (if Rule = "none" then None
+            elsif Rule = "library" then Library_Level
+            else All_Instances);
+         Report_Sharing := Rule = "report";
+      end if;
+   end Set_Sharing;
+
    procedure Sem_Error
      (S : String;
       Src_Pos : Source_Positions.Source_Position :=
@@ -899,15 +911,23 @@ package body PSC.Trees.Semantics is
       use Ada.Text_IO;
    begin
       Messages.Skip_Info := Is_Reported_Line (Src_Pos);
-      if Is_Declaration_Wrong and then not Messages.Skip_Info
-        and then Is_Vague (S)
+      if not Messages.Skip_Info
+        and then
+          ((Is_Declaration_Wrong and then Is_Vague (S))
+           or else
+             (Num_Late_Errors > 0
+              and then Ada.Strings.Fixed.Index (S, "Internal: ") > 0))
       then
          Messages.Skip_Info := True;
          Num_Suppressed := Num_Suppressed + 1;
       end if;
       if not Messages.Skip_Info then
          Messages.Put_Error (S, Src_Pos);
-         Sem_Error_Count := Sem_Error_Count + 1;
+         if not Is_Checking_Samples or else not Messages.Is_Duplicate then
+            --  An error in a shared unit is found again in the sample
+            --  instance
+            Sem_Error_Count := Sem_Error_Count + 1;
+         end if;
          if not Messages.Is_Capturing then
             Wrong_Lines.Include (Line_Of (Src_Pos));
          end if;
@@ -1096,6 +1116,7 @@ package body PSC.Trees.Semantics is
       --  The errors found by the parser do not prevent the second pass
       Sem_Error_Count := Num_Legality_Errors;
       Num_Legality_Errors := 0;
+      Num_Late_Errors := 0;
 
       --  Process the params of the interfaces first
       Static.Second_Pass_List
@@ -1116,10 +1137,14 @@ package body PSC.Trees.Semantics is
          Context => Standalone_Item_Context,
          Mode => Static.Exprs_Only);
 
+      Static.Second_Pass_Of_Shared_Units (Is_Interface => True);
+      Static.Second_Pass_Of_Shared_Units (Is_Interface => False);
+
       --  Now process both decls and exprs of the bodies
       Static.Second_Pass_List (Symbols.Library_Region, Library_Bodies,
         Context => Standalone_Item_Context);
       Static.Finish_Second_Pass;
+      Static.Second_Pass_Of_Shared_Units (Is_Interface => False);
 
       --  Now concatenate on the non-interface items
       Lists.Append (Library, Library_Bodies);
@@ -1131,10 +1156,10 @@ package body PSC.Trees.Semantics is
          Ada.Text_IO.Put_Line ("Done with Second pass.");
       end if;
 
-      if Sem_Error_Count + Num_Syntax_Errors > 0 then
+      if Sem_Error_Count + Num_Syntax_Errors > Num_Late_Errors then
          Static.Check_Generic_Units;
       end if;
-      if Sem_Error_Count > 0 then
+      if Sem_Error_Count > Num_Late_Errors then
          Put_Line
            (Current_Error,
             Integer'Image (Sem_Error_Count) & " semantic errors found"
@@ -1142,23 +1167,43 @@ package body PSC.Trees.Semantics is
                  then "; there may be more after correcting the names"
                  else ""));
       end if;
-      if Sem_Error_Count + Num_Syntax_Errors > 0 then
+      if Sem_Error_Count + Num_Syntax_Errors > Num_Late_Errors then
          return Sem_Error_Count + Num_Syntax_Errors;
       end if;
 
+      declare
+         procedure Pre_Cg_Unit
+           (Region : Symbols.Region_Ptr; Unit : Lists.List) is
+            pragma Unreferenced (Region);
+         begin
+            Dynamic.Pre_Cg_List
+              (Unit, Read_Write, Object_Access.Not_Combined);
+         end Pre_Cg_Unit;
+      begin
+         Static.For_Each_Shared_Unit (Pre_Cg_Unit'Access);
+      end;
       Dynamic.Pre_Cg_List (Library, Read_Write, Object_Access.Not_Combined);
 
       if Verbose_Semantics then
          Ada.Text_IO.Put_Line ("Done with Pre codegen pass.");
       end if;
 
-      if Sem_Error_Count > 0 then
+      if Sem_Error_Count > Num_Late_Errors then
          Put_Line
            (Current_Error,
             Integer'Image (Sem_Error_Count) & " pre-CG errors found");
          return Sem_Error_Count;
       end if;
 
+      declare
+         procedure Code_Gen_Unit
+           (Region : Symbols.Region_Ptr; Unit : Lists.List) is
+         begin
+            Dynamic.Code_Gen_List (Region, Unit);
+         end Code_Gen_Unit;
+      begin
+         Static.For_Each_Shared_Unit (Code_Gen_Unit'Access);
+      end;
       Dynamic.Code_Gen_List (Symbols.Library_Region, Library);
 
       if Verbose_Semantics then
@@ -1166,9 +1211,12 @@ package body PSC.Trees.Semantics is
       end if;
 
       if Sem_Error_Count > 0 then
+         Static.Check_Generic_Units;
          Put_Line
            (Current_Error,
-            Integer'Image (Sem_Error_Count) & " codegen errors found");
+            Integer'Image (Sem_Error_Count) &
+              (if Num_Late_Errors > 0 then " semantic errors found"
+               else " codegen errors found"));
          return Sem_Error_Count;
       end if;
 
