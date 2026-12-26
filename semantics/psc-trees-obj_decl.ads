@@ -43,6 +43,14 @@ package PSC.Trees.Obj_Decl is
       In_Region : Optional_Tree;
       Obj_Type : Optional_Tree;
       Obj_Value : Optional_Tree;
+      Presence : Optional_Tree;
+      --  For a component of a variant in strict Ada, the condition on the
+      --  discriminants under which the component exists.  This is never
+      --  analyzed, so it is not one of the operands.
+      Constraint : Optional_Tree;
+      --  For a component of an array type with bounds that depend on the
+      --  discriminants, T (...) with the index constraint.  This is never
+      --  analyzed either.
    end record;
 
    function Make

@@ -477,6 +477,8 @@ package body PSC.Trees.Semantics is
                            end;
                         end loop;
 
+                        Start_Library_Tasks (Context);
+
                         --  Execute compiled code
                         Execute
                           (Routine_Ptr (Op_Sem.Routine),
@@ -595,6 +597,14 @@ package body PSC.Trees.Semantics is
       end case;
       New_Line (File);
    end Give_Copyright;
+
+   procedure Legality_Error
+     (S : String;
+      Src_Pos : Source_Positions.Source_Position) is
+   begin
+      Messages.Put_Error (S, Src_Pos);
+      Num_Legality_Errors := Num_Legality_Errors + 1;
+   end Legality_Error;
 
    procedure Sem_Warning
      (S : String;
@@ -771,6 +781,10 @@ package body PSC.Trees.Semantics is
             Integer'Image (Sem_Error_Count) & " semantic errors found");
          return Sem_Error_Count;
       end if;
+
+      --  The errors found by the parser do not prevent the second pass
+      Sem_Error_Count := Num_Legality_Errors;
+      Num_Legality_Errors := 0;
 
       --  Process the params of the interfaces first
       Static.Second_Pass_List

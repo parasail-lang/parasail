@@ -1,0 +1,179 @@
+--  Ada.Containers.Doubly_Linked_Lists (RM A.18.3)
+--
+--  Element_Type can be indefinite, so that Indefinite_Doubly_Linked_Lists is
+--  the same package.  As for vectors, a list refers to a separate object,
+--  which cursors refer to as well.
+--  TBD: There are no checks for tampering with cursors or elements.
+
+with Ada.Finalization;
+with Ada.Iterator_Interfaces;
+
+generic
+   type Element_Type (<>) is private;
+   with function "=" (Left, Right : Element_Type) return Boolean is <>;
+package Ada.Containers.Doubly_Linked_Lists is
+   pragma Preelaborate;
+
+   type List is tagged private
+     with Constant_Indexing => Constant_Reference,
+          Variable_Indexing => Reference,
+          Default_Iterator  => Iterate,
+          Iterator_Element  => Element_Type;
+
+   type Cursor is private;
+   No_Element : constant Cursor;
+
+   function Has_Element (Position : Cursor) return Boolean;
+
+   package List_Iterator_Interfaces is new
+     Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+   overriding function "=" (Left, Right : List) return Boolean;
+
+   function Empty_List return List;
+   --  This is a constant in the RM
+
+   function Length (Container : List) return Count_Type;
+   function Is_Empty (Container : List) return Boolean;
+   procedure Clear (Container : in out List);
+
+   function Element (Position : Cursor) return Element_Type;
+   procedure Replace_Element
+     (Container : in out List; Position : Cursor; New_Item : Element_Type);
+   procedure Query_Element
+     (Position : Cursor;
+      Process : not null access procedure (Element : Element_Type));
+   procedure Update_Element
+     (Container : in out List; Position : Cursor;
+      Process : not null access procedure (Element : in out Element_Type));
+
+   type Element_Access is access all Element_Type;
+
+   type Constant_Reference_Type is record
+      Element : Element_Access;
+   end record with Implicit_Dereference => Element;
+   type Reference_Type is record
+      Element : Element_Access;
+   end record with Implicit_Dereference => Element;
+
+   function Constant_Reference
+     (Container : List; Position : Cursor) return Constant_Reference_Type;
+   function Reference
+     (Container : in out List; Position : Cursor) return Reference_Type;
+
+   procedure Assign (Target : in out List; Source : List);
+   function Copy (Source : List) return List;
+   procedure Move (Target : in out List; Source : in out List);
+
+   procedure Insert
+     (Container : in out List; Before : Cursor; New_Item : Element_Type;
+      Count : Count_Type := 1);
+   procedure Insert
+     (Container : in out List; Before : Cursor; New_Item : Element_Type;
+      Position : out Cursor; Count : Count_Type := 1);
+
+   procedure Prepend
+     (Container : in out List; New_Item : Element_Type;
+      Count : Count_Type := 1);
+   procedure Append
+     (Container : in out List; New_Item : Element_Type;
+      Count : Count_Type := 1);
+
+   procedure Delete
+     (Container : in out List; Position : in out Cursor;
+      Count : Count_Type := 1);
+   procedure Delete_First
+     (Container : in out List; Count : Count_Type := 1);
+   procedure Delete_Last
+     (Container : in out List; Count : Count_Type := 1);
+
+   procedure Reverse_Elements (Container : in out List);
+   procedure Swap (Container : in out List; I, J : Cursor);
+   procedure Swap_Links (Container : in out List; I, J : Cursor);
+
+   procedure Splice
+     (Target : in out List; Before : Cursor; Source : in out List);
+   procedure Splice
+     (Target : in out List; Before : Cursor; Source : in out List;
+      Position : in out Cursor);
+   procedure Splice
+     (Container : in out List; Before : Cursor; Position : Cursor);
+
+   function First (Container : List) return Cursor;
+   function First_Element (Container : List) return Element_Type;
+   function Last (Container : List) return Cursor;
+   function Last_Element (Container : List) return Element_Type;
+   function Next (Position : Cursor) return Cursor;
+   function Previous (Position : Cursor) return Cursor;
+   procedure Next (Position : in out Cursor);
+   procedure Previous (Position : in out Cursor);
+
+   function Find
+     (Container : List; Item : Element_Type; Position : Cursor := No_Element)
+      return Cursor;
+   function Reverse_Find
+     (Container : List; Item : Element_Type; Position : Cursor := No_Element)
+      return Cursor;
+   function Contains (Container : List; Item : Element_Type) return Boolean;
+
+   procedure Iterate
+     (Container : List;
+      Process : not null access procedure (Position : Cursor));
+   procedure Reverse_Iterate
+     (Container : List;
+      Process : not null access procedure (Position : Cursor));
+
+   function Iterate (Container : List)
+     return List_Iterator_Interfaces.Reversible_Iterator'Class;
+   function Iterate (Container : List; Start : Cursor)
+     return List_Iterator_Interfaces.Reversible_Iterator'Class;
+
+   generic
+      with function "<" (Left, Right : Element_Type) return Boolean is <>;
+   package Generic_Sorting is
+      function Is_Sorted (Container : List) return Boolean;
+      procedure Sort (Container : in out List);
+      procedure Merge (Target : in out List; Source : in out List);
+   end Generic_Sorting;
+
+private
+
+   type Node;
+   type Node_Access is access Node;
+   type Node is record
+      Item       : Element_Access;
+      Next, Prev : Node_Access;
+      Is_Deleted : Boolean := False;
+   end record;
+
+   type List_Data is record
+      First, Last : Node_Access;
+      Length      : Count_Type := 0;
+   end record;
+   type Data_Access is access List_Data;
+
+   type List is new Ada.Finalization.Controlled with record
+      Data : Data_Access;  --  Null for an empty list
+   end record;
+   overriding procedure Adjust (Container : in out List);
+   overriding procedure Finalize (Container : in out List);
+
+   type Cursor is record
+      Data : Data_Access;
+      Ptr  : Node_Access;
+   end record;
+   No_Element : constant Cursor := (Data => null, Ptr => null);
+
+   type Iterator is new List_Iterator_Interfaces.Reversible_Iterator with
+   record
+      Data  : Data_Access;
+      Start : Node_Access;  --  Null means the whole list
+   end record;
+   overriding function First (Object : Iterator) return Cursor;
+   overriding function Last (Object : Iterator) return Cursor;
+   overriding function Next
+     (Object : Iterator; Position : Cursor) return Cursor;
+   overriding function Previous
+     (Object : Iterator; Position : Cursor) return Cursor;
+
+end Ada.Containers.Doubly_Linked_Lists;

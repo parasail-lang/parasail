@@ -20,7 +20,7 @@ with Ada202x_Parser, Ada202x_Lex_IO, Ada202x_Lex, Ada202x_Tokens,
 use  Ada202x_Parser, Text_IO;
 with Ada202x_Lex_DFA;
 
-with Ada_Strict_Parser, Ada_Strict_Lex_IO, Ada_Strict_Lex,
+with Ada_Strict_Parser, Ada_Strict_Subunits, Ada_Strict_Lex,
   Ada_Strict_Tokens;
 with Ada_Strict_Lex_DFA;
 
@@ -35,6 +35,7 @@ with PSC.Trees.Semantics;
 with PSC.Interpreter;
 with PSC.Interpreter.Ada202x_Builtins;  --  Pull in Ada202x builtins
 with PSC.Interpreter.Host_Math;
+with PSC.Interpreter.Task_Builtins;     --  Tasks and protected objects
 with PSC.Interpreter.Heap;
 with PSC.Interpreter.Host_IO;           --  and those for Ada.Text_IO
 with PSC.Interpreter.Element_IO;        --  and Ada.Direct_IO
@@ -72,8 +73,8 @@ begin  --  Ada202x_Main
          ParaSail_Tokens.Syntax_Error'Identity),
         (PSC.Languages.Ada202x,
          Ada_Strict_Lex.Init'Access,
-         Ada_Strict_Lex_IO.Open_Input'Access,
-         Ada_Strict_Lex_IO.Close_Input'Access,
+         Ada_Strict_Subunits.Open_Input'Access,
+         Ada_Strict_Subunits.Close_Input'Access,
          Ada_Strict_Parser.YYParse'Access,
          Ada_Strict_Tokens.Syntax_Error'Identity)));
 

@@ -151,6 +151,7 @@ compilation : unit_list context_clause ;
 
 unit_list : { null; }
   | unit_list context_clause library_item {
+        Check_All_Gotos;
         Add_Units ($3.List, Imports => $2.List);
     }
   | unit_list context_clause error ';' {
@@ -217,7 +218,10 @@ library_item :
   ;
 
 library_unit :
-    subprogram_item { $$ := $1; }
+    subprogram_item {
+        Check_Library_Subprogram ($1.List);
+        $$ := $1;
+    }
   | package_item { $$ := $1; }
   | generic_item { $$ := $1; }
   ;
@@ -257,6 +261,10 @@ decl_part : {
   | decl_part decl_item {
         $$ := $1;
         Append_List ($$.List, $2.List);
+        Defer_Constraints ($$.List, First => Lists.Length ($1.List) + 1);
+        if Incomplete_Seen then
+           Defer_Access_Types ($$.List);
+        end if;
     }
   ;
 
@@ -300,11 +308,15 @@ id_list :
 
 object_declaration :
     id_list ':' object_qualifier object_type opt_init opt_aspects ';' {
+        Check_Object_Type ($4, Has_Value => Not_Null ($5.Tree));
         $$ := (One_List, Make_Objects
                  ($1.List, $3.Flag, Null_Optional_Tree, $5.Tree, $6.List));
         $$.List := With_Object_Type ($1.List, $4, $$.List);
     }
   | id_list ':' object_qualifier object_type RENAMES_kw name opt_aspects ';' {
+        if $4.Kind = One_Tree then
+           Check_No_Constraint ($4.Tree);
+        end if;
         $$ := (One_List, Make_Renamings
                  ($1.List,
                   (if $4.Kind = One_Tree then Mark_Of ($4.Tree)
@@ -377,6 +389,7 @@ type_declaration :
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
         --  The full type is all that matters
+        Incomplete_Seen := True;
         $$ := (One_List, Aspect_Entities ($2.Tree, $4.List));
     }
   | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
@@ -396,11 +409,16 @@ subtype_declaration :
 --  list is empty.
 opt_discriminants : {
         $$ := (Optional, Is_Present => False);
+        Note_Discriminants (Lists.Empty_List);
     }
   | '(' BOX ')' {
         $$ := (One_List, Lists.Empty_List);
+        Note_Discriminants (Lists.Empty_List);
     }
-  | '(' parameter_list ')' { $$ := $2; }
+  | '(' parameter_list ')' {
+        $$ := $2;
+        Note_Discriminants ($2.List);
+    }
   ;
 
 type_definition :
@@ -419,12 +437,18 @@ type_definition :
         $$.Def_List := As_List ($3.Tree);
     }
   | DELTA_kw simple_expression opt_range {
+        if Is_Null ($3.Tree) then
+           Complain ("the range of a fixed point type is missing",
+                     $1.Source_Pos);
+        end if;
         $$ := Direct (Numeric_Type ("Fixeds", "Fixed", $2.Tree, $1));
         $$.Def_List := As_List ($3.Tree);
     }
   | DELTA_kw simple_expression DIGITS_kw simple_expression opt_range {
-        Not_Yet ("decimal fixed-point type", $1);
-        $$ := (Type_Def, Unsupported_Def, others => <>);
+        $$ := Direct (Decimal_Type ($2.Tree, $4.Tree, $1));
+        $$.Def_List := Lists.Make ((1 =>
+          (if Not_Null ($5.Tree) then $5.Tree
+           else Decimal_Range ($2.Tree, $4.Tree, $1))));
     }
   | array_definition { $$ := $1; }
   | access_definition { $$ := Direct ($1.Tree); }
@@ -574,9 +598,11 @@ subtype_indication :
         $$ := (One_Tree, Constrain (Subtype_Mark ($1), $3.Tree));
     }
   | name DIGITS_kw simple_expression opt_range {
+        Mark (Accuracy_Mark, $2.Source_Pos);
         $$ := (One_Tree, Constrain (Subtype_Mark ($1), $4.Tree));
     }
   | name DELTA_kw simple_expression opt_range {
+        Mark (Accuracy_Mark, $2.Source_Pos);
         $$ := (One_Tree, Constrain (Subtype_Mark ($1), $4.Tree));
     }
   | NOT_kw NULL_kw name {
@@ -645,6 +671,7 @@ opt_PROTECTED_kw : {
 
 array_definition :
     ARRAY_kw '(' index_list ')' OF_kw opt_ALIASED_kw component_type {
+        Check_Indexes ($3.List);
         $$ := (Type_Def, Array_Def, Def_List => $3.List,
                Def_Tree => Component_Subtype ($6.Is_Present, $7.Tree),
                Def_Pos => $1.Source_Pos, others => <>);
@@ -686,7 +713,14 @@ index_subtype :
 
 record_definition :
     NULL_kw RECORD_kw { $$ := (One_List, Lists.Empty_List); }
-  | RECORD_kw component_list END_kw RECORD_kw opt_id { $$ := $2; }
+  | RECORD_kw component_list END_kw RECORD_kw opt_id {
+        if not Found_After (Component_Mark, $1.Source_Pos) then
+           Complain ("a record needs a component or ""null""",
+                     $3.Source_Pos);
+        end if;
+        Remove_After (Component_Mark, $1.Source_Pos);
+        $$ := $2;
+    }
   ;
 
 component_list :
@@ -699,27 +733,60 @@ component_list :
 
 component_item :
     id_list ':' opt_ALIASED_kw component_type opt_init opt_aspects ';' {
-        $$ := (One_List, Make_Components
-                 ($1.List, Named_Subtype ($4.Tree), $5.Tree, $6.List));
+        Mark (Component_Mark, $2.Source_Pos);
+        $$ := (One_List, Declare_Components
+                 ($1.List, $4.Tree, $5.Tree, $6.List));
     }
-  | NULL_kw ';' { $$ := (One_List, Lists.Empty_List); }
-  | CASE_kw name IS_kw variant_list END_kw CASE_kw ';' {
-        Not_Yet ("variant part", $1);
+  | NULL_kw ';' {
+        Mark (Component_Mark, $1.Source_Pos);
         $$ := (One_List, Lists.Empty_List);
+    }
+  | variant_heading variant_list END_kw CASE_kw ';' {
+        Mark (Component_Mark, $3.Source_Pos);
+        if Is_Null (Variant_Parts.Last_Element.Discriminant)
+          or else not Found_After
+            (Variant_Mark, Find_Source_Pos (Variant_Parts.Last_Element
+                                              .Discriminant))
+        then
+           Complain ("a variant part needs a variant", $3.Source_Pos);
+        end if;
+        $$ := $2;
+        Variant_Parts.Delete_Last;
     }
   | representation_clause { $$ := $1; }
   | pragma { $$ := (One_List, Lists.Empty_List); }
-  | error ';' { $$ := (One_List, Lists.Empty_List); }
+  | error ';' {
+        Mark (Component_Mark, $2.Source_Pos);
+        $$ := (One_List, Lists.Empty_List);
+    }
   ;
 
+variant_heading :
+    CASE_kw name IS_kw {
+        Variant_Parts.Append
+          (Variant_Part_Info'($2.Tree, Lists.Empty_List));
+    }
+  ;
+
+--  Returns the components of all of the variants.  Each belongs to the
+--  record whatever the discriminant, but is null if it should not exist.
 variant_list :
-    variant
-  | variant_list variant
-  | variant_list pragma
-  | pragma
+    variant { $$ := $1; }
+  | variant_list variant {
+        $$ := $1;
+        Append_List ($$.List, $2.List);
+    }
+  | variant_list pragma { $$ := $1; }
+  | pragma { $$ := (One_List, Lists.Empty_List); }
   ;
 
-variant : WHEN_kw choice_list REFERS_TO component_list ;
+variant :
+    WHEN_kw choice_list REFERS_TO component_list {
+        $$ := $4;
+        Mark (Variant_Mark, $1.Source_Pos);
+        Note_Variant ($2.List, $4.List);
+    }
+  ;
 
 opt_id : {
         $$ := (One_Tree, Null_Optional_Tree);
@@ -731,11 +798,13 @@ opt_id : {
 
 subprogram_spec :
     PROCEDURE_kw designator opt_parameters {
+        Check_Designator ($2.Tree, Is_Function => False);
         $$ := (One_Tree, Make_Operation
           ($2.Tree, Operation.Procedure_Operation, $3.List,
            Null_Optional_Tree));
     }
   | FUNCTION_kw designator opt_parameters RETURN_kw result_type {
+        Check_Designator ($2.Tree, Is_Function => True);
         $$ := (One_Tree, Make_Operation
           ($2.Tree, Operation.Function_Operation, $3.List, $5.Tree));
     }
@@ -764,7 +833,11 @@ opt_designator : {
   | designator { $$ := $1; }
   ;
 
-result_type : component_type { $$ := (One_Tree, Mark_Of ($1.Tree)); } ;
+result_type : component_type {
+        Check_No_Constraint ($1.Tree);
+        $$ := (One_Tree, Mark_Of ($1.Tree));
+    }
+  ;
 
 opt_parameters : {
         $$ := (One_List, Lists.Empty_List);
@@ -783,6 +856,15 @@ parameter_list :
 
 parameter :
     id_list ':' parameter_mode component_type opt_init opt_aspects {
+        Check_No_Constraint ($4.Tree);
+        if Not_Null ($5.Tree)
+          and then $3.Param_Kind in
+            Param_Decl.Var_Param | Param_Decl.Out_Param
+        then
+           Complain ("an ""out"" parameter cannot have a default",
+                     $2.Source_Pos);
+           $5.Tree := Null_Optional_Tree;
+        end if;
         $$ := (One_List, Make_Parameters
                  ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
     }
@@ -820,7 +902,8 @@ plain_subprogram_item :
         $$ := Define_Operation ($1, Null_Statement ($4), $5.List);
     }
   | subprogram_spec opt_aspects IS_kw SEPARATE_kw opt_aspects ';' {
-        Not_Yet ("body stub", $4);
+        Mark (Body_Mark, $4.Source_Pos);
+        No_Subunit ($4);
         $$ := (One_List, Lists.Empty_List);
     }
   | subprogram_spec opt_aspects IS_kw parenthesized opt_aspects ';' {
@@ -834,9 +917,22 @@ plain_subprogram_item :
   | subprogram_spec opt_aspects IS_kw decl_part body_part
       opt_designator ';' {
         Check_End ($1, $6);
+        if Is_Function ($1.Tree)
+          and then PSC.Strings."="
+            (Find_Source_Pos ($5.Tree).File, $3.Source_Pos.File)
+          --  Otherwise the body is a subunit, whose marks come from its file
+          and then not Found_After (Return_Mark, $3.Source_Pos)
+        then
+           Complain ("a function needs a return statement", $7.Source_Pos);
+        end if;
+        End_Of_Body ($3.Source_Pos);
+        Add_Activation ($4.List, $5.Tree, $3);
         $$ := Define_Operation
           ($1, Then_Statement
-             (With_Param_Checks ($1.Tree, $4.List), $5.Tree, $3), $2.List);
+             (With_Param_Checks ($1.Tree, $4.List),
+              (if Is_Function ($1.Tree)
+               then Or_Program_Error ($5.Tree, $7) else $5.Tree),
+              $3), $2.List);
     }
   | subprogram_spec opt_aspects IS_kw NEW_kw name opt_aspects ';' {
         --  This is for procedures.  For a function there is no "return".
@@ -850,7 +946,10 @@ plain_subprogram_item :
 
 --  The statements of a body or block, from "begin" to "end"
 body_part :
-    BEGIN_kw handled_statements END_kw { $$ := $2; }
+    BEGIN_kw handled_statements END_kw {
+        Check_Labels ($1.Source_Pos);
+        $$ := $2;
+    }
   ;
 
 ------------------ Packages (RM 7) ------------------
@@ -859,6 +958,7 @@ package_item :
     PACKAGE_kw designator opt_aspects IS_kw decl_part opt_private_part
       END_kw opt_designator ';' {
         Check_End ($2, $8);
+        Check_No_Bodies ($1.Source_Pos);
         $$ := Declare_Package ($2.Tree, $5.List, $6.List);
     }
   | PACKAGE_kw designator opt_aspects IS_kw NEW_kw name opt_aspects ';' {
@@ -870,11 +970,19 @@ package_item :
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw decl_part
       opt_package_statements opt_designator ';' {
         Check_End ($3, $8);
+        End_Of_Body ($1.Source_Pos);
+        if Not_Null ($7.Tree) then
+           Add_First
+             ($7.Tree, Tasking_Call
+                ("Activate", Lists.Make ((1 => Id_Tree ("0", $1.Source_Pos))),
+                 $1.Source_Pos));
+        end if;
         $$ := Define_Package ($3.Tree, $6.List, $7.Tree);
     }
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw SEPARATE_kw
       opt_aspects ';' {
-        Not_Yet ("body stub", $6);
+        Mark (Body_Mark, $1.Source_Pos);
+        No_Subunit ($6);
         $$ := (One_List, Lists.Empty_List);
     }
   ;
@@ -932,7 +1040,11 @@ formal_part : {
   ;
 
 formal_item :
-    parameter ';' { $$ := $1; }
+    id_list ':' parameter_mode component_type opt_init opt_aspects ';' {
+        Check_Formal_Object ($2.Source_Pos, $3.Param_Kind, $4.Tree, $5.Tree);
+        $$ := (One_List, Make_Parameters
+                 ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
+    }
   | TYPE_kw id opt_discriminants IS_kw formal_type opt_aspects ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type ($2.Tree))));
     }
@@ -993,53 +1105,90 @@ formal_type :
 task_item :
     TASK_kw opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
-        Not_Yet ("task", $1);
-        $$ := (One_List, Lists.Empty_List);
+        Remove_After (Entry_Mark, $1.Source_Pos);
+        Check_Task_Items ($6.List);
+        $$ := (One_List, Declare_Concurrent
+          ($3.Tree, Is_Task => True, Is_Type => $2.Is_Present,
+           Discriminants => $4, Items => $6.List));
     }
   | TASK_kw opt_TYPE_kw id opt_discriminants opt_aspects ';' {
-        Not_Yet ("task", $1);
+        $$ := (One_List, Declare_Concurrent
+          ($3.Tree, Is_Task => True, Is_Type => $2.Is_Present,
+           Discriminants => $4, Items => Lists.Empty_List));
+    }
+  | task_body_head decl_part body_part opt_designator ';' {
+        Check_End ($1, $4);
+        End_Of_Body (Find_Source_Pos ($1.Tree), Is_Task => True);
+        $$ := (One_List, Lists.Make ((1 =>
+          Define_Task ($1.Tree, $2.List, $3.Tree))));
+        Unit_Names.Delete_Last;
+    }
+  | task_body_head SEPARATE_kw opt_aspects ';' {
+        Mark (Body_Mark, Find_Source_Pos ($1.Tree));
+        Unit_Names.Delete_Last;
+        No_Subunit ($2);
         $$ := (One_List, Lists.Empty_List);
     }
-  | TASK_kw BODY_kw designator opt_aspects IS_kw decl_part body_part
-      opt_designator ';' {
-        Check_End ($3, $8);
-        Not_Yet ("task body", $1);
-        $$ := (One_List, Lists.Empty_List);
-    }
-  | TASK_kw BODY_kw designator opt_aspects IS_kw SEPARATE_kw
-      opt_aspects ';' {
-        Not_Yet ("body stub", $6);
-        $$ := (One_List, Lists.Empty_List);
+  ;
+
+task_body_head :
+    TASK_kw BODY_kw designator opt_aspects IS_kw {
+        Unit_Names.Append (Id_Str ($3.Tree));
+        $$ := $3;
     }
   ;
 
 protected_item :
     PROTECTED_kw opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
-        Not_Yet ("protected unit", $1);
-        $$ := (One_List, Lists.Empty_List);
+        Remove_After (Entry_Mark, $1.Source_Pos);
+        Check_Protected_Items (Visible_Items);
+        $$ := (One_List, Declare_Concurrent
+          ($3.Tree, Is_Task => False, Is_Type => $2.Is_Present,
+           Discriminants => $4, Items => $6.List));
     }
-  | PROTECTED_kw BODY_kw designator opt_aspects IS_kw decl_part
-      END_kw opt_designator ';' {
-        Check_End ($3, $8);
-        Not_Yet ("protected body", $1);
-        $$ := (One_List, Lists.Empty_List);
+  | protected_body_head decl_part END_kw opt_designator ';' {
+        Check_End ($1, $4);
+        Check_Protected_Items ($2.List, In_Body => True);
+        End_Of_Body (Find_Source_Pos ($1.Tree));
+        $$ := (One_List, Protected_Bodies ($1.Tree, $2.List));
+        Unit_Names.Delete_Last;
     }
-  | PROTECTED_kw BODY_kw designator opt_aspects IS_kw SEPARATE_kw
-      opt_aspects ';' {
-        Not_Yet ("body stub", $6);
+  | protected_body_head SEPARATE_kw opt_aspects ';' {
+        Mark (Body_Mark, Find_Source_Pos ($1.Tree));
+        Unit_Names.Delete_Last;
+        No_Subunit ($2);
         $$ := (One_List, Lists.Empty_List);
     }
   ;
 
-opt_TYPE_kw : { null; }
-  | TYPE_kw
+protected_body_head :
+    PROTECTED_kw BODY_kw designator opt_aspects IS_kw {
+        Unit_Names.Append (Id_Str ($3.Tree));
+        $$ := $3;
+    }
+  ;
+
+opt_TYPE_kw : {
+        $$ := (Optional, Is_Present => False);
+    }
+  | TYPE_kw {
+        $$ := (Optional, Is_Present => True);
+    }
   ;
 
 concurrent_definition :
-    IS_kw decl_part opt_private_part END_kw opt_id
+    IS_kw decl_part opt_private_part END_kw opt_id {
+        Visible_Items := $2.List;
+        $$ := $2;
+        Append_List ($$.List, $3.List);
+    }
   | IS_kw NEW_kw interface_names WITH_kw decl_part opt_private_part
-      END_kw opt_id
+      END_kw opt_id {
+        Not_Yet ("synchronized interface", $2);
+        $$ := $5;
+        Append_List ($$.List, $6.List);
+    }
   ;
 
 interface_names :
@@ -1047,42 +1196,55 @@ interface_names :
   | interface_names AND_kw name
   ;
 
---  These appear only in tasks and protected units, which are reported
 entry_item :
     entry_heading opt_aspects ';' {
-        $$ := (One_List, Lists.Empty_List);
+        Mark (Entry_Mark, Find_Source_Pos ($1.Def_Tree));
+        $$ := (One_List, Declare_Entry ($1));
     }
   | overriding_indicator entry_heading opt_aspects ';' {
-        $$ := (One_List, Lists.Empty_List);
+        Mark (Entry_Mark, Find_Source_Pos ($2.Def_Tree));
+        $$ := (One_List, Declare_Entry ($2));
     }
   | entry_heading opt_aspects WHEN_kw expression IS_kw decl_part
       body_part opt_designator ';' {
-        $$ := (One_List, Lists.Empty_List);
+        Check_End ((One_Tree, $1.Def_Tree), $8);
+        $$ := (One_List, Entry_Body ($1, $4.Tree, $6.List, $7.Tree, $5));
     }
   ;
 
+--  Def_Tree is the name, and Def_List has the parameters.  Def_Aspects has
+--  the index subtype of a family, followed by the name of the index.
 entry_heading :
-    ENTRY_kw id opt_parameters
-  | ENTRY_kw id '(' discrete_range ')' opt_parameters
+    ENTRY_kw id opt_parameters {
+        $$ := (Type_Def, Direct_Def, Def_Tree => $2.Tree,
+               Def_List => $3.List, others => <>);
+    }
+  | ENTRY_kw id '(' discrete_range ')' opt_parameters {
+        $$ := (Type_Def, Direct_Def, Def_Tree => $2.Tree,
+               Def_List => $6.List,
+               Def_Aspects => Lists.Make ((1 => $4.Tree)), others => <>);
+    }
   | ENTRY_kw id '(' FOR_kw id IN_kw discrete_range opt_aspects ')'
-      opt_parameters
+      opt_parameters {
+        $$ := (Type_Def, Direct_Def, Def_Tree => $2.Tree,
+               Def_List => $10.List,
+               Def_Aspects => Lists.Make (($7.Tree, $5.Tree)), others => <>);
+    }
   ;
 
 ------------------ Representation (RM 13) ------------------
 
 representation_clause :
     FOR_kw name USE_kw expression ';' {
-        Not_Yet ("representation clause", $1);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := (One_List, Attribute_Clause ($2.Tree, $4.Tree));
     }
   | FOR_kw name USE_kw AT_kw expression ';' {
-        Not_Yet ("representation clause", $1);
+        --  There are no machine addresses
         $$ := (One_List, Lists.Empty_List);
     }
   | FOR_kw name USE_kw RECORD_kw opt_mod_clause component_clause_list
       END_kw RECORD_kw opt_id ';' {
-        Not_Yet ("representation clause", $1);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := (One_List, Component_Clauses ($2.Tree, $6.List));
     }
   ;
 
@@ -1090,9 +1252,18 @@ opt_mod_clause : { null; }
   | AT_kw MOD_kw expression ';'
   ;
 
-component_clause_list : { null; }
-  | component_clause_list name AT_kw expression RANGE_kw range ';'
-  | component_clause_list pragma
+--  Each item is "Component => (Position => Range)"
+component_clause_list : {
+        $$ := (One_List, Lists.Empty_List);
+    }
+  | component_clause_list name AT_kw expression RANGE_kw range ';' {
+        $$ := $1;
+        Lists.Append ($$.List, Reference.Make
+          (Key => $2.Tree,
+           Referent => Reference.Make
+             (Key => $4.Tree, Referent => $6.Tree)));
+    }
+  | component_clause_list pragma { $$ := $1; }
   ;
 
 opt_aspects : {
@@ -1131,6 +1302,11 @@ aspect_mark :
 handled_statements :
     statement_list { $$ := (One_Tree, Sequence ($1.List)); }
   | statement_list EXCEPTION_kw handler_list {
+        if Lists.Is_Empty ($3.List) then
+           Complain ("an exception handler is missing",
+                     Token_Src_Pos ((Optional, Is_Present => False)));
+        end if;
+        Check_Handlers ($2.Source_Pos);
 	$$ := (One_Tree, Binary.Make
 	  (Operator => Binary.Handled_Stmt_Op,
 	   Left_Operand => Sequence ($1.List),
@@ -1163,30 +1339,42 @@ handler :
 --  Returns the list of choices
 handler_head :
     WHEN_kw choice_list REFERS_TO {
+        Mark ((if Is_Others ($2.List) then Others_Mark else Handler_Mark),
+              $1.Source_Pos);
         Start_Handler (Null_Optional_Tree, $1.Source_Pos);
         $$ := $2;
     }
   | WHEN_kw id ':' choice_list REFERS_TO {
+        Mark ((if Is_Others ($4.List) then Others_Mark else Handler_Mark),
+              $1.Source_Pos);
         Start_Handler ($2.Tree, $1.Source_Pos);
         $$ := $4;
     }
   ;
 
 statement_list :
+    labeled_statements { $$ := (One_List, Resolve_Labels ($1.List)); }
+  ;
+
+--  Returns a list that has a marker for each label.  See Label_Marker.
+labeled_statements :
     statement { $$ := $1; }
-  | statement_list statement {
+  | labeled_statements statement {
         $$ := $1;
         Append_List ($$.List, $2.List);
     }
   ;
 
---  Returns a list, which is empty for a label or pragma
+--  Returns a list, which is empty for a pragma
 statement :
     simple_statement ';' { $$ := (One_List, As_List ($1.Tree)); }
   | compound_statement ';' {
         $$ := (One_List, As_List ($1.Tree));
     }
-  | LLABEL id RLABEL { $$ := (One_List, Lists.Empty_List); }
+  | LLABEL id RLABEL {
+        Mark (Label_Mark, $1.Source_Pos, Lower (Id_Str ($2.Tree)));
+        $$ := (One_List, As_List (Label_Marker ($2.Tree)));
+    }
   | pragma { $$ := $1; }
   | error ';' { $$ := (One_List, Lists.Empty_List); }
   ;
@@ -1198,46 +1386,48 @@ simple_statement :
     }
   | name { $$ := (One_Tree, Make_Call ($1)); }
   | EXIT_kw opt_id {
-        $$ := (One_Tree, Make_Control (Control_Stmt.Exit_Stmt,
-                 Control_Stmt.Loop_Stmt, $2.Tree, Null_Optional_Tree, $1));
+        $$ := (One_Tree, Make_Exit ($2.Tree, $1));
     }
   | EXIT_kw opt_id WHEN_kw expression {
 	$$ := (One_Tree, Conditional.Make
           (Kind => Conditional.If_Stmt,
            Source_Pos => $1.Source_Pos,
 	   Cond => Condition ($4.Tree),
-	   Then_Part => Make_Control (Control_Stmt.Exit_Stmt,
-             Control_Stmt.Loop_Stmt, $2.Tree, Null_Optional_Tree, $1),
+	   Then_Part => Make_Exit ($2.Tree, $1),
 	   Else_Part => Null_Optional_Tree,
 	   End_With_Values => Null_Optional_Tree,
 	   Check_Label => False,
            Label => Null_Optional_Tree));
     }
   | GOTO_kw name {
-        Not_Yet ("goto statement", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Goto ($2.Tree, $1));
     }
   | RETURN_kw {
+        Mark (Return_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Control (Control_Stmt.Return_Stmt,
                  Control_Stmt.Operation_Body, Null_Optional_Tree,
                  Null_Optional_Tree, $1));
     }
   | RETURN_kw expression {
+        Mark (Return_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Control (Control_Stmt.Return_Stmt,
                  Control_Stmt.Operation_Body, Null_Optional_Tree,
                  $2.Tree, $1));
     }
   | RETURN_kw id ':' object_qualifier component_type opt_init opt_aspects {
+        Mark (Return_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Extended_Return
-                 ($2.Tree, $4.Flag, Mark_Of ($5.Tree), $6.Tree, Null_Optional_Tree,
+                 ($2.Tree, $4.Flag, $5.Tree, $6.Tree, Null_Optional_Tree,
                   $1));
     }
   | RETURN_kw id ':' object_qualifier component_type opt_init opt_aspects
       DO_kw handled_statements END_kw RETURN_kw {
+        Mark (Return_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Extended_Return
-                 ($2.Tree, $4.Flag, Mark_Of ($5.Tree), $6.Tree, $9.Tree, $1));
+                 ($2.Tree, $4.Flag, $5.Tree, $6.Tree, $9.Tree, $1));
     }
   | RAISE_kw {
+        Mark (Raise_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Reraise ($1));
     }
   | RAISE_kw name {
@@ -1247,39 +1437,57 @@ simple_statement :
         $$ := (One_Tree, Make_Raise ($2.Tree, $4.Tree, $1));
     }
   | DELAY_kw expression {
-        Not_Yet ("delay statement", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Delay ($2.Tree, $1));
     }
   | DELAY_kw UNTIL_kw expression {
-        Not_Yet ("delay statement", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Delay
+          (Internal_Call ("until", $3.Tree, $1.Source_Pos), $1));
     }
-  | ABORT_kw with_name_list {
-        Not_Yet ("abort statement", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+  | ABORT_kw abort_list {
+        $$ := (One_Tree, Sequence ($2.List));
     }
   | REQUEUE_kw name {
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Requeue ($2.Tree, False, $1));
     }
   | REQUEUE_kw name WITH_kw ABORT_kw {
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Requeue ($2.Tree, True, $1));
     }
   | TERMINATE_kw {
         --  Appears only in a select statement
-        $$ := (One_Tree, Null_Optional_Tree);
+        Mark (Terminate_Mark, $1.Source_Pos);
+        $$ := (One_Tree, Null_Statement ($1));
+        Note_Statement ((Terminate_Stmt, $$.Tree, others => <>));
     }
   | accept_heading {
-        --  Appears only in a task body, which is reported
-        $$ := (One_Tree, Null_Optional_Tree);
+        $$ := (One_Tree, Make_Accept ($1, Null_Optional_Tree));
     }
   | accept_heading DO_kw handled_statements END_kw opt_id {
-        $$ := (One_Tree, Null_Optional_Tree);
+        Check_End ((One_Tree, $1.Def_Tree), $5);
+        $$ := (One_Tree, Make_Accept ($1, $3.Tree));
     }
   ;
 
+abort_list :
+    name { $$ := (One_List, Lists.Make ((1 => Abort_Task ($1.Tree)))); }
+  | abort_list ',' name {
+        $$ := $1;
+        Lists.Append ($$.List, Abort_Task ($3.Tree));
+    }
+  ;
+
+--  Like entry_heading, but Def_Aspects has the index of a family
 accept_heading :
-    ACCEPT_kw id opt_parameters
-  | ACCEPT_kw id '(' expression ')' opt_parameters
+    ACCEPT_kw id opt_parameters {
+        Mark (Accept_Mark, $1.Source_Pos);
+        $$ := (Type_Def, Direct_Def, Def_Tree => $2.Tree,
+               Def_List => $3.List, others => <>);
+    }
+  | ACCEPT_kw id '(' expression ')' opt_parameters {
+        Mark (Accept_Mark, $1.Source_Pos);
+        $$ := (Type_Def, Direct_Def, Def_Tree => $2.Tree,
+               Def_List => $6.List,
+               Def_Aspects => Lists.Make ((1 => $4.Tree)), others => <>);
+    }
   ;
 
 compound_statement :
@@ -1333,6 +1541,9 @@ else_part : {
 
 case_statement :
     CASE_kw expression IS_kw case_alternatives END_kw CASE_kw {
+        if Lists.Is_Empty ($4.List) then
+           Complain ("a case statement needs an alternative", $5.Source_Pos);
+        end if;
 	$$ := (One_Tree, Case_Construct.Make
           (Source_Pos => $1.Source_Pos,
 	   Case_Selector => $2.Tree,
@@ -1347,6 +1558,7 @@ case_alternatives :
     case_alternative { $$ := (One_List, Lists.Make ((1 => $1.Tree))); }
   | pragma { $$ := (One_List, Lists.Empty_List); }
   | case_alternatives case_alternative {
+        Check_After_Others ($1.List, $2.Tree);
         $$ := $1;
         Lists.Append ($$.List, $2.Tree);
     }
@@ -1444,6 +1656,7 @@ block_statement :
            Check_Label => True));
     }
   | DECLARE_kw decl_part body_part {
+        Add_Activation ($2.List, $3.Tree, $1);
         $$ := (One_Tree, Block_Stmt.Make
           (Source_Pos => $1.Source_Pos,
            Block_Body => Then_Statement ($2.List, $3.Tree, $1),
@@ -1472,9 +1685,17 @@ parallel_arms :
   ;
 
 select_statement :
-    SELECT_kw select_alternatives select_ending END_kw SELECT_kw {
-        Not_Yet ("select statement", $1);
-        $$ := (One_Tree, Null_Optional_Tree);
+    select_head select_alternatives select_ending END_kw SELECT_kw {
+        Check_Select ($1.Source_Pos, $4.Source_Pos);
+        $$ := (One_Tree, Make_Select ($1));
+        Selects.Delete_Last;
+    }
+  ;
+
+select_head :
+    SELECT_kw {
+        Selects.Append (Select_Info'(others => <>));
+        $$ := $1;
     }
   ;
 
@@ -1484,13 +1705,24 @@ select_alternatives :
   ;
 
 select_alternative :
-    statement_list
-  | WHEN_kw expression REFERS_TO statement_list
+    statement_list {
+        Add_Select_Alternative (Null_Optional_Tree, $1.List);
+    }
+  | WHEN_kw expression REFERS_TO statement_list {
+        Add_Select_Alternative ($2.Tree, $4.List);
+    }
   ;
 
 select_ending : { null; }
-  | ELSE_kw statement_list
-  | THEN_kw ABORT_kw statement_list
+  | ELSE_kw statement_list {
+        Selects (Selects.Last_Index).Ending := Else_Part;
+        Selects (Selects.Last_Index).Ending_Pos := $1.Source_Pos;
+        Selects (Selects.Last_Index).Ending_List := $2.List;
+    }
+  | THEN_kw ABORT_kw statement_list {
+        Selects (Selects.Last_Index).Ending := Abortable_Part;
+        Selects (Selects.Last_Index).Ending_List := $3.List;
+    }
   ;
 
 ------------------ Names (RM 4.1) ------------------
@@ -1508,10 +1740,13 @@ name :
           ("deref", Expand_Call ($1.Tree), $3.Source_Pos));
     }
   | name PRIME attribute_id {
-	$$ := (One_Tree, Property.Make
-	  (Operand => Expand_Call ($1.Tree),
-	   Property_Id => $3.Tree,
-           Source_Pos => $2.Source_Pos));
+        $$ := (One_Tree, Tasking_Attribute ($1.Tree, $3.Tree));
+        if Is_Null ($$.Tree) then
+           $$ := (One_Tree, Property.Make
+             (Operand => Expand_Call ($1.Tree),
+              Property_Id => $3.Tree,
+              Source_Pos => $2.Source_Pos));
+        end if;
     }
   | container_aggregate PRIME attribute_id {
         --  A reduction expression
@@ -1589,12 +1824,10 @@ relation :
                     Bin (Binary.In_Op, $1, $4, $3.Source_Pos).Tree));
     }
   | RAISE_kw name {
-        Not_Yet ("raise expression", $1);
-        $$ := $2;
+        $$ := (One_Tree, Raise_Expression ($2.Tree, Null_Optional_Tree, $1));
     }
   | RAISE_kw name WITH_kw simple_expression {
-        Not_Yet ("raise expression", $1);
-        $$ := $2;
+        $$ := (One_Tree, Raise_Expression ($2.Tree, $4.Tree, $1));
     }
   ;
 
@@ -1734,6 +1967,7 @@ container_aggregate :
 assoc_list :
     assoc { $$ := (One_List, Lists.Make ((1 => $1.Tree))); }
   | assoc_list ',' assoc {
+        Check_Association ($1.List, $3.Tree, $2.Source_Pos);
         $$ := $1;
         Lists.Append ($$.List, $3.Tree);
     }
@@ -1767,6 +2001,9 @@ assoc_value :
 choice_list :
     choice { $$ := (One_List, Lists.Make ((1 => $1.Tree))); }
   | choice_list '|' choice {
+        if Is_Others ($1.List) or else Is_Others ($3.Tree) then
+           Complain ("""others"" must be the only choice", $2.Source_Pos);
+        end if;
         $$ := $1;
         Lists.Append ($$.List, $3.Tree);
     }
@@ -1871,8 +2108,11 @@ use  Ada_Strict_Tokens, Ada_Strict_Lex_IO, Ada_Strict_Goto;
 use  Ada_Strict_Shift_Reduce, Ada_Strict_Lex, Text_IO;
 
 with Ada.Characters.Handling;
+with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
+with Ada.Strings.Fixed;
 
 with PSC.Trees; use PSC.Trees;
 
@@ -1942,6 +2182,100 @@ package body Ada_Strict_Parser is
    Handlers : Handler_Stacks.Vector;
    --  The exception handlers being parsed, innermost last
 
+   package Tree_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Optional_Tree);
+
+   Discriminant_Names : Name_Sets.Set;
+   --  Names (in lower case) of the discriminants of the current type
+
+   Variant_Conditions : Tree_Maps.Map;
+   --  For each component of the current type that belongs to a variant, the
+   --  condition for its presence
+
+   type Variant_Part_Info is record
+      Discriminant : Optional_Tree;
+      Choices      : Lists.List;
+      --  The choices of the variants seen so far
+   end record;
+
+   package Variant_Part_Stacks is new Ada.Containers.Vectors
+     (Positive, Variant_Part_Info);
+   Variant_Parts : Variant_Part_Stacks.Vector;
+   --  The variant parts being parsed, innermost last
+
+   package Name_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, String);
+   Unit_Names : Name_Vectors.Vector;
+   --  The names of the task and protected bodies being parsed, the innermost
+   --  one last
+
+   Num_Accepts : Natural := 0;
+   --  Used to make names
+
+   type Statement_Kind is
+     (Other_Stmt, Accept_Stmt, Delay_Stmt, Terminate_Stmt);
+
+   type Statement_Info is record
+      Kind   : Statement_Kind := Other_Stmt;
+      Tree   : Optional_Tree;
+      --  The statement on its own
+      Decl   : Optional_Tree;
+      --  For an accept statement, the procedure with its body
+      Call   : Optional_Tree;
+      --  For an accept statement, the call that opens the alternative,
+      --  without the number of the alternative
+      Expr   : Optional_Tree;
+      --  For a delay statement, the duration
+   end record;
+
+   package Statement_Vectors is new Ada.Containers.Vectors
+     (Positive, Statement_Info);
+
+   type Return_Info is record
+      Block      : Optional_Tree;
+      --  The block around the return statement
+      Name       : Optional_Tree;
+      Decls      : Lists.List;
+      Statements : Optional_Tree;
+      Token      : YYSType;
+   end record;
+
+   package Return_Vectors is new Ada.Containers.Vectors
+     (Positive, Return_Info);
+   Extended_Returns : Return_Vectors.Vector;
+   --  The extended return statements of the current subprogram for which the
+   --  return object is not class-wide
+   Statements_Seen : Statement_Vectors.Vector;
+   --  The accept, delay and terminate statements, which have to be taken
+   --  apart if they start an alternative of a select statement
+
+   type Select_Alternative is record
+      Guard : Optional_Tree;
+      First : Statement_Info;
+      Rest  : Lists.List;
+   end record;
+   package Alternative_Vectors is new Ada.Containers.Vectors
+     (Positive, Select_Alternative);
+
+   type Ending_Kind is (No_Ending, Else_Part, Abortable_Part);
+
+   type Select_Info is record
+      Alternatives : Alternative_Vectors.Vector;
+      Ending       : Ending_Kind := No_Ending;
+      Ending_Pos   : PSC.Source_Positions.Source_Position;
+      Ending_List  : Lists.List;
+   end record;
+   package Select_Vectors is new Ada.Containers.Vectors
+     (Positive, Select_Info);
+   Selects : Select_Vectors.Vector;
+   --  The select statements being parsed, the innermost one last
+
+   Incomplete_Seen : Boolean := False;
+   --  True if there was an incomplete type declaration in this file
+
+   Visible_Items : Lists.List;
+   --  The visible part of the last task or protected declaration
+
    Num_Named : Natural := 0;
    --  Number of hidden subtypes named by Named_Subtype
    --  The packages named in use clauses within the current library unit
@@ -1981,6 +2315,13 @@ package body Ada_Strict_Parser is
    begin
       PSC.Messages.Parser_Error (S, Src_Pos => Token_Src_Pos (At_Token));
    end Yyerror;
+
+   procedure Complain
+     (What : String; Pos : PSC.Source_Positions.Source_Position) is
+   --  Report that the program is illegal
+   begin
+      PSC.Trees.Semantics.Legality_Error (What, Src_Pos => Pos);
+   end Complain;
 
    procedure Not_Yet (What : String; At_Token : YYSType) is
    --  Report a construct that is legal, but that we cannot handle.
@@ -2209,6 +2550,15 @@ package body Ada_Strict_Parser is
             elsif Str = """not""" then Unary.Make (Unary.Not_Op, Arg (1).Tree)
             else Null_Optional_Tree);
       end if;
+      if Is_Selected
+        and then
+          (not Is_Id (Selection.Tree (T).Prefix)
+           or else Lower (Id_Str (Selection.Tree (T).Prefix)) /= "standard")
+      then
+         --  P might declare the operator, but P has perhaps not been parsed
+         --  yet.  The second pass handles the call if it is predefined.
+         return Null_Optional_Tree;
+      end if;
       Op :=
         (if Str = """=""" then Binary.Equal_Op
          elsif Str = """/=""" then Binary.NEQ_Op
@@ -2411,6 +2761,37 @@ package body Ada_Strict_Parser is
            (Module_Name, As_List (Param), Token.Source_Pos),
          Id => Id_Tree (Type_Name, Token.Source_Pos)));
 
+   function Decimal_Type
+     (Its_Delta, Its_Digits : Optional_Tree; Token : YYSType)
+      return Optional_Tree is
+     (Qualified_Name.Make
+        (Prefix => Module_Instance
+           ("Fixeds", Lists.Make ((Its_Delta, Its_Digits)), Token.Source_Pos),
+         Id => Id_Tree ("Fixed", Token.Source_Pos)));
+
+   function Decimal_Range
+     (Its_Delta, Its_Digits : Optional_Tree; Token : YYSType)
+      return Optional_Tree is
+   --  Return the range -(10**Digits - 1)*Delta .. (10**Digits - 1)*Delta
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Token.Source_Pos;
+
+      function Largest return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Qualified_Name.Make
+              (Prefix => Core_Name ("Univ_Real", Pos),
+               Id => Id_Tree ("""largest_decimal""", Pos)),
+            Operands => Lists.Make
+              ((Copy_Tree (Its_Delta), Copy_Tree (Its_Digits))),
+            Source_Pos => Pos));
+   begin
+      return Binary.Make
+        (Binary.Closed_Interval_Op,
+         Unary.Make (Operator => Unary.Minus_Op, Operand => Largest),
+         Largest, Source_Pos => Pos);
+   end Decimal_Range;
+
    function Integers_Module (Bounds : Optional_Tree) return Optional_Tree is
    --  Used for the index type of "array (A .. B) of ..."
      (Module_Instance
@@ -2430,6 +2811,30 @@ package body Ada_Strict_Parser is
          Prefix => Id_Tree ('"' & Op_Name & '"', Pos),
          Operands => Lists.Make ((1 => Operand)),
          Source_Pos => Pos));
+
+   function Tasking_Name
+     (Name : String; Pos : PSC.Source_Positions.Source_Position)
+      return Optional_Tree is
+   --  Return A2X.Core.Tasking.Name
+     (Qualified_Name.Make
+        (Prefix => Core_Name ("Tasking", Pos), Id => Id_Tree (Name, Pos)));
+
+   function Tasking_Call
+     (Name : String; Operands : Lists.List;
+      Pos : PSC.Source_Positions.Source_Position) return Optional_Tree is
+     (Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Tasking_Name (Name, Pos),
+         Operands => Operands,
+         Source_Pos => Pos));
+
+   function Qualified (Mark, Value : Optional_Tree) return Optional_Tree is
+   --  Return Mark'(Value)
+     (Invocation.Make
+        (Kind => Invocation.Class_Aggregate,
+         Prefix => Mark,
+         Operands => Lists.Make ((1 => Value)),
+         Source_Pos => Find_Source_Pos (Value)));
 
    function Not_Null_Type (Item : YYSType) return Optional_Tree is
      (Qualifier.Qualify
@@ -2455,7 +2860,17 @@ package body Ada_Strict_Parser is
      (if Not_Null (Indication)
         and then Tree_Ptr_Of (Indication).all in Reference.Tree
       then Reference.Tree (Tree_Ptr_Of (Indication).all).Key
+      elsif Not_Null (Indication)
+        and then Tree_Ptr_Of (Indication).all in Invocation.Tree
+        and then Invocation."="
+          (Invocation.Tree (Tree_Ptr_Of (Indication).all).Kind,
+           Invocation.General_Invocation)
+      then Copy_Tree
+        (Invocation.Tree (Tree_Ptr_Of (Indication).all).Prefix)
       else Indication);
+
+   Last_Base_Mark : Tree_Ptr;
+   --  The latest T that was made from T'Base by Subtype_Mark
 
    function Subtype_Mark (Name : YYSType) return Optional_Tree is
    --  Return the tree for a name used as a subtype mark.
@@ -2474,6 +2889,7 @@ package body Ada_Strict_Parser is
                   Operand => Prop.Operand);
             elsif Attr = "@base" then
                --  TBD: create unconstrained subtype
+               Last_Base_Mark := Tree_Ptr_Of (Prop.Operand);
                return Prop.Operand;
             else
                Yyerror ("Only T'Class and T'Base are permitted as " &
@@ -2593,6 +3009,8 @@ package body Ada_Strict_Parser is
                Outer.Property_Id := Id_Tree ("@Base_First", Pos);
             elsif Attr = "@last" then
                Outer.Property_Id := Id_Tree ("@Base_Last", Pos);
+            elsif Attr = "@width" then
+               Outer.Property_Id := Id_Tree ("@Base_Width", Pos);
             end if;
          end if;
       end;
@@ -2608,7 +3026,7 @@ package body Ada_Strict_Parser is
                Source_Pos => Pos);
          elsif Attr = "@identity" then
             --  E."create" (); see lib/ada_rts/ada-exceptions.ads
-            --  TBD: T'Identity where T is a task
+            --  See Task_Identity in the semantic phase for a task
             return Invocation.Make
               (Kind => Invocation.Operation_Call,
                Prefix => Qualified_Name.Make
@@ -2652,7 +3070,7 @@ package body Ada_Strict_Parser is
    function Is_Index_Constraint (Indication : Optional_Tree)
      return Boolean is
    --  Return True for T (L .. H, ...).
-   --  TBD: T (S), where S is a subtype, looks like a discriminant
+   --  T (S), where S is a subtype, is left for the semantic phase.
       use type Invocation.Invocation_Kind_Enum;
    begin
       if Is_Null (Indication)
@@ -2671,10 +3089,19 @@ package body Ada_Strict_Parser is
       end;
    end Is_Index_Constraint;
 
+   function Is_Composite_Constraint (Indication : Optional_Tree)
+     return Boolean is
+   --  Return True for T (...), with an index or discriminant constraint
+     (Not_Null (Indication)
+      and then Tree_Ptr_Of (Indication).all in Invocation.Tree
+      and then Invocation."="
+        (Invocation.Tree (Tree_Ptr_Of (Indication).all).Kind,
+         Invocation.General_Invocation));
+
    function Constraint_Of (Indication : Optional_Tree)
      return Optional_Tree is
    --  Return the constraint, or a null tree if there is none
-     (if Is_Index_Constraint (Indication) then Indication
+     (if Is_Composite_Constraint (Indication) then Indication
       elsif Not_Null (Indication)
         and then Tree_Ptr_Of (Indication).all in Reference.Tree
       then Reference.Tree (Tree_Ptr_Of (Indication).all).Referent
@@ -2760,24 +3187,36 @@ package body Ada_Strict_Parser is
       end loop;
    end Declare_Index_Bounds;
 
+   procedure Declare_Fits (Name : Optional_Tree; To : in out Lists.List);
+
    procedure Declare_Subtype
      (Name, Indication : Optional_Tree; To : in out Lists.List;
       Aspects : Lists.List := Lists.Empty_List) is
    --  Declare a subtype, and its bounds if it has a constraint
-      Mark : constant Optional_Tree :=
-        (if Is_Index_Constraint (Indication)
-         then Invocation.Tree (Tree_Ptr_Of (Indication).all).Prefix
-         else Mark_Of (Indication));
+      Mark : constant Optional_Tree := Mark_Of (Indication);
    begin
       if Is_Index_Constraint (Indication) then
          Declare_Index_Bounds (Name, Indication, To);
+      elsif Is_Composite_Constraint (Indication) then
+         --  Name@Constraint is an object that satisfies the constraint
+         Declare_Constant
+           (Hidden (Name, "Constraint"), Mark,
+            Make_Attribute (Indication, "Constraint"), To);
       else
+         if Last_Base_Mark /= null and then Tree_Ptr_Of (Mark) = Last_Base_Mark
+         then
+            --  The bounds don't have to be in the range of Mark
+            Declare_Alias (Hidden (Name, "Of_Base"), Mark, To);
+         end if;
          Declare_Bounds
            (Name, Mark, Constraint_Of (Indication), "", To);
       end if;
       Declare_Alias (Name, Mark, To);
       Annotation.Add_Annotation
         (Lists.Nth_Element (To, Lists.Length (To)), Aspects);
+      if Is_Composite_Constraint (Indication) then
+         Declare_Fits (Name, To);
+      end if;
    end Declare_Subtype;
 
    function Named_Subtype (Indication : Optional_Tree)
@@ -2985,6 +3424,12 @@ package body Ada_Strict_Parser is
       return Result;
    end Predefined_Equality;
 
+   function Make_Components
+     (Names : Lists.List; Comp_Type, Value : Optional_Tree;
+      Aspects : Lists.List) return Lists.List;
+
+   function Component_Name (Comp : Optional_Tree) return String;
+
    function Module_Type
      (Name : Optional_Tree; Discriminants : YYSType; Flags : Flag_Set;
       Is_Private : Boolean; Parent : Optional_Tree; Components : Lists.List;
@@ -2992,10 +3437,48 @@ package body Ada_Strict_Parser is
       return Optional_Tree is
    --  Return the declaration of a record or private type or an extension.
    --  The type is represented as an instance of a module of its own.
-      Has_Formals : constant Boolean :=
-        Discriminants.Kind = One_List and then not Is_Private;
-      Exports : Lists.List := Components;
+      Exports : Lists.List;
    begin
+      --  A discriminant is a component, and comes first
+      if Discriminants.Kind = One_List then
+         for I in 1 .. Lists.Length (Discriminants.List) loop
+            declare
+               Param : Param_Decl.Tree renames Param_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Discriminants.List, I)).all);
+            begin
+               Append_List (Exports, Make_Components
+                 (Lists.Make ((1 => Copy_Tree (Param.Name))),
+                  Copy_Tree (Param.Param_Type), Null_Optional_Tree,
+                  Lists.Empty_List));
+            end;
+         end loop;
+      end if;
+      for I in 1 .. Lists.Length (Components) loop
+         declare
+            Comp : constant Optional_Tree := Lists.Nth_Element (Components, I);
+            Name : constant String := Component_Name (Comp);
+            Decl : Optional_Tree := Comp;
+         begin
+            if Name /= "" and then
+              (Variant_Conditions.Contains (Name)
+               or else not Discriminant_Names.Is_Empty)
+            then
+               --  Its default is in T@Init, where the discriminants are
+               --  known.  The components of the other variants can be left
+               --  out of an aggregate.
+               Decl := Copy_Tree (Comp);
+               Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Obj_Value :=
+                 (if Variant_Conditions.Contains (Name)
+                  then Id_Tree ("null", Find_Source_Pos (Comp))
+                  else Null_Optional_Tree);
+               if Variant_Conditions.Contains (Name) then
+                  Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Presence :=
+                    Copy_Tree (Variant_Conditions (Name));
+               end if;
+            end if;
+            Lists.Append (Exports, Decl);
+         end;
+      end loop;
       if not Flags.Is_Limited and then not Flags.Is_Synchronized then
          if not Flags.Is_Abstract then
             Lists.Append
@@ -3021,11 +3504,9 @@ package body Ada_Strict_Parser is
             --  The engine passes unassignable objects by value, even when
             --  they are small, and within its package a limited private
             --  type might well be assignable.
-            Has_Formals => Has_Formals,
+            Has_Formals => False,
             Treat_As_Type => True,
-            Module_Formals =>
-              (if Has_Formals then Discriminants.List
-               else Lists.Empty_List),
+            Module_Formals => Lists.Empty_List,
             Extends_Interface =>
               (if Is_Null (Parent) then Null_Optional_Tree
                else Make_Parameter
@@ -3112,19 +3593,307 @@ package body Ada_Strict_Parser is
       return Result;
    end Make_Enumeration;
 
-   function Default_Function (Name : Optional_Tree; Components : Lists.List)
+   function Copy_List (List : Lists.List) return Lists.List is
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (List) loop
+         Lists.Append (Result, Copy_Tree (Lists.Nth_Element (List, I)));
+      end loop;
+      return Result;
+   end Copy_List;
+
+   function Require (Value : Optional_Tree) return Optional_Tree is
+   --  Return a Boolean expression that raises Constraint_Error if Value is
+   --  not True
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+
+      function Its_Type return Optional_Tree is
+        (Selection.Make
+           (Prefix => Id_Tree ("Standard", Pos),
+            Selector => Id_Tree ("Boolean", Pos)));
+
+      function Its_True return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.Class_Aggregate,
+            Prefix => Its_Type,
+            Operands => Lists.Make ((1 => Id_Tree ("#True", Pos))),
+            Source_Pos => Pos));
+   begin
+      return Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Qualified_Name.Make
+           (Prefix => Its_Type, Id => Id_Tree ("""check_range""", Pos)),
+         Operands => Lists.Make ((Value, Its_True, Its_True)),
+         Source_Pos => Pos);
+   end Require;
+
+   procedure Note_Discriminants (Params : Lists.List) is
+   --  Start a new type with the given discriminants
+   begin
+      Discriminant_Names.Clear;
+      Variant_Conditions.Clear;
+      for I in 1 .. Lists.Length (Params) loop
+         Discriminant_Names.Include (Lower (Id_Str
+           (Param_Decl.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all).Name)));
+      end loop;
+   end Note_Discriminants;
+
+   --  Return the name, in lower case, of a component, or "" if Comp is not
+   --  the declaration of one
+   function Component_Name (Comp : Optional_Tree) return String is
+     (if Tree_Ptr_Of (Comp).all in Obj_Decl.Tree
+      then Lower (PSC.Strings.To_String
+        (Obj_Decl.Tree (Tree_Ptr_Of (Comp).all).Name.Str))
+      else "");
+
+   procedure Note_Variant (Choices, Components : Lists.List) is
+   --  Record the condition for the presence of each of Components
+      Part : Variant_Part_Info renames
+        Variant_Parts (Variant_Parts.Last_Index);
+      First : constant Optional_Tree := Lists.Nth_Element (Choices, 1);
+      Is_Others : constant Boolean :=
+        Tree_Ptr_Of (First).all in Binary.Tree
+        and then Is_Null
+          (Binary.Tree (Tree_Ptr_Of (First).all).Left_Operand);
+
+      function Condition return Optional_Tree is
+         function Test (Choices : Lists.List) return Optional_Tree is
+           (Binary.Make
+              (Operator => Binary.In_Op,
+               Left_Operand => Copy_Tree (Part.Discriminant),
+               Right_Operand => Copy_Tree (Join (Choices)),
+               Source_Pos => Find_Source_Pos (First)));
+      begin
+         if not Is_Others then
+            return Test (Choices);
+         elsif Lists.Is_Empty (Part.Choices) then
+            return Null_Optional_Tree;
+         else
+            return Unary.Make
+              (Operator => Unary.Not_Op, Operand => Test (Part.Choices));
+         end if;
+      end Condition;
+   begin
+      for I in 1 .. Lists.Length (Components) loop
+         declare
+            Name : constant String :=
+              Component_Name (Lists.Nth_Element (Components, I));
+            Cond : constant Optional_Tree := Condition;
+         begin
+            if Name = "" or else Is_Null (Cond) then
+               null;
+            elsif Variant_Conditions.Contains (Name) then
+               --  A nested variant part
+               Variant_Conditions (Name) := Binary.Make
+                 (Operator => Binary.And_Then_Op,
+                  Left_Operand => Cond,
+                  Right_Operand => Variant_Conditions (Name),
+                  Source_Pos => Find_Source_Pos (First));
+            else
+               Variant_Conditions.Insert (Name, Cond);
+            end if;
+         end;
+      end loop;
+      Append_List (Part.Choices, Choices);
+   end Note_Variant;
+
+   function Depends_On_Discriminant (OT : Optional_Tree) return Boolean is
+   --  Return True if OT mentions a discriminant of the current type
+   begin
+      if Is_Null (OT) or else Discriminant_Names.Is_Empty then
+         return False;
+      end if;
+      declare
+         T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if T in Identifier.Tree then
+            return Discriminant_Names.Contains (Lower (Id_Str (OT)));
+         end if;
+         return (for some I in 1 .. Num_Operands (T) =>
+                   Depends_On_Discriminant (Nth_Operand (T, I)));
+      end;
+   end Depends_On_Discriminant;
+
+   function Constrained_Aggregate (Indication, Value : Optional_Tree)
      return Optional_Tree is
+   --  Return T (...)'(Value), where T (...) is Indication.
+   --  See Constrained_By_Prefix in the semantic phase.
+     (Invocation.Make
+        (Kind => Invocation.Class_Aggregate,
+         Prefix => Indication,
+         Operands => Lists.Make ((1 => Value)),
+         Source_Pos => Find_Source_Pos (Value)));
+
+   function Declare_Components
+     (Names : Lists.List; Indication, Value : Optional_Tree;
+      Aspects : Lists.List) return Lists.List is
+   begin
+      if Depends_On_Discriminant (Constraint_Of (Indication)) then
+         --  Only T@Init knows the values of the discriminants, so it applies
+         --  the constraint.
+         return Result : constant Lists.List := Make_Components
+           (Names, Mark_Of (Indication),
+            (if Not_Null (Value)
+             then Constrained_Aggregate (Indication, Value)
+             else Make_Attribute (Indication, "Default")), Aspects)
+         do
+            if Is_Composite_Constraint (Indication) then
+               for I in 1 .. Lists.Length (Result) loop
+                  if Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all
+                    in Obj_Decl.Tree
+                  then
+                     Obj_Decl.Tree
+                       (Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all)
+                         .Constraint := Copy_Tree (Indication);
+                  end if;
+               end loop;
+            end if;
+         end return;
+      end if;
+      return Make_Components
+        (Names, Named_Subtype (Indication), Value, Aspects);
+   end Declare_Components;
+
+   function Initial_Value (Comp : Obj_Decl.Tree) return Optional_Tree is
+   --  Return the value of the component if none is given
+      Name : constant String := Lower (PSC.Strings.To_String (Comp.Name.Str));
+      Result : constant Optional_Tree :=
+        (if Not_Null (Comp.Obj_Value) then Copy_Tree (Comp.Obj_Value)
+         else Make_Attribute
+           (Qualifier.Unqualified_Tree (Comp.Obj_Type), "Default"));
+   begin
+      if Variant_Conditions.Contains (Name) then
+         return Conditional.Make
+           (Source_Pos => Comp.Name.Source_Pos,
+            Kind => Conditional.If_Expr,
+            Cond => Condition (Copy_Tree (Variant_Conditions (Name))),
+            Then_Part => Result,
+            --  An untyped null does not go with a string literal
+            Else_Part => Invocation.Make
+              (Kind => Invocation.Class_Aggregate,
+               Prefix => Copy_Tree
+                 (Qualifier.Unqualified_Tree (Comp.Obj_Type)),
+               Operands => Lists.Make
+                 ((1 => Id_Tree ("null", Comp.Name.Source_Pos))),
+               Source_Pos => Comp.Name.Source_Pos));
+      end if;
+      return Result;
+   end Initial_Value;
+
+   procedure Declare_Attribute
+     (Name : Optional_Tree; Attribute, Type_Name : String;
+      Value : Optional_Tree; To : in out Lists.List) is
+   --  Declare the constant Name@Attribute
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+   begin
+      Declare_Constant
+        (Hidden (Name, Attribute),
+         (if Type_Name = "Univ_Real"
+          then Qualified_Name.Make
+            (Prefix => Core_Name ("Univ_Real", Pos),
+             Id => Id_Tree ("Univ_Real", Pos))
+          else Selection.Make
+            (Prefix => Id_Tree ("Standard", Pos),
+             Selector => Id_Tree (Type_Name, Pos))),
+         Value, To);
+   end Declare_Attribute;
+
+   function Attribute_Clause (Name, Value : Optional_Tree)
+     return Lists.List is
+   --  Return the declarations for "for T'Attribute use Value;".  They only
+   --  make T'Attribute return the value; the representation of an object
+   --  is always the same.
+   --  TBD: Enumeration representation clauses, 'Small and 'Address are
+   --       accepted but have no effect
+      Result : Lists.List;
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+   begin
+      if T in Property.Tree and then Is_Id (Property.Tree (T).Operand) then
+         declare
+            Attr : constant String :=
+              Lower (Id_Str (Property.Tree (T).Property_Id));
+            Item : constant Optional_Tree := Property.Tree (T).Operand;
+            Pos : constant PSC.Source_Positions.Source_Position :=
+              Find_Source_Pos (Name);
+         begin
+            if Attr in "@size" | "@alignment" | "@component_size"
+              | "@storage_size" | "@stream_size" | "@machine_radix"
+            then
+               Declare_Attribute
+                 (Item, Attr (Attr'First + 1 .. Attr'Last), "Integer",
+                  Value, Result);
+            elsif Attr = "@external_tag" then
+               Declare_Attribute
+                 (Item, "external_tag", "String", Value, Result);
+            elsif Attr in "@read" | "@write" | "@input" | "@output"
+              and then Is_Id (Value)
+            then
+               --  The name of a subprogram, as in Aspect_Entities
+               Declare_Attribute
+                 (Item, Attr (Attr'First + 1 .. Attr'Last), "String",
+                  Id_Tree ('"' & Id_Str (Value) & '"', Pos), Result);
+            end if;
+         end;
+      end if;
+      return Result;
+   end Attribute_Clause;
+
+   function Component_Clauses (Name : Optional_Tree; Clauses : Lists.List)
+     return Lists.List is
+   --  Return declarations of the constants T@Component@Position and so on
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Clauses) loop
+         declare
+            Clause : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Clauses, I)).all);
+            Place : Reference.Tree renames
+              Reference.Tree (Tree_Ptr_Of (Clause.Referent).all);
+            Prefix : constant String := Lower (Id_Str (Clause.Key));
+         begin
+            if Is_Id (Clause.Key) and then Is_Id (Name) then
+               Declare_Attribute
+                 (Name, Prefix & "@position", "Integer", Place.Key, Result);
+               Declare_Attribute
+                 (Name, Prefix & "@first_bit", "Integer",
+                  Low_Bound (Place.Referent), Result);
+               Declare_Attribute
+                 (Name, Prefix & "@last_bit", "Integer",
+                  High_Bound (Place.Referent), Result);
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Component_Clauses;
+
+   function Default_Function
+     (Name : Optional_Tree; Components : Lists.List;
+      Discriminants : Lists.List := Lists.Empty_List)
+      return Optional_Tree is
    --  Return the declaration of Name@Init, which returns the value of an
-   --  uninitialized record
+   --  uninitialized record.  The discriminants are its parameters.
       Pos : constant PSC.Source_Positions.Source_Position :=
         Find_Source_Pos (Name);
       Values : Lists.List;
       Result : constant Optional_Tree := Make_Operation
         (Hidden (Name, "Init"), Operation.Function_Operation,
-         Lists.Empty_List, Copy_Tree (Name));
+         Copy_List (Discriminants), Copy_Tree (Name));
       Op : Operation.Tree renames
         Operation.Tree (Tree_Ptr_Of (Result).all);
    begin
+      for I in 1 .. Lists.Length (Discriminants) loop
+         declare
+            Param : Param_Decl.Tree renames Param_Decl.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Discriminants, I)).all);
+         begin
+            Lists.Append (Values, Reference.Make
+              (Key => Copy_Tree (Param.Name),
+               Referent => Copy_Tree (Param.Name)));
+         end;
+      end loop;
       for I in 1 .. Lists.Length (Components) loop
          if Tree_Ptr_Of (Lists.Nth_Element (Components, I)).all
            in Obj_Decl.Tree
@@ -3135,12 +3904,7 @@ package body Ada_Strict_Parser is
             begin
                Lists.Append (Values, Reference.Make
                  (Key => Identifier.Make (Comp.Name.Str, Comp.Name.Source_Pos),
-                  Referent =>
-                    (if Not_Null (Comp.Obj_Value)
-                     then Copy_Tree (Comp.Obj_Value)
-                     else Make_Attribute
-                       (Qualifier.Unqualified_Tree (Comp.Obj_Type),
-                        "Default"))));
+                  Referent => Initial_Value (Comp)));
             end;
          end if;
       end loop;
@@ -3154,18 +3918,180 @@ package body Ada_Strict_Parser is
       return Result;
    end Default_Function;
 
+   function As_Class_Aggregate (Item : YYSType) return Optional_Tree;
+
+   procedure Declare_Fits (Name : Optional_Tree; To : in out Lists.List) is
+   --  Declare Name@Checked_Access (V), which returns V, or raises
+   --  Constraint_Error if Name is an access subtype with a constraint that V
+   --  does not satisfy.  The semantic phase does not use it if Name is
+   --  something else.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Func : constant Optional_Tree := Make_Operation
+        (Hidden (Name, "Checked_Access"), Operation.Function_Operation,
+         Lists.Make ((1 => Make_Parameter
+           (Id_Tree ("@V", Pos), Param_Decl.Default_Param, Copy_Tree (Name),
+            Null_Optional_Tree))), Copy_Tree (Name));
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Func).all);
+   begin
+      Op.Is_Def := True;
+      Op.Is_Expression_Function := True;
+      Op.Statements := As_Class_Aggregate ((One_Tree, Conditional.Make
+        (Source_Pos => Pos,
+         Kind => Conditional.If_Expr,
+         Cond => Require (Make_Attribute
+           (Invocation.Make
+              (Kind => Invocation.General_Invocation,
+               Prefix => Copy_Tree (Name),
+               Operands => Lists.Make ((1 => Id_Tree ("@V", Pos))),
+               Source_Pos => Pos), "Fits")),
+         Then_Part => Id_Tree ("@V", Pos),
+         Else_Part => Id_Tree ("@V", Pos))));
+      Lists.Append (To, Func);
+   end Declare_Fits;
+
+   procedure Discriminant_Functions
+     (Name : Optional_Tree; Discriminants, Components : Lists.List;
+      Result : in out Lists.List;
+      Parent : Optional_Tree := Null_Optional_Tree) is
+   --  Append the functions that support discriminants to Result:
+   --    T@Constrain (D1, D2, ...)  value with only the discriminants set
+   --    T@Init_From (C)            T@Init with the discriminants of C
+   --    T@Matches (C, V)           whether C and V have the same ones
+   --    T@Checked (C, V)           V, or Constraint_Error if they do not
+   --  Parent is the parent subtype of an extension.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+
+      function Local (Id : String) return Optional_Tree is
+        (Id_Tree (Id, Pos));
+
+      function Param (Id : String) return Optional_Tree is
+        (Make_Parameter
+           (Local (Id), Param_Decl.Default_Param, Copy_Tree (Name),
+            Null_Optional_Tree));
+
+      procedure Define
+        (Suffix : String; Params : Lists.List;
+         Its_Type, Value : Optional_Tree) is
+         Func : constant Optional_Tree := Make_Operation
+           (Hidden (Name, Suffix), Operation.Function_Operation, Params,
+            Its_Type);
+         Op : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Func).all);
+      begin
+         Op.Is_Def := True;
+         Op.Is_Expression_Function := True;
+         Op.Statements := As_Class_Aggregate ((One_Tree, Value));
+         Lists.Append (Result, Func);
+      end Define;
+
+      function Aggregate (Items : Lists.List) return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.Class_Aggregate,
+            Prefix => Null_Optional_Tree,
+            Operands => Items,
+            Source_Pos => Pos));
+
+      function Discriminant (Obj : String; I : Positive)
+        return Optional_Tree is
+        (Selection.Make
+           (Prefix => Local (Obj),
+            Selector => Copy_Tree (Param_Decl.Tree
+              (Tree_Ptr_Of
+                 (Lists.Nth_Element (Discriminants, I)).all).Name)));
+
+      Params, Values, From_C : Lists.List;
+      Matches : Optional_Tree;
+   begin
+      for I in 1 .. Lists.Length (Discriminants) loop
+         declare
+            Formal : constant Optional_Tree :=
+              Copy_Tree (Lists.Nth_Element (Discriminants, I));
+            Param : Param_Decl.Tree renames
+              Param_Decl.Tree (Tree_Ptr_Of (Formal).all);
+            Equal : constant Optional_Tree := Binary.Make
+              (Operator => Binary.Equal_Op,
+               Left_Operand => Discriminant ("@C", I),
+               Right_Operand => Discriminant ("@V", I),
+               Source_Pos => Pos);
+         begin
+            Param.Param_Default := Null_Optional_Tree;
+            Lists.Append (Params, Formal);
+            Lists.Append (Values, Reference.Make
+              (Key => Copy_Tree (Param.Name),
+               Referent => Copy_Tree (Param.Name)));
+            Lists.Append (From_C, Discriminant ("@C", I));
+            Matches :=
+              (if I = 1 then Equal
+               else Binary.Make
+                 (Operator => Binary.And_Then_Op,
+                  Left_Operand => Matches,
+                  Right_Operand => Equal,
+                  Source_Pos => Pos));
+         end;
+      end loop;
+      for I in 1 .. Lists.Length (Components) loop
+         if Component_Name (Lists.Nth_Element (Components, I)) /= "" then
+            Lists.Append (Values, Reference.Make
+              (Key => Id_Tree (PSC.Strings.To_String (Obj_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Components, I)).all)
+                    .Name.Str), Pos),
+               Referent => Local ("null")));
+         end if;
+      end loop;
+
+      if Not_Null (Parent) then
+         Values := Extension_Items
+           ("@Extend",
+            Make_Attribute
+              (Parent, (if Is_Composite_Constraint (Parent) then "Constraint"
+                        else "Default")), Values);
+      end if;
+      Define ("Constrain", Params, Copy_Tree (Name), Aggregate (Values));
+      Define
+        ("Init_From", Lists.Make ((1 => Param ("@C"))), Copy_Tree (Name),
+         Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Hidden (Name, "Init"),
+            Operands => From_C,
+            Source_Pos => Pos));
+      Define
+        ("Matches", Lists.Make ((Param ("@C"), Param ("@V"))),
+         Selection.Make
+           (Prefix => Local ("Standard"), Selector => Local ("Boolean")),
+         Matches);
+      Define
+        ("Checked", Lists.Make ((Param ("@C"), Param ("@V"))),
+         Copy_Tree (Name),
+         Conditional.Make
+           (Source_Pos => Pos,
+            Kind => Conditional.If_Expr,
+            Cond => Require (Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Hidden (Name, "Matches"),
+               Operands => Lists.Make ((Local ("@C"), Local ("@V"))),
+               Source_Pos => Pos)),
+            Then_Part => Local ("@V"),
+            Else_Part => Local ("@V")));
+   end Discriminant_Functions;
+
    procedure Extension_Functions
-     (Name, Parent : Optional_Tree; Components : Lists.List;
+     (Name, Indication : Optional_Tree;
+      Discriminants, Components : Lists.List;
       Result : in out Lists.List) is
    --  Append two functions to Result.  Name@Extend returns the value of an
    --  extension aggregate, given the ancestor part and the values of the
    --  components.  Name@Init is like the one of Default_Function.
+   --  Without discriminants there is also Name@Checked, for those that are
+   --  inherited, if any.  Name@Fixed says that they have a constraint.
+      Parent : constant Optional_Tree := Mark_Of (Indication);
       Pos : constant PSC.Source_Positions.Source_Position :=
         Find_Source_Pos (Name);
       Params : Lists.List := Lists.Make ((1 => Make_Parameter
         (Id_Tree ("@Ancestor", Pos), Param_Decl.Default_Param,
          Copy_Tree (Parent), Null_Optional_Tree)));
-      Values : Lists.List;
+      Values, Defaults : Lists.List;
 
       procedure Define (Func, Value : Optional_Tree) is
          Op : Operation.Tree renames
@@ -3184,6 +4110,23 @@ package body Ada_Strict_Parser is
             Operands => Items,
             Source_Pos => Pos));
    begin
+      for I in 1 .. Lists.Length (Discriminants) loop
+         declare
+            Formal : constant Optional_Tree :=
+              Copy_Tree (Lists.Nth_Element (Discriminants, I));
+            Param : Param_Decl.Tree renames
+              Param_Decl.Tree (Tree_Ptr_Of (Formal).all);
+            function Item return Optional_Tree is
+              (Reference.Make
+                 (Key => Copy_Tree (Param.Name),
+                  Referent => Copy_Tree (Param.Name)));
+         begin
+            Param.Param_Default := Null_Optional_Tree;
+            Lists.Append (Params, Formal);
+            Lists.Append (Values, Item);
+            Lists.Append (Defaults, Item);
+         end;
+      end loop;
       for I in 1 .. Lists.Length (Components) loop
          if Tree_Ptr_Of (Lists.Nth_Element (Components, I)).all
            in Obj_Decl.Tree
@@ -3197,13 +4140,19 @@ package body Ada_Strict_Parser is
                Lists.Append (Params, Make_Parameter
                  (Comp_Name, Param_Decl.Default_Param,
                   Copy_Tree (Qualifier.Unqualified_Tree (Comp.Obj_Type)),
-                  (if Not_Null (Comp.Obj_Value)
+                  (if not Lists.Is_Empty (Discriminants)
+                   then Null_Optional_Tree
+                   elsif Not_Null (Comp.Obj_Value)
                    then Copy_Tree (Comp.Obj_Value)
                    else Make_Attribute
                      (Qualifier.Unqualified_Tree (Comp.Obj_Type),
                       "Default"))));
                Lists.Append (Values, Reference.Make
                  (Key => Comp_Name, Referent => Comp_Name));
+               if not Lists.Is_Empty (Discriminants) then
+                  Lists.Append (Defaults, Reference.Make
+                    (Key => Comp_Name, Referent => Initial_Value (Comp)));
+               end if;
             end;
          end if;
       end loop;
@@ -3217,9 +4166,43 @@ package body Ada_Strict_Parser is
       Define
         (Make_Operation
            (Hidden (Name, "Init"), Operation.Function_Operation,
-            Lists.Empty_List, Copy_Tree (Name)),
+            Copy_List (Discriminants), Copy_Tree (Name)),
          Aggregate (Extension_Items
-           ("@Extend", Copy_Tree (Parent), Lists.Empty_List)));
+           ("@Extend",
+            (if Is_Composite_Constraint (Indication)
+             then Make_Attribute (Indication, "Default")
+             else Copy_Tree (Parent)), Defaults)));
+      if not Lists.Is_Empty (Discriminants) then
+         return;
+      elsif Is_Composite_Constraint (Indication) then
+         Declare_Constant
+           (Hidden (Name, "Fixed"),
+            Selection.Make
+              (Prefix => Id_Tree ("Standard", Pos),
+               Selector => Id_Tree ("Boolean", Pos)),
+            Standard_Boolean (Id_Tree ("True", Pos)), Result);
+      else
+         Define
+           (Make_Operation
+              (Hidden (Name, "Checked"), Operation.Function_Operation,
+               Make_Parameters
+                 (Lists.Make ((Id_Tree ("@C", Pos), Id_Tree ("@V", Pos))),
+                  Param_Decl.Default_Param, Copy_Tree (Name),
+                  Null_Optional_Tree),
+               Copy_Tree (Name)),
+            As_Class_Aggregate ((One_Tree, Conditional.Make
+              (Source_Pos => Pos,
+               Kind => Conditional.If_Expr,
+               Cond => Make_Attribute
+                 (Invocation.Make
+                    (Kind => Invocation.General_Invocation,
+                     Prefix => Copy_Tree (Parent),
+                     Operands => Lists.Make
+                       ((Id_Tree ("@C", Pos), Id_Tree ("@V", Pos))),
+                     Source_Pos => Pos), "Same"),
+               Then_Part => Id_Tree ("@V", Pos),
+               Else_Part => Id_Tree ("@V", Pos)))));
+      end if;
    end Extension_Functions;
 
    function Aspect_Entities (Name : Optional_Tree; Aspects : Lists.List)
@@ -3242,6 +4225,15 @@ package body Ada_Strict_Parser is
                  (Name => Hidden (Name, "Iterator_Element"),
                   Is_New_Type => False,
                   Type_Definition => Aspect.Referent));
+            elsif Mark = "default_value" then
+               --  See Default_Value in the semantic phase
+               Declare_Constant
+                 (Hidden (Name, "Initial"), Copy_Tree (Name),
+                  Aspect.Referent, Result);
+            elsif Mark = "default_component_value" then
+               Declare_Constant
+                 (Hidden (Name, "Initial_Comp"),
+                  Hidden (Name, "Comp"), Aspect.Referent, Result);
             elsif Mark in "constant_indexing" | "variable_indexing"
               | "default_iterator" | "implicit_dereference"
             then
@@ -3284,10 +4276,17 @@ package body Ada_Strict_Parser is
                Parent => Null_Optional_Tree,
                Components => Def.Def_List)));
             if Def.Def_Kind = Record_Def
-              and then Discriminants.Kind /= One_List
               and then not Def.Def_Flags.Is_Synchronized
             then
-               Lists.Append (Result, Default_Function (Name, Def.Def_List));
+               if Discriminants.Kind = One_List then
+                  Lists.Append (Result, Default_Function
+                    (Name, Def.Def_List, Discriminants.List));
+                  Discriminant_Functions
+                    (Name, Discriminants.List, Def.Def_List, Result);
+               else
+                  Lists.Append
+                    (Result, Default_Function (Name, Def.Def_List));
+               end if;
             end if;
          when Interface_Def =>
             --  The first parent is extended and the others are implemented
@@ -3338,8 +4337,14 @@ package body Ada_Strict_Parser is
    begin
       if Is_Index_Constraint (Indication) then
          Declare_Index_Bounds (Name, Indication, Result);
-         Lists.Append (Result, New_Type
-           (Name, Invocation.Tree (Tree_Ptr_Of (Indication).all).Prefix));
+         Lists.Append (Result, New_Type (Name, Mark_Of (Indication)));
+         Declare_Fits (Name, Result);
+      elsif Is_Composite_Constraint (Indication) then
+         Declare_Constant
+           (Hidden (Name, "Constraint"), Mark_Of (Indication),
+            Make_Attribute (Indication, "Constraint"), Result);
+         Lists.Append (Result, New_Type (Name, Mark_Of (Indication)));
+         Declare_Fits (Name, Result);
       else
          Lists.Append (Result, New_Type (Name, Mark_Of (Indication)));
          Declare_Bounds
@@ -3369,11 +4374,17 @@ package body Ada_Strict_Parser is
             Interfaces => Head.Def_List)))
          do
             if Tail.Def_Kind = Extension_Def
-              and then Discriminants.Kind /= One_List
               and then not Head.Def_Flags.Is_Synchronized
             then
                Extension_Functions
-                 (Name, Mark_Of (Head.Def_Tree), Tail.Def_List, Result);
+                 (Name, Head.Def_Tree,
+                  (if Discriminants.Kind = One_List then Discriminants.List
+                   else Lists.Empty_List), Tail.Def_List, Result);
+               if Discriminants.Kind = One_List then
+                  Discriminant_Functions
+                    (Name, Discriminants.List, Tail.Def_List, Result,
+                     Parent => Head.Def_Tree);
+               end if;
             end if;
          end return;
       end if;
@@ -3458,6 +4469,8 @@ package body Ada_Strict_Parser is
       return (One_List, Lists.Make ((1 => Spec.Tree)));
    end Declare_Operation;
 
+   procedure Change_Class_Wide_Returns (Op : Operation.Tree);
+
    function Define_Operation
      (Spec : YYSType; Statements : Optional_Tree; Aspects : Lists.List;
       Is_Expression : Boolean := False) return YYSType is
@@ -3467,6 +4480,9 @@ package body Ada_Strict_Parser is
       Op.Is_Def := True;
       Op.Is_Expression_Function := Is_Expression;
       Op.Statements := Statements;
+      if not Is_Expression then
+         Change_Class_Wide_Returns (Op);
+      end if;
       return Declare_Operation (Spec, Aspects);
    end Define_Operation;
 
@@ -3515,6 +4531,235 @@ package body Ada_Strict_Parser is
          Module_New_Exports => Lists.Empty_List,
          Module_Implements => Implements))));
    end Make_Package;
+
+   function Decl_Name (Decl : Optional_Tree) return String is
+   --  Return the name that is declared by Decl, in lower case
+     (if Is_Null (Decl) then ""
+      elsif Tree_Ptr_Of (Decl).all in Obj_Decl.Tree
+      then Lower (PSC.Strings.To_String
+        (Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Name.Str))
+      elsif Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+      then Lower (Subtree_Image
+        (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name))
+      elsif Tree_Ptr_Of (Decl).all in Operation.Tree
+      then Lower (Subtree_Image
+        (Operation.Tree (Tree_Ptr_Of (Decl).all).Name))
+      else "");
+
+   procedure Defer_Access_Types (Decls : in out Lists.List) is
+   --  Move the declaration of an access type after that of its designated
+   --  type, if that is a scalar or array type that was incomplete.  Its
+   --  parameters must be known for Access_Values to be instantiated.
+      Num : constant Natural := Lists.Length (Decls);
+
+      function Decl (I : Positive) return Optional_Tree is
+        (Lists.Nth_Element (Decls, I));
+
+      function Is_Type (I : Positive) return Boolean is
+        (Not_Null (Decl (I))
+         and then Tree_Ptr_Of (Decl (I)).all in Type_Decl.Tree);
+
+      function Mentions (I : Positive; Name : String) return Boolean is
+        (Not_Null (Decl (I))
+         and then Ada.Strings.Fixed.Index
+           (Lower (Subtree_Image (Decl (I))), Name) > 0);
+
+      function Designated (I : Positive) return String is
+      --  Return the name of the designated type of an access type, or ""
+         Marker : constant String := "values<";
+         Image : constant String :=
+           (if Is_Type (I) then Lower (Subtree_Image (Type_Decl.Tree
+              (Tree_Ptr_Of (Decl (I)).all).Type_Definition)) else "");
+         First : constant Natural := Ada.Strings.Fixed.Index (Image, Marker);
+         Last : Natural;
+      begin
+         if First = 0 then
+            return "";
+         end if;
+         Last := Ada.Strings.Fixed.Index (Image, ">", From => First);
+         return (if Last = 0 then ""
+                 else Image (First + Marker'Length .. Last - 1));
+      end Designated;
+
+      function Place_For (I : Positive) return Natural is
+      --  Return the index of the declaration after which the one at I should
+      --  be moved, or 0
+         Name : constant String :=
+           (if Is_Type (I) then Decl_Name (Decl (I)) else "");
+         Wanted : constant String := Designated (I);
+      begin
+         if Wanted = "" then
+            return 0;
+         end if;
+         for J in I + 1 .. Num loop
+            if Mentions (J, Name) then
+               return 0;
+            elsif Is_Type (J) and then Decl_Name (Decl (J)) = Wanted then
+               return J;
+            end if;
+         end loop;
+         return 0;
+      end Place_For;
+
+      Places : array (1 .. Num) of Natural := (others => 0);
+      Result : Lists.List;
+   begin
+      for I in Places'Range loop
+         Places (I) := Place_For (I);
+      end loop;
+      if (for all P of Places => P = 0) then
+         return;
+      end if;
+      for I in Places'Range loop
+         if Places (I) = 0 then
+            Lists.Append (Result, Decl (I));
+            for J in 1 .. I - 1 loop
+               if Places (J) = I then
+                  Lists.Append (Result, Decl (J));
+               end if;
+            end loop;
+         end if;
+      end loop;
+      if Lists.Length (Result) = Num then
+         --  Otherwise one of them designates another
+         Decls := Result;
+      end if;
+   end Defer_Access_Types;
+
+   procedure Defer_Constraints
+     (Decls : in out Lists.List; First : Positive := 1) is
+   --  A discriminant constraint can be given before the type is completed:
+   --     type T (D : Integer) is private;
+   --     subtype S is T (5);
+   --  or as the constraint of an access type.  Move each S@Constraint that
+   --  precedes T@Constrain in Decls to the end of the declarations that
+   --  belong to T.  Only consider the types declared at First or later.
+
+      function Has_Suffix (Name, Suffix : String) return Boolean is
+        (Name'Length > Suffix'Length
+         and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) = Suffix);
+
+      function Is_Constraint_Name (Name : String) return Boolean is
+        (Has_Suffix (Name, "@constraint"));
+
+      function Constrained_Type (Decl : Optional_Tree) return String is
+      --  Return the name of the type to which the constraint applies if Decl
+      --  is a declaration of S@Constraint
+         Value, Prefix : Optional_Tree;
+      begin
+         if Is_Null (Decl) or else Tree_Ptr_Of (Decl).all not in Obj_Decl.Tree
+           or else not Has_Suffix (Decl_Name (Decl), "@constraint")
+         then
+            return "";
+         end if;
+         Value := Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Obj_Value;
+         if Is_Null (Value) or else Tree_Ptr_Of (Value).all not in Property.Tree
+         then
+            return "";
+         end if;
+         Value := Property.Tree (Tree_Ptr_Of (Value).all).Operand;
+         if Is_Null (Value)
+           or else Tree_Ptr_Of (Value).all not in Invocation.Tree
+         then
+            return "";
+         end if;
+         Prefix := Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix;
+         return (if Is_Id (Prefix) then Lower (Id_Str (Prefix)) else "");
+      end Constrained_Type;
+
+      function Designates (Name, Type_Name : String) return Boolean is
+      --  Return True if Name is declared in Decls as an access type with
+      --  Type_Name as its designated type
+      begin
+         for I in 1 .. Lists.Length (Decls) loop
+            declare
+               Decl : constant Optional_Tree := Lists.Nth_Element (Decls, I);
+            begin
+               if Not_Null (Decl)
+                 and then Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+                 and then Decl_Name (Decl) = Name
+               then
+                  return Ada.Strings.Fixed.Index
+                    (Lower (Subtree_Image (Type_Decl.Tree
+                       (Tree_Ptr_Of (Decl).all).Type_Definition)),
+                     "values<" & Type_Name & ">") > 0;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Designates;
+
+      function Belongs (Decl, Constraint : Optional_Tree) return Boolean is
+      --  Return True if Decl is a function that belongs to the same subtype
+      --  as Constraint
+         Name : constant String := Decl_Name (Constraint);
+      begin
+         return Not_Null (Decl) and then Tree_Ptr_Of (Decl).all in Operation.Tree
+           and then Is_Constraint_Name (Name)
+           and then Ada.Strings.Fixed.Index
+             (Decl_Name (Decl), Name (Name'First .. Name'Last - 10)) = 1;
+      end Belongs;
+
+      Suffix : constant String := "@constrain";
+      I : Positive := First;
+   begin
+      while I <= Lists.Length (Decls) loop
+         declare
+            Name : constant String :=
+              Decl_Name (Lists.Nth_Element (Decls, I));
+            Kept, Moved : Lists.List;
+            Last : Natural := I;
+         begin
+            if Has_Suffix (Name, Suffix) then
+               declare
+                  Type_Name : constant String :=
+                    Name (Name'First .. Name'Last - Suffix'Length);
+               begin
+                  for J in 1 .. I - 1 loop
+                     declare
+                        Decl : constant Optional_Tree :=
+                          Lists.Nth_Element (Decls, J);
+                        Of_Type : constant String := Constrained_Type (Decl);
+                     begin
+                        if Of_Type /= ""
+                          and then (Of_Type = Type_Name
+                                    or else Designates (Of_Type, Type_Name))
+                        then
+                           Lists.Append (Moved, Decl);
+                        elsif (for some K in 1 .. Lists.Length (Moved) =>
+                          Belongs (Decl, Lists.Nth_Element (Moved, K)))
+                        then
+                           --  S@Fits and so on
+                           Lists.Append (Moved, Decl);
+                        else
+                           Lists.Append (Kept, Decl);
+                        end if;
+                     end;
+                  end loop;
+                  if not Lists.Is_Empty (Moved) then
+                     while Last < Lists.Length (Decls)
+                       and then Ada.Strings.Fixed.Index
+                         (Decl_Name (Lists.Nth_Element (Decls, Last + 1)),
+                          Type_Name & "@") = 1
+                     loop
+                        Last := Last + 1;
+                     end loop;
+                     for J in I .. Last loop
+                        Lists.Append (Kept, Lists.Nth_Element (Decls, J));
+                     end loop;
+                     Append_List (Kept, Moved);
+                     for J in Last + 1 .. Lists.Length (Decls) loop
+                        Lists.Append (Kept, Lists.Nth_Element (Decls, J));
+                     end loop;
+                     Decls := Kept;
+                     I := Last;
+                  end if;
+               end;
+            end if;
+         end;
+         I := I + 1;
+      end loop;
+   end Defer_Constraints;
 
    procedure Complete_Private_Types
      (Visible_Part, Private_Part : in out Lists.List) is
@@ -3621,6 +4866,7 @@ package body Ada_Strict_Parser is
       Implements : Lists.List := Private_Part;
    begin
       Complete_Private_Types (Exports, Implements);
+      Defer_Constraints (Exports);
       Set_Globals (Exports);
       Set_Globals (Implements);
       --  Module_Implements is used for the private part of a spec
@@ -3978,16 +5224,84 @@ package body Ada_Strict_Parser is
       Obj_Type, Value, Statements : Optional_Tree; Token : YYSType)
       return Optional_Tree is
    --  The value is a "then" statement, with the declaration of the return
-   --  object on the left
-     (Make_Control
-        (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
-         Null_Optional_Tree,
-         Then_Statement
-           (Make_Objects
-              (Lists.Make ((1 => Name)), Flags, Obj_Type, Value,
-               Lists.Empty_List),
-            Statements, Token),
-         Token));
+   --  object on the left.  The result is inside a block, so that
+   --  Change_Class_Wide_Returns can replace it.
+      Decls : constant Lists.List := Make_Objects
+        (Lists.Make ((1 => Name)), Flags, Mark_Of (Obj_Type),
+         (if not Is_Composite_Constraint (Obj_Type) then Value
+          elsif Not_Null (Value)
+          then Constrained_Aggregate (Copy_Tree (Obj_Type), Copy_Tree (Value))
+          else Make_Attribute (Copy_Tree (Obj_Type), "Default")),
+         Lists.Empty_List);
+      Result : constant Optional_Tree := Block_Stmt.Make
+        (Source_Pos => Token.Source_Pos,
+         Block_Body => Make_Control
+           (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+            Null_Optional_Tree, Then_Statement (Decls, Statements, Token),
+            Token),
+         Check_Label => False);
+   begin
+      if Tree_Ptr_Of (Mark_Of (Obj_Type)).all not in Qualifier.Tree
+        or else not Qualifier.Tree (Tree_Ptr_Of (Mark_Of (Obj_Type)).all)
+          .Qualifiers (Qualifier.Is_Polymorphic)
+      then
+         Extended_Returns.Append
+           ((Result, Copy_Tree (Name),
+             With_Object_Type
+               (Lists.Make ((1 => Copy_Tree (Name))),
+                (One_Tree, Copy_Tree (Obj_Type)),
+                Make_Objects
+                  (Lists.Make ((1 => Copy_Tree (Name))), Flags,
+                   Null_Optional_Tree, Copy_Tree (Value),
+                   Lists.Empty_List)),
+             Statements, Token));
+      end if;
+      return Result;
+   end Make_Extended_Return;
+
+   procedure Change_Class_Wide_Returns (Op : Operation.Tree) is
+   --  Op is the body of a function, which might have a class-wide result.
+   --  Then change
+   --     return X : T do S; end return;
+   --  to
+   --     declare X : T; begin S; return X; end;
+      Is_Class_Wide : Boolean := False;
+   begin
+      if Lists.Length (Op.Operation_Outputs) = 1 then
+         declare
+            Output : PSC.Trees.Tree'Class renames Tree_Ptr_Of
+              (Lists.Nth_Element (Op.Operation_Outputs, 1)).all;
+            Result_Type : constant Optional_Tree :=
+              (if Output in Param_Decl.Tree
+               then Param_Decl.Tree (Output).Param_Type
+               else Lists.Nth_Element (Op.Operation_Outputs, 1));
+         begin
+            Is_Class_Wide :=
+              Tree_Ptr_Of (Result_Type).all in Qualifier.Tree
+              and then Qualifier.Tree (Tree_Ptr_Of (Result_Type).all)
+                .Qualifiers (Qualifier.Is_Polymorphic);
+         end;
+      end if;
+      if Is_Class_Wide then
+         for Info of Extended_Returns loop
+            declare
+               Return_It : constant Optional_Tree := Make_Control
+                 (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+                  Null_Optional_Tree, Info.Name, Info.Token);
+            begin
+               Block_Stmt.Tree (Tree_Ptr_Of (Info.Block).all).Block_Body :=
+                 Then_Statement
+                   (Info.Decls,
+                    (if Is_Null (Info.Statements) then Return_It
+                     else Then_Statement
+                       (Lists.Make ((1 => Info.Statements)), Return_It,
+                        Info.Token)),
+                    Info.Token);
+            end;
+         end loop;
+      end if;
+      Extended_Returns.Clear;
+   end Change_Class_Wide_Returns;
 
    function Make_Raise (Excep, Message : Optional_Tree; Token : YYSType)
      return Optional_Tree is
@@ -4003,6 +5317,55 @@ package body Ada_Strict_Parser is
               (Prefix => Excep,
                Id => Id_Tree ("""create""", Token.Source_Pos)),
             Operands => As_List (Message))))));
+
+   function Or_Program_Error (Statements : Optional_Tree; Token : YYSType)
+     return Optional_Tree is
+   --  Add "raise Program_Error;" to the statements of a function, unless they
+   --  end with a return statement
+      Last : Optional_Tree := Statements;
+   begin
+      while Not_Null (Last) and then Tree_Ptr_Of (Last).all in Binary.Tree loop
+         Last := Binary.Tree (Tree_Ptr_Of (Last).all).Right_Operand;
+      end loop;
+      if Is_Null (Last)
+        or else (Tree_Ptr_Of (Last).all in Control_Stmt.Tree
+                 and then Control_Stmt."="
+                   (Control_Stmt.Tree (Tree_Ptr_Of (Last).all).Kind,
+                    Control_Stmt.Return_Stmt))
+      then
+         return Statements;
+      end if;
+      return Binary.Make
+        (Operator => Binary.Then_Stmt_Op,
+         Left_Operand => Statements,
+         Right_Operand => Make_Raise
+           (Qualified_Name.Make
+              (Prefix => Core_Name ("Exceptions", Token.Source_Pos),
+               Id => Id_Tree ("Program_Error", Token.Source_Pos)),
+            Null_Optional_Tree, Token),
+         Source_Pos => Token.Source_Pos);
+   end Or_Program_Error;
+
+   function Raise_Expression
+     (Excep, Message : Optional_Tree; Token : YYSType) return Optional_Tree is
+   --  (if Exception_Type.Raise_Value (Excep.Create ([Message])) then null
+   --   else null), which is of any type
+     (Conditional.Make
+        (Kind => Conditional.If_Expr,
+         Source_Pos => Token.Source_Pos,
+         Cond => Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Qualified_Name.Make
+              (Prefix => Core_Name ("Exception_Type", Token.Source_Pos),
+               Id => Id_Tree ("Raise_Value", Token.Source_Pos)),
+            Operands => Lists.Make ((1 => Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Excep,
+                  Id => Id_Tree ("""create""", Token.Source_Pos)),
+               Operands => As_List (Message))))),
+         Then_Part => Id_Tree ("null", Token.Source_Pos),
+         Else_Part => Id_Tree ("null", Token.Source_Pos)));
 
    function Make_Handler (Choice, Statements : Optional_Tree)
      return Optional_Tree is
@@ -4055,9 +5418,7 @@ package body Ada_Strict_Parser is
    --  Return the tree for "raise;"
    begin
       if Handlers.Is_Empty then
-         Yyerror
-           ("Reraise statement must be directly in an exception handler",
-            At_Token => Token);
+         --  End_Of_Body complains
          return Null_Optional_Tree;
       end if;
       Handlers (Handlers.Last_Index).Name_Used := True;
@@ -4087,11 +5448,13 @@ package body Ada_Strict_Parser is
    --  Return True for the choice "others", which is an interval
    --  without bounds
       use type Binary.Binary_Operator_Enum;
-      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Choice).all;
    begin
-      return T in Binary.Tree
-        and then Binary.Tree (T).Operator = Binary.Closed_Interval_Op
-        and then Is_Null (Binary.Tree (T).Left_Operand);
+      return Not_Null (Choice)
+        and then Tree_Ptr_Of (Choice).all in Binary.Tree
+        and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+          Binary.Closed_Interval_Op
+        and then Is_Null
+          (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand);
    end Is_Others;
 
    function Add_Default_Handler
@@ -4160,6 +5523,289 @@ package body Ada_Strict_Parser is
          Check_Label => True,
          Label => Null_Optional_Tree));
 
+   ----------------- Labels and goto statements -----------------
+
+   subtype Src_Pos is PSC.Source_Positions.Source_Position;
+
+   function Standard_Name (Name : String; Pos : Src_Pos)
+     return Optional_Tree;
+
+   function Make_Block (Decls : Lists.List; Statements : Optional_Tree;
+     Pos : Src_Pos) return Optional_Tree;
+
+   function Make_If (Cond, Then_Part, Else_Part : Optional_Tree;
+     Pos : Src_Pos) return Optional_Tree;
+
+   --  A list of statements with labels that are used in goto statements
+   --
+   --     S0; <<L1>> S1; <<L2>> S2;
+   --
+   --  becomes
+   --
+   --     declare
+   --        Next@N : Integer := 0;
+   --     begin
+   --        Done@N : loop
+   --           Again@N : loop
+   --              if Next@N <= 0 then S0; end if;
+   --              if Next@N <= 1 then Next@N := 0; S1; end if;
+   --              S2;
+   --              exit Done@N;
+   --           end loop;
+   --        end loop;
+   --     end;
+   --
+   --  and "goto L1" becomes "Next@N := 1; exit Again@N;".  An "exit" without
+   --  a name that is within S0, etc., needs the name of its loop, which gets
+   --  the name Loop@N if it has none.
+
+   function Trim (Img : String) return String is
+     (Img (Img'First + 1 .. Img'Last));
+
+   type Goto_Info is record
+      Label, Variable, Value, Leave : Optional_Tree;
+      --  The operands of the assignment, and the exit statement
+   end record;
+
+   package Goto_Vectors is new Ada.Containers.Vectors (Positive, Goto_Info);
+   Gotos : Goto_Vectors.Vector;
+   --  The goto statements whose label has not been found yet
+
+   type Exit_Info is record
+      Statement : Optional_Tree;
+      In_Labeled_List : Boolean := False;
+      --  Whether it is in a list that has become a loop
+   end record;
+
+   package Exit_Vectors is new Ada.Containers.Vectors (Positive, Exit_Info);
+   Exits : Exit_Vectors.Vector;
+   --  The exit statements without a name whose loop is not complete yet
+
+   Num_Generated_Loops : Natural := 0;
+
+   function Generated_Name (Prefix : String; Number : Natural) return String
+     is (Prefix & '@' & Trim (Natural'Image (Number)));
+
+   procedure Rename_Id (Id : Optional_Tree; Name : String) is
+   begin
+      Identifier.Tree (Tree_Ptr_Of (Id).all).Str :=
+        PSC.Strings.String_Lookup (Name);
+   end Rename_Id;
+
+   function Label_Marker (Label : Optional_Tree) return Optional_Tree is
+   --  Return what stands for a label until Resolve_Labels
+     (Id_Tree ("<<" & Id_Str (Label), Find_Source_Pos (Label)));
+
+   function Is_Label_Marker (OT : Optional_Tree) return Boolean is
+     (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Identifier.Tree
+      and then Id_Str (OT)'Length > 2
+      and then Id_Str (OT) (Id_Str (OT)'First .. Id_Str (OT)'First + 1) =
+        "<<");
+
+   function Make_Exit (Id : Optional_Tree; Token : YYSType)
+     return Optional_Tree is
+      Result : constant Optional_Tree := Make_Control
+        (Control_Stmt.Exit_Stmt, Control_Stmt.Loop_Stmt, Id,
+         Null_Optional_Tree, Token);
+   begin
+      if Is_Null (Id) then
+         Exits.Append ((Statement => Result, others => <>));
+      end if;
+      return Result;
+   end Make_Exit;
+
+   function Make_Goto (Label : Optional_Tree; Token : YYSType)
+     return Optional_Tree is
+      Info : constant Goto_Info :=
+        (Label => Label,
+         Variable => Id_Tree ("Next@", Token.Source_Pos),
+         Value => Id_Tree ("0", Token.Source_Pos),
+         Leave => Make_Control
+           (Control_Stmt.Exit_Stmt, Control_Stmt.Loop_Stmt,
+            Id_Tree ("Again@", Token.Source_Pos), Null_Optional_Tree, Token));
+   begin
+      if Tree_Ptr_Of (Label).all in Selection.Tree then
+         --  Like "goto Proc.Label"
+         return Make_Goto
+           (Selection.Tree (Tree_Ptr_Of (Label).all).Selector, Token);
+      elsif Tree_Ptr_Of (Label).all not in Identifier.Tree then
+         Yyerror ("Label expected", At_Token => Token);
+         return Null_Optional_Tree;
+      end if;
+      Gotos.Append (Info);
+      return Sequence
+        (Lists.Make
+           ((Assign_Stmt.Make
+               (Assign_Stmt.Assign_Op, Info.Variable, Info.Value), Info.Leave)));
+   end Make_Goto;
+
+   procedure Check_All_Gotos is
+   --  Complain about the goto statements without a label
+   begin
+      for G of Gotos loop
+         Yyerror ("Label " & Id_Str (G.Label) & " is not visible here",
+           At_Token => (One_Tree, G.Label));
+      end loop;
+      Gotos.Clear;
+      Exits.Clear;
+   end Check_All_Gotos;
+
+   function Resolve_Labels (Statements : Lists.List) return Lists.List is
+   --  Return Statements without the markers for labels
+      Result, Part : Lists.List;
+      Number : Natural := 0;
+      Num_Parts : Natural := 0;
+      Pos : Src_Pos;
+      Remaining : Goto_Vectors.Vector;
+      Has_Labels : Boolean := False;
+
+      function Next_Var return Optional_Tree is
+        (Id_Tree (Generated_Name ("Next", Number), Pos));
+
+      function Make_Loop (Name : String; Statements : Lists.List)
+        return Optional_Tree is
+        (While_Stmt.Make
+           (Source_Pos => Pos,
+            While_Cond => Null_Optional_Tree,
+            Loop_Body => Sequence (Statements),
+            End_With_Values => Null_Optional_Tree,
+            Check_Label => False,
+            Label => Id_Tree (Generated_Name (Name, Number), Pos)));
+
+      procedure Finish_Part is
+      --  Append the statements up to the next label
+      begin
+         if not Lists.Is_Empty (Part) then
+            Lists.Append (Result, Make_If
+              (Binary.Make
+                 (Binary.LEQ_Op, Next_Var,
+                  Id_Tree (Trim (Natural'Image (Num_Parts)), Pos),
+                  Source_Pos => Pos),
+               Sequence (Part), Null_Optional_Tree, Pos));
+         end if;
+         Part := Lists.Empty_List;
+      end Finish_Part;
+
+      function Is_Used (Marker : Optional_Tree; Index : Positive)
+        return Boolean is
+      --  Return True if there is a goto for the label, and complete it
+         Name : constant String := Lower (Id_Str (Marker));
+         Found : Boolean := False;
+      begin
+         Remaining.Clear;
+         for G of Gotos loop
+            if "<<" & Lower (Id_Str (G.Label)) = Name then
+               if Number = 0 then
+                  Num_Generated_Loops := Num_Generated_Loops + 1;
+                  Number := Num_Generated_Loops;
+               end if;
+               Found := True;
+               Rename_Id (G.Variable, Generated_Name ("Next", Number));
+               Rename_Id (G.Value, Trim (Positive'Image (Index)));
+               Rename_Id
+                 (Control_Stmt.Tree (Tree_Ptr_Of (G.Leave).all).Id,
+                  Generated_Name ("Again", Number));
+            else
+               Remaining.Append (G);
+            end if;
+         end loop;
+         Gotos := Remaining;
+         return Found;
+      end Is_Used;
+
+      Count : Natural := 0;
+      Used : array (1 .. Lists.Length (Statements)) of Boolean :=
+        (others => False);
+   begin
+      for I in Used'Range loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Statements, I);
+         begin
+            if Is_Label_Marker (Item) then
+               Has_Labels := True;
+               if Is_Used (Item, Count + 1) then
+                  Used (I) := True;
+                  Count := Count + 1;
+               end if;
+            end if;
+         end;
+      end loop;
+      if not Has_Labels then
+         return Statements;
+      end if;
+      if Used'Length > 0 then
+         Pos := Find_Source_Pos (Lists.Nth_Element (Statements, 1));
+      end if;
+      for I in Used'Range loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Statements, I);
+         begin
+            if Used (I) then
+               Finish_Part;
+               Num_Parts := Num_Parts + 1;
+               --  Execute all of the following parts
+               Lists.Append (Part, Assign_Stmt.Make
+                 (Assign_Stmt.Assign_Op, Next_Var, Id_Tree ("0", Pos)));
+            elsif not Is_Label_Marker (Item) then
+               Lists.Append (Part, Item);
+            end if;
+         end;
+      end loop;
+      if Number = 0 then
+         return Part;
+      end if;
+      Finish_Part;
+      for E of Exits loop
+         E.In_Labeled_List := True;
+      end loop;
+      Lists.Append (Result, Make_Control
+        (Control_Stmt.Exit_Stmt, Control_Stmt.Loop_Stmt,
+         Id_Tree (Generated_Name ("Done", Number), Pos),
+         Null_Optional_Tree, (One_Token, Source_Pos => Pos, others => <>)));
+      return Lists.Make ((1 => Make_Block
+        (Lists.Make ((1 => Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Of (Next_Var)),
+            Is_Var => True,
+            Is_Const => False,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Standard_Name ("Integer", Pos),
+            Obj_Value => Id_Tree ("0", Pos)))),
+         Make_Loop
+           ("Done", Lists.Make ((1 => Make_Loop ("Again", Result)))),
+         Pos)));
+   end Resolve_Labels;
+
+   procedure Finish_Loop (Statement : Optional_Tree) is
+   --  Give a name to the exits for this loop that need one
+      Stmt : Compound_Stmt.Tree'Class renames
+        Compound_Stmt.Tree'Class (Tree_Ptr_Of (Statement).all);
+      Start : constant Src_Pos := Find_Source_Pos (Statement);
+      use type PSC.Source_Positions.Line_Number;
+      use type PSC.Source_Positions.Column_Number;
+   begin
+      while not Exits.Is_Empty loop
+         declare
+            Pos : constant Src_Pos :=
+              Find_Source_Pos (Exits.Last_Element.Statement);
+         begin
+            exit when Pos.Line < Start.Line
+              or else (Pos.Line = Start.Line and then Pos.Col < Start.Col);
+         end;
+         if Exits.Last_Element.In_Labeled_List then
+            if Is_Null (Stmt.Label) then
+               Num_Generated_Loops := Num_Generated_Loops + 1;
+               Stmt.Label := Id_Tree
+                 (Generated_Name ("Loop", Num_Generated_Loops), Start);
+            end if;
+            Control_Stmt.Tree
+              (Tree_Ptr_Of (Exits.Last_Element.Statement).all).Id :=
+                Copy_Tree (Stmt.Label);
+         end if;
+         Exits.Delete_Last;
+      end loop;
+   end Finish_Loop;
+
    function Label_Statement
      (Statement, Start_Label, End_Label : Optional_Tree)
       return Optional_Tree is
@@ -4178,14 +5824,1556 @@ package body Ada_Strict_Parser is
            At_Token => (One_Tree, End_Label));
       end if;
       Stmt.Label := Start_Label;
+      if Stmt not in Block_Stmt.Tree then
+         Finish_Loop (Statement);
+      end if;
       return Statement;
    end Label_Statement;
+
+   -------------- Tasks and protected units --------------
+
+   function Standard_Name (Name : String; Pos : Src_Pos)
+     return Optional_Tree is
+     (Selection.Make
+        (Prefix => Id_Tree ("Standard", Pos), Selector => Id_Tree (Name, Pos)));
+
+   function Unit_Entity (Unit, Suffix : String; Pos : Src_Pos)
+     return Optional_Tree is
+     (Id_Tree (Unit & "@" & Suffix, Pos));
+   --  Return the name of a hidden entity of a task or protected unit
+
+   function Self_Name (Pos : Src_Pos) return Optional_Tree is
+     (Id_Tree ("Self@", Pos));
+
+   function Object_Id (Object : Optional_Tree) return Optional_Tree is
+     (Selection.Make
+        (Prefix => Object, Selector => Id_Tree ("Id@", Find_Source_Pos (Object))));
+
+   function Make_Block (Decls : Lists.List; Statements : Optional_Tree;
+     Pos : Src_Pos) return Optional_Tree is
+     (Block_Stmt.Make
+        (Source_Pos => Pos,
+         Block_Body => Binary.Make
+           (Operator => Binary.Then_Stmt_Op,
+            Left_Operand => Sequence (Decls),
+            Right_Operand => Statements,
+            Source_Pos => Pos),
+         Check_Label => True));
+
+   function Make_If (Cond, Then_Part, Else_Part : Optional_Tree;
+     Pos : Src_Pos) return Optional_Tree is
+     (Conditional.Make
+        (Kind => Conditional.If_Stmt,
+         Source_Pos => Pos,
+         Cond => Condition (Cond),
+         Then_Part => Then_Part,
+         Else_Part => Else_Part,
+         End_With_Values => Null_Optional_Tree,
+         Check_Label => False,
+         Label => Null_Optional_Tree));
+
+   function Integer_Params (Names : Lists.List; Pos : Src_Pos)
+     return Lists.List is
+     (Make_Parameters
+        (Names, Param_Decl.Default_Param, Standard_Name ("Integer", Pos),
+         Null_Optional_Tree));
+
+   function Without_Defaults (Params : Lists.List) return Lists.List is
+   --  Return a copy of Params
+      Result : constant Lists.List := Copy_List (Params);
+   begin
+      for I in 1 .. Lists.Length (Result) loop
+         Param_Decl.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all).Param_Default :=
+             Null_Optional_Tree;
+      end loop;
+      return Result;
+   end Without_Defaults;
+
+   function Param_Names (Params : Lists.List) return Lists.List is
+   --  Return the actuals for passing Params on
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Params) loop
+         Lists.Append (Result, Copy_Tree (Param_Decl.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all).Name));
+      end loop;
+      return Result;
+   end Param_Names;
+
+   function "&" (Left, Right : Lists.List) return Lists.List is
+   begin
+      return Result : Lists.List do
+         Append_List (Result, Left);
+         Append_List (Result, Right);
+      end return;
+   end "&";
+
+   function "&" (Left : Lists.List; Right : Optional_Tree)
+     return Lists.List is (Left & Lists.Make ((1 => Right)));
+
+   function Code_Param
+     (Name : String; Inputs : Lists.List; Result_Type : Optional_Tree;
+      Pos : Src_Pos) return Optional_Tree is
+   --  Return a parameter that stands for a subprogram
+     (Make_Parameter
+        (Id_Tree (Name, Pos), Param_Decl.Default_Param,
+         Make_Operation
+           (Null_Optional_Tree,
+            (if Is_Null (Result_Type) then Operation.Proc_Type_Specifier
+             else Operation.Func_Type_Specifier),
+            Inputs, Result_Type),
+         Null_Optional_Tree));
+
+   function Built_In
+     (Name : Optional_Tree; Inputs : Lists.List; Result_Type : Optional_Tree;
+      External_Name : String) return Optional_Tree is
+      Result : constant Optional_Tree := Make_Operation
+        (Name,
+         (if Is_Null (Result_Type) then Operation.Procedure_Operation
+          else Operation.Function_Operation),
+         Inputs, Result_Type);
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Result).all);
+   begin
+      Op.Is_Import := True;
+      Op.Is_Def := True;
+      Op.Import_Info := Lists.Make
+        ((1 => Id_Tree (External_Name, Find_Source_Pos (Name))));
+      return Result;
+   end Built_In;
+
+   function Subprogram_Body
+     (Name : Optional_Tree; Inputs : Lists.List; Result_Type : Optional_Tree;
+      Statements : Optional_Tree) return Optional_Tree is
+      Result : constant Optional_Tree := Make_Operation
+        (Name,
+         (if Is_Null (Result_Type) then Operation.Procedure_Operation
+          else Operation.Function_Operation),
+         Inputs, Result_Type);
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Result).all);
+   begin
+      Op.Is_Def := True;
+      Op.Statements := Statements;
+      return Result;
+   end Subprogram_Body;
+
+   function With_Operand (Call, Operand : Optional_Tree)
+     return Optional_Tree is
+   --  Add an operand to Call
+   begin
+      Lists.Append
+        (Invocation.Tree (Tree_Ptr_Of (Call).all).Operands, Operand);
+      return Call;
+   end With_Operand;
+
+   function With_Checks (Params : Lists.List; Statement : Optional_Tree)
+     return Lists.List is
+   --  Return the declarations that check Params, followed by Statement
+      Op : constant Optional_Tree := Make_Operation
+        (Null_Optional_Tree, Operation.Procedure_Operation, Params,
+         Null_Optional_Tree);
+      Checks : constant Lists.List :=
+        With_Param_Checks (Op, Lists.Empty_List);
+   begin
+      if Lists.Is_Empty (Checks) then
+         return Lists.Make ((1 => Statement));
+      else
+         return Lists.Make ((1 => Make_Block
+           (Checks, Statement, Find_Source_Pos (Statement))));
+      end if;
+   end With_Checks;
+
+   function Type_Of_Range (Rng : Optional_Tree) return Optional_Tree is
+   --  Return the type mark of a range that has none, or a null tree if it
+   --  has to be found from the bounds
+      Low : constant Optional_Tree := Low_Bound (Rng);
+      High : constant Optional_Tree := High_Bound (Rng);
+
+      function Is_Number (Bound : Optional_Tree) return Boolean is
+        (Is_Id (Bound) and then Id_Str (Bound)'Length > 0
+         and then Id_Str (Bound) (Id_Str (Bound)'First) in '0' .. '9');
+   begin
+      if Not_Null (Low) and then Tree_Ptr_Of (Low).all in Invocation.Tree then
+         declare
+            T : Invocation.Tree renames
+              Invocation.Tree (Tree_Ptr_Of (Low).all);
+            use type Invocation.Invocation_Kind_Enum;
+         begin
+            if T.Kind = Invocation.Class_Aggregate
+              and then Not_Null (T.Prefix)
+            then
+               return Copy_Tree (T.Prefix);
+            end if;
+         end;
+      end if;
+      if Is_Number (Low) or else Is_Number (High) then
+         return Standard_Name ("Integer", Find_Source_Pos (Low));
+      end if;
+      return Null_Optional_Tree;
+   end Type_Of_Range;
+
+   function Declare_Entry (Heading : YYSType) return Lists.List is
+   --  Return a procedure Name@Entry, for Declare_Concurrent.  The first
+   --  parameter gives the index subtype of a family.
+      Pos : constant Src_Pos := Find_Source_Pos (Heading.Def_Tree);
+      Params : Lists.List;
+   begin
+      if not Lists.Is_Empty (Heading.Def_Aspects) then
+         Lists.Append (Params, Make_Parameter
+           (Id_Tree ("Family@", Pos), Param_Decl.Default_Param,
+            Lists.Nth_Element (Heading.Def_Aspects, 1), Null_Optional_Tree));
+      end if;
+      Append_List (Params, Heading.Def_List);
+      return Lists.Make ((1 => Make_Operation
+        (Hidden (Heading.Def_Tree, "Entry"), Operation.Procedure_Operation,
+         Params, Null_Optional_Tree)));
+   end Declare_Entry;
+
+   function Self_Param
+     (Unit_Type : Optional_Tree; Is_Var : Boolean) return Optional_Tree is
+     (Make_Parameter
+        (Self_Name (Find_Source_Pos (Unit_Type)),
+         (if Is_Var then Param_Decl.Var_Param else Param_Decl.Default_Param),
+         Copy_Tree (Unit_Type), Null_Optional_Tree));
+
+   procedure Declare_Entry_Operations
+     (Unit : String; Unit_Type : Optional_Tree; Is_Task : Boolean;
+      Index : Positive; Op : Operation.Tree; Name : String;
+      Result : in out Lists.List) is
+   --  Append the declarations for the entry Name to Result
+      Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
+      Count : constant Natural := Lists.Length (Op.Operation_Inputs);
+      Has_Family : constant Boolean := Count > 0
+        and then Id_Str (Param_Decl.Tree (Tree_Ptr_Of
+          (Lists.Nth_Element (Op.Operation_Inputs, 1)).all).Name) = "Family@";
+      Params : Lists.List;
+
+      function Entity (Suffix : String) return Optional_Tree is
+        (Unit_Entity (Unit, Suffix & "@" & Name, Pos));
+
+      function Family_Type return Optional_Tree is
+        (if Has_Family then Entity ("Family")
+         else Standard_Name ("Integer", Pos));
+
+      function Family_Param (Name : String) return Lists.List is
+        (Lists.Make ((1 => Make_Parameter
+           (Id_Tree (Name, Pos), Param_Decl.Default_Param, Family_Type,
+            Null_Optional_Tree))));
+
+      function Self return Lists.List is
+        (Lists.Make ((1 => Self_Param (Unit_Type, Is_Var => not Is_Task))));
+
+      function Body_Params return Lists.List is
+        (Self & Family_Param ("Family@") & Without_Defaults (Params));
+
+      function Codes return Lists.List is
+        --  The body and the barrier of the entry of a protected unit
+        (if Is_Task then Lists.Empty_List
+         else Lists.Make
+           ((Code_Param ("Code@", Body_Params, Null_Optional_Tree, Pos),
+             Code_Param ("Barrier@", Self & Family_Param ("Family@"),
+               Standard_Name ("Boolean", Pos), Pos))));
+
+      function Code_Names return Lists.List is
+        (if Is_Task then Lists.Empty_List
+         else Lists.Make ((Entity ("Body"), Entity ("Barrier"))));
+
+      function Family_Value return Optional_Tree is
+        (Id_Tree ((if Has_Family then "Family@" else "0"), Pos));
+
+      function Family_If_Any return Lists.List is
+        (if Has_Family then Family_Param ("Family@") else Lists.Empty_List);
+   begin
+      Declare_Constant
+        (Entity ("Index"), Standard_Name ("Integer", Pos),
+         Id_Tree (Positive'Image (Index) (2 .. Positive'Image (Index)'Last),
+           Pos), Result);
+      for I in (if Has_Family then 2 else 1) .. Count loop
+         Lists.Append (Params, Lists.Nth_Element (Op.Operation_Inputs, I));
+      end loop;
+      if Has_Family then
+         declare
+            Mark : constant Optional_Tree := Param_Decl.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Op.Operation_Inputs, 1)).all).Param_Type;
+         begin
+            if Is_Range (Mark) then
+               Declare_Bounds
+                 (Family_Type, Type_Of_Range (Typed_Range (Mark)), Mark, "",
+                  Result);
+               Declare_Alias (Family_Type, Copy_Tree (Mark), Result);
+            else
+               Declare_Subtype (Family_Type, Mark, Result);
+            end if;
+         end;
+      end if;
+
+      if Is_Task then
+         Lists.Append (Result, Built_In
+           (Entity ("Open"),
+            Lists.Make ((1 => Code_Param
+              ("Code@", Body_Params, Null_Optional_Tree, Pos)))
+              & Integer_Params (Lists.Make ((1 => Id_Tree ("Index@", Pos))), Pos)
+              & Family_Param ("Family@")
+              & Integer_Params
+                  (Lists.Make ((1 => Id_Tree ("Number@", Pos))), Pos),
+            Null_Optional_Tree, "#task_open_accept"));
+      else
+         Lists.Append (Result, Make_Operation
+           (Entity ("Body"), Operation.Procedure_Operation, Body_Params,
+            Null_Optional_Tree));
+         Lists.Append (Result, Make_Operation
+           (Entity ("Barrier"), Operation.Function_Operation,
+            Self & Family_Param ("Family@"), Standard_Name ("Boolean", Pos)));
+      end if;
+
+      Lists.Append (Result, Built_In
+        (Entity ("Count"),
+         Integer_Params
+           (Lists.Make ((Id_Tree ("Of@", Pos), Id_Tree ("Index@", Pos))), Pos)
+           & Family_Param ("Family@"),
+         Standard_Name ("Integer", Pos), "#task_count"));
+
+      Lists.Append (Result, Built_In
+        (Entity ("Call"),
+         Codes
+           & Integer_Params (Lists.Make
+               ((Id_Tree ("Count@", Pos), Id_Tree ("Of@", Pos),
+                 Id_Tree ("Index@", Pos))), Pos)
+           & Family_Param ("Index_2@") & Body_Params,
+         Null_Optional_Tree,
+         (if Is_Task then "#task_entry_call" else "#protected_entry_call")));
+
+      Lists.Append (Result, Subprogram_Body
+        (Entity ("Op"), Self & Family_If_Any & Params, Null_Optional_Tree,
+         Sequence (With_Checks
+           (Self & Family_If_Any & Params,
+            Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Entity ("Call"),
+               Operands => Code_Names
+                 & Lists.Make
+                     ((Id_Tree (Suffixed ("", Lists.Length (Params) + 2) (2 ..
+                         Suffixed ("", Lists.Length (Params) + 2)'Last), Pos),
+                       Object_Id (Self_Name (Pos)), Entity ("Index"),
+                       Family_Value, Self_Name (Pos), Family_Value))
+                 & Param_Names (Params))))));
+
+      Lists.Append (Result, Built_In
+        (Entity ("Do_Requeue"),
+         Codes
+           & Integer_Params (Lists.Make
+               ((Id_Tree ("Of@", Pos), Id_Tree ("Index@", Pos))), Pos)
+           & Family_Param ("Family@")
+           & Make_Parameter
+               (Id_Tree ("With_Abort@", Pos), Param_Decl.Default_Param,
+                Standard_Name ("Boolean", Pos), Null_Optional_Tree)
+           & Self,
+         Null_Optional_Tree,
+         (if Is_Task then "#task_requeue" else "#protected_requeue")));
+
+      Lists.Append (Result, Subprogram_Body
+        (Entity ("Requeue"),
+         Self & Family_If_Any
+           & Make_Parameter
+               (Id_Tree ("With_Abort@", Pos), Param_Decl.Default_Param,
+                Standard_Name ("Boolean", Pos), Null_Optional_Tree),
+         Null_Optional_Tree,
+         Sequence (With_Checks (Self & Family_If_Any, Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Entity ("Do_Requeue"),
+            Operands => Code_Names & Lists.Make
+              ((Object_Id (Self_Name (Pos)), Entity ("Index"), Family_Value,
+                Id_Tree ("With_Abort@", Pos), Self_Name (Pos))))))));
+   end Declare_Entry_Operations;
+
+   procedure Declare_Protected_Operation
+     (Unit : String; Unit_Type : Optional_Tree; Op : Operation.Tree;
+      Result : in out Lists.List) is
+   --  Append the declarations for a protected subprogram to Result
+      Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
+      Name : constant String := Lower (Id_Str (Op.Name));
+      Is_Function : constant Boolean :=
+        not Lists.Is_Empty (Op.Operation_Outputs);
+
+      function Entity (Suffix : String) return Optional_Tree is
+        (Unit_Entity (Unit, Suffix & "@" & Name, Pos));
+
+      function Result_Type return Optional_Tree is
+        (if Is_Function
+         then Copy_Tree (Param_Decl.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (Op.Operation_Outputs, 1)).all).Param_Type)
+         else Null_Optional_Tree);
+
+      function Self return Lists.List is
+        (Lists.Make
+          ((1 => Self_Param (Unit_Type, Is_Var => not Is_Function))));
+
+      function Body_Params return Lists.List is
+        (Self & Without_Defaults (Op.Operation_Inputs));
+
+      Count : constant String :=
+        Natural'Image (Lists.Length (Op.Operation_Inputs) + 1);
+      Call : constant Optional_Tree := Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Entity ("Call"),
+         Operands => Lists.Make
+           ((Entity ("Body"), Id_Tree (Count (2 .. Count'Last), Pos),
+             Object_Id (Self_Name (Pos)), Self_Name (Pos)))
+           & Param_Names (Op.Operation_Inputs));
+   begin
+      Lists.Append (Result, Make_Operation
+        (Entity ("Body"),
+         (if Is_Function then Operation.Function_Operation
+          else Operation.Procedure_Operation),
+         Body_Params, Result_Type));
+      Lists.Append (Result, Built_In
+        (Entity ("Call"),
+         Lists.Make ((1 => Code_Param
+             ("Code@", Body_Params, Result_Type, Pos)))
+           & Integer_Params (Lists.Make
+               ((Id_Tree ("Count@", Pos), Id_Tree ("Of@", Pos))), Pos)
+           & Body_Params,
+         Result_Type,
+         (if Is_Function then "#protected_function"
+          else "#protected_call")));
+      Lists.Append (Result, Subprogram_Body
+        (Entity ("Op"), Self & Op.Operation_Inputs, Result_Type,
+         (if Is_Function
+          then Make_Control
+            (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+             Null_Optional_Tree, Call,
+             (One_Token, Pos, PSC.Strings.Null_U_String))
+          else Call)));
+   end Declare_Protected_Operation;
+
+   function Declare_Concurrent
+     (Name : Optional_Tree; Is_Task, Is_Type : Boolean;
+      Discriminants : YYSType; Items : Lists.List) return Lists.List is
+   --  Return the declarations for a task or protected type, or a single task
+   --  or protected object.  Type T is represented by a record with the
+   --  discriminants, the components, and a number that identifies the object
+   --  to PSC.Interpreter.Tasking.  A single object T has type T@Unit.
+      Unit : constant String := Id_Str (Name);
+      Pos : constant Src_Pos := Find_Source_Pos (Name);
+      Unit_Type : constant Optional_Tree :=
+        (if Is_Type then Name else Hidden (Name, "Unit"));
+      Result, Components, Init_Values : Lists.List;
+      Num_Entries : Natural := 0;
+
+      procedure Add_Component (Comp_Name : String;
+        Comp_Type, Value : Optional_Tree) is
+      begin
+         Append_List (Components, Make_Components
+           (Lists.Make ((1 => Id_Tree (Comp_Name, Pos))),
+            Comp_Type, Null_Optional_Tree, Lists.Empty_List));
+         Append_List (Init_Values, Make_Components
+           (Lists.Make ((1 => Id_Tree (Comp_Name, Pos))),
+            Copy_Tree (Comp_Type), Value, Lists.Empty_List));
+      end Add_Component;
+
+      function Task_Body_Params return Lists.List is
+        (Lists.Make ((1 => Self_Param (Unit_Type, Is_Var => False))));
+   begin
+      if Is_Task then
+         Add_Component
+           ("Id@", Standard_Name ("Integer", Pos), Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Unit_Entity (Unit, "New", Pos),
+               Operands => Lists.Make
+                 ((1 => Unit_Entity (Unit, "Body", Pos)))));
+         Add_Component
+           ("Handle@", Tasking_Name ("Handle", Pos),
+            Tasking_Call ("No_Handle", Lists.Empty_List, Pos));
+      else
+         Add_Component
+           ("Id@", Standard_Name ("Integer", Pos),
+            Tasking_Call ("New_Protected", Lists.Empty_List, Pos));
+         Add_Component
+           ("Lock@", Standard_Name ("Integer", Pos), Id_Tree ("0", Pos));
+      end if;
+
+      for I in 1 .. Lists.Length (Items) loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+         begin
+            if Is_Null (Item) or else Tree_Ptr_Of (Item).all in Operation.Tree
+            then
+               null;
+            elsif Tree_Ptr_Of (Item).all in Obj_Decl.Tree
+              and then Obj_Decl.Tree (Tree_Ptr_Of (Item).all).Is_Var
+            then
+               declare
+                  Obj : Obj_Decl.Tree renames
+                    Obj_Decl.Tree (Tree_Ptr_Of (Item).all);
+                  Comp : constant Lists.List := Declare_Components
+                    (Lists.Make ((1 => Id_Tree
+                       (PSC.Strings.To_String (Obj.Name.Str),
+                        Obj.Name.Source_Pos))),
+                     Obj.Obj_Type, Obj.Obj_Value, Lists.Empty_List);
+               begin
+                  Append_List (Components, Comp);
+                  Append_List (Init_Values, Copy_List (Comp));
+               end;
+            else
+               --  A hidden declaration
+               Lists.Append (Result, Item);
+            end if;
+         end;
+      end loop;
+
+      Lists.Append (Result, Module_Type
+        (Unit_Type, Discriminants, (Is_Limited => True, others => False),
+         Is_Private => False, Parent => Null_Optional_Tree,
+         Components => Components));
+      Declare_Alias
+        (Unit_Entity (Unit, "Self", Pos), Copy_Tree (Unit_Type), Result);
+
+      if Is_Task then
+         Lists.Append (Result, Make_Operation
+           (Unit_Entity (Unit, "Body", Pos), Operation.Procedure_Operation,
+            Task_Body_Params, Null_Optional_Tree));
+         Lists.Append (Result, Built_In
+           (Unit_Entity (Unit, "New", Pos),
+            Lists.Make ((1 => Code_Param
+              ("Code@", Task_Body_Params, Null_Optional_Tree, Pos))),
+            Standard_Name ("Integer", Pos), "#new_task"));
+         Lists.Append (Result, Built_In
+           (Unit_Entity (Unit, "Set_Self", Pos),
+            Integer_Params (Lists.Make ((1 => Id_Tree ("Of@", Pos))), Pos)
+              & Task_Body_Params,
+            Null_Optional_Tree, "#task_set_self"));
+      end if;
+
+      declare
+         Discr_List : constant Lists.List :=
+           (if Discriminants.Kind = One_List then Discriminants.List
+            else Lists.Empty_List);
+         Init : constant Optional_Tree :=
+           Default_Function (Unit_Type, Init_Values, Discr_List);
+         Op : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Init).all);
+      begin
+         if Is_Task then
+            Op.Is_Expression_Function := False;
+            Op.Statements := Make_Extended_Return
+              (Id_Tree ("Result@", Pos), (others => False),
+               Copy_Tree (Unit_Type), Op.Statements,
+               Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Unit_Entity (Unit, "Set_Self", Pos),
+                  Operands => Lists.Make
+                    ((Object_Id (Id_Tree ("Result@", Pos)),
+                      Id_Tree ("Result@", Pos)))),
+               (One_Token, Pos, PSC.Strings.Null_U_String));
+         end if;
+         Lists.Append (Result, Init);
+         if Discriminants.Kind = One_List then
+            Discriminant_Functions
+              (Unit_Type, Discriminants.List, Components, Result);
+         end if;
+      end;
+
+      for I in 1 .. Lists.Length (Items) loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+         begin
+            if Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
+            then
+               declare
+                  Op : Operation.Tree renames
+                    Operation.Tree (Tree_Ptr_Of (Item).all);
+                  Op_Name : constant String := Id_Str (Op.Name);
+               begin
+                  if Op_Name'Length > 6 and then
+                    Op_Name (Op_Name'Last - 5 .. Op_Name'Last) = "@Entry"
+                  then
+                     Num_Entries := Num_Entries + 1;
+                     Declare_Entry_Operations
+                       (Unit, Unit_Type, Is_Task, Num_Entries, Op,
+                        Lower (Op_Name (Op_Name'First .. Op_Name'Last - 6)),
+                        Result);
+                  else
+                     Declare_Protected_Operation
+                       (Unit, Unit_Type, Op, Result);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+
+      if not Is_Type then
+         Lists.Append (Result, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Of (Name)),
+            Is_Var => True,
+            Is_Const => False,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Copy_Tree (Unit_Type),
+            Obj_Value => Null_Optional_Tree));
+      elsif Is_Task then
+         --  Tasks created by allocators belong to the scope of the type
+         Lists.Append (Result, Obj_Decl.Make
+           (Name => Identifier.Tree
+              (Tree_Of (Unit_Entity (Unit, "Master", Pos))),
+            Is_Var => True,
+            Is_Const => False,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Tasking_Name ("Handle", Pos),
+            Obj_Value => Tasking_Call ("New_Master", Lists.Empty_List, Pos)));
+      end if;
+      Discriminant_Names.Clear;
+      return Result;
+   end Declare_Concurrent;
+
+   procedure Insert_Statement (Statements, First : Optional_Tree) is
+   --  Insert the statement First in front of Statements, the result of
+   --  handled_statements, so that handlers apply to it.
+   --  This changes the tree of Statements.
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Statements).all;
+      use type Binary.Binary_Operator_Enum;
+   begin
+      if T in Binary.Tree
+        and then Binary.Tree (T).Operator = Binary.Handled_Stmt_Op
+      then
+         Binary.Tree (T).Left_Operand := Sequence
+           (Lists.Make ((First, Binary.Tree (T).Left_Operand)));
+      else
+         raise Program_Error;
+      end if;
+   end Insert_Statement;
+
+   procedure Add_First (Statements : in out Optional_Tree;
+     First : Optional_Tree) is
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Statements).all;
+      use type Binary.Binary_Operator_Enum;
+   begin
+      if T in Binary.Tree
+        and then Binary.Tree (T).Operator = Binary.Handled_Stmt_Op
+      then
+         Insert_Statement (Statements, First);
+      else
+         Statements := Sequence (Lists.Make ((First, Statements)));
+      end if;
+   end Add_First;
+
+   procedure Add_Activation
+     (Decls : in out Lists.List; Statements : in out Optional_Tree;
+      Token : YYSType) is
+   --  If Decls might declare tasks, then activate them at the beginning of
+   --  Statements
+      Pos : constant Src_Pos := Token.Source_Pos;
+
+      function Might_Have_Tasks (Decl : Optional_Tree) return Boolean is
+      begin
+         if Is_Null (Decl) or else Tree_Ptr_Of (Decl).all not in Obj_Decl.Tree
+         then
+            return False;
+         end if;
+         declare
+            Obj : Obj_Decl.Tree renames
+              Obj_Decl.Tree (Tree_Ptr_Of (Decl).all);
+         begin
+            return Obj.Is_Var
+              and then Lower (Id_Str
+                (Qualifier.Unqualified_Tree (Obj.Obj_Type)))
+                  not in "integer" | "boolean" | "natural" | "positive"
+                    | "float" | "character" | "string";
+         end;
+      end Might_Have_Tasks;
+      Result : Lists.List;
+   begin
+      if (for some I in 1 .. Lists.Length (Decls) =>
+            Might_Have_Tasks (Lists.Nth_Element (Decls, I)))
+      then
+         Declare_Constant
+           (Id_Tree ("Mark@", Pos), Standard_Name ("Integer", Pos),
+            Tasking_Call ("Mark", Lists.Empty_List, Pos), Result);
+         Append_List (Result, Decls);
+         Decls := Result;
+         Add_First
+           (Statements, Tasking_Call
+              ("Activate", Lists.Make ((1 => Id_Tree ("Mark@", Pos))), Pos));
+      end if;
+   end Add_Activation;
+
+   function Define_Task
+     (Name : Optional_Tree; Decls : Lists.List; Statements : Optional_Tree)
+      return Optional_Tree is
+      Unit : constant String := Id_Str (Name);
+      Pos : constant Src_Pos := Find_Source_Pos (Name);
+      Token : constant YYSType := (One_Token, Pos, PSC.Strings.Null_U_String);
+      All_Decls : Lists.List := Decls;
+      All_Statements : Optional_Tree := Statements;
+   begin
+      Add_First
+        (All_Statements, Tasking_Call ("Activated", Lists.Empty_List, Pos));
+      Add_Activation (All_Decls, All_Statements, Token);
+      return Subprogram_Body
+        (Unit_Entity (Unit, "Body", Pos),
+         Lists.Make ((1 => Self_Param
+           (Unit_Entity (Unit, "Self", Pos), Is_Var => False))),
+         Null_Optional_Tree,
+         Then_Statement (All_Decls, All_Statements, Token));
+   end Define_Task;
+
+   function Protected_Bodies
+     (Name : Optional_Tree; Items : Lists.List) return Lists.List is
+      Unit : constant String := Id_Str (Name);
+      Pos : constant Src_Pos := Find_Source_Pos (Name);
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+         begin
+            if Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
+            then
+               declare
+                  Op : Operation.Tree renames
+                    Operation.Tree (Tree_Ptr_Of (Item).all);
+                  Op_Name : constant String := Id_Str (Op.Name);
+               begin
+                  if (for all C of Op_Name => C /= '@') then
+                     Op.Name := Unit_Entity
+                       (Unit, "Body@" & Lower (Op_Name),
+                        Find_Source_Pos (Op.Name));
+                     Op.Operation_Inputs :=
+                       Lists.Make ((1 => Self_Param
+                         (Unit_Entity (Unit, "Self", Pos),
+                          Is_Var => Lists.Is_Empty (Op.Operation_Outputs))))
+                       & Without_Defaults (Op.Operation_Inputs);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      return Items;
+   end Protected_Bodies;
+
+   function Entry_Body
+     (Heading : YYSType; Barrier : Optional_Tree; Decls : Lists.List;
+      Statements : Optional_Tree; Token : YYSType) return Lists.List is
+      Pos : constant Src_Pos := Find_Source_Pos (Heading.Def_Tree);
+      Name : constant String := Lower (Id_Str (Heading.Def_Tree));
+      Has_Family : constant Boolean :=
+        not Lists.Is_Empty (Heading.Def_Aspects);
+
+      function Entity (Suffix : String) return Optional_Tree is
+        (Unit_Entity
+           ((if Unit_Names.Is_Empty then "" else Unit_Names.Last_Element),
+            Suffix, Pos));
+
+      function First_Params return Lists.List is
+        (Lists.Make
+           ((Self_Param (Entity ("Self"), Is_Var => True),
+             Make_Parameter
+               (Id_Tree ("Family@", Pos),
+                Param_Decl.Default_Param,
+                (if Has_Family then Entity ("Family@" & Name)
+                 else Standard_Name ("Integer", Pos)),
+                Null_Optional_Tree))));
+
+      function Index_Decl return Lists.List is
+      --  Declare the name of the index of an entry family
+         Result : Lists.List;
+      begin
+         if Lists.Length (Heading.Def_Aspects) = 2 then
+            Declare_Constant
+              (Copy_Tree (Lists.Nth_Element (Heading.Def_Aspects, 2)),
+               Entity ("Family@" & Name), Id_Tree ("Family@", Pos), Result);
+         end if;
+         return Result;
+      end Index_Decl;
+
+      All_Decls : Lists.List := Decls;
+      All_Statements : Optional_Tree := Statements;
+   begin
+      Add_Activation (All_Decls, All_Statements, Token);
+      All_Decls := Index_Decl & All_Decls;
+      return Lists.Make
+        ((Subprogram_Body
+            (Entity ("Barrier@" & Name), First_Params,
+             Standard_Name ("Boolean", Pos),
+             Then_Statement
+               (Index_Decl, Make_Control
+                  (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+                   Null_Optional_Tree,
+                   Qualified (Standard_Name ("Boolean", Pos), Barrier),
+                   Token), Token)),
+          Subprogram_Body
+            (Entity ("Body@" & Name),
+             First_Params & Without_Defaults (Heading.Def_List),
+             Null_Optional_Tree,
+             Then_Statement (All_Decls, All_Statements, Token))));
+   end Entry_Body;
+
+   -------------- Statements for tasks --------------
+
+   procedure Note_Statement (Info : Statement_Info) is
+   begin
+      Statements_Seen.Append (Info);
+   end Note_Statement;
+
+   function Info_For (Stmt : Optional_Tree) return Statement_Info is
+   begin
+      for Info of Statements_Seen loop
+         if Tree_Ptr_Of (Info.Tree) = Tree_Ptr_Of (Stmt) then
+            return Info;
+         end if;
+      end loop;
+      return (Kind => Other_Stmt, Tree => Stmt, others => <>);
+   end Info_For;
+
+   function Make_Delay (Time : Optional_Tree; Token : YYSType)
+     return Optional_Tree is
+   begin
+      return Result : constant Optional_Tree := Tasking_Call
+        ("Delay_For", Lists.Make ((1 => Time)), Token.Source_Pos)
+      do
+         Note_Statement
+           ((Delay_Stmt, Result, Expr => Time, others => <>));
+      end return;
+   end Make_Delay;
+
+   function Abort_Task (Name : Optional_Tree) return Optional_Tree is
+     (Tasking_Call
+        ("Abort_Task", Lists.Make ((1 => Object_Id (Expand_Call (Name)))),
+         Find_Source_Pos (Name)));
+
+   function Make_Requeue
+     (Name : Optional_Tree; With_Abort : Boolean; Token : YYSType)
+      return Optional_Tree is
+      Pos : constant Src_Pos := Token.Source_Pos;
+      Target : Optional_Tree := Name;
+      Actuals : Lists.List;
+      Flag : constant Optional_Tree := Qualified
+        (Standard_Name ("Boolean", Pos),
+         Id_Tree ((if With_Abort then "#True" else "#False"), Pos));
+      Call : Optional_Tree;
+   begin
+      if Tree_Ptr_Of (Name).all in Invocation.Tree then
+         --  An entry of a family
+         Target := Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix;
+         Actuals := Invocation.Tree (Tree_Ptr_Of (Name).all).Operands;
+      end if;
+      if Tree_Ptr_Of (Target).all in Selection.Tree then
+         declare
+            Sel : Selection.Tree renames
+              Selection.Tree (Tree_Ptr_Of (Target).all);
+         begin
+            --  See Concurrent_Call in the semantic phase
+            Call := Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Selection.Make
+                 (Prefix => Sel.Prefix,
+                  Selector => Id_Tree
+                    ("Requeue@" & Lower (Id_Str (Sel.Selector)), Pos)),
+               Operands => Actuals & Flag);
+         end;
+      elsif Is_Id (Target) and then not Unit_Names.Is_Empty then
+         Call := Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Unit_Entity
+              (Unit_Names.Last_Element, "Requeue@" & Lower (Id_Str (Target)),
+               Pos),
+            Operands => Lists.Make ((1 => Self_Name (Pos))) & Actuals & Flag);
+      else
+         Yyerror ("Invalid name in requeue statement", Token);
+         return Null_Optional_Tree;
+      end if;
+      return Sequence (Lists.Make
+        ((Call,
+          Make_Control (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+            Null_Optional_Tree, Null_Optional_Tree, Token))));
+   end Make_Requeue;
+
+   function Make_Accept (Heading : YYSType; Statements : Optional_Tree)
+     return Optional_Tree is
+      Pos : constant Src_Pos := Find_Source_Pos (Heading.Def_Tree);
+      Token : constant YYSType := (One_Token, Pos, PSC.Strings.Null_U_String);
+      Name : constant String := Lower (Id_Str (Heading.Def_Tree));
+      Has_Family : constant Boolean :=
+        not Lists.Is_Empty (Heading.Def_Aspects);
+
+      function Entity (Suffix : String) return Optional_Tree is
+        (Unit_Entity
+           ((if Unit_Names.Is_Empty then "" else Unit_Names.Last_Element),
+            Suffix, Pos));
+      Info : Statement_Info := (Kind => Accept_Stmt, others => <>);
+
+      function Body_Name return Optional_Tree is
+        (Id_Tree (Suffixed ("Accept@", Num_Accepts), Pos));
+   begin
+      if Unit_Names.Is_Empty then
+         Yyerror ("An accept statement must be in a task body", Token);
+         return Null_Optional_Tree;
+      end if;
+      Num_Accepts := Num_Accepts + 1;
+      Info.Decl := Subprogram_Body
+        (Body_Name,
+         Lists.Make
+           ((Make_Parameter
+               (Id_Tree ("Acceptor@", Pos), Param_Decl.Default_Param,
+                Entity ("Self"), Null_Optional_Tree),
+             Make_Parameter
+               (Id_Tree ("Family@", Pos), Param_Decl.Default_Param,
+                (if Has_Family then Entity ("Family@" & Name)
+                 else Standard_Name ("Integer", Pos)),
+                Null_Optional_Tree)))
+           & Without_Defaults (Heading.Def_List),
+         Null_Optional_Tree,
+         (if Is_Null (Statements) then Null_Statement (Token)
+          else Statements));
+      Info.Call := Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Entity ("Open@" & Name),
+         Operands => Lists.Make
+           ((Body_Name, Entity ("Index@" & Name),
+             (if Has_Family
+              then Qualified (Entity ("Family@" & Name),
+                              Lists.Nth_Element (Heading.Def_Aspects, 1))
+              else Id_Tree ("0", Pos)))));
+      Info.Tree := Make_Block
+        (Lists.Make ((1 => Info.Decl)),
+         Sequence (Lists.Make
+           ((Tasking_Call ("Begin_Select", Lists.Empty_List, Pos),
+             With_Operand (Copy_Tree (Info.Call), Id_Tree ("1", Pos)),
+             Tasking_Call ("Accept_One", Lists.Empty_List, Pos)))),
+         Pos);
+      Note_Statement (Info);
+      return Info.Tree;
+   end Make_Accept;
+
+   procedure Add_Select_Alternative
+     (Guard : Optional_Tree; Statements : Lists.List) is
+      Result : Select_Alternative;
+   begin
+      Result.Guard := Guard;
+      if not Lists.Is_Empty (Statements) then
+         Result.First := Info_For (Lists.Nth_Element (Statements, 1));
+      end if;
+      for I in 2 .. Lists.Length (Statements) loop
+         Lists.Append (Result.Rest, Lists.Nth_Element (Statements, I));
+      end loop;
+      Selects (Selects.Last_Index).Alternatives.Append (Result);
+   end Add_Select_Alternative;
+
+   function Make_Select (Token : YYSType) return Optional_Tree is
+      Info : Select_Info renames Selects (Selects.Last_Index);
+      Pos : constant Src_Pos := Token.Source_Pos;
+
+      function Statements (List : Lists.List) return Optional_Tree is
+        (if Lists.Is_Empty (List) then Null_Statement (Token)
+         else Sequence (List));
+
+      function Number (I : Natural) return Optional_Tree is
+        (Id_Tree (Natural'Image (I) (2 .. Natural'Image (I)'Last), Pos));
+
+      function Selective_Accept return Optional_Tree is
+         Decls, Stmts, Choice : Lists.List;
+         Chain : Optional_Tree := Statements (Info.Ending_List);
+      begin
+         Lists.Append
+           (Stmts, Tasking_Call ("Begin_Select", Lists.Empty_List, Pos));
+         for I in 1 .. Info.Alternatives.Last_Index loop
+            declare
+               Alt : Select_Alternative renames Info.Alternatives (I);
+               Open : Optional_Tree;
+            begin
+               case Alt.First.Kind is
+                  when Accept_Stmt =>
+                     Lists.Append (Decls, Alt.First.Decl);
+                     Open := With_Operand (Alt.First.Call, Number (I));
+                  when Delay_Stmt =>
+                     Open := Tasking_Call
+                       ("Open_Delay",
+                        Lists.Make ((Alt.First.Expr, Number (I))), Pos);
+                  when Terminate_Stmt =>
+                     Open := Tasking_Call
+                       ("Open_Terminate", Lists.Empty_List, Pos);
+                  when Other_Stmt =>
+                     Yyerror ("Expecting an accept, delay or terminate " &
+                       "alternative", (One_Tree, Alt.First.Tree));
+                     return Null_Optional_Tree;
+               end case;
+               Lists.Append
+                 (Stmts,
+                  (if Is_Null (Alt.Guard) then Open
+                   else Make_If
+                     (Alt.Guard, Open, Null_Optional_Tree, Pos)));
+            end;
+         end loop;
+         Declare_Constant
+           (Id_Tree ("Choice@", Pos), Standard_Name ("Integer", Pos),
+            Tasking_Call
+              ("Accept_Call",
+               Lists.Make ((1 => Qualified
+                 (Standard_Name ("Boolean", Pos),
+                  Id_Tree
+                    ((if Info.Ending = Else_Part then "#True"
+                      else "#False"), Pos)))), Pos),
+            Choice);
+         for I in reverse 1 .. Info.Alternatives.Last_Index loop
+            if Info.Alternatives (I).First.Kind /= Terminate_Stmt then
+               Chain := Make_If
+                 (Tasking_Call
+                    ("Is_Equal",
+                     Lists.Make ((Id_Tree ("Choice@", Pos), Number (I))),
+                     Pos),
+                  Statements (Info.Alternatives (I).Rest), Chain, Pos);
+            end if;
+         end loop;
+         Lists.Append (Stmts, Make_Block (Choice, Chain, Pos));
+         return
+           (if Lists.Is_Empty (Decls) then Sequence (Stmts)
+            else Make_Block (Decls, Sequence (Stmts), Pos));
+      end Selective_Accept;
+
+      function Procedure_For (Name : String; List : Lists.List)
+        return Optional_Tree is
+        (Subprogram_Body
+           (Id_Tree (Name, Pos), Lists.Empty_List, Null_Optional_Tree,
+            Statements (List)));
+   begin
+      if Info.Alternatives.Is_Empty then
+         return Null_Optional_Tree;
+      end if;
+      declare
+         First : Select_Alternative renames Info.Alternatives (1);
+      begin
+         if Info.Ending = Abortable_Part then
+            return Make_Block
+              (Lists.Make
+                 ((Procedure_For
+                     ("Trigger@", Lists.Make ((1 => First.First.Tree))),
+                   Procedure_For ("Abortable@", Info.Ending_List))),
+               Make_If
+                 (Tasking_Call
+                    ("Asynchronous",
+                     Lists.Make ((Id_Tree ("Trigger@", Pos),
+                                  Id_Tree ("Abortable@", Pos))), Pos),
+                  Statements (First.Rest), Null_Optional_Tree, Pos),
+               Pos);
+         elsif First.First.Kind /= Other_Stmt then
+            return Selective_Accept;
+         elsif Info.Ending = Else_Part
+           or else (Info.Alternatives.Last_Index = 2
+                    and then Info.Alternatives (2).First.Kind = Delay_Stmt)
+         then
+            return Sequence (Lists.Make
+              ((Tasking_Call
+                  ((if Info.Ending = Else_Part then "Begin_Conditional_Call"
+                    else "Begin_Timed_Call"),
+                   (if Info.Ending = Else_Part then Lists.Empty_List
+                    else Lists.Make
+                      ((1 => Info.Alternatives (2).First.Expr))), Pos),
+                First.First.Tree,
+                Make_If
+                  (Tasking_Call ("Call_Completed", Lists.Empty_List, Pos),
+                   Statements (First.Rest),
+                   Statements
+                     (if Info.Ending = Else_Part then Info.Ending_List
+                      else Info.Alternatives (2).Rest), Pos))));
+         else
+            Yyerror ("Invalid select statement", Token);
+            return Null_Optional_Tree;
+         end if;
+      end;
+   end Make_Select;
+
+   -------------- Checks that concern several constructs --------------
+
+   type Mark_Kind is
+     (Return_Mark, Label_Mark, Body_Mark, Entry_Mark, Accept_Mark,
+      Terminate_Mark, Raise_Mark, Handler_Mark, Others_Mark, Component_Mark,
+      Accuracy_Mark, Variant_Mark);
+
+   type Mark_Info is record
+      Kind : Mark_Kind;
+      Pos  : Src_Pos;
+      Name : PSC.Strings.U_String := PSC.Strings.Null_U_String;
+      --  Name of a label
+   end record;
+
+   package Mark_Vectors is new Ada.Containers.Vectors (Positive, Mark_Info);
+   Marks : Mark_Vectors.Vector;
+   --  The constructs seen whose legality depends on what is around them.
+   --  The enclosing construct is reduced later, and it removes the marks that
+   --  come after its own start.
+
+   procedure Mark (Kind : Mark_Kind; Pos : Src_Pos; Name : String := "") is
+   begin
+      Marks.Append
+        ((Kind, Pos,
+          (if Name = "" then PSC.Strings.Null_U_String
+           else PSC.Strings.String_Lookup (Name))));
+   end Mark;
+
+   function Is_After (Pos, Start : Src_Pos) return Boolean is
+      use PSC.Source_Positions;
+      use type PSC.Strings.U_String_Index;
+   begin
+      return Pos.File = Start.File
+        and then (Pos.Line > Start.Line
+          or else (Pos.Line = Start.Line and then Pos.Col >= Start.Col));
+   end Is_After;
+
+   function Found_After (Kind : Mark_Kind; Start : Src_Pos) return Boolean is
+     (for some M of Marks => M.Kind = Kind and then Is_After (M.Pos, Start));
+
+   procedure Remove_After (Kind : Mark_Kind; Start : Src_Pos) is
+   begin
+      for I in reverse 1 .. Marks.Last_Index loop
+         if Marks (I).Kind = Kind and then Is_After (Marks (I).Pos, Start) then
+            Marks.Delete (I);
+         end if;
+      end loop;
+   end Remove_After;
+
+   procedure Complain_After
+     (Kind : Mark_Kind; Start : Src_Pos; What : String) is
+   --  Report and remove the marks of the given kind
+   begin
+      for M of Marks loop
+         if M.Kind = Kind and then Is_After (M.Pos, Start) then
+            Complain (What, M.Pos);
+         end if;
+      end loop;
+      Remove_After (Kind, Start);
+   end Complain_After;
+
+   procedure End_Of_Body (Start : Src_Pos; Is_Task : Boolean := False) is
+   --  Check what depends on the kind of body that directly contains it
+   begin
+      Complain_After (Raise_Mark, Start,
+        """raise"" without a name is only allowed in an exception handler");
+      Complain_After (Entry_Mark, Start,
+        "an entry can only be declared in a task or protected unit");
+      Complain_After (Terminate_Mark, Start,
+        """terminate"" is only allowed in a select statement");
+      if Is_Task then
+         Remove_After (Accept_Mark, Start);
+      else
+         Complain_After (Accept_Mark, Start,
+           "this statement is only allowed in a task body");
+      end if;
+      Remove_After (Return_Mark, Start);
+      Remove_After (Body_Mark, Start);
+      Mark (Body_Mark, Start);
+   end End_Of_Body;
+
+   procedure Check_No_Bodies (Start : Src_Pos) is
+   --  Check a package declaration
+   begin
+      Complain_After (Body_Mark, Start,
+        "a body is not allowed in a package declaration");
+      Complain_After (Entry_Mark, Start,
+        "an entry can only be declared in a task or protected unit");
+   end Check_No_Bodies;
+
+   procedure Check_Labels (Start : Src_Pos) is
+   --  Check that the labels of a body or block are different
+   begin
+      for I in 1 .. Marks.Last_Index loop
+         if Marks (I).Kind = Label_Mark
+           and then Is_After (Marks (I).Pos, Start)
+           and then (for some J in 1 .. I - 1 =>
+                       Marks (J).Kind = Label_Mark
+                       and then Is_After (Marks (J).Pos, Start)
+                       and then PSC.Strings."=" (Marks (J).Name, Marks (I).Name))
+         then
+            Complain ("duplicate label", Marks (I).Pos);
+         end if;
+      end loop;
+      Remove_After (Label_Mark, Start);
+   end Check_Labels;
+
+   procedure Check_Handlers (Start : Src_Pos) is
+   --  Check that "others" comes last
+      Earlier : Src_Pos;
+      Seen : Boolean := False;
+   begin
+      for M of Marks loop
+         if M.Kind in Handler_Mark | Others_Mark
+           and then Is_After (M.Pos, Start)
+         then
+            if Seen then
+               Complain ("the handler for ""others"" must be the last one",
+                         (if M.Kind = Others_Mark then M.Pos else Earlier));
+               Seen := False;
+            end if;
+            if M.Kind = Others_Mark then
+               Seen := True;
+               Earlier := M.Pos;
+            end if;
+         end if;
+      end loop;
+      Remove_After (Handler_Mark, Start);
+      Remove_After (Others_Mark, Start);
+      Remove_After (Raise_Mark, Start);
+   end Check_Handlers;
+
+   function Is_Others (Choices : Lists.List) return Boolean is
+     (for some I in 1 .. Lists.Length (Choices) =>
+        Is_Others (Lists.Nth_Element (Choices, I)));
+
+   function Key_Of (Item : Optional_Tree) return Optional_Tree is
+   --  Return the choice of a named association or alternative
+     (if Not_Null (Item) and then Tree_Ptr_Of (Item).all in Reference.Tree
+      then Reference.Tree (Tree_Ptr_Of (Item).all).Key
+      else Null_Optional_Tree);
+
+   procedure Check_After_Others
+     (Earlier : Lists.List; Item : Optional_Tree) is
+   --  Item is an alternative of a case statement that comes after Earlier
+   begin
+      if not Lists.Is_Empty (Earlier)
+        and then Is_Others (Key_Of
+          (Lists.Nth_Element (Earlier, Lists.Length (Earlier))))
+      then
+         Complain ("""others"" must be the last choice",
+                   Find_Source_Pos (Item));
+      end if;
+   end Check_After_Others;
+
+   procedure Check_Association
+     (Earlier : Lists.List; Item : Optional_Tree; Pos : Src_Pos) is
+   --  Item comes after Earlier, in an aggregate or a list of parameters
+      Previous : constant Optional_Tree :=
+        Lists.Nth_Element (Earlier, Lists.Length (Earlier));
+   begin
+      if Is_Others (Key_Of (Previous)) then
+         Complain ("""others"" must be the last choice", Pos);
+      elsif Not_Null (Key_Of (Previous)) and then Not_Null (Item)
+        and then Tree_Ptr_Of (Item).all not in Reference.Tree
+        and then Tree_Ptr_Of (Item).all not in For_Loop_Construct.Tree
+      then
+         Complain ("a positional association cannot follow a named one", Pos);
+      end if;
+   end Check_Association;
+
+   procedure Check_No_Constraint (Indication : Optional_Tree) is
+   --  Check that only a subtype mark is given
+   begin
+      if Not_Null (Indication)
+        and then
+          (Found_After (Accuracy_Mark, Find_Source_Pos (Indication))
+           or else Tree_Ptr_Of (Indication).all in Reference.Tree
+           or else
+             (Tree_Ptr_Of (Indication).all in Invocation.Tree
+              and then Invocation."="
+                (Invocation.Tree (Tree_Ptr_Of (Indication).all).Kind,
+                 Invocation.General_Invocation)))
+      then
+         Complain ("a constraint is not allowed here",
+                   Find_Source_Pos (Indication));
+      end if;
+   end Check_No_Constraint;
+
+   function Is_Box_Index (Index : Optional_Tree) return Boolean is
+   --  Return True for "Mark range <>"
+     (Not_Null (Key_Of (Index))
+      and then Is_Others
+        (Reference.Tree (Tree_Ptr_Of (Index).all).Referent));
+
+   procedure Check_Indexes (Indexes : Lists.List) is
+   begin
+      for I in 2 .. Lists.Length (Indexes) loop
+         if Is_Box_Index (Lists.Nth_Element (Indexes, I)) /=
+           Is_Box_Index (Lists.Nth_Element (Indexes, 1))
+         then
+            Complain ("""<>"" is needed for all of the indexes or for none",
+                      Find_Source_Pos (Lists.Nth_Element (Indexes, I)));
+            exit;
+         end if;
+      end loop;
+   end Check_Indexes;
+
+   procedure Check_Object_Type (Obj_Type : YYSType; Has_Value : Boolean) is
+   begin
+      if Obj_Type.Kind = Type_Def and then Obj_Type.Def_Kind = Array_Def
+        and then not Has_Value
+        and then Is_Box_Index (Lists.Nth_Element (Obj_Type.Def_List, 1))
+      then
+         Complain ("an array of an unconstrained type needs an initial value",
+                   Obj_Type.Def_Pos);
+      end if;
+   end Check_Object_Type;
+
+   procedure Check_Formal_Object
+     (Pos : Src_Pos; Mode : Param_Decl.Param_Kind;
+      Obj_Type, Default : Optional_Tree) is
+   --  Check a formal object of a generic unit
+      use type Param_Decl.Param_Kind;
+   begin
+      Check_No_Constraint (Obj_Type);
+      if Mode = Param_Decl.Out_Param then
+         Complain ("a formal object cannot have mode ""out""", Pos);
+      elsif Mode = Param_Decl.Var_Param and then Not_Null (Default) then
+         Complain ("an ""in out"" parameter cannot have a default", Pos);
+      end if;
+   end Check_Formal_Object;
+
+   procedure Check_Designator (Name : Optional_Tree; Is_Function : Boolean) is
+   --  Check that an operator symbol is one that can be declared
+   begin
+      if Not_Null (Name) and then Tree_Ptr_Of (Name).all in Identifier.Tree
+      then
+         declare
+            Op : constant String := Lower (Id_Str (Name));
+         begin
+            if Op (Op'First) = '"'
+              and then
+                (not Is_Function
+                 or else Op not in """and""" | """or""" | """xor""" | """="""
+                   | """/=""" | """<""" | """<=""" | """>""" | """>=""" | """+"""
+                   | """-""" | """&""" | """*""" | """/""" | """mod""" | """rem"""
+                   | """**""" | """abs""" | """not""")
+            then
+               Complain ("not an operator that can be declared",
+                         Find_Source_Pos (Name));
+            end if;
+         end;
+      end if;
+   end Check_Designator;
+
+   function Is_Function (Op : Optional_Tree) return Boolean is
+     (Not_Null (Op) and then Tree_Ptr_Of (Op).all in Operation.Tree
+      and then Operation."="
+        (Operation.Tree (Tree_Ptr_Of (Op).all).Operation_Kind,
+         Operation.Function_Operation));
+
+   package Profile_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, String);
+   Library_Profiles : Profile_Maps.Map;
+   --  The profile of each library subprogram that has a declaration
+
+   procedure Check_Library_Subprogram (Items : Lists.List) is
+   --  Check that a body of a library subprogram conforms to its declaration
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+
+            function Image (Params : Lists.List; From : Positive := 1)
+              return String is
+              (if From > Lists.Length (Params) then ""
+               else Subtree_Image (Lists.Nth_Element (Params, From)) & ";" &
+                 Image (Params, From + 1));
+         begin
+            if Not_Null (Item)
+              and then Tree_Ptr_Of (Item).all in Operation.Tree
+              and then Not_Null
+                (Operation.Tree (Tree_Ptr_Of (Item).all).Name)
+            then
+               declare
+                  Op : Operation.Tree renames
+                    Operation.Tree (Tree_Ptr_Of (Item).all);
+                  Name : constant String := Lower (Subtree_Image (Op.Name));
+                  Profile : constant String := Lower
+                    (Image (Op.Operation_Inputs) & "=>" &
+                     Image (Op.Operation_Outputs));
+               begin
+                  if Is_Null (Op.Statements) then
+                     Library_Profiles.Include (Name, Profile);
+                  elsif Library_Profiles.Contains (Name)
+                    and then Library_Profiles (Name) /= Profile
+                  then
+                     Complain ("the body does not conform to the declaration",
+                               Find_Source_Pos (Op.Name));
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+   end Check_Library_Subprogram;
+
+   function Is_Hidden_Decl (Item : Optional_Tree) return Boolean is
+   --  Return True for a declaration made by this parser
+     (Is_Null (Item)
+      or else Ada.Strings.Fixed.Index (Decl_Name (Item), "@") > 0);
+
+   procedure Check_Task_Items (Items : Lists.List) is
+   --  Check that a task declaration has only entries
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         if not Is_Hidden_Decl (Lists.Nth_Element (Items, I)) then
+            Complain ("only entries can be declared in a task",
+                      Find_Source_Pos (Lists.Nth_Element (Items, I)));
+         end if;
+      end loop;
+   end Check_Task_Items;
+
+   procedure Check_Protected_Items
+     (Items : Lists.List; In_Body : Boolean := False) is
+   --  Check the declarations of a protected unit or body.  Unless In_Body, they
+   --  are those of the visible part.
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         declare
+            Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+         begin
+            if not Is_Hidden_Decl (Item)
+              and then Tree_Ptr_Of (Item).all not in Operation.Tree
+              and then (In_Body
+                        or else Tree_Ptr_Of (Item).all in Obj_Decl.Tree
+                        or else Tree_Ptr_Of (Item).all in Type_Decl.Tree)
+            then
+               Complain
+                 ("this declaration is not allowed in a protected " &
+                  (if In_Body then "body" else "declaration"),
+                  Find_Source_Pos (Item));
+            end if;
+         end;
+      end loop;
+   end Check_Protected_Items;
+
+   procedure Check_Select (Start, Ending : Src_Pos) is
+   --  Check the innermost select statement
+      Info : Select_Info renames Selects (Selects.Last_Index);
+      Has_Accept, Has_Delay, Has_Terminate, Has_Other : Boolean := False;
+   begin
+      for Alt of Info.Alternatives loop
+         case Alt.First.Kind is
+            when Accept_Stmt => Has_Accept := True;
+            when Other_Stmt => Has_Other := True;
+            when Delay_Stmt =>
+               if Has_Terminate then
+                  Complain ("""delay"" is not allowed with ""terminate""",
+                            Find_Source_Pos (Alt.First.Tree));
+               end if;
+               Has_Delay := True;
+            when Terminate_Stmt =>
+               if Has_Terminate or else Has_Delay then
+                  Complain ("""terminate"" is not allowed with another " &
+                              """terminate"" or ""delay""",
+                            Find_Source_Pos (Alt.First.Tree));
+               end if;
+               Has_Terminate := True;
+               --  This one is where it should be
+               Mark (Accept_Mark, Find_Source_Pos (Alt.First.Tree));
+               for J in reverse 1 .. Marks.Last_Index loop
+                  if Marks (J).Kind = Terminate_Mark
+                    and then PSC.Source_Positions."="
+                      (Marks (J).Pos.Line,
+                       Find_Source_Pos (Alt.First.Tree).Line)
+                  then
+                     Marks.Delete (J);
+                     exit;
+                  end if;
+               end loop;
+         end case;
+      end loop;
+      Complain_After (Terminate_Mark, Start,
+        """terminate"" must be an alternative of its own");
+      if Info.Ending = Else_Part and then (Has_Delay or else Has_Terminate)
+      then
+         Complain ("""else"" is not allowed with ""delay"" or ""terminate""",
+                   Info.Ending_Pos);
+      end if;
+      if not Has_Accept and then not Has_Other
+        and then Info.Ending /= Abortable_Part
+      then
+         Complain ("a select statement needs an accept alternative", Ending);
+      end if;
+   end Check_Select;
+
+   function Tasking_Attribute (Prefix, Attribute : Optional_Tree)
+     return Optional_Tree is
+   --  Return the call for an attribute of a task or entry, or a null tree
+      Name : constant String := Lower (Id_Str (Attribute));
+      Pos : constant Src_Pos := Find_Source_Pos (Attribute);
+   begin
+      if Name in "@callable" | "@terminated" then
+         return Tasking_Call
+           ((if Name = "@callable" then "Callable" else "Terminated"),
+            Lists.Make ((1 => Object_Id (Expand_Call (Prefix)))), Pos);
+      elsif Unit_Names.Is_Empty then
+         return Null_Optional_Tree;
+      elsif Name = "@caller" then
+         return Invocation.Make
+           (Kind => Invocation.General_Invocation,
+            Prefix => Selection.Make
+              (Prefix => Selection.Make
+                 (Prefix => Id_Tree ("Ada", Pos),
+                  Selector => Id_Tree ("Task_Identification", Pos)),
+               Selector => Id_Tree ("Task_Id", Pos)),
+            Operands => Lists.Make
+              ((1 => Tasking_Call ("Caller", Lists.Empty_List, Pos))),
+            Source_Pos => Pos);
+      elsif Name = "@count" then
+         declare
+            T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Prefix).all;
+            Is_Family : constant Boolean := T in Invocation.Tree;
+            Entry_Name : Optional_Tree :=
+              (if Is_Family then Invocation.Tree (T).Prefix else Prefix);
+         begin
+            if Tree_Ptr_Of (Entry_Name).all in Selection.Tree then
+               Entry_Name := Selection.Tree
+                 (Tree_Ptr_Of (Entry_Name).all).Selector;
+            end if;
+            return Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Unit_Entity
+                 (Unit_Names.Last_Element,
+                  "Count@" & Lower (Id_Str (Entry_Name)), Pos),
+               Operands => Lists.Make
+                 ((Object_Id (Self_Name (Pos)),
+                   Unit_Entity
+                     (Unit_Names.Last_Element,
+                      "Index@" & Lower (Id_Str (Entry_Name)), Pos),
+                   (if Is_Family
+                    then Lists.Nth_Element (Invocation.Tree (T).Operands, 1)
+                    else Id_Tree ("0", Pos)))));
+         end;
+      else
+         return Null_Optional_Tree;
+      end if;
+   end Tasking_Attribute;
+
+   procedure No_Subunit (Token : YYSType) is
+   --  Ada_Strict_Subunits replaces a stub by its subunit
+   begin
+      Yyerror ("Subunit not found", At_Token => Token);
+   end No_Subunit;
+
+   procedure Note_Subunit_Context (Name : String; Is_Use : Boolean) is
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        PSC.Syntax.Cur_Source_Pos;
+      Result : Optional_Tree;
+      First : Positive := Name'First;
+
+      procedure Add (Id : PSC.Strings.U_String) is
+      begin
+         Result :=
+           (if Is_Null (Result) then Identifier.Make (Id, Pos)
+            else Qualified_Name.Make
+              (Prefix => Result, Id => Identifier.Make (Id, Pos)));
+      end Add;
+   begin
+      for I in Name'Range loop
+         if I = Name'Last or else Name (I + 1) = '.' then
+            Add (PSC.Syntax.Canonical_Spelling (Name (First .. I)));
+            First := I + 2;
+         end if;
+      end loop;
+      if Is_Use then
+         Add (PSC.Strings.String_Lookup ("*"));
+      end if;
+      Lists.Append (Local_Uses, Result);
+   end Note_Subunit_Context;
 
    procedure Init is
    begin
       Local_Packages.Clear;
       Operator_Names.Clear;
       Has_Boolean_Literals := False;
+      Unit_Names.Clear;
+      Statements_Seen.Clear;
+      Extended_Returns.Clear;
+      Selects.Clear;
+      Marks.Clear;
+      Incomplete_Seen := False;
       Start_New_Unit;
    end Init;
 

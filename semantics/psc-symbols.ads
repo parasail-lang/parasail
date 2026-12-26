@@ -205,6 +205,16 @@ package PSC.Symbols is
    procedure Add_To_Region (Specified_Region : Region_Ptr; Sym : Sym_Ptr);
    --  Add symbol to region.  Fill in Index and Next_Homonym fields.
 
+   Use_Position : Source_Positions.Source_Position :=
+     Source_Positions.Null_Source_Position;
+   --  If not null, the position in strict Ada source of the name that is
+   --  being looked up.  An object or subprogram declared later in the file is
+   --  not visible there.
+
+   function Set_Use_Position (Pos : Source_Positions.Source_Position)
+     return Source_Positions.Source_Position;
+   --  Set Use_Position to Pos, and return its former value
+
    function Num_Symbols_In_Region (Specified_Region : Region_Ptr)
      return Sym_Index;
    --  Return number of symbols in region symbol table
@@ -303,6 +313,12 @@ package PSC.Symbols is
      (Import_Clause : Trees.Optional_Tree) return Boolean;
    --  Return True if Import_Clause is "Standard.*", which marks a unit parsed
    --  as strict Ada
+
+   function Innermost_Import_Clauses (Starting_Region : Region_Ptr)
+     return Trees.Lists.List;
+   --  Return Import_Clauses from innermost standalone module
+   --  or operation including Starting_Region.  Return empty list
+   --  if none.
 
    function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean;
    --  Return True if Region is within a unit parsed as strict Ada

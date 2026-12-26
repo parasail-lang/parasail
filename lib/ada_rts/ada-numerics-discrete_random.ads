@@ -1,0 +1,49 @@
+--  Ada.Numerics.Discrete_Random (RM A.5.2)
+
+private with Ada.Numerics.Random_Numbers;
+
+generic
+   type Result_Subtype is (<>);
+package Ada.Numerics.Discrete_Random is
+
+   --  Basic facilities.
+
+   type Generator is limited private;
+
+   function Random (Gen : Generator) return Result_Subtype;
+
+   function Random
+     (Gen   : Generator;
+      First : Result_Subtype;
+      Last  : Result_Subtype) return Result_Subtype;
+
+   procedure Reset (Gen : in Generator; Initiator : in Integer);
+   procedure Reset (Gen : in Generator);
+
+   --  Advanced facilities.
+
+   type State is private;
+
+   procedure Save (Gen : in Generator; To_State : out State);
+   procedure Reset (Gen : in Generator; From_State : in State);
+
+   Max_Image_Width : constant := 20;
+
+   function Image (Of_State : State) return String;
+   function Value (Coded_State : String) return State;
+
+private
+
+   --  A record, so that State does not match a literal
+   type State is record
+      Value : Ada.Numerics.Random_Numbers.State_Type := 1;
+   end record;
+
+   type State_Access is access State;
+
+   --  An access value, so that a generator of mode in can be changed
+   type Generator is limited record
+      Current : State_Access := new State;
+   end record;
+
+end Ada.Numerics.Discrete_Random;

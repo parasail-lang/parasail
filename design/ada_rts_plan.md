@@ -370,11 +370,16 @@ Ada.)
 *Done when:* a set of typical user programs, chosen in advance, runs both here
 and under GNAT with the same output.
 
-**Phase 6: the rest of the language.** Tasks and protected types (mapped to
-the existing concurrent objects and queued operations), subunits, variants,
+**Phase 6: the rest of the language (done, except streams).** Tasks and protected
+types (mapped to host tasks, not to the existing concurrent objects; see the
+notes), subunits, variants,
 representation clauses, streams, `Interfaces.*`. Then the B tests, which check
 that illegal programs are rejected and need precise error positions. Order by
 how many ACATS tests each one unblocks.
+
+**Next:** `Ada.Streams` and `Stream_IO`; analyzing generic units that are not
+instantiated, which most of the BC tests need; bounded containers; legality
+rules for representation clauses. The notes list the known gaps.
 
 **Later, in any order:** missing-semicolon recovery, the indentation check, and
 converting `.a2x` files to strict Ada.

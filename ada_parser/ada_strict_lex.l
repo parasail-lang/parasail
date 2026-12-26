@@ -202,6 +202,7 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 
 <CHARLIT>{CHAR_LITERAL}  {
         ECHO_L; ENTER (TICK);
+        Check_Characters (yytext);
         yylval := Create_Token;
         return Char_Literal;
 }
@@ -211,6 +212,7 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
            Tok : constant String := yytext;
         begin
            ECHO_L (Tok); ENTER (TICK);
+           Check_Characters (Tok);
            yylval := Create_Token (Tok);
            if Tok (Tok'Last) = ASCII.LF then
               yyerror ("unterminated string", At_Token => yylval);
@@ -221,6 +223,20 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 }
 
 "--".*  { ECHO_L; }
+
+  -- Put in by Ada_Strict_Subunits
+"$$"[0-9]+"$$"  {
+        case Ada_Strict_Subunits.Kind_Of (yytext) is
+           when Ada_Strict_Subunits.Position_Marker =>
+              Ada_Strict_Subunits.Set_Position (yytext);
+           when Ada_Strict_Subunits.With_Marker =>
+              Note_Subunit_Context
+                (Ada_Strict_Subunits.Name_Of (yytext), Is_Use => False);
+           when Ada_Strict_Subunits.Use_Marker =>
+              Note_Subunit_Context
+                (Ada_Strict_Subunits.Name_Of (yytext), Is_Use => True);
+        end case;
+}
 
 [ \r\t\f]+  { ECHO_L; }
 
@@ -257,6 +273,7 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 with Ada_Strict_Tokens;
 use  Ada_Strict_Tokens;
 with Ada_Strict_Parser;
+with Ada_Strict_Subunits;
 use  Ada_Strict_Parser;
 with PSC.Source_Positions;
 use  PSC.Source_Positions;
@@ -308,6 +325,56 @@ package body Ada_Strict_Lex is
       return (One_Token, Src_Pos, String_Lookup (Text));
    end Create_Token;
 
+   procedure Check_Literal (S : String) is
+   --  Check the base, the digits and the exponent of a numeric literal
+      First : constant Natural := Ada.Strings.Fixed.Index (S, "#");
+      Last  : constant Natural := Ada.Strings.Fixed.Index
+        (S, "#", Going => Ada.Strings.Backward);
+      Is_Real : constant Boolean := Ada.Strings.Fixed.Index (S, ".") > 0;
+      Base : Natural := 0;
+   begin
+      if First > 0 then
+         for C of S (S'First .. First - 1) loop
+            if C /= '_' and then Base < 1000 then
+               Base := Base * 10 + Character'Pos (C) - Character'Pos ('0');
+            end if;
+         end loop;
+         if Base not in 2 .. 16 then
+            yyerror ("the base must be in the range 2 to 16");
+            return;
+         end if;
+         for C of S (First + 1 .. Last - 1) loop
+            if (case C is
+                  when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
+                  when 'a' .. 'f' => Character'Pos (C) - Character'Pos ('a') + 10,
+                  when 'A' .. 'F' => Character'Pos (C) - Character'Pos ('A') + 10,
+                  when others => 0) >= Base
+            then
+               yyerror ("digit too large for the base");
+               return;
+            end if;
+         end loop;
+      end if;
+      if not Is_Real then
+         for I in Natural'Max (Last, S'First) .. S'Last - 1 loop
+            if S (I) in 'e' | 'E' and then S (I + 1) = '-' then
+               yyerror ("negative exponent in an integer literal");
+            end if;
+         end loop;
+      end if;
+   end Check_Literal;
+
+   procedure Check_Characters (S : String) is
+   --  Check for control characters in a character or string literal
+   begin
+      if (for some C of S =>
+            C not in ' ' .. '~' and then Character'Pos (C) < 128
+            and then C /= ASCII.LF)
+      then
+         yyerror ("control character in a literal");
+      end if;
+   end Check_Characters;
+
    function Trim_Zeros (S : String) return String is
       Is_Based : Boolean := False;
       Start : Positive := S'First;
@@ -324,6 +391,7 @@ package body Ada_Strict_Lex is
          return Result;
       end Skip_Zeros;
    begin
+      Check_Literal (S);
       Start := Skip_Zeros (S'First);
       for I in Start .. S'Last loop
          if S (I) = '#' then

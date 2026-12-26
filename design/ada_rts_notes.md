@@ -3,9 +3,10 @@
 What was learned while carrying out `ada_rts_plan.md`. Newest facts replace
 older ones; numbers have dates.
 
-## Where things stand (2026-12-25)
+## Where things stand (2026-12-26)
 
-Phases 0 to 5 are done.
+Phases 0 to 6 are done, except for streams and the other units listed in
+"Run-time library added in phase 6".
 
 ### Parsing: files with no syntax error
 
@@ -31,11 +32,28 @@ supported: ...".
 | 2.6 | 3 | 2333 | 335 | 1241 | 572 | 111 | 55 | 19 |
 | 2.6 | 4 | 2333 | 677 | 968 | 397 | 128 | 91 | 72 |
 | 2.6 | 5 | 2333 | 807 | 716 | 402 | 234 | 100 | 74 |
+| 2.6 | 6 | 2333 | 1478 | 8 | 370 | 30 | 272 | 175 |
 | 4.2 | 1 | 2600 | 52 | 1698 | 691 | 142 | 6 | 11 |
 | 4.2 | 2 | 2600 | 184 | 1698 | 448 | 129 | 114 | 27 |
 | 4.2 | 3 | 2600 | 341 | 1413 | 629 | 135 | 60 | 22 |
 | 4.2 | 4 | 2600 | 686 | 1117 | 463 | 154 | 102 | 78 |
 | 4.2 | 5 | 2600 | 816 | 783 | 526 | 281 | 114 | 80 |
+| 4.2 | 6 | 2600 | 1531 | 16 | 523 | 40 | 315 | 175 |
+
+After phase 6, "Other" for 4.2 is 73 timeouts, 63 without a result, 27 not
+applicable, 9 to be inspected by hand and 3 with syntax errors. Passed, by
+chapter of 4.2:
+
+| C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | CA | CB | CC | CD | CE |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 25/30 | 198/392 | 259/389 | 85/102 | 60/104 | 30/66 | 80/144 | 182/259 | 41/79 | 39/49 | 71/121 | 65/177 | 228/254 |
+
+And in the annexes: CXA 70/173, CXB 11/41, CXC 3/19, CXD 12/44, CXE 0/12,
+CXF 3/20, CXG 5/29, CXH 3/4; class A 55/73.
+
+**B tests** (4.2, 1438 tests, first graded in phase 6): 398 passed, 442 found
+only some of the errors, 469 found none, 54 reported an error on another line,
+42 crashed, 17 pending, 16 timed out.
 
 No test that passed after an earlier phase was lost. The passing tests are in
 `testsuite/ACATS/expected_pass_26.txt` and `expected_pass_42.txt`. The rise in
@@ -93,6 +111,12 @@ of 4.2 tests:
 
 18 tests (4.2) time out, most of them already in phase 4: AD7101A and its
 neighbours declare a type with the bound `System.Min_Int`.
+
+After phase 6, by number of 4.2 tests: 47 need `SPPRT13`, whose source is a
+`.TST` file that needs macro substitution (and then address clauses); about 85
+need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
+"use of operation not resolved"; 12 "Type of object not defined"; 11 "use of op
+/= not resolved". The rest are in small groups.
 
 ## How the strict parser works
 
@@ -327,6 +351,158 @@ neighbours declare a type with the bound `System.Min_Int`.
 * Speed (debug build): about 0.24 ms for each `Append`; 5000 inserts in an
   ordered map take 0.9 s, and sorting 5000 elements about 5 s.
 
+## Tasks and protected objects (phase 6)
+
+* **Not the engine's threads.** The plan was to map tasks to concurrent objects
+  and queued operations. Those give no way to wait for one of several entries,
+  to abort, or to block without holding a server. So each Ada task is a host
+  task of its own, with its own server index and stack chunk
+  (`interpreter/psc-interpreter-tasking`, `-task_builtins`). Once a program has
+  a task (`Tasks_Are_Used`), servers no longer steal threads. Compiled programs
+  do not set that flag yet.
+* An `accept` body is a procedure, and so is an entry body. **The caller runs
+  the body** while the accepting task waits, so parameters need no copying
+  between stacks. `Rendezvous_Info` links the two.
+* The parser declares hidden names: `T@Unit`, `T@Self`, `T@Body`, `T@New`,
+  `T@Set_Self`, `T@Master`; for each entry `T@Index@e`, `T@Family@e`,
+  `T@Open@e`, `T@Count@e`, `T@Call@e`, `T@Op@e`, `T@Do_Requeue@e`,
+  `T@Requeue@e`; and for protected types `T@Body@e` and `T@Barrier@e`.
+  `Strict_Ada.Find` finds them.
+* Masters are identified by the address of an object in the master's frame.
+* `abort` sets `Abort_Pending`, which `Check_Abort` tests at the tasking
+  operations and the interpreter tests at each call. A `select ... then abort`
+  uses the same mechanism.
+* Missing: entries renamed as procedures, `'Access` of a protected operation,
+  synchronized interfaces, overloaded entries, entry calls through some
+  dereferences, interrupt handlers, and the effect of priorities. Failed
+  activation and dependence on an outer master are not always right (C93*,
+  C39008*).
+* The order of output from different tasks varies from run to run. Keep it out
+  of expected outputs.
+
+## Subunits (phase 6)
+
+`Ada_Strict_Subunits` replaces each body stub by the text of the subunit before
+lexing. Markers `$$n$$` in the text switch the file and line for messages. The
+context clause of the subunit becomes local use clauses
+(`Note_Subunit_Context`).
+
+## Variants, constraints and derived types (phase 6)
+
+* A component of a variant part has a presence condition
+  (`Obj_Decl.Tree.Presence`). `Expand_Record_Aggregate` evaluates it to choose
+  the components an aggregate must give.
+* An access subtype with a constraint has the operations `S@Fits` and
+  `S@Checked_Access`. Constraints that depend on a discriminant are kept in
+  `Obj_Decl.Tree.Constraint` and filled in by `Replace_Discriminants`.
+* The bounds of `others` come from the target object (`With_Object_Bounds`), a
+  slice (`Add_Slice_Bounds`), the discriminants, an extended return, or the
+  context of a conditional expression (`Set_Array_Bounds.Add_Prefix`).
+* `S@Constraint` for a subtype of a type that is still private or incomplete
+  moves behind the full type (`Defer_Constraints` in the parser), and an access
+  type behind its designated type if that is completed later
+  (`Defer_Access_Types`).
+* **How often a default is evaluated.** The default of an array component is
+  evaluated once only if `Is_Evaluated_Once` says so. Getting this wrong is
+  quiet: an array of tasks shared one task, and an array of controlled objects
+  was initialized once but finalized for each component. A `T@Init` function
+  looks like an enumeration literal to that test, since both are defined by an
+  aggregate.
+* Values of untagged derived types with different descriptors are compared by
+  component.
+* `T'Class` can be named before the full type of `T` is analyzed. It was a copy
+  of the incomplete type whose `Enclosing_Type` stayed null, so class-wide
+  operations of a private type never reached its module and `Obj.Op` failed.
+  `Copy_Deferred_Operations.Complete_Class_Wide_Type` completes it.
+* An operation table can have empty slots in strict Ada (the inherited `"=?"` of
+  a private extension). `Finish_Cur_Inst_Param_Info` skips them.
+
+## Operators, literals and expressions (phase 6)
+
+* A user-defined operator hides the predefined one only for the same
+  `U_Base_Type` (`Calls_Strict` in `Compare_Interps`).
+* `P."+" (X, Y)`: `P` might not have been parsed yet, so this is resolved in the
+  second pass. A declared operator is tried first (`User_Operator_Call`), then
+  the predefined one. A trial must not report errors: the second interpretation,
+  as `P."+" () (X, Y)`, did, until calls being tried stopped looking for it.
+* Fixed-point `*` and `/` go through `Fixed_Product` to a universal real.
+  Decimal types are `Fixeds (Delta; Digs)`, and `from_univ` truncates for them.
+* The parser does `goto`: a statement list with labels becomes two nested loops
+  and a variable `Next@N`.
+* A tree that has been visited must be copied with `Unresolved_Copy` before it
+  is put somewhere else, above all into a lambda.
+* A tag is the index of the type descriptor (`A2X.Core.Tags`).
+* `A2X.Core.Univ_Real.As_Real` keeps a fixed-point target type from being pushed
+  into a universal expression.
+
+## Errors in illegal programs (phase 6)
+
+* The grammar accepts more than Ada does. Its actions leave marks
+  (`Mark (Kind, Pos, Name)`) for things such as `return`, a label or `accept`.
+  The enclosing construct takes them back and complains about those that do not
+  belong (`Complain_After`, `End_Of_Body`, `Check_Select`, ...).
+* After a `Legality_Error` the analysis goes on, but no code is generated.
+  Syntax errors still end the compilation before the semantic pass.
+* Files parsed only because they are in a searched directory must not count. An
+  illegal neighbor broke a correct program until each searched file got its own
+  count (`Num_Legality_Errors`).
+* `with` of a unit that does not exist, and `use` of a package without a `with`,
+  used to be accepted silently. `Library_Units.Take_Needed_Units` reports both.
+* An exception in a grammar action shows as "Fatal syntax error".
+* **A generic unit is only analyzed when it is instantiated**, because instances
+  are made by macro expansion. Errors in a generic that is never instantiated
+  are not found, which is why most BC tests report nothing. The fix would be to
+  analyze each generic once, with its formal types as private types.
+* A `use` clause for a package without a `with` is not reported if the context
+  clause also uses a user's package, which might contain it (BA1101G, BA1109A).
+* Not checked: representation clauses (size too small, duplicates, placement),
+  freezing, duplicate declarations, equality of limited types, assignment to a
+  discriminant, and conformance between a package and its body.
+
+## Run-time library added in phase 6
+
+`Ada.Containers.Doubly_Linked_Lists` and the sorts; wide and wide-wide strings
+(generated by `build/make_wide_strings.py`, to be run after changing the units
+for `String`); complex and random numbers; `Ada.Decimal`; `Ada.Real_Time`; the
+task packages; `Ada.Tags`; `Interfaces`, `.C`, `.C.Strings` and `.Fortran`; and
+`System.Storage_Elements`.
+
+**Missing, by number of 4.2 tests that stop there:** `Ada.Streams` and
+`Stream_IO` (26, the largest gap), bounded containers (18), `Text_IO.Editing`
+(12), `Interfaces.COBOL` (8), `Asynchronous_Task_Control` (5), multiway trees
+(5), `Wide_Text_IO` and `Wide_Wide_Text_IO` (5), queues (4),
+`Interfaces.C.Pointers` (4), `System.RPC` (3), `Directories` (3),
+`Environment_Variables` (3), `Storage_IO` (2), and `Command_Line`, `Locales`,
+`Calendar.Formatting`, `Task_Termination`, `Indefinite_Holders` and
+`Tags.Generic_Dispatching_Constructor` (1 each).
+
+## Known gaps after phase 6
+
+* **Intermittent.** C954015 hung in about one run of six, and CXD3003 ran out of
+  tasks once. Neither is in the list of expected passes. C93005C passed in
+  the middle of phase 6 and no longer does.
+* **Address clauses** (`for X use at A`) are accepted and have no effect, since
+  there are no machine addresses. About 50 CD50* tests fail for this reason, on
+  purpose: making `'Address` echo the clause would pass them without
+  implementing anything.
+* Checks that are not made: overflow in types narrower than 64 bits, access
+  parameters after a call (C64104H to O), allocators with a constraint
+  (C48007*), accessibility levels.
+* Renaming a slice makes a copy, and sometimes stops code generation (C85006*).
+* In an instance, a formal `"<"` also captures `"<"` on other operands if the
+  actual type is the same type. The run-time library avoids it.
+* An integer type behind a private type still accepts literals outside the
+  package. Library units use a record instead.
+* A call through an access parameter does not dispatch. A private primitive is
+  overridden even where it is not visible (C392D01).
+* `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).
+* `use all type`; `pragma Import`; `'Digits` and `'Delta` of a subtype with
+  reduced accuracy; `for E of` a multi-dimensional array; `X'Constrained` for a
+  deferred constant (C74208B).
+* A subprogram is limited to 32,000 instructions (CXA3005, CXA3007).
+* An `in out` argument `T'Class (Z)` is not written back when assigned as a
+  whole.
+
 ## Running programs
 
 `-run` is a synonym of `-command`. With nothing after it, the last library-level
@@ -358,37 +534,22 @@ with the `.a2x` dialect too.
 * \* In the dialect: `array (1 .. 3) of T` cannot be indexed by an `Integer`,
   aggregates need `[...]`, and `T'Range` of an array object is not resolved.
   Strict units handle all three.
-* A long chain of `and`/`or` over unresolved operands takes exponential time
-  (C43106A when `Report` is missing). C87B07D may be the same.
-* After an unhandled exception some programs never exit (C24003A, C24106A,
-  C24203A, C2A002A: "Null value not allowed here", then a timeout).
 * An exception in a parallel thread is reported, but the program goes on and
   can still print "PASSED".
 * Checks that are not made yet are listed in `subtype_bounds.md`.
 * A type's parameters are evaluated before constants that need a library call,
   such as a bound `Integer'Last`, are finished. A check inside such a bound can
   fail wrongly unless it is left out at compile time.
-* `for J in 0 .. Age'(17)` as the range of a type is not resolved.
-* A function that ends without `return` does not raise `Program_Error`.
 * A variable without an initial value holds null, and arithmetic on it
   raises an exception. Ada allows that, but does not require it.
 * The message for an unhandled exception gives its full A2X name
   (`A2X.Core.Exceptions.Constraint_Error`).
-* An `out` argument whose subtype is narrower than that of the parameter is
-  not checked after the call (CE3704C and others).
 * `-(2 ** 63)` as the bound of an integer type overflows at run time.
-* `Float'Image (2.5)` is ` 2.5`, not ` 2.50000000000000E+00`.
-* Types with discriminants are not supported.
 * Rare race: evaluating a library constant at startup, an exception can
   escape and the program then hangs (Ada202x `case_stmt`, once; not repeated
   in 594 runs). Run suites with a time limit.
 * Aggregates: bounds taken from the choices, null ranges, and the order and
   number of evaluations are wrong (most of C432).
-* `A * B` for two fixed-point types is unresolved, and results
-  are not model numbers.
-* `T'First` of a generic formal type, `T'Size` and `T'Address` are missing.
-* Statements in a package body fail in code generation when they use another
-  library unit (C23006B, C83031E, `psc-trees-semantics-dynamic.adb:4266`).
 * When searching a directory, a file with syntax errors is reported if its name
   matches any name used in the program, even a local variable's.
 
@@ -408,6 +569,10 @@ with the `.a2x` dialect too.
 
 ## Tools
 
+* On macOS, do not copy a new build over an executable that is running: every
+  later start of that file is killed. Use a new directory for each test run.
+* Load on the machine makes tasking tests time out. Rerun a lost test by itself
+  before blaming a change.
 * ayacc: source lines up to 260 characters, lexemes up to 80. aflex needs `-i`
   to ignore case, and `ENTER` for start states.
 * ayacc copies action code into a package body, so helper subprograms go after
@@ -418,7 +583,8 @@ with the `.a2x` dialect too.
   ParaSail and 23 Ada202x tests already failed before phase 5.
 * `Find_Source_Pos` stores its result in the tree, so calling it can change what
   the reflection library reports.
-* GNAT 15 crashes on the generated strict parser with `-gnatN`, so
+* GNAT 15 crashes on the generated strict parser and on
+  `ada_strict_subunits.adb` with `-gnatN`, so
   `build/compiled_a2x_main_with_interp.gpr` leaves that switch out. That project
   did not list `ada_parser/` at all until phase 5, so `make` failed from phase 1
   on.

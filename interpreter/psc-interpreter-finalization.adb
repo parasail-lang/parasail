@@ -28,6 +28,8 @@ with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
 with System.Storage_Elements;
 
+with PSC.Interpreter.Tasking;
+
 package body PSC.Interpreter.Finalization is
 
    type Stack_Entry is record
@@ -320,7 +322,25 @@ package body PSC.Interpreter.Finalization is
    is
       Stack  : Server_Stack renames Stacks (Context.Server_Index);
       Failed : Boolean := False;
+      Lowest : Word_Type := 0;
    begin
+      if Tasking.In_Use then
+         --  First wait for the tasks that belong to the scope
+         for I in reverse Mark + 1 .. Stack.Height loop
+            declare
+               Address : constant Word_Type := Stack.Entries (I).Address;
+            begin
+               exit when Scope /= null and then Address < To_Address (Scope);
+               if Lowest = 0 or else Address < Lowest then
+                  Lowest := Address;
+               end if;
+            end;
+         end loop;
+         if Lowest /= 0 then
+            Tasking.Await (Context, Lowest);
+         end if;
+      end if;
+
       while Stack.Height > Mark loop
          declare
             Item : constant Stack_Entry := Stack.Entries.Last_Element;
@@ -369,12 +389,14 @@ package body PSC.Interpreter.Finalization is
             Finalize_Object (Context, Object);
          when Register_Object =>
             Push (Context.Server_Index, (To_Address (Object), Null_Value));
+            Tasking.Bind (Context.Server_Index, To_Address (Object));
          when Register_Temp =>
             if not Is_Large_Null (Object.all) then
                Push (Context.Server_Index, (To_Address (Object), Object.all));
             end if;
          when Register_Global =>
             Register_Permanent (Object);
+            Tasking.Bind (Context.Server_Index, 0);
          when Finalize_Scope =>
             Finalize_Down_To (Context, Mark, Scope => Object);
       end case;

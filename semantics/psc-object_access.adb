@@ -24,6 +24,8 @@ with PSC.Symbols;
 with PSC.Trees;
 with PSC.Trees.Semantics;
 
+with Ada.Strings.Fixed;
+with PSC.Languages;
 with Ada.Text_IO; use Ada.Text_IO;
 package body PSC.Object_Access is
    --  Keep track of which sets of objects are read and written
@@ -495,8 +497,17 @@ package body PSC.Object_Access is
    --  "Overall" and "Addition"
 
       procedure Report_Conflict
-        (Existing_Component, New_Component : Access_Tree) is
+        (Existing_Component, New_Component : Access_Tree)
+      is
+         Position : constant String :=
+           Source_Positions.Image (New_Component.Source_Pos);
       begin
+         if Languages.Language in Languages.Ada202x
+           and then Ada.Strings.Fixed.Index (Position, ".a2") = 0
+         then
+            --  Calls in strict Ada do not evaluate their operands in parallel
+            return;
+         end if;
          Trees.Semantics.Sem_Warning
            (Kind_Of_Conflict & " Data Race on " &
             Access_Tree_Image (Existing_Component) & " at " &

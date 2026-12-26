@@ -30,6 +30,7 @@ with System.Storage_Elements;
 
 with PSC.Interpreter.Builtins;
 with PSC.Interpreter.Finalization;
+with PSC.Interpreter.Tasking;
 with PSC.Strings;
 pragma Elaborate (PSC.Interpreter.Builtins);
 pragma Elaborate (PSC.Strings);
@@ -370,6 +371,9 @@ package body PSC.Interpreter.Heap is
       Store_Word
         (Params, 0, To_Address (Ptr.Value'Access)
            + Word_Type (Ptr.Generation) * Address_Limit);
+      if Tasking.In_Use then
+         Tasking.Activate_New (Context);
+      end if;
    end New_Object;
 
    procedure Free_Object
@@ -457,8 +461,41 @@ package body PSC.Interpreter.Heap is
             else Greater));
    end Compare_Access;
 
+   procedure Address_Of
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func "address_of" (ref var Obj : Desig_Type) -> Integer
+
+   procedure Address_Of
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word (Params, 0, To_Address (Fetch_Word_Ptr (Params, 1)));
+   end Address_Of;
+
+   procedure Same_Word
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Same_Word (Value : Source) -> Target
+   --  Used for unchecked conversions between types that take one word
+
+   procedure Same_Word
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word (Params, 0, Fetch_Word (Params, 1));
+   end Same_Word;
+
    use PSC.Strings;
 begin
+   Builtins.Register_Builtin
+     (String_Lookup ("#same_word"), Same_Word'Access);
+   Builtins.Register_Builtin
+     (String_Lookup ("#heap_address_of"), Address_Of'Access);
    Builtins.Register_Builtin
      (String_Lookup ("#heap_new_object"), New_Object'Access);
    Builtins.Register_Builtin

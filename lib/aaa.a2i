@@ -1767,6 +1767,12 @@ package A2X.Core.Boolean is
       -- Return Value, or raise Constraint_Error if not in First .. Last.
       -- Used by the front end for strict Ada.
 
+    function "check_last"(Last, First, Low, High : Boolean) return Boolean
+      with Import, External_Name => #check_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Boolean) return Ordering
       with Import, External_Name => #compare_optional;
         -- NOTE: #True > #False
@@ -2114,6 +2120,12 @@ package A2X.Core.Integers is
     function "check_range"(Value, First, Last : Integer) return Integer
       with Import, External_Name => #check_range;
       -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "check_last"(Last, First, Low, High : Integer) return Integer
+      with Import, External_Name => #check_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
       -- Used by the front end for strict Ada.
 
     function "=?"(Left, Right : Integer) return Ordering
@@ -2632,6 +2644,12 @@ package A2X.Core.Enums is
       -- Return Value, or raise Constraint_Error if not in First .. Last.
       -- Used by the front end for strict Ada.
 
+    function "check_last"(Last, First, Low, High : Enum) return Enum
+      with Import, External_Name => #check_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Enum) return Ordering
       with Import, External_Name => #compare_optional;
 
@@ -2812,6 +2830,10 @@ package A2X.Core.Univ_Real is
     function "=?"(Left, Right : Univ_Real) return Ordering
       with Import, External_Name => #real_compare;
 
+    function "largest_decimal"(Its_Delta : Univ_Real; Its_Digits : Univ_Integer)
+      return Univ_Real is ((10.0 ** Its_Digits - 1.0) * Its_Delta);
+      -- The upper bound of a decimal fixed point type in strict Ada
+
     function Univ_Real'Min(Left, Right : Univ_Real) return Univ_Real
       with Import, External_Name => #real_min;
     function Univ_Real'Max(Left, Right : Univ_Real) return Univ_Real
@@ -2838,6 +2860,11 @@ package A2X.Core.Univ_Real is
 
     function Int_To_Real(Int : Univ_Integer) return Univ_Real
       with Import, External_Name => #int_to_real;
+
+    function As_Real(Val : Univ_Real) return Univ_Real
+      with Import, External_Name => #identity;
+      -- Used for the operand of a conversion in strict Ada, so that the
+      -- target type has no effect on how the operand is resolved
 
     --  function "in"(Left : Univ_Real; Right : Intervals(Univ_Real).Interval)
       --  return Boolean;
@@ -2949,6 +2976,12 @@ package A2X.Core.Floats is
       -- Return Value, or raise Constraint_Error if not in First .. Last.
       -- Used by the front end for strict Ada.
 
+    function "check_last"(Last, First, Low, High : Float) return Float
+      with Import, External_Name => #check_real_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
+      -- Used by the front end for strict Ada.
+
     function "=?"(Left, Right : Float) return Ordering
             with Import, External_Name => #real_compare;
 
@@ -2981,6 +3014,63 @@ package A2X.Core.Floats is
     function Float'First return Float
     function Float'Last return Float
     function Float'Digits return Univ_Integer
+
+    function "ada_image"(Val : Float) return Univ_String
+      -- Float'Image in strict Ada
+
+      --  The rest are for strict Ada (RM A.5.3).
+      --  Kind must match interpreter/psc-interpreter-host_math.adb.
+    function "real_function"(Kind : Integer; X, Y : Float) return Float
+      with Import, External_Name => #host_real_function;
+    function Float'Floor(X : Float) return Float is
+      ("real_function"(24, X, X));
+    function Float'Ceiling(X : Float) return Float is
+      ("real_function"(25, X, X));
+    function Float'Rounding(X : Float) return Float is
+      ("real_function"(26, X, X));
+    function Float'Truncation(X : Float) return Float is
+      ("real_function"(27, X, X));
+    function Float'Unbiased_Rounding(X : Float) return Float is
+      ("real_function"(28, X, X));
+    function Float'Fraction(X : Float) return Float is
+      ("real_function"(29, X, X));
+    function Float'Pred(X : Float) return Float is
+      ("real_function"(30, X, X));
+    function Float'Succ(X : Float) return Float is
+      ("real_function"(31, X, X));
+    function Float'Machine(X : Float) return Float is (X);
+    function Float'Model(X : Float) return Float is (X);
+    function Float'Machine_Rounding(X : Float) return Float is
+      ("real_function"(26, X, X));
+    function Float'Exponent(X : Float) return Univ_Integer is
+      (Round_To_Int("real_function"(32, X, X)));
+    function Float'Compose(Fraction : Float; Exponent : Integer) return Float is
+      ("real_function"(33, Fraction, Int_To_Float([[Exponent]])));
+    function Float'Scaling(X : Float; Adjustment : Integer) return Float is
+      ("real_function"(34, X, Int_To_Float([[Adjustment]])));
+    function Float'Leading_Part(X : Float; Radix_Digits : Integer)
+      return Float is
+      ("real_function"(35, X, Int_To_Float([[Radix_Digits]])));
+    function Float'Copy_Sign(Value, Sign : Float) return Float is
+      ("real_function"(36, Value, Sign));
+    function Float'Adjacent(X, Towards : Float) return Float is
+      ("real_function"(37, X, Towards));
+    function Float'Remainder(X, Y : Float) return Float is
+      ("real_function"(38, X, Y));
+    function Float'Machine_Radix return Univ_Integer is (2);
+    function Float'Machine_Mantissa return Univ_Integer is (53);
+    function Float'Machine_Emax return Univ_Integer is (1024);
+    function Float'Machine_Emin return Univ_Integer is (-1021);
+    function Float'Model_Mantissa return Univ_Integer is (53);
+    function Float'Model_Emin return Univ_Integer is (-1021);
+    function Float'Model_Epsilon return Univ_Real is (2.0**(-52));
+    function Float'Model_Small return Univ_Real is (2.0**(-1022));
+    function Float'Safe_First return Univ_Real is (-1.7976931348623157E+308);
+    function Float'Safe_Last return Univ_Real is (1.7976931348623157E+308);
+    function Float'Machine_Rounds return Boolean is (#True);
+    function Float'Machine_Overflows return Boolean is (#False);
+    function Float'Signed_Zeros return Boolean is (#True);
+    function Float'Denorm return Boolean is (#True);
           
 end A2X.Core.Floats;
 
@@ -2996,6 +3086,13 @@ package body A2X.Core.Floats is
     function Float'Last return Float is
         return 1.7976931348623157E+308
     end Float'Last
+
+    function Real_Image(Item : Univ_Real; Fore, Aft, Exp : Univ_Integer) return Univ_String
+      with Import, External_Name => #real_image;
+
+    function "ada_image"(Val : Float) return Univ_String is
+        return Real_Image([[Val]], 1, Univ_Integer'Max(Digits - 1, 1), 3)
+    end "ada_image"
 
     function Float'Digits return Univ_Integer is
         return Digits
@@ -3046,10 +3143,12 @@ procedure A2X.Test.Test_Float is
 end A2X.Test.Test_Float
 
 generic
-    Delta : Univ_Real
+    Delta : Univ_Real;
+    Digs : Univ_Integer := 0;
 package A2X.Core.Fixeds is
   -- Fixed point types, represented as an integer
-  -- multiple of the given Delta
+  -- multiple of the given Delta.  Digs is the number of digits of a
+  -- decimal fixed point type, else zero.
     type Fixed is private
 
     function "from_univ"(Univ : Univ_Real) return Fixed
@@ -3071,11 +3170,8 @@ package A2X.Core.Fixeds is
     function "-"(Left, Right : Fixed) return Fixed
             with Import, External_Name => "-";
     function "*"(Left : Fixed; Right : Univ_Real) return Fixed
-            with Import, External_Name => #fixed_real_mul;
     function "*"(Left : Univ_Real; Right : Fixed) return Fixed
-            with Import, External_Name => #real_fixed_mul;
     function "/"(Left : Fixed; Right : Univ_Real) return Fixed
-            with Import, External_Name => #fixed_real_div;
     function "*"(Left : Fixed; Right : Integer) return Fixed
             with Import, External_Name => "*";
     function "*"(Left : Integer; Right : Fixed) return Fixed
@@ -3086,6 +3182,12 @@ package A2X.Core.Fixeds is
     function "check_range"(Value, First, Last : Fixed) return Fixed
       with Import, External_Name => #check_range;
       -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "check_last"(Last, First, Low, High : Fixed) return Fixed
+      with Import, External_Name => #check_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
       -- Used by the front end for strict Ada.
 
     function "=?"(Left, Right : Fixed) return Ordering
@@ -3119,6 +3221,20 @@ package A2X.Core.Fixeds is
     function Fixed'Delta return Univ_Real
     function Fixed'Small return Univ_Real
     function Fixed'Aft return Univ_Integer
+    function Fixed'Digits return Univ_Integer
+    function Fixed'Scale return Univ_Integer
+    function Fixed'Round(X : Univ_Real) return Fixed
+      -- These three are for decimal fixed point types
+    function "ada_image"(Val : Fixed) return Univ_String
+      -- Fixed'Image in strict Ada
+    function Fixed'Machine_Radix return Univ_Integer is (2);
+    function Fixed'Machine_Rounds return Boolean is (#True);
+    function Fixed'Machine_Overflows return Boolean is (#True);
+    function "add_units"(Left : Fixed; Units : Integer) return Fixed
+            with Import, External_Name => "+";
+    function Fixed'Succ(X : Fixed) return Fixed is ("add_units"(X, 1));
+    function Fixed'Pred(X : Fixed) return Fixed is ("add_units"(X, -1));
+    function "width"(First, Last : Fixed) return Univ_Integer
     function "fore"(First, Last : Fixed) return Univ_Integer
       -- Used by the front end for T'Fore in strict Ada
           
@@ -3155,6 +3271,39 @@ package body A2X.Core.Fixeds is
         return Result
     end Fixed'Aft
 
+    function Fixed'Digits return Univ_Integer is
+        return Digs
+    end Fixed'Digits
+
+    function Fixed'Scale return Univ_Integer is
+        Result : Univ_Integer := 0;
+        Scaled : Univ_Real := Delta;
+        while Scaled < 0.99 loop
+            Result := Result + 1;
+            Scaled := Scaled * 10.0;
+        end loop
+        while Scaled > 1.01 loop
+            Result := Result - 1;
+            Scaled := Scaled / 10.0;
+        end loop
+        return Result
+    end Fixed'Scale
+
+    function Fixed'Round(X : Univ_Real) return Fixed is
+        return (Value => Univ_Real.Round_To_Int(X/Delta))
+    end Fixed'Round
+
+    function Real_Image(Item : Univ_Real; Fore, Aft, Exp : Univ_Integer) return Univ_String
+      with Import, External_Name => #real_image;
+
+    function "ada_image"(Val : Fixed) return Univ_String is
+        return Real_Image("to_univ"(Val), 1, Fixed'Aft, 0)
+    end "ada_image"
+
+    function "width"(First, Last : Fixed) return Univ_Integer is
+        return "fore"(First, Last) + 1 + Fixed'Aft
+    end "width"
+
     function "fore"(First, Last : Fixed) return Univ_Integer is
         Result : Univ_Integer := 2;
         Largest : Univ_Real := |"to_univ"(Last)|;
@@ -3169,8 +3318,36 @@ package body A2X.Core.Fixeds is
     end "fore"
 
     function "from_univ"(Univ : Univ_Real) return Fixed is
-        return (Value => Univ_Real.Round_To_Int(Univ/Delta))
+        Scaled : constant Univ_Real := Univ/Delta;
+        Result : Univ_Integer := Univ_Real.Round_To_Int(Scaled);
+        if Digs > 0 then
+            -- Truncate toward zero (RM 4.6(31)), unless Scaled is so close
+            -- to an integer that the difference is due to Univ_Real
+            Diff : constant Univ_Real := |Int_To_Real(Result)| - |Scaled|;
+            if Diff > 1.0E-14 * |Scaled| + 1.0E-9 then
+                if Result > 0 then
+                    Result := Result - 1;
+                else
+                    Result := Result + 1;
+                end if
+            end if
+        end if
+        return (Value => Result)
     end "from_univ"
+
+    -- The rounding for a decimal type is in "from_univ"
+
+    function "*"(Left : Fixed; Right : Univ_Real) return Fixed is
+        return "from_univ"("to_univ"(Left) * Right)
+    end "*"
+
+    function "*"(Left : Univ_Real; Right : Fixed) return Fixed is
+        return "from_univ"(Left * "to_univ"(Right))
+    end "*"
+
+    function "/"(Left : Fixed; Right : Univ_Real) return Fixed is
+        return "from_univ"("to_univ"(Left) / Right)
+    end "/"
 
     function "to_univ"(Val : Fixed) return Univ_Real is
         if Val is null then
@@ -3502,10 +3679,10 @@ package A2X.Core.Modulars is
     type Modular is private
 
     function "from_univ"(Lit : Univ_Integer) return Modular 
-      with Import, External_Name => #integer_from_univ;
+      with Import, External_Name => #identity;
 
     function "to_univ"(Val : Modular) return Univ_Integer 
-      with Import, External_Name => #integer_to_univ;
+      with Import, External_Name => #identity;
 
     function "+"(Right : Modular) return Modular
       with Import, External_Name => #identity;
@@ -3524,13 +3701,13 @@ package A2X.Core.Modulars is
     function "*"(Left, Right : Modular) return Modular
 
     function "/"(Left, Right : Modular) return Modular
-      with Import, External_Name => "/";
+      with Import, External_Name => #univ_divide;
 
     function "mod"(Left, Right : Modular) return Modular
-      with Import, External_Name => "mod";
+      with Import, External_Name => #univ_mod;
 
     function "rem"(Left, Right : Modular) return Modular
-      with Import, External_Name => "rem";
+      with Import, External_Name => #univ_rem;
 
     function "**"(Left : Modular; Right : Univ_Integer) return Modular
 
@@ -3544,28 +3721,34 @@ package A2X.Core.Modulars is
       -- Return Value, or raise Constraint_Error if not in First .. Last.
       -- Used by the front end for strict Ada.
 
-    function "=?"(Left, Right : Modular) return Ordering
-      with Import, External_Name => #compare_optional;
+    function "check_last"(Last, First, Low, High : Modular) return Modular
+      with Import, External_Name => #check_modular_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
+      -- Used by the front end for strict Ada.
 
-    function "and"(Left, Right : Modular) return Modular with Import, External_Name => #bit_and;
+    function "=?"(Left, Right : Modular) return Ordering
+      with Import, External_Name => #univ_compare;
+
+    function "and"(Left, Right : Modular) return Modular with Import, External_Name => #univ_bit_and;
     function "or"(Left, Right : Modular) return Modular
     function "xor"(Left, Right : Modular) return Modular
     function "not"(M : Modular) return Modular
 
     function Modular'Min(Left, Right : Modular) return Modular
-      with Import, External_Name => #min;
+      with Import, External_Name => #univ_min;
     function Modular'Max(Left, Right : Modular) return Modular
-      with Import, External_Name => #max;
+      with Import, External_Name => #univ_max;
 
     function Hash(Val : Modular) return Univ_Integer
       with Import, External_Name => #identity;
 
-    procedure Print(X : Modular) with Import, External_Name => #print_int;
+    procedure Print(X : Modular) with Import, External_Name => #print_univ_int;
 
     procedure Put(X : Modular) renames Print
 
     function Modular'Image(Val : Modular) return Univ_String
-      with Import, External_Name => #to_string_int;
+      with Import, External_Name => #to_string_univ_int;
 
     function Modular'Value(Str : Univ_String) return Modular
 
@@ -3605,16 +3788,16 @@ end A2X.Core.Modulars;
 
 package body A2X.Core.Modulars is
     type Modular is record
-        Content : Unsigned_64;  -- So this ends up as a wrapper
+        Content : Univ_Integer;  -- So this ends up as a wrapper
     end record Modular
 
     function Bit_Or(Left, Right : Univ_Integer) return Univ_Integer 
-      with Import, External_Name => #bit_or;
+      with Import, External_Name => #univ_bit_or;
 
     function Bit_Xor(Left, Right : Univ_Integer) return Univ_Integer 
-      with Import, External_Name => #bit_xor;
+      with Import, External_Name => #univ_bit_xor;
     function "-"(Right : Modular) return Modular is
-        return (Content => Modulus - Right.Content)
+        return (Content => (-Right.Content) mod Modulus)
     end "-"
 
     function "+"(Left, Right : Modular) return Modular is
@@ -3630,7 +3813,17 @@ package body A2X.Core.Modulars is
     end "*"
 
     function "**"(Left : Modular; Right : Univ_Integer) return Modular is
-        return (Content => (Left.Content ** Right) mod Modulus)
+        Result : Univ_Integer := 1 mod Modulus
+        Factor : Univ_Integer := Left.Content
+        Exp : Univ_Integer := Right
+        while Exp > 0 loop
+            if Exp mod 2 = 1 then
+                Result := (Result * Factor) mod Modulus
+            end if
+            Factor := (Factor * Factor) mod Modulus
+            Exp := Exp / 2
+        end loop
+        return (Content => Result)
     end "**"
 
     function Modular'Value(Str : Univ_String) return Modular is
@@ -3736,6 +3929,8 @@ package A2X.Core.Exception_Type is
       with Import, External_Name => #exception_name;
     procedure Raise_Occurrence (Occurrence : Exception_Type'Class)
       with Import, External_Name => #raise_exception_occurrence;
+    function Raise_Value (Occurrence : Exception_Type'Class) return Boolean
+      -- Used for a raise expression of strict Ada.  Does not return.
     procedure Set_Message
       (Occurrence : in out Exception_Type; Msg : Univ_String)
     function "=?" (Left, Right : Exception_Type'Class) return Ordering is
@@ -3745,6 +3940,11 @@ package A2X.Core.Exception_Type is
 end A2X.Core.Exception_Type
 
 package body A2X.Core.Exception_Type is
+    function Raise_Value (Occurrence : Exception_Type'Class) return Boolean is
+        Raise_Occurrence (Occurrence)
+        return False
+    end Raise_Value
+
     type Exception_Type is record
         Msg : Univ_String;
         Id : Univ_Integer;
@@ -3784,6 +3984,8 @@ begin
       raise Exceptions.Storage_Error with Msg
    elsif Kind = 4 then
       raise Exceptions.Assertion_Error with Msg
+   elsif Kind = 5 then
+      raise Exceptions.Tasking_Error with Msg
    else
       raise Exceptions.Program_Error with Msg
    end if
@@ -4083,6 +4285,8 @@ package A2X.Core.Array_Types is
     function "&"(Left, Right : Array_Type) return Array_Type
     function "&"(Left : Array_Type; Right : Component_Type) return Array_Type
     function "&"(Left : Component_Type; Right : Array_Type) return Array_Type
+    function "&"(Left, Right : Component_Type) return Array_Type
+      --  The front end finds this one only for types declared in strict Ada
     function "[]" return Array_Type
     function "=?"(Left, Right : Array_Type) return Ordering
       --  Ignores the bounds, as in Ada
@@ -4305,6 +4509,13 @@ package body A2X.Core.Array_Types is
         return (Bounds => Right.Bounds.First ..
             Right.Bounds.First + |Right.Bounds|,
           Data => One & Right.Data)
+    end "&"
+
+    function "&"(Left, Right : Component_Type) return Array_Type is
+        First : constant Elem_Array := Elem_Array.Create(1, Left)
+        Second : constant Elem_Array := Elem_Array.Create(1, Right)
+        Low : constant Indexed_By := Array_Type'First ([])
+        return (Bounds => Low .. Low + 1, Data => First & Second)
     end "&"
 
     function "[]" return Array_Type is
@@ -4601,6 +4812,12 @@ package A2X.Core.Characters is
     function "check_range"(Value, First, Last : Character) return Character
       with Import, External_Name => #check_range;
       -- Return Value, or raise Constraint_Error if not in First .. Last.
+      -- Used by the front end for strict Ada.
+
+    function "check_last"(Last, First, Low, High : Character) return Character
+      with Import, External_Name => #check_last;
+      -- Return Last, or raise Constraint_Error if First .. Last is not a null
+      -- range, and not within Low .. High.
       -- Used by the front end for strict Ada.
 
     function "=?"(Left, Right : Character) return Ordering
@@ -4956,3 +5173,132 @@ package body Standard is
         return Left & (Right & Empty)
     end "&"
 end Standard;
+
+package A2X.Core.Tasking is
+    -- Tasks and protected objects of strict Ada.  The strict parser generates
+    -- the uses of this.  See interpreter/psc-interpreter-tasking.ads.
+    type Handle is private;
+      -- Objects with a component of this type are finalized (see
+      -- Is_Controlled_Root in the semantic phase), and that is when a scope
+      -- waits for its tasks.
+    function No_Handle return Handle;
+    function New_Master return Handle;
+    function New_Protected return Standard.Integer
+      with Import, External_Name => #new_protected;
+
+    function Mark return Standard.Integer
+      with Import, External_Name => #task_mark;
+    procedure Activate(Mark : Standard.Integer)
+      with Import, External_Name => #task_activate;
+    procedure Activated
+      with Import, External_Name => #task_activated;
+
+    procedure Begin_Select
+      with Import, External_Name => #task_begin_select;
+    procedure Open_Delay(D : Standard.Duration; Number : Standard.Integer)
+      with Import, External_Name => #task_open_delay;
+    procedure Open_Terminate
+      with Import, External_Name => #task_open_terminate;
+    function Accept_Call(Has_Else : Standard.Boolean)
+      return Standard.Integer
+      with Import, External_Name => #task_accept_call;
+    procedure Accept_One
+      with Import, External_Name => #task_accept_one;
+    function Is_Equal(Left, Right : Standard.Integer)
+      return Standard.Boolean is (Left = Right);
+
+    procedure Begin_Timed_Call(D : Standard.Duration)
+      with Import, External_Name => #task_begin_timed_call;
+    procedure Begin_Conditional_Call
+      with Import, External_Name => #task_begin_conditional_call;
+    function Call_Completed return Standard.Boolean
+      with Import, External_Name => #task_call_completed;
+    function Asynchronous(Trigger, Abortable : access procedure ())
+      return Standard.Boolean
+      with Import, External_Name => #task_asynchronous;
+
+    procedure Delay_For(D : Standard.Duration)
+      with Import, External_Name => #task_delay;
+    procedure Abort_Task(Id : Standard.Integer)
+      with Import, External_Name => #task_abort;
+    function Callable(Id : Standard.Integer) return Standard.Boolean
+      with Import, External_Name => #task_callable;
+    function Terminated(Id : Standard.Integer) return Standard.Boolean
+      with Import, External_Name => #task_terminated;
+    function Current return Standard.Integer
+      with Import, External_Name => #task_current;
+    function Caller return Standard.Integer
+      with Import, External_Name => #task_caller;
+end A2X.Core.Tasking;
+
+package body A2X.Core.Tasking is
+    type Handle is record
+        Value : Standard.Integer;
+    end record;
+
+    function New_Master_Number return Standard.Integer
+      with Import, External_Name => #new_task_master;
+
+    function No_Handle return Handle is
+        return (Value => 0);
+    end No_Handle;
+
+    function New_Master return Handle is
+        return (Value => New_Master_Number);
+    end New_Master;
+end A2X.Core.Tasking;
+
+generic
+   type Desig_Type is new Assignable;
+package A2X.Core.Address_Values is
+    -- Used for X'Address, where X is a variable of type Desig_Type
+    function "address_of"(Obj : aliased in out Desig_Type)
+      return Standard.Integer
+      with Import, External_Name => #heap_address_of;
+end A2X.Core.Address_Values;
+
+package A2X.Core.Tags is
+    -- For Ada.Tags and the attribute Tag.  A tag is the index of the type
+    -- descriptor of a tagged type.
+    type Tag is private;
+    function "=?"(Left, Right : Tag) return Ordering;
+    function To_Tag(Index : Standard.Integer) return Tag;
+    function To_Index(T : Tag) return Standard.Integer;
+    function Name(Index : Standard.Integer) return Univ_String
+      with Import, External_Name => #tag_name;
+    function Parent(Index : Standard.Integer) return Standard.Integer
+      with Import, External_Name => #tag_parent;
+        -- Returns zero if there is none
+    function Nth_Interface(Index, N : Standard.Integer)
+      return Standard.Integer
+      with Import, External_Name => #tag_interface;
+        -- Returns zero if there are fewer
+    function Is_Abstract(Index : Standard.Integer) return Boolean
+      with Import, External_Name => #tag_is_abstract;
+    function Num_Types return Standard.Integer
+      with Import, External_Name => #tag_num_types;
+    function Is_Tag(Index : Standard.Integer) return Boolean
+      with Import, External_Name => #tag_is_tag;
+        -- Tells whether that type is a (specific) tagged type
+end A2X.Core.Tags;
+
+package body A2X.Core.Tags is
+    type Tag is record
+        Index : Standard.Integer;
+    end record;
+    function "=?"(Left, Right : Tag) return Ordering is
+      ("=?"(Left.Index, Right.Index));
+    function To_Tag(Index : Standard.Integer) return Tag is
+      ((Index => Index));
+    function To_Index(T : Tag) return Standard.Integer is (T.Index);
+end A2X.Core.Tags;
+
+generic
+   type Its_Type is new Assignable;
+package A2X.Core.Type_Tags is
+    -- Used for the attribute Tag of Its_Type and its objects
+    function Index_Of_Type return Standard.Integer
+      with Import, External_Name => #tag_of_type;
+    function Index_Of_Object(Obj : Its_Type'Class) return Standard.Integer
+      with Import, External_Name => #tag_of_object;
+end A2X.Core.Type_Tags;

@@ -21,6 +21,7 @@ with PSC.Symbols;
 with PSC.Trees.Lists;
 with PSC.Trees.For_Loop_Construct;
 with PSC.Trees.Invocation;
+with PSC.Trees.Operation;
 
 package PSC.Trees.Semantics.Strict_Ada is
    --  Support for subtypes that know their bounds, in strict Ada.
@@ -33,12 +34,35 @@ package PSC.Trees.Semantics.Strict_Ada is
    --    T@First_N, T@Last_N  Bounds of a constrained array subtype
    --    T@Index_1, T@Comp    Index and component subtypes of an array type
    --    T@Row                Type of the rows of a multidimensional array
-   --    T@Init               Function giving the default value of a record
+   --    T@Init               Function giving the default value of a record.
+   --                         Its parameters are the discriminants.
+   --
+   --    T@Constrain (D1, D2, ...)
+   --                         Object of record type T with only the
+   --                         discriminants set
+   --    T@Init_From (C)      T@Init with the discriminants of C
+   --    T@Matches (C, V)     Whether C and V have the same discriminants
+   --    T@Checked (C, V)     V, or Constraint_Error if they do not
+   --    T@Constraint         Constant with the discriminants that the
+   --                         constrained subtype T requires.  If T is an
+   --                         array subtype, it has the bounds.
+   --
+   --    X@size, X@alignment, X@component_size, X@storage_size,
+   --    X@stream_size, X@machine_radix, X@external_tag
+   --                         Value given by an attribute definition clause
+   --                         for the type or object X
+   --    T@read, T@write, T@input, T@output
+   --                         String constant with the name of the subprogram
+   --    T@c@position, T@c@first_bit, T@c@last_bit
+   --                         Value given by a component clause for C
    --
    --    T@Constant_Indexing, T@Variable_Indexing, T@Default_Iterator,
    --    T@Implicit_Dereference
    --                         String constant with the name given for the aspect
    --    T@Iterator_Element   Subtype given for the aspect
+   --
+   --  The hidden entities of tasks and protected units are described in
+   --  ada_strict.y, at Declare_Concurrent.
    --
    --  A subtype without a constraint of its own has none of these, so they
    --  are found by following the definition of the subtype.
@@ -138,13 +162,72 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  bounds if Sym is the type of a row.  Constraint has the index ranges
    --  if there is an explicit index constraint.
 
+   function Has_Discriminants (Sym : Symbols.Sym_Ptr) return Boolean;
+
+   function Is_Constrained (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if record type Sym has no discriminants, or a constraint
+
+   function Has_Default_Discriminants (Sym : Symbols.Sym_Ptr)
+     return Boolean;
+
+   function Is_Constant_Object
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name is the name of a constant or "in" parameter
+
+   function Constrained_Value
+     (Sym : Symbols.Sym_Ptr; Suffix : String; Constraint : Lists.List;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  Return the value of Sym@Suffix with the given discriminants, where
+   --  Suffix is "Init" or "Constrain".  If Sym is an array type, return an
+   --  array with the bounds in Constraint.  Return a null tree if Sym cannot
+   --  have a constraint.
+
+   function Representation_Attribute
+     (Prefix : Optional_Tree; Attribute : String; From : Symbols.Region_Ptr;
+      Pos : Position) return Optional_Tree;
+   --  Return the value of an attribute like X'Size, or a null tree if
+   --  Attribute (which starts with an '@') is not one of these.  Unless there
+   --  is a representation clause, this describes the words that the
+   --  interpreter uses.
+
+   function Constrained_By_Prefix
+     (T : Invocation.Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  If T is Mark (Constraint)'(Value), which the parser makes for the
+   --  default value of a component whose constraint depends on a
+   --  discriminant, then return Value adjusted to the constraint, else a
+   --  null tree
+
+   function Checked_Against
+     (Object, Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return Value, the source of an assignment to Object of subtype Sym,
+   --  with a check that both have the same discriminants if those of Object
+   --  can never change
+
    function Array_Aggregate
      (Sym : Symbols.Sym_Ptr; Operands : Lists.List;
       From : Symbols.Region_Ptr; Pos : Position;
-      Bounds_Sym : Symbols.Sym_Ptr := null; Dimension : Positive := 1)
+      Bounds_Sym : Symbols.Sym_Ptr := null; Dimension : Positive := 1;
+      Constraint : Lists.List := Lists.Empty_List)
       return Optional_Tree;
    --  Return an expression that computes an array aggregate of type Sym.
    --  Return a null tree if there is an "others" but no bounds.
+
+   function Designated_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the symbol of the designated type of access type Sym, or null
+
+   function Static_Natural
+     (OT : Optional_Tree; From : Symbols.Region_Ptr) return Natural;
+   --  Return the value of OT if it is a literal or the name of a constant
+   --  with a static value, and not too big.  Otherwise return zero.
+
+   procedure Expand_Record_Aggregate
+     (Sym : Symbols.Sym_Ptr; Agg : Invocation.Tree;
+      From : Symbols.Region_Ptr; Pos : Source_Positions.Source_Position;
+      Result : out Optional_Tree);
+   --  Agg is an aggregate of record type Sym.  If it has a box, a choice list,
+   --  or array aggregates that need the bounds of a component, then set Result
+   --  to an equivalent aggregate, else to a null tree.
 
    function Membership
      (Value, Choices : Optional_Tree; From : Symbols.Region_Ptr;
@@ -167,6 +250,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Add range checks to the component values of Agg, an aggregate of the
    --  record type Sym that has not been visited
 
+   function Checked_Last
+     (Value : Optional_Tree; Const, Sym : Symbols.Sym_Ptr)
+      return Optional_Tree;
+   --  Value is the initial value of the hidden constant Const.  If that is
+   --  the last bound of a subtype of Sym or of an index of type Sym, then add
+   --  a check that the bounds are in the range of Sym, unless that is known.
+
    function Always_In_Range
      (Value : Optional_Tree; Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Value is an integer literal, and Sym is a subtype with
@@ -188,9 +278,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  result might be updated.
 
    function Is_Inherited_Operation
-     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+     (Name : Optional_Tree; From : Symbols.Region_Ptr;
+      Or_Primitive : Boolean := False) return Boolean;
    --  Return True if Name is Pkg.Op, and Op might be an operation that a
-   --  derived type of package Pkg inherits
+   --  derived type of package Pkg inherits, or if Or_Primitive is True, some
+   --  primitive operation of a tagged type of Pkg
 
    function Denotes_Package
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
@@ -209,8 +301,78 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  that once, so that its label can still be used.  This is called before
    --  the first pass over T.
 
+   function Concurrent_Call
+     (Name : Optional_Tree; Operands : Lists.List;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  If Name is Object.Operation, where Object is a task or protected
+   --  object, or Object.Entry (Index), then return the call of the hidden
+   --  subprogram that does Name (Operands), else a null tree.  Nothing has
+   --  been visited.
+
+   function Tag_Attribute
+     (Tagged_Type : Symbols.Sym_Ptr; Object : Optional_Tree;
+      From : Symbols.Region_Ptr; Pos : Source_Positions.Source_Position)
+      return Optional_Tree;
+   --  Return an expression for the tag of Tagged_Type, or of Object if that is
+   --  not null, which is an object of its class
+
+   function Address_Attribute
+     (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return the value of Name'Address, as an aggregate of type
+   --  System.Address
+
+   function Extended_Type (Name : Optional_Tree; From : Symbols.Region_Ptr)
+     return Symbols.Sym_Ptr;
+   --  Return the type of the object denoted by Name, or null if not known
+
+   function Is_Real (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Sym denotes a floating point or fixed point type
+
+   function Has_Only_Defaults
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name denotes a function that has parameters, but all of
+   --  them have defaults
+
+   function Until_Call
+     (Date : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return the call of the function Until_Time of the package that declares
+   --  the type of Date.  It returns the duration until then.
+
+   function Task_Identity
+     (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  If Name denotes a task, then return the value of Name'Identity, else a
+   --  null tree
+
+   function Is_Concurrent_Body (T : Operation.Tree) return Boolean;
+   --  Return True if T has been made from the body of a task or of an
+   --  operation of a protected unit
+
+   procedure Expand_Concurrent_Body
+     (T : in out Operation.Tree; From : Symbols.Region_Ptr);
+   --  Put declarations around the statements of T, for which
+   --  Is_Concurrent_Body is True, so that the names of discriminants,
+   --  components and other operations denote those of the current instance
+
    function Is_Interval (OT : Optional_Tree) return Boolean;
+
+   function Has_Others (Agg : Optional_Tree) return Boolean;
+   --  Return True if there is an "others" in Agg or in the aggregates that
+   --  are its components
+
+   function With_Object_Bounds
+     (Sym : Symbols.Sym_Ptr; Agg, Object : Optional_Tree; Pos : Position)
+      return Optional_Tree;
+   --  Agg is an aggregate without a prefix, of the array type Sym.
+   --  If it has an "others", perhaps inside a conditional expression, and the
+   --  bounds of Sym are not known, then return T (Object'First (1) ..
+   --  Object'Last (1), ...)'(Agg), else return a null tree.
    --  Return True for "L .. H"
+
+   function Is_Class_Wide (OT : Optional_Tree) return Boolean;
+   --  Return True for T'Class
 
    function Is_Aggregate (OT : Optional_Tree) return Boolean;
    --  Return True for (...) that is not just a parenthesized expression

@@ -54,7 +54,10 @@ package System is
 
 private
 
-   type Address is new Integer;
-   Null_Address : constant Address := 0;
+   --  A record, so that it has no arithmetic operators
+   type Address is record
+      Value : Integer := 0;
+   end record;
+   Null_Address : constant Address := (Value => 0);
 
 end System;

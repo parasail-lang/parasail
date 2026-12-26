@@ -52,7 +52,12 @@ package body PSC.Interpreter.Host_Math is
       Op_Arcsin, Op_Arccos, Op_Arctan, Op_Arccot,
       Op_Sinh, Op_Cosh, Op_Tanh, Op_Coth,
       Op_Arcsinh, Op_Arccosh, Op_Arctanh, Op_Arccoth,
-      Op_Sin_Cycle, Op_Cos_Cycle, Op_Tan_Cycle, Op_Cot_Cycle);
+      Op_Sin_Cycle, Op_Cos_Cycle, Op_Tan_Cycle, Op_Cot_Cycle,
+      --  The order of these must match A2X.Core.Floats in lib/aaa.a2i
+      Op_Floor, Op_Ceiling, Op_Rounding, Op_Truncation,
+      Op_Unbiased_Rounding, Op_Fraction, Op_Pred, Op_Succ,
+      Op_Exponent, Op_Compose, Op_Scaling, Op_Leading_Part,
+      Op_Copy_Sign, Op_Adjacent, Op_Remainder);
 
    procedure Real_Function
      (Context     : in out Exec_Context;
@@ -98,6 +103,26 @@ package body PSC.Interpreter.Host_Math is
          when Op_Cos_Cycle => Result := Cos (X, Y);
          when Op_Tan_Cycle => Result := Tan (X, Y);
          when Op_Cot_Cycle => Result := Cot (X, Y);
+
+         when Op_Floor      => Result := Long_Float'Floor (X);
+         when Op_Ceiling    => Result := Long_Float'Ceiling (X);
+         when Op_Rounding   => Result := Long_Float'Rounding (X);
+         when Op_Truncation => Result := Long_Float'Truncation (X);
+         when Op_Unbiased_Rounding =>
+            Result := Long_Float'Unbiased_Rounding (X);
+         when Op_Fraction  => Result := Long_Float'Fraction (X);
+         when Op_Pred      => Result := Long_Float'Pred (X);
+         when Op_Succ      => Result := Long_Float'Succ (X);
+         when Op_Exponent  => Result := Long_Float (Long_Float'Exponent (X));
+         when Op_Compose   =>
+            Result := Long_Float'Compose (X, Integer (Y));
+         when Op_Scaling   =>
+            Result := Long_Float'Scaling (X, Integer (Y));
+         when Op_Leading_Part =>
+            Result := Long_Float'Leading_Part (X, Integer (Y));
+         when Op_Copy_Sign => Result := Long_Float'Copy_Sign (X, Y);
+         when Op_Adjacent  => Result := Long_Float'Adjacent (X, Y);
+         when Op_Remainder => Result := Long_Float'Remainder (X, Y);
       end case;
       if not Result'Valid then
          raise Constraint_Error with "result is out of range";

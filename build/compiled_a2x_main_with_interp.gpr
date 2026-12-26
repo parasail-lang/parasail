@@ -8,8 +8,10 @@ project Compiled_A2X_Main_With_Interp is
       for Default_Switches ("ada") use ("-s", "-O0", "-g", "-k");
    end Builder;
    package Compiler extends Shared_Compiled.Compiler is
-      --  GNAT 15 crashes on this file if -gnatN is used
+      --  GNAT 15 crashes on these files if -gnatN is used
       for Switches ("ada_strict_parser.adb") use
+        ("-gnatE", "-fstack-check", "-O0", "-g", "-gnatU");
+      for Switches ("ada_strict_subunits.adb") use
         ("-gnatE", "-fstack-check", "-O0", "-g", "-gnatU");
    end Compiler;
    package Linker renames Shared_Compiled.Linker;

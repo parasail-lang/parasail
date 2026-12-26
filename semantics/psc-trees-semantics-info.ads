@@ -410,6 +410,8 @@ package PSC.Trees.Semantics.Info is
       --  is the type-sem for an instance of the enclosing module.
       Parent_Type : Type_Sem_Ptr := null;
       --  If non-null, the type is an extension of this type.
+      Decl_Visited : Boolean := False;
+      --  True if the second pass has started on the declaration of the type
       Ancestor_Type_With_Constructor : Type_Sem_Ptr := null;
       --  If non-null, the nearest ancestor that might have
       --  private components.

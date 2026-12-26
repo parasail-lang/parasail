@@ -23,6 +23,10 @@ package Ada_Strict_Parser is
    procedure Init;
    --  Called (by the lexer's Init) before each source file
 
+   procedure Note_Subunit_Context (Name : String; Is_Use : Boolean);
+   --  Take note of a name in the with clause (or if Is_Use is True, the use
+   --  clause) of a subunit of the current unit
+
    procedure Yyparse;
 
    procedure Yyerror (S : String := "syntax error";

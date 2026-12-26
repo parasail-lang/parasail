@@ -38,6 +38,9 @@ package Ada.Calendar is
 
    Time_Error : exception;
 
+   --  Used for "delay until" (see Until_Call in the semantic phase):
+   function Until_Time (Date : Time) return Duration;
+
 private
 
    type Time is range Integer'First .. Integer'Last;

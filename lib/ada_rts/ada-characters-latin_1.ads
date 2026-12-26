@@ -194,7 +194,7 @@ package Ada.Characters.Latin_1 is
    UC_U_Diaeresis              : constant Character := Character'Val (220);
    UC_Y_Acute                  : constant Character := Character'Val (221);
    UC_Icelandic_Thorn          : constant Character := Character'Val (222);
-   German_Sharp_S              : constant Character := Character'Val (223);
+   LC_German_Sharp_S           : constant Character := Character'Val (223);
    LC_A_Grave                  : constant Character := Character'Val (224);
    LC_A_Acute                  : constant Character := Character'Val (225);
    LC_A_Circumflex             : constant Character := Character'Val (226);

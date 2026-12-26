@@ -20,10 +20,16 @@ Two modes:
               special  Report said TENTATIVELY PASSED
               passed   Report said PASSED
 
-Only the executable classes (A, C, CX*, CZ, D, E) are run by default.  B and
-L tests are supposed to be rejected, and have to be graded by the lines of
-the errors: name their directories (B3 ...) and give the trace to the ACATS
-4.2 grading tools.
+Only the executable classes (A, C, CX*, CZ, D, E) are run by default.  To
+run B tests, which are supposed to be rejected, name their directories (B3
+...).  They are graded by the lines of the errors, as one of
+              passed   an error for each ERROR tag, and no other errors
+              missed   some of the errors were not detected
+              extra    all were detected, but there are other errors as well
+              nothing  no errors were detected
+or as pending, crash, or timeout as above.  This uses the lines of the
+location indicators such as {2:6;1}, but not the columns.  For L tests, or for
+an official result, give the trace to the ACATS 4.2 grading tools.
 
 Exit status: 0, unless a test listed in --expect did not pass (1), or the
 arguments were wrong (2).
@@ -47,7 +53,13 @@ CLASSES = re.compile(r'^(a|c.|cx.|cz|d|e)$', re.I)
 ALL_CLASSES = re.compile(r'^(a|b.|bx.|c.|cx.|cz|d|e|l|lx.)$', re.I)
 TOKEN = re.compile(r'''--[^\n]*|"[^"\n]*"|'.'|[^"'\-]+|.''', re.S)
 PENDING = 'Not yet supported: '
+ERROR_TAG = re.compile(
+    r'--\s*(OPTIONAL |POSSIBLE |N/A\s*=>\s*)?ERROR\b:?\s*(\[[^]]*\])?\s*'
+    r'(\{[^}]*\})?')
 MESSAGE = re.compile(r'^(\S+?):(\d+):(\d+):?\s+(.*)$')
+
+
+DELAYS = {'Switch_To_New_Task': '0.2', 'Clear_Ready_Queue': '0.6'}
 
 
 def read(path):
@@ -69,6 +81,24 @@ def without_comments(text):
         t = m.group(0)
         return '' if t.startswith('--') else t
     return TOKEN.sub(one, text)
+
+
+def error_tags(text):
+    """The (kind, label, first line, last line) of each error tag."""
+    result = []
+    for number, line in enumerate(text.split('\n'), 1):
+        m = ERROR_TAG.search(line)
+        if not m or line.lstrip().startswith('--') and not (
+                m.group(3) or line.lstrip()[2:].strip().startswith('ERROR:')):
+            continue        # The header says something about errors
+        # {[start line:]start col[;[end line:]end col]}, where the lines are
+        # counted back from this one
+        parts = (m.group(3) or '{}').strip('{} ').split(';')
+        lines = [number - int(p.split(':')[0]) if ':' in p else number
+                 for p in parts]
+        result.append(((m.group(1) or '').split(' ')[0], m.group(2),
+                       lines[0], lines[1] if len(lines) > 1 else number))
+    return result
 
 
 def find_dirs(suite, pattern):
@@ -95,13 +125,17 @@ def find_main(files):
     for path in files:
         if path.lower().endswith('.am'):
             return path, stem(path)
-    result = files[-1]
+    result = files[-1], stem(files[-1])
     for path in files:
+        # The main subprogram of C38108D is in the file C38108D0
         code = without_comments(read(path))
-        if (re.search(r'\bprocedure\s+' + stem(path) + r'\s+is\b', code, re.I)
-                and not re.match(r'\s*separate\b', code, re.I)):
-            result = path
-    return result, stem(result)
+        if not re.search(r'\bseparate\s*\(', code, re.I):
+            for name in (stem(path), stem(path) + 'M', stem(path)[:7],
+                         stem(path)[:7] + 'M'):
+                if re.search(r'\bprocedure\s+' + name + r'\s+is\b', code,
+                             re.I):
+                    result = path, name
+    return result
 
 
 class Runner:
@@ -130,6 +164,12 @@ class Runner:
             name = os.path.splitext(name)[0] + '.a2x'
             if self.args.dialect == 'lower':
                 text = lower(text)
+        if stem(path) == 'IMPDEF':
+            # Each implementation may choose these delays
+            for constant, value in DELAYS.items():
+                text = re.sub(r'(\b' + constant + r'\s*:\s*constant\s+'
+                              r'Duration\s*:=\s*)[0-9.]+',
+                              r'\g<1>' + value, text, flags=re.I)
         with open(os.path.join(work, name), 'w', encoding='latin-1') as f:
             f.write(text)
         return name
@@ -197,11 +237,21 @@ class Runner:
                      [f for f in files if f != main] + [main])
             names = [self.copy(f, work) for f in order]
             start = datetime.datetime.now()
+            is_b = group.startswith('B')
+            # There is no operation Zzz, so nothing is executed
             status, output = self.execute(
-                work, names, ['-command', name])
+                work, names, ['-command', 'Zzz' if is_b else name])
             end = datetime.datetime.now()
             self.save_log(base, output)
+            if is_b:
+                kind, detail = self.grade(work, names, files, status, output)
         errors = self.errors(output)
+        if is_b:
+            return dict(group=group, test=base, result=kind, detail=detail,
+                        trace=self.trace(
+                            names, name,
+                            'semantic' if kind != 'nothing' else 'passed',
+                            errors, output, start, end))
         kind = self.classify(status, output)
         if kind == 'syntax' and self.only_pending(errors):
             kind = 'pending'
@@ -214,6 +264,54 @@ class Runner:
         return dict(group=group, test=base, result=kind, detail=detail,
                     trace=self.trace(names, name, kind, errors, output,
                                      start, end))
+
+    def grade(self, work, names, files, status, output):
+        """Grade a B test.  Return the result and the detail."""
+        errors = self.errors(output)
+        if status is None:
+            return 'timeout', ''
+        for e in errors:
+            if 'Internal' in e[3]:
+                return 'crash', '%s:%d: %s' % (e[0], e[1], e[3])
+        if status < 0:
+            return 'crash', ''
+        pending = [e for e in errors if PENDING in e[3]]
+        if pending:
+            return 'pending', '%s:%d: %s' % (pending[0][0], pending[0][1],
+                                             pending[0][3])
+        found = {(e[0], e[1]) for e in errors}
+        allowed, missed, sets = set(), [], {}
+        count = 0
+        for name in names:
+            with open(os.path.join(work, name), encoding='latin-1') as f:
+                text = f.read()
+            for kind, label, first, last in error_tags(text):
+                lines = {(name, n) for n in range(first, last + 1)}
+                allowed |= lines
+                if kind == '':
+                    count += 1
+                    if not lines & found:
+                        missed.append((name, last))
+                elif kind == 'POSSIBLE':
+                    # One of a set is enough
+                    where = sets.setdefault((name, label), [(name, last), 0])
+                    where[1] += len(lines & found)
+        for where, number in sets.values():
+            count += 1
+            if number == 0:
+                missed.append(where)
+        extra = sorted(found - allowed)
+        detail = ''
+        if extra:
+            line = extra[0]
+            detail = 'extra %d, %s:%d: %s' % (
+                len(extra), line[0], line[1],
+                [e[3] for e in errors if (e[0], e[1]) == line][0])
+        if missed:
+            detail = 'missed %d of %d, %s:%d; %s' % (
+                len(missed), count, missed[0][0], missed[0][1], detail)
+        return ('nothing' if not errors else 'missed' if missed
+                else 'extra' if extra else 'passed'), detail
 
     @staticmethod
     def classify(status, output):

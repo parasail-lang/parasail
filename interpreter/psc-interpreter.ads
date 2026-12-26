@@ -2801,6 +2801,9 @@ package PSC.Interpreter is
       --  Return Type descriptor, skipping over any op-map
       pragma Inline (Skip_Over_Op_Map);
 
+      function Num_Type_Descriptors return Type_Index;
+      --  Return the number of type descriptors, which is also the last index
+
       function To_Type_Desc (Type_Id : Type_Index) return Non_Op_Map_Type_Ptr;
       --  Convert virtual address of type descriptor to the corresponding type
       --  descriptor; skip over any op-map.
@@ -3299,7 +3302,7 @@ package PSC.Interpreter is
 
    type Predefined_Exception is
      (No_Failure, Constraint_Failure, Program_Failure, Storage_Failure,
-      Failed_Assertion);
+      Failed_Assertion, Tasking_Failure);
       --  Position numbers are known to A2X.Core.Raise_Predefined
 
    Predefined_Raiser : Routine_Ptr := null;
@@ -3312,6 +3315,57 @@ package PSC.Interpreter is
       Msg     : String);
    --  Raise a predefined exception of the program being executed
    pragma No_Return (Raise_Predefined_Exception);
+
+   ----  Support for PSC.Interpreter.Tasking  ----
+
+   Tasks_Are_Used : Boolean := False;
+   --  Set before the start of a program that has tasks of strict Ada.  The
+   --  number of the server identifies the task, so another server must not
+   --  steal a pico-thread, such as the one for statements with a handler.
+
+   type Server_Flags is array (Thread_Server_Index) of Boolean
+     with Atomic_Components;
+
+   Abort_Pending : Server_Flags := (others => False);
+      --  True if the task that the server executes has been aborted, or the
+      --  triggering statement of an asynchronous select is finished
+
+   Is_Aborting : Server_Flags := (others => False);
+      --  True while the stack of the server is being unwound because of an
+      --  abort.  No exception handlers are invoked.
+
+   Is_Task_Server : Server_Flags := (others => False);
+      --  True if an unhandled exception is not reported
+
+   Abort_Checker : access procedure (Context : in out Exec_Context) := null;
+      --  Called when Abort_Pending is True
+
+   procedure Raise_Abort (Context : in out Exec_Context);
+   pragma No_Return (Raise_Abort);
+   --  Raise Raised_In_Program without an exception occurrence
+
+   function Current_Exception (Server_Index : Thread_Server_Index)
+     return Word_Type;
+   procedure Set_Current_Exception
+     (Server_Index : Thread_Server_Index; Excep_Obj : Word_Type);
+   --  Get or set the exception occurrence being propagated by
+   --  Raised_In_Program
+
+   function Copy_To_Global
+     (Object : Word_Type; Server_Index : Thread_Server_Index)
+      return Word_Type;
+   --  Return a copy of a large object in the global region
+
+   procedure Become_Server (Server_Index : out Thread_Server_Index);
+   --  Give the current Ada task a new server index
+
+   procedure Invoke_Task_Body
+     (Operation_Desc : Word_Type;
+      Self           : Word_Type;
+      Server_Index   : Thread_Server_Index;
+      Failed         : out Boolean);
+   --  Call the given procedure with parameter Self as an outermost call.
+   --  Set Failed to True if it propagates an exception.
 
    procedure Execute
      (Instructions      : Routine_Ptr;
@@ -3351,6 +3405,9 @@ package PSC.Interpreter is
    --  Finalize the library-level object at the given address when
    --  Finalize_Library_Objects is called, if it has controlled parts.
    --  Type_Desc is null if it is an operation.
+
+   procedure Start_Library_Tasks (Context : in out Exec_Context);
+   --  Activate the tasks that are declared in library packages
 
    procedure Finalize_Library_Objects (Context : in out Exec_Context);
    --  Finalize the library-level objects, and the objects created by

@@ -1,15 +1,15 @@
 package body System is
 
    function "<" (Left, Right : Address) return Boolean is
-     (Integer (Left) < Integer (Right));
+     (Left.Value < Right.Value);
 
    function "<=" (Left, Right : Address) return Boolean is
-     (Integer (Left) <= Integer (Right));
+     (Left.Value <= Right.Value);
 
    function ">" (Left, Right : Address) return Boolean is
-     (Integer (Left) > Integer (Right));
+     (Left.Value > Right.Value);
 
    function ">=" (Left, Right : Address) return Boolean is
-     (Integer (Left) >= Integer (Right));
+     (Left.Value >= Right.Value);
 
 end System;

@@ -332,6 +332,33 @@ package body PSC.Symbols is
         and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
         and then Operation.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Formal);
 
+   function Set_Use_Position (Pos : Source_Positions.Source_Position)
+     return Source_Positions.Source_Position
+   is
+      Result : constant Source_Positions.Source_Position := Use_Position;
+   begin
+      Use_Position := Pos;
+      return Result;
+   end Set_Use_Position;
+
+   function Is_Declared_Later (Sym : Sym_Ptr) return Boolean is
+   --  Return True if Sym is declared after Use_Position
+      use type Source_Positions.Line_Number;
+      use type Source_Positions.Column_Number;
+      use type Strings.U_String_Index;
+   begin
+      return Use_Position.Line > 0
+        and then Sym.Kind in Object_Sym_Kind | Operation_Sym_Kind
+        and then Sym.Completion_Of = null
+        and then Sym.Source_Pos.File = Use_Position.File
+        and then
+          (Sym.Source_Pos.Line > Use_Position.Line
+           or else (Sym.Source_Pos.Line = Use_Position.Line
+                    and then Sym.Source_Pos.Col > Use_Position.Col))
+        and then Is_Strict_Ada_Region (Sym.Enclosing_Region)
+        and then (for all C of Strings.To_String (Sym.Str) => C /= '@');
+   end Is_Declared_Later;
+
    function Apply_Import_Filter
      (Sym : Sym_Ptr;
       Orig_Region : Region_Ptr)
@@ -347,6 +374,8 @@ package body PSC.Symbols is
         and then not Region_Is_In_Lookup_Chain
           (Encloser => Sym.Enclosing_Region, Enclosed => Orig_Region)
       then
+         return null;
+      elsif Orig_Region /= null and then Is_Declared_Later (Sym) then
          return null;
       elsif Orig_Region /= null and then Sym.Kind = Operation_Sym_Kind
         and then Sym.Completion_Of /= null
@@ -1279,6 +1308,9 @@ package body PSC.Symbols is
       Region_Vectors.Add_Element (Region_Table, Region, Region.Index);
    end Assign_Region_Index;
 
+   Num_Duplicate_Labels : Natural := 0;
+   --  Used to make the results of Generate_Unique_Label different
+
    function Generate_Unique_Label
      (Pos : Source_Positions.Source_Position;
       Preceding : String;
@@ -1321,17 +1353,22 @@ package body PSC.Symbols is
       if Result /= Strings.Null_U_String then
          return Result;
       else
-         --  Oh dear, not unique.
-         --  Try again with a (much) larger column number.
-         declare
-            Updated_Source_Pos : Source_Positions.Source_Position := Pos;
-            use Source_Positions;
-         begin
-            Updated_Source_Pos.Col := (Pos.Col + 100) mod
-                (Max_Column_Number + 1);
-            return Generate_Unique_Label
-                     (Updated_Source_Pos, Preceding, Include_File);
-         end;
+         --  Oh dear, not unique, which is normal in an instance of a
+         --  generic.  Add a number that has not been used before.
+         loop
+            Num_Duplicate_Labels := Num_Duplicate_Labels + 1;
+            declare
+               Count_Image : constant String :=
+                 Natural'Image (Num_Duplicate_Labels);
+            begin
+               Result := Strings.String_Lookup
+                 (Preceding & Line_Image & '_' & Col_Image & "__" &
+                  Count_Image (Count_Image'First + 1 .. Count_Image'Last),
+                  Must_Be_New => True);
+            end;
+            exit when Result /= Strings.Null_U_String;
+         end loop;
+         return Result;
       end if;
    end Generate_Unique_Label;
 

@@ -1,0 +1,593 @@
+with Ada.Unchecked_Deallocation;
+
+package body Ada.Containers.Doubly_Linked_Lists is
+
+   procedure Free is new
+     Ada.Unchecked_Deallocation (Element_Type, Element_Access);
+   procedure Free is new
+     Ada.Unchecked_Deallocation (List_Data, Data_Access);
+
+   procedure Check_Cursor (Position : Cursor) is
+   begin
+      if Position.Ptr = null then
+         raise Constraint_Error with "Position cursor has no element";
+      elsif Position.Ptr.Is_Deleted then
+         raise Program_Error with "Position cursor is invalid";
+      end if;
+   end Check_Cursor;
+
+   procedure Check_Cursor (Container : List; Position : Cursor) is
+   begin
+      Check_Cursor (Position);
+      if Position.Data /= Container.Data then
+         raise Program_Error with
+           "Position cursor denotes wrong container";
+      end if;
+   end Check_Cursor;
+
+   procedure Check_Before (Container : List; Before : Cursor) is
+   begin
+      if Before.Ptr /= null then
+         Check_Cursor (Container, Before);
+      end if;
+   end Check_Before;
+
+   function Cursor_To (Data : Data_Access; Node : Node_Access)
+     return Cursor is
+     (if Node = null then No_Element else (Data, Node));
+
+   procedure Link (Data : Data_Access; Before, Item : Node_Access) is
+   --  Add Item in front of Before, or at the end if that is null
+      After : Node_Access;
+   begin
+      if Before = null then
+         After := Data.Last;
+         Data.Last := Item;
+      else
+         After := Before.Prev;
+         Before.Prev := Item;
+      end if;
+      Item.Next := Before;
+      Item.Prev := After;
+      if After = null then
+         Data.First := Item;
+      else
+         After.Next := Item;
+      end if;
+      Data.Length := Data.Length + 1;
+   end Link;
+
+   procedure Unlink (Data : Data_Access; Item : Node_Access) is
+   begin
+      if Item.Prev = null then
+         Data.First := Item.Next;
+      else
+         Item.Prev.Next := Item.Next;
+      end if;
+      if Item.Next = null then
+         Data.Last := Item.Prev;
+      else
+         Item.Next.Prev := Item.Prev;
+      end if;
+      Data.Length := Data.Length - 1;
+   end Unlink;
+
+   function Has_Element (Position : Cursor) return Boolean is
+     (Position.Ptr /= null);
+
+   overriding function "=" (Left, Right : List) return Boolean is
+      L, R : Node_Access;
+   begin
+      if Left.Length /= Right.Length then
+         return False;
+      elsif Left.Length = 0 then
+         return True;
+      end if;
+      L := Left.Data.First;
+      R := Right.Data.First;
+      while L /= null loop
+         if not (L.Item.all = R.Item.all) then
+            return False;
+         end if;
+         L := L.Next;
+         R := R.Next;
+      end loop;
+      return True;
+   end "=";
+
+   function Empty_List return List is
+      Result : List;
+   begin
+      return Result;
+   end Empty_List;
+
+   function Length (Container : List) return Count_Type is
+     (if Container.Data = null then 0 else Container.Data.Length);
+
+   function Is_Empty (Container : List) return Boolean is
+     (Container.Length = 0);
+
+   procedure Clear (Container : in out List) is
+      Position : Node_Access;
+   begin
+      if Container.Data = null then
+         return;
+      end if;
+      Position := Container.Data.First;
+      while Position /= null loop
+         Free (Position.Item);
+         Position.Is_Deleted := True;
+         Position := Position.Next;
+      end loop;
+      Container.Data.First := null;
+      Container.Data.Last := null;
+      Container.Data.Length := 0;
+   end Clear;
+
+   overriding procedure Adjust (Container : in out List) is
+      Source : constant Data_Access := Container.Data;
+      Position : Node_Access;
+   begin
+      if Source /= null then
+         Container.Data := new List_Data;
+         Position := Source.First;
+         while Position /= null loop
+            Link (Container.Data, null,
+                  new Node'(Item => new Element_Type'(Position.Item.all),
+                            others => <>));
+            Position := Position.Next;
+         end loop;
+      end if;
+   end Adjust;
+
+   overriding procedure Finalize (Container : in out List) is
+   begin
+      if Container.Data /= null then
+         Clear (Container);
+         Free (Container.Data);
+      end if;
+   end Finalize;
+
+   function Element (Position : Cursor) return Element_Type is
+   begin
+      Check_Cursor (Position);
+      return Position.Ptr.Item.all;
+   end Element;
+
+   procedure Replace_Element
+     (Container : in out List; Position : Cursor; New_Item : Element_Type) is
+   begin
+      Check_Cursor (Container, Position);
+      Free (Position.Ptr.Item);
+      Position.Ptr.Item := new Element_Type'(New_Item);
+   end Replace_Element;
+
+   procedure Query_Element
+     (Position : Cursor;
+      Process : not null access procedure (Element : Element_Type)) is
+   begin
+      Check_Cursor (Position);
+      Process (Position.Ptr.Item.all);
+   end Query_Element;
+
+   procedure Update_Element
+     (Container : in out List; Position : Cursor;
+      Process : not null access procedure (Element : in out Element_Type)) is
+   begin
+      Check_Cursor (Container, Position);
+      Process (Position.Ptr.Item.all);
+   end Update_Element;
+
+   function Constant_Reference
+     (Container : List; Position : Cursor) return Constant_Reference_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return (Element => Position.Ptr.Item);
+   end Constant_Reference;
+
+   function Reference
+     (Container : in out List; Position : Cursor) return Reference_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return (Element => Position.Ptr.Item);
+   end Reference;
+
+   procedure Assign (Target : in out List; Source : List) is
+   begin
+      if Target.Data /= Source.Data then
+         Target := Source;
+      end if;
+   end Assign;
+
+   function Copy (Source : List) return List is (Source);
+
+   procedure Move (Target : in out List; Source : in out List) is
+   begin
+      if Target.Data /= Source.Data then
+         Clear (Target);
+         if Target.Data /= null then
+            Free (Target.Data);
+         end if;
+         Target.Data := Source.Data;
+         Source.Data := null;
+      end if;
+   end Move;
+
+   procedure Insert
+     (Container : in out List; Before : Cursor; New_Item : Element_Type;
+      Count : Count_Type := 1)
+   is
+      Position : Cursor;
+   begin
+      Insert (Container, Before, New_Item, Position, Count);
+   end Insert;
+
+   procedure Insert
+     (Container : in out List; Before : Cursor; New_Item : Element_Type;
+      Position : out Cursor; Count : Count_Type := 1)
+   is
+      Item, First : Node_Access;
+   begin
+      Check_Before (Container, Before);
+      if Count = 0 then
+         Position := Before;
+         return;
+      end if;
+      if Container.Data = null then
+         Container.Data := new List_Data;
+      end if;
+      for I in 1 .. Count loop
+         Item := new Node'(Item => new Element_Type'(New_Item),
+                           others => <>);
+         Link (Container.Data, Before.Ptr, Item);
+         if First = null then
+            First := Item;
+         end if;
+      end loop;
+      Position := (Container.Data, First);
+   end Insert;
+
+   procedure Prepend
+     (Container : in out List; New_Item : Element_Type;
+      Count : Count_Type := 1) is
+   begin
+      Insert (Container, First (Container), New_Item, Count);
+   end Prepend;
+
+   procedure Append
+     (Container : in out List; New_Item : Element_Type;
+      Count : Count_Type := 1) is
+   begin
+      Insert (Container, No_Element, New_Item, Count);
+   end Append;
+
+   procedure Delete
+     (Container : in out List; Position : in out Cursor;
+      Count : Count_Type := 1)
+   is
+      Item : Node_Access := Position.Ptr;
+      Following : Node_Access;
+   begin
+      Check_Cursor (Container, Position);
+      for I in 1 .. Count loop
+         exit when Item = null;
+         Following := Item.Next;
+         Unlink (Container.Data, Item);
+         Free (Item.Item);
+         Item.Is_Deleted := True;
+         Item := Following;
+      end loop;
+      Position := No_Element;
+   end Delete;
+
+   procedure Delete_First
+     (Container : in out List; Count : Count_Type := 1)
+   is
+      Position : Cursor := First (Container);
+   begin
+      if Has_Element (Position) and then Count > 0 then
+         Delete (Container, Position, Count);
+      end if;
+   end Delete_First;
+
+   procedure Delete_Last
+     (Container : in out List; Count : Count_Type := 1)
+   is
+      Position : Cursor;
+   begin
+      for I in 1 .. Count loop
+         Position := Last (Container);
+         exit when not Has_Element (Position);
+         Delete (Container, Position);
+      end loop;
+   end Delete_Last;
+
+   procedure Reverse_Elements (Container : in out List) is
+      Position, Following : Node_Access;
+   begin
+      if Container.Data = null then
+         return;
+      end if;
+      Position := Container.Data.First;
+      Container.Data.First := Container.Data.Last;
+      Container.Data.Last := Position;
+      while Position /= null loop
+         Following := Position.Next;
+         Position.Next := Position.Prev;
+         Position.Prev := Following;
+         Position := Following;
+      end loop;
+   end Reverse_Elements;
+
+   procedure Swap (Container : in out List; I, J : Cursor) is
+      Item : Element_Access;
+   begin
+      Check_Cursor (Container, I);
+      Check_Cursor (Container, J);
+      Item := I.Ptr.Item;
+      I.Ptr.Item := J.Ptr.Item;
+      J.Ptr.Item := Item;
+   end Swap;
+
+   procedure Swap_Links (Container : in out List; I, J : Cursor) is
+      After_I : Cursor;
+   begin
+      Check_Cursor (Container, I);
+      Check_Cursor (Container, J);
+      if I.Ptr = J.Ptr then
+         return;
+      end if;
+      After_I := Next (I);
+      if After_I.Ptr = J.Ptr then
+         Splice (Container, Before => I, Position => J);
+      else
+         Splice (Container, Before => J, Position => I);
+         if After_I.Ptr = null or else After_I.Ptr /= J.Ptr then
+            Splice (Container, Before => After_I, Position => J);
+         end if;
+      end if;
+   end Swap_Links;
+
+   procedure Splice
+     (Target : in out List; Before : Cursor; Source : in out List)
+   is
+      Item : Node_Access;
+   begin
+      Check_Before (Target, Before);
+      if Source.Data = null or else Target.Data = Source.Data then
+         return;
+      end if;
+      if Target.Data = null then
+         Target.Data := new List_Data;
+      end if;
+      while Source.Data.First /= null loop
+         Item := Source.Data.First;
+         Unlink (Source.Data, Item);
+         Link (Target.Data, Before.Ptr, Item);
+      end loop;
+   end Splice;
+
+   procedure Splice
+     (Target : in out List; Before : Cursor; Source : in out List;
+      Position : in out Cursor) is
+   begin
+      Check_Before (Target, Before);
+      Check_Cursor (Source, Position);
+      if Target.Data = Source.Data then
+         Splice (Target, Before, Position);
+         return;
+      end if;
+      if Target.Data = null then
+         Target.Data := new List_Data;
+      end if;
+      Unlink (Source.Data, Position.Ptr);
+      Link (Target.Data, Before.Ptr, Position.Ptr);
+      Position := (Target.Data, Position.Ptr);
+   end Splice;
+
+   procedure Splice
+     (Container : in out List; Before : Cursor; Position : Cursor) is
+   begin
+      Check_Before (Container, Before);
+      Check_Cursor (Container, Position);
+      if Before.Ptr = Position.Ptr
+        or else Before.Ptr = Position.Ptr.Next
+      then
+         return;
+      end if;
+      Unlink (Container.Data, Position.Ptr);
+      Link (Container.Data, Before.Ptr, Position.Ptr);
+   end Splice;
+
+   function First (Container : List) return Cursor is
+     (if Container.Data = null then No_Element
+      else Cursor_To (Container.Data, Container.Data.First));
+
+   function First_Element (Container : List) return Element_Type is
+     (Element (First (Container)));
+
+   function Last (Container : List) return Cursor is
+     (if Container.Data = null then No_Element
+      else Cursor_To (Container.Data, Container.Data.Last));
+
+   function Last_Element (Container : List) return Element_Type is
+     (Element (Last (Container)));
+
+   function Next (Position : Cursor) return Cursor is
+     (if Position.Ptr = null then No_Element
+      else Cursor_To (Position.Data, Position.Ptr.Next));
+
+   function Previous (Position : Cursor) return Cursor is
+     (if Position.Ptr = null then No_Element
+      else Cursor_To (Position.Data, Position.Ptr.Prev));
+
+   procedure Next (Position : in out Cursor) is
+   begin
+      Position := Next (Position);
+   end Next;
+
+   procedure Previous (Position : in out Cursor) is
+   begin
+      Position := Previous (Position);
+   end Previous;
+
+   function Find
+     (Container : List; Item : Element_Type; Position : Cursor := No_Element)
+      return Cursor
+   is
+      Result : Cursor := Position;
+   begin
+      if Has_Element (Position) then
+         Check_Cursor (Container, Position);
+      else
+         Result := First (Container);
+      end if;
+      while Has_Element (Result) loop
+         if Result.Ptr.Item.all = Item then
+            return Result;
+         end if;
+         Result := Next (Result);
+      end loop;
+      return No_Element;
+   end Find;
+
+   function Reverse_Find
+     (Container : List; Item : Element_Type; Position : Cursor := No_Element)
+      return Cursor
+   is
+      Result : Cursor := Position;
+   begin
+      if Has_Element (Position) then
+         Check_Cursor (Container, Position);
+      else
+         Result := Last (Container);
+      end if;
+      while Has_Element (Result) loop
+         if Result.Ptr.Item.all = Item then
+            return Result;
+         end if;
+         Result := Previous (Result);
+      end loop;
+      return No_Element;
+   end Reverse_Find;
+
+   function Contains (Container : List; Item : Element_Type) return Boolean is
+     (Has_Element (Find (Container, Item)));
+
+   procedure Iterate
+     (Container : List;
+      Process : not null access procedure (Position : Cursor))
+   is
+      Position : Cursor := First (Container);
+   begin
+      while Has_Element (Position) loop
+         Process (Position);
+         Position := Next (Position);
+      end loop;
+   end Iterate;
+
+   procedure Reverse_Iterate
+     (Container : List;
+      Process : not null access procedure (Position : Cursor))
+   is
+      Position : Cursor := Last (Container);
+   begin
+      while Has_Element (Position) loop
+         Process (Position);
+         Position := Previous (Position);
+      end loop;
+   end Reverse_Iterate;
+
+   function Iterate (Container : List)
+     return List_Iterator_Interfaces.Reversible_Iterator'Class is
+     (Iterator'(Data => Container.Data, Start => null));
+
+   function Iterate (Container : List; Start : Cursor)
+     return List_Iterator_Interfaces.Reversible_Iterator'Class is
+   begin
+      Check_Cursor (Container, Start);
+      return Iterator'(Data => Container.Data, Start => Start.Ptr);
+   end Iterate;
+
+   overriding function First (Object : Iterator) return Cursor is
+     (if Object.Start /= null then (Object.Data, Object.Start)
+      elsif Object.Data = null then No_Element
+      else Cursor_To (Object.Data, Object.Data.First));
+
+   overriding function Last (Object : Iterator) return Cursor is
+     (if Object.Start /= null then (Object.Data, Object.Start)
+      elsif Object.Data = null then No_Element
+      else Cursor_To (Object.Data, Object.Data.Last));
+
+   overriding function Next
+     (Object : Iterator; Position : Cursor) return Cursor is
+     (Next (Position));
+
+   overriding function Previous
+     (Object : Iterator; Position : Cursor) return Cursor is
+     (Previous (Position));
+
+   package body Generic_Sorting is
+
+      function Is_Sorted (Container : List) return Boolean is
+         Position : Cursor := First (Container);
+         Following : Cursor;
+      begin
+         while Has_Element (Position) loop
+            Following := Next (Position);
+            if Has_Element (Following)
+              and then Following.Ptr.Item.all < Position.Ptr.Item.all
+            then
+               return False;
+            end if;
+            Position := Following;
+         end loop;
+         return True;
+      end Is_Sorted;
+
+      procedure Sort (Container : in out List) is
+      --  A merge sort, which is stable
+         Half : List;
+         Item : Node_Access;
+      begin
+         if Container.Length < 2 then
+            return;
+         end if;
+         Half.Data := new List_Data;
+         for I in 1 .. Container.Length / 2 loop
+            Item := Container.Data.Last;
+            Unlink (Container.Data, Item);
+            Link (Half.Data, Half.Data.First, Item);
+         end loop;
+         Sort (Container);
+         Sort (Half);
+         Merge (Container, Half);
+      end Sort;
+
+      procedure Merge (Target : in out List; Source : in out List) is
+         Before, Item : Node_Access;
+      begin
+         if Source.Length = 0 then
+            return;
+         elsif Target.Data = Source.Data then
+            raise Program_Error with "Target and Source are the same list";
+         end if;
+         if Target.Data = null then
+            Target.Data := new List_Data;
+         end if;
+         Before := Target.Data.First;
+         while Source.Data.First /= null loop
+            Item := Source.Data.First;
+            while Before /= null
+              and then not (Item.Item.all < Before.Item.all)
+            loop
+               Before := Before.Next;
+            end loop;
+            Unlink (Source.Data, Item);
+            Link (Target.Data, Before, Item);
+         end loop;
+      end Merge;
+
+   end Generic_Sorting;
+
+end Ada.Containers.Doubly_Linked_Lists;

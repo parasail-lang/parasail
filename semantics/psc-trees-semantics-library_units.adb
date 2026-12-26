@@ -785,15 +785,122 @@ package body PSC.Trees.Semantics.Library_Units is
          end if;
       end Take;
 
+      function Import_Clauses_Of (U : Unit_Info) return Lists.List is
+        (if Tree_Ptr_Of (U.Unit).all in Module.Tree
+         then Module.Tree (Tree_Ptr_Of (U.Unit).all).Import_Clauses
+         else Operation.Tree (Tree_Ptr_Of (U.Unit).all).Import_Clauses);
+
+      function Is_Users (U : Unit_Info) return Boolean is
+      --  Return True for a unit of strict Ada that isn't in the run-time
+      --  library
+        (U.Needed and then not U.Taken and then U.Is_Strict_Ada
+         and then not U.Name.Is_Empty
+         and then U.Name.First_Element not in
+           "ada" | "interfaces" | "system" | "a2x");
+
+      procedure Check_With_Clauses (U : Unit_Info) is
+      --  Report the with clauses that name a unit that was not found
+         Clauses : constant Lists.List := Import_Clauses_Of (U);
+      begin
+         for I in 1 .. Lists.Length (Clauses) loop
+            declare
+               Clause : constant Optional_Tree :=
+                 Lists.Nth_Element (Clauses, I);
+               Name : constant Name_Type := To_Name (Clause);
+            begin
+               if not Name.Is_Empty and then Name.Last_Element /= Star
+                 and then Name.First_Element not in "use@" | "a2x"
+                 and then (for all Other of Units => Other.Name /= Name)
+               then
+                  Legality_Error
+                    ("Library unit " & Display_Image (Clause) & " not found",
+                     Find_Source_Pos (Clause));
+               end if;
+            end;
+         end loop;
+      end Check_With_Clauses;
+
+      procedure Check_Use_Clauses (U : Unit_Info) is
+      --  Report the use clauses in the context clause for a package that is
+      --  not named in a with clause
+         Clauses : constant Lists.List := Import_Clauses_Of (U);
+
+         function Is_Withed (Name : String) return Boolean is
+           (Name = U.Name.First_Element
+            or else Name in "a2x" | "standard" | "ascii"
+            or else
+              (for some I in 1 .. Lists.Length (Clauses) =>
+                 not To_Name (Lists.Nth_Element (Clauses, I)).Is_Empty
+                 and then To_Name (Lists.Nth_Element (Clauses, I))
+                   .Last_Element /= Star
+                 and then To_Name (Lists.Nth_Element (Clauses, I))
+                   .First_Element = Name));
+
+         function Is_Made_Visible (Name : String) return Boolean is
+         --  Return True if another use clause might make Name visible
+         begin
+            for I in 1 .. Lists.Length (Clauses) loop
+               declare
+                  Used : Name_Type := To_Name (Lists.Nth_Element (Clauses, I));
+               begin
+                  if Used.Length > 1 and then Used.Last_Element = Star
+                    and then Used.First_Element /= "use@"
+                    and then Is_Withed (Used.First_Element)
+                  then
+                     if Used.First_Element not in
+                       "ada" | "interfaces" | "system"
+                         | "a2x" | "standard" | "ascii"
+                     then
+                        --  TBD: Look for Name in the package
+                        return True;
+                     end if;
+                     Used.Replace_Element (Used.Last_Index, Name);
+                     if (for some Other of Units => Other.Name = Used) then
+                        return True;
+                     end if;
+                  end if;
+               end;
+            end loop;
+            return False;
+         end Is_Made_Visible;
+      begin
+         for I in 1 .. Lists.Length (Clauses) loop
+            declare
+               Clause : constant Optional_Tree :=
+                 Lists.Nth_Element (Clauses, I);
+               Name : constant Name_Type := To_Name (Clause);
+            begin
+               if Name.Length > 1 and then Name.Last_Element = Star
+                 and then Name.First_Element /= "use@"
+                 and then not Is_Withed (Name.First_Element)
+                 and then not Is_Made_Visible (Name.First_Element)
+               then
+                  Legality_Error
+                    ("There is no with clause for " & Name.First_Element,
+                     Find_Source_Pos (Clause));
+               end if;
+            end;
+         end loop;
+      end Check_Use_Clauses;
+
    begin  --  Take_Needed_Units
       Identifier.Make_Hook := null;
       Pending_Ids.Clear;
+
+      for U of Units loop
+         if Is_Users (U) then
+            Check_With_Clauses (U);
+         end if;
+      end loop;
 
       for I in 1 .. Units.Last_Index loop
          if Units (I).Needed and then not Units (I).Taken
            and then Units (I).Is_Strict_Ada
          then
             Inherit_Imports (I);
+            if Is_Users (Units (I)) then
+               Check_Use_Clauses (Units (I));
+            end if;
          end if;
       end loop;
 

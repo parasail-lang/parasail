@@ -62,6 +62,8 @@ psli main.psl -I ../lib_dir -command main
   on the command line) with the strict Ada parser in `ada_parser/`: layout has
   no meaning and case does not matter. `.a2i` and `.a2x` files use the
   indentation-sensitive dialect in `ada202x_parser/`.
+- In strict Ada, a `with` clause for a unit that is not found is an error, and so
+  is a `use` clause for a package without a `with` clause.
 - Exit status: 0 success, 1 compile-time errors, 2 usage errors (bad flag,
   missing file, unknown `-command` operation), 3 run-time errors.
 
@@ -116,7 +118,7 @@ Source (.psl/.psi/.a2x/etc.)
 | `semantics/` | Type system, name resolution, semantic analysis, PSVM code generation (~75K lines) |
 | `interpreter/` | ParaSail Virtual Machine (PSVM) instruction set and execution engine (~32K lines) |
 | `lib/` | Standard library written in ParaSail/PSI |
-| `lib/ada_rts/` | Run-time library for strict Ada units (`Ada.Text_IO`, `Ada.Containers.*` and so on), found by file name |
+| `lib/ada_rts/` | Run-time library for strict Ada units (`Ada.Text_IO`, `Ada.Containers.*` and so on), found by file name. `build/make_wide_strings.py` generates the units for wide strings; run it after changing those for `String` |
 | `build/` | GNAT project files (`.gpr`) and build configuration |
 | `testsuite/` | Regression tests organized by language (ParaSail, Ada202x, Sparkel, etc.) |
 | `ada202x_parser/`, `sparkel_parser/`, `javallel_parser/`, `parython_parser/` | Language-variant parsers |

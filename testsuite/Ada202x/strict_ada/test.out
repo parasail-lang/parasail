@@ -39,17 +39,15 @@ Exit status 2
 errors.adb:3:4: Error: Syntax Error
 <<< *** error: misplaced underline in identifier
 errors.adb:4:4: Error: misplaced underline in identifier
-<<< *** error: Not yet supported: task
-errors.adb:5:4: Error: Not yet supported: task
 <<< *** error: Syntax Error
 errors.adb:7:13: Error: Syntax Error
 <<< *** error: must use parentheses in sequence of distinct logical operators
 errors.adb:8:23: Error: must use parentheses in sequence of distinct logical operators
 <<< *** error: Name after "end" should be Errors
 errors.adb:12:5: Error: Name after "end" should be Errors
- 6 syntax errors found in errors.adb
+ 5 syntax errors found in errors.adb
 
- 6 total syntax errors found
+ 5 total syntax errors found
 ---- All done ----
 
 Exit status 1

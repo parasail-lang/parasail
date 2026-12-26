@@ -157,6 +157,10 @@ package body PSC.Syntax is
       for Name of Names loop
          Note_Spelling (Strings.To_String (Name));
       end loop;
+      --  The front end refers to System.Address
+      Note_Spelling ("System");
+      Note_Spelling ("Address");
+      Note_Spelling ("Value");
    end Note_Attribute_Spellings;
 
    function Fold_Name (Name : String) return String;
@@ -601,6 +605,7 @@ package body PSC.Syntax is
          type Searched_File is record
             File : PSC.Strings.U_String;
             Errors : Natural;
+            Legality_Errors : Natural;
             Saved : PSC.Messages.Captured_Messages;
          end record;
 
@@ -682,6 +687,8 @@ package body PSC.Syntax is
            (File_Name, Resolved : String;
             Parser_Index : Positive; Dir_Index : Positive)
          is
+            Legality_Errors : constant Natural :=
+              PSC.Trees.Semantics.Num_Legality_Errors;
             Saved : PSC.Messages.Captured_Messages;
          begin
             Cur_Parser_Index := Parser_Index;
@@ -694,6 +701,7 @@ package body PSC.Syntax is
               (LU.Search_File, File => File_Name, Dir_Index => Dir_Index,
                Is_Strict_Ada => Parser_Index = Strict_Ada_Parser);
             PSC.Messages.Begin_Capture;
+            PSC.Trees.Semantics.Num_Legality_Errors := 0;
             Parse_One (File_Name, Quiet => True);
             PSC.Messages.End_Capture (Saved);
 
@@ -701,7 +709,9 @@ package body PSC.Syntax is
             Searched.Append
               ((File => PSC.Strings.String_Lookup (File_Name),
                 Errors => Last_Parse_Errors,
+                Legality_Errors => PSC.Trees.Semantics.Num_Legality_Errors,
                 Saved => Saved));
+            PSC.Trees.Semantics.Num_Legality_Errors := Legality_Errors;
          end Parse_Searched;
 
          procedure Find_Files_By_Name is
@@ -837,6 +847,9 @@ package body PSC.Syntax is
                        ("Parsing " & File_Name & " (found by search)");
                   end if;
                   PSC.Messages.Replay (S.Saved);
+                  PSC.Trees.Semantics.Num_Legality_Errors :=
+                    PSC.Trees.Semantics.Num_Legality_Errors
+                      + S.Legality_Errors;
                   if S.Errors > 0 then
                      Put (Standard_Error, Integer'Image (S.Errors));
                      Put_Line

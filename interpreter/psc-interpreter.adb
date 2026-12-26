@@ -48,6 +48,7 @@ with System.Storage_Elements;
 with PSC.Interpreter.Finalization;
 with PSC.Hash_Tables;
 with PSC.Interpreter.Locks;
+with PSC.Interpreter.Tasking;
 with PSC.Languages;
 with PSC.Messages;
 with PSC.Per_File_Strings;
@@ -10254,7 +10255,9 @@ package body PSC.Interpreter is
          if (not Master_Extra.Master_Is_Shared
                or else
              not Tcb_Uses_Queuing (New_Tcb))
-           and then Thread_Manager_Data.Num_Shared_Threads_Needed = 0
+           and then
+             (Thread_Manager_Data.Num_Shared_Threads_Needed = 0
+              or else Tasks_Are_Used)
          then
             --  Create an unshared thread
             Spawn_Unshared_Thread (Context, Thread_Master, New_Tcb,
@@ -10476,7 +10479,9 @@ package body PSC.Interpreter is
             --  This thread is itself being stopped, so forget the exception
             null;
 
-         elsif Master_Extra.Handler_Info.Kind = Not_A_Handler then
+         elsif Master_Extra.Handler_Info.Kind = Not_A_Handler
+           or else Is_Aborting (Server_Index)
+         then
             --  Continue the propagation, if any, after the clean up
             Propagate := Master_Extra.Excep_Raised;
             Cur_Excep := Master_Extra.Excep_Occurrence;
@@ -12714,6 +12719,9 @@ package body PSC.Interpreter is
       ------------------
       -- To_Type_Desc --
       ------------------
+
+      function Num_Type_Descriptors return Type_Index is
+        (Type_Index (Num_Elements (Type_Table)));
 
       function To_Type_Desc (Type_Id : Type_Index) return Non_Op_Map_Type_Ptr
       is
@@ -17617,10 +17625,22 @@ package body PSC.Interpreter is
             declare
                Info  : Server_Info renames Server_Info_Array (Server_Index);
                Excep : constant Word_Type := Info.Cur_Excep;
+               Was_Aborting : constant Boolean := Is_Aborting (Server_Index);
+               Was_Pending  : constant Boolean :=
+                 Abort_Pending (Server_Index);
             begin
+               --  Finalization is not aborted, and can use handlers
+               if Was_Aborting then
+                  Is_Aborting (Server_Index) := False;
+                  Abort_Pending (Server_Index) := False;
+               end if;
                Finalization.Finalize_Down_To
                  (Context, Finalization_Mark, Is_Failure => True);
                Info.Cur_Excep := Excep;
+               if Was_Aborting then
+                  Is_Aborting (Server_Index) := True;
+                  Abort_Pending (Server_Index) := Was_Pending;
+               end if;
             end;
          end if;
       end Finalize_After_Failure;
@@ -18606,6 +18626,12 @@ package body PSC.Interpreter is
 
       use System.Storage_Elements;
    begin --  Execute_Call_Op
+
+      if Abort_Pending (Context.Server_Index)
+        and then Abort_Checker /= null
+      then
+         Abort_Checker (Context);
+      end if;
 
       if Debug_Stack then
          if To_Integer (Stack_Check_Obj'Address) < Info.Lowest_Stack then
@@ -20586,8 +20612,14 @@ package body PSC.Interpreter is
    -- Finalize_Library_Objects --
    ------------------------------
 
+   procedure Start_Library_Tasks (Context : in out Exec_Context) is
+   begin
+      Tasking.Start_Main (Context);
+   end Start_Library_Tasks;
+
    procedure Finalize_Library_Objects (Context : in out Exec_Context) is
    begin
+      Tasking.Finish_Main (Context);
       Finalization.Finalize_Permanent (Context);
    end Finalize_Library_Objects;
 
@@ -21715,8 +21747,13 @@ package body PSC.Interpreter is
 
       Info.Cur_Excep := Null_Virtual_Address;
 
-      if Excep_Master_Index = 0 then
+      if Excep_Master_Index = 0 and then Is_Task_Server (Server_Index) then
+         --  This is the end of the task, or the caller of the rendezvous
+         --  passes the exception on
+         Info.Cur_Excep := Copy_To_Global (Excep_Obj, Server_Index);
+      elsif Excep_Master_Index = 0 then
          Report_Unhandled_Exception (Server_Index, Excep_Obj);
+         Info.Cur_Excep := Copy_To_Global (Excep_Obj, Server_Index);
       else
          --  Copy the exception occurrence to the region of the master.
          Info.Cur_Excep := Copy_Large_Obj
@@ -21746,6 +21783,112 @@ package body PSC.Interpreter is
       --  Wait_For_Threads invokes the handler, or keeps unwinding.
       raise Raised_In_Program;
    end Raise_Exception_Occurrence;
+
+   -----------------
+   -- Raise_Abort --
+   -----------------
+
+   procedure Raise_Abort (Context : in out Exec_Context) is
+   begin
+      Server_Info_Array (Context.Server_Index).Cur_Excep :=
+        Null_Virtual_Address;
+      raise Raised_In_Program;
+   end Raise_Abort;
+
+   function Current_Exception (Server_Index : Thread_Server_Index)
+     return Word_Type is (Server_Info_Array (Server_Index).Cur_Excep);
+
+   procedure Set_Current_Exception
+     (Server_Index : Thread_Server_Index; Excep_Obj : Word_Type) is
+   begin
+      Server_Info_Array (Server_Index).Cur_Excep := Excep_Obj;
+   end Set_Current_Exception;
+
+   function Copy_To_Global
+     (Object : Word_Type; Server_Index : Thread_Server_Index)
+      return Word_Type is
+   begin
+      if Object = Null_Virtual_Address or else Is_Special_Large_Value (Object)
+        or else Is_Large_Null (Object)
+      then
+         return Object;
+      end if;
+      return Copy_Large_Obj
+        (Large_Obj_Type_Desc (Object), Object, Global_Data_Stg_Rgn,
+         Server_Index);
+   end Copy_To_Global;
+
+   procedure Become_Server (Server_Index : out Thread_Server_Index) is
+   begin
+      Thread_Manager.Get_Server_Index (Server_Index);
+      Server_Index_Attribute.Set_Value (Server_Index);
+   end Become_Server;
+
+   ----------------------
+   -- Invoke_Task_Body --
+   ----------------------
+
+   procedure Invoke_Task_Body
+     (Operation_Desc : Word_Type;
+      Self           : Word_Type;
+      Server_Index   : Thread_Server_Index;
+      Failed         : out Boolean)
+   is
+      New_Stack_Chunk : Stg_Rgn_Chunk_Ptr :=
+        Allocate_Stg_Rgn_Chunk (Min_Size => 60_000,
+          Server_Index => Server_Index);
+
+      Initial_Offset : constant Offset_Within_Area := 30;
+      New_Local_Area_Obj_Addr : constant Object_Address :=
+        (New_Stack_Chunk,
+         Offset => New_Stack_Chunk.Last_In_Use + Initial_Offset);
+      New_Local_Area : constant Word_Ptr := Object_To_Physical_Address
+        (New_Local_Area_Obj_Addr);
+
+      Initial_Tcb_Addr : constant Word_Ptr :=
+        Object_To_Physical_Address
+          ((New_Stack_Chunk,
+            Offset => New_Local_Area_Obj_Addr.Offset -
+              (Thread_Control_Block_Size + Thread_Master_Size)));
+      Initial_Tcb : constant Word_Ptr :=
+        Interpreter.Initial_Tcb
+          (Target_Routine => Routine_Ptr (Null_Routine),
+           New_Tcb        => Initial_Tcb_Addr,
+           Server_Index   => Server_Index);
+      Initial_Rgn : constant Stg_Rgn_Ptr :=
+           Get_New_Local_Stg_Rgn
+             (New_Local_Area => New_Local_Area,
+              Server_Index => Server_Index);
+      Context : Exec_Context :=
+        (Local_Null => Initial_Rgn.Null_Value,
+         Enclosing_Type => null,
+         Local_Stg_Rgn => Initial_Rgn,
+         Control_Area => Initial_Tcb,
+         Server_Index => Server_Index,
+         Open_Master => null,
+         Params => Object_To_Physical_Address ((New_Stack_Chunk,
+                    Offset => New_Stack_Chunk.Last_In_Use + 1)),
+         Local_Area => New_Local_Area,
+         Local_Area_Length => New_Stack_Chunk.Chunk_Length -
+                              New_Local_Area_Obj_Addr.Offset,
+         Start_Callee_Locals => 20);
+
+      Params : aliased Word_Array := (0 => Self);
+   begin
+      Failed := False;
+      Init_Static_Link (New_Local_Area);
+      begin
+         Call_Through_Operation_Desc_Exported
+           (Context, Operation_Desc, Params (0)'Unchecked_Access);
+      exception
+         when Raised_In_Program =>
+            Failed := True;
+      end;
+      Server_Info_Array (Server_Index).Current_State := (others => <>);
+      Free_Initial_Tcb (Initial_Tcb, Server_Index => Server_Index);
+      Release_Stg_Rgn (Context.Local_Stg_Rgn);
+      Release_Stg_Rgn_Chunk (New_Stack_Chunk, Server_Index => Server_Index);
+   end Invoke_Task_Body;
 
    --------------------------------
    -- Raise_Predefined_Exception --

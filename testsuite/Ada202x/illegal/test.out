@@ -1,0 +1,59 @@
+*** syntax_rules
+syntax_rules.adb:5:18: Error: the range of a fixed point type is missing
+syntax_rules.adb:6:33: Error: "<>" is needed for all of the indexes or for none
+syntax_rules.adb:7:11: Error: an array of an unconstrained type needs an initial value
+syntax_rules.adb:8:25: Error: an "out" parameter cannot have a default
+syntax_rules.adb:9:31: Error: a constraint is not allowed here
+syntax_rules.adb:10:14: Error: not an operator that can be declared
+syntax_rules.adb:13:7: Error: only entries can be declared in a task
+syntax_rules.adb:21:7: Error: "else" is not allowed with "delay" or "terminate"
+syntax_rules.adb:28:17: Error: a function needs a return statement
+syntax_rules.adb:31:21: Error: "others" must be the last choice
+syntax_rules.adb:32:16: Error: a positional association cannot follow a named one
+syntax_rules.adb:38:4: Error: the handler for "others" must be the last one
+syntax_rules.adb:34:4: Error: duplicate label
+syntax_rules.adb:36:4: Error: "raise" without a name is only allowed in an exception handler
+syntax_rules.adb:35:4: Error: "terminate" is only allowed in a select statement
+ 15 semantic errors found
+---- All done ----
+
+Exit status 1
+5 6 7 8 9 10 13 21 28 31 32 34 35 36 38 
+*** literals
+<<< *** error: digit too large for the base
+literals.adb:4:24: Error: digit too large for the base
+<<< *** error: the base must be in the range 2 to 16
+literals.adb:5:22: Error: the base must be in the range 2 to 16
+<<< *** error: negative exponent in an integer literal
+literals.adb:6:22: Error: negative exponent in an integer literal
+<<< *** error: digit too large for the base
+literals.adb:7:22: Error: digit too large for the base
+ 4 syntax errors found in literals.adb
+
+ 4 total syntax errors found
+---- All done ----
+
+Exit status 1
+4 5 6 7 
+*** membership
+membership.adb:12:14: Error: The tested value has type Small is new # 3 Integer<>:
+membership.adb:12:14: Info:   Integer
+membership.adb:14:14: Error: The tested value has type Color is new # 7 Enum<>:
+membership.adb:14:14: Info:   Small
+membership.adb:14:11: Error: use of op ">=" not resolved:
+membership.adb:14:11: Info:   C >= Small'@First()
+membership.adb:14:11: Error: use of op "<=" not resolved:
+membership.adb:14:11: Info:   C <= Small'@Last()
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+12 14 
+*** missing_unit
+missing_unit.adb:4:6: Error: Library unit No_Such_Unit not found
+missing_unit.adb:5:5: Error: There is no with clause for text_io
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+4 5 

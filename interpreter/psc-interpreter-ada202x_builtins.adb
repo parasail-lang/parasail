@@ -27,6 +27,7 @@
 with System;
 with Interfaces.C;            use Interfaces;
 
+with PSC.Univ_Integers;
 with PSC.Interpreter.Builtins;
 with PSC.Messages;
 with PSC.Strings;
@@ -247,8 +248,42 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Store_Word (Params, 0, Value);
    end Generic_Check_Range;
 
+   generic
+      with function Less (Left, Right : Word_Type) return Boolean;
+   procedure Generic_Check_Last
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func "check_last" (Last, First, Low, High : T) return T
+   --  Return Last, or raise Constraint_Error if First .. Last is not a null
+   --  range, and not within Low .. High
+
+   procedure Generic_Check_Last
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Last : constant Word_Type := Fetch_Word (Params, 1);
+      First : constant Word_Type := Fetch_Word (Params, 2);
+   begin
+      if not Less (Last, First)
+        and then (Less (First, Fetch_Word (Params, 3))
+                  or else Less (Fetch_Word (Params, 4), Last))
+      then
+         raise Constraint_Error with
+           "bounds are not in the range of the subtype";
+      end if;
+      Store_Word (Params, 0, Last);
+   end Generic_Check_Last;
+
+   function To_Univ is new Ada.Unchecked_Conversion
+     (Word_Type, Univ_Integers.Univ_Integer);
+   function To_Word is new Ada.Unchecked_Conversion
+     (Univ_Integers.Univ_Integer, Word_Type);
+
    function Modular_Less (Left, Right : Word_Type) return Boolean is
-     (To_Unsigned_Word (Left) < To_Unsigned_Word (Right));
+     (Univ_Integers."<" (To_Univ (Left), To_Univ (Right)));
+   --  Values of 2 ** 62 or more might not be represented by their own word
 
    function Real_Less (Left, Right : Word_Type) return Boolean is
      (To_Univ_Real (Left) < To_Univ_Real (Right));
@@ -256,6 +291,10 @@ package body PSC.Interpreter.Ada202x_Builtins is
    procedure Check_Range is new Generic_Check_Range ("<");
    procedure Check_Modular_Range is new Generic_Check_Range (Modular_Less);
    procedure Check_Real_Range is new Generic_Check_Range (Real_Less);
+
+   procedure Check_Last is new Generic_Check_Last ("<");
+   procedure Check_Modular_Last is new Generic_Check_Last (Modular_Less);
+   procedure Check_Real_Last is new Generic_Check_Last (Real_Less);
 
    procedure Range_Length
      (Context : in out Exec_Context;
@@ -275,16 +314,42 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
    --  func "range_length" (First, Last : Modular) return Univ_Integer
-      First : constant Unsigned_Word_Type :=
-        To_Unsigned_Word (Fetch_Word (Params, 1));
-      Last : constant Unsigned_Word_Type :=
-        To_Unsigned_Word (Fetch_Word (Params, 2));
+      use Univ_Integers;
+      First : constant Univ_Integer := To_Univ (Fetch_Word (Params, 1));
+      Last : constant Univ_Integer := To_Univ (Fetch_Word (Params, 2));
    begin
       Store_Word
         (Params, 0,
-         (if Last < First then Word_Type'(0)
-          else Word_Type (Last - First) + Word_Type'(1)));
+         To_Word (if Last < First then Zero else Last - First + One));
    end Modular_Range_Length;
+
+   generic
+      with function Combine (Left, Right : Unsigned_Word_Type)
+        return Unsigned_Word_Type;
+   procedure Univ_Bit_Op
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Bit_Op (Left, Right : Univ_Integer) return Univ_Integer
+   --  The parameters are in the range 0 .. 2 ** 64 - 1
+
+   procedure Univ_Bit_Op
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      use Univ_Integers;
+   begin
+      Store_Word
+        (Params, 0,
+         To_Word (From_Unsigned_Word (Combine
+           (To_Unsigned_Word (To_Univ (Fetch_Word (Params, 1))),
+            To_Unsigned_Word (To_Univ (Fetch_Word (Params, 2)))))));
+   end Univ_Bit_Op;
+
+   procedure Univ_Bit_And is new Univ_Bit_Op ("and");
+   procedure Univ_Bit_Or  is new Univ_Bit_Op ("or");
+   procedure Univ_Bit_Xor is new Univ_Bit_Op ("xor");
 
    procedure Boolean_Combine
      (Context : in out Exec_Context;
@@ -1229,7 +1294,13 @@ package body PSC.Interpreter.Ada202x_Builtins is
               (if Left_Len = Right_Len then Equal
                elsif Left_Len < Right_Len then Less else Greater);
          end;
-      elsif Left_Type /= Right_Type then
+      elsif Left_Type /= Right_Type
+        and then
+          (Left_Type.Is_Tagged or else Right_Type.Is_Tagged
+           or else Left_Type.Num_Components /= Right_Type.Num_Components)
+      then
+         --  The operands of an untagged type can have different descriptors
+         --  after a conversion between a type and one derived from it
          return Unordered;
       elsif Is_Array_Type (Left_Type) then
          --  The bounds do not matter
@@ -1324,8 +1395,190 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Store_Word (Params, 0, Ordering'Pos (Result));
    end Class_Compare;
 
+   ----------
+   -- Tags --
+   ----------
+
+   function Specific (Desc : Non_Op_Map_Type_Ptr) return Non_Op_Map_Type_Ptr is
+     (if Desc.Is_Polymorphic then Skip_Over_Op_Map (Desc.Root_Type_Desc)
+      else Desc);
+
+   function Tagged_Type (Index : Word_Type) return Non_Op_Map_Type_Ptr is
+   --  Return the type descriptor with the given index, or null
+     (if Index not in 1 .. Word_Type (Num_Type_Descriptors) then null
+      else To_Type_Desc (Type_Index (Index)));
+
+   procedure Tag_Of_Type
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Index_Of_Type() -> Integer
+   pragma Export (Ada, Tag_Of_Type, "_psc_tag_of_type");
+
+   procedure Tag_Of_Type
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word
+        (Params, 0, Word_Type (Specific (Skip_Over_Op_Map
+           (Get_Formal_Type_Or_Op_Map (Static_Link, 1))).Index));
+   end Tag_Of_Type;
+
+   procedure Tag_Of_Object
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Index_Of_Object(Its_Type+) -> Integer
+   pragma Export (Ada, Tag_Of_Object, "_psc_tag_of_object");
+
+   procedure Tag_Of_Object
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      Obj : constant Word_Type := Fetch_Word (Params, 1);
+   begin
+      if Is_Large_Null (Obj) then
+         Store_Word (Params, 0, 0);
+      else
+         Store_Word
+           (Params, 0, Word_Type (Specific (Skip_Over_Op_Map
+              (Large_Obj_Type_Desc (Obj))).Index));
+      end if;
+   end Tag_Of_Object;
+
+   procedure Tag_Name
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Name(Index : Integer) -> Univ_String
+   pragma Export (Ada, Tag_Name, "_psc_tag_name");
+
+   procedure Tag_Name
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      Desc : constant Non_Op_Map_Type_Ptr :=
+        Tagged_Type (Fetch_Word (Params, 1));
+   begin
+      Store_Word (Params, 0,
+        Univ_Strings.To_Word_Type
+          ((if Desc = null
+            then Univ_Strings.From_String ("", Fetch_Word (Params, 0))
+            else Univ_Strings.From_U_String
+              (Desc.Name, Fetch_Word (Params, 0)))));
+   end Tag_Name;
+
+   procedure Tag_Parent
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Parent(Index : Integer) -> Integer
+   pragma Export (Ada, Tag_Parent, "_psc_tag_parent");
+
+   procedure Tag_Parent
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      Desc : constant Non_Op_Map_Type_Ptr :=
+        Tagged_Type (Fetch_Word (Params, 1));
+   begin
+      Store_Word
+        (Params, 0,
+         (if Desc = null or else Tagged_Parent (Desc) = null then 0
+          else Word_Type (Tagged_Parent (Desc).Index)));
+   end Tag_Parent;
+
+   procedure Tag_Interface
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Nth_Interface(Index, N : Integer) -> Integer
+   pragma Export (Ada, Tag_Interface, "_psc_tag_interface");
+
+   procedure Tag_Interface
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      Desc : constant Non_Op_Map_Type_Ptr :=
+        Tagged_Type (Fetch_Word (Params, 1));
+      N : constant Word_Type := Fetch_Word (Params, 2);
+   begin
+      Store_Word
+        (Params, 0,
+         (if Desc = null or else Desc.Interface_Views = null
+            or else N not in 1 .. Desc.Interface_Views'Length
+          then 0
+          else Word_Type (Specific (Skip_Over_Op_Map
+            (Desc.Interface_Views (Positive (N)).Interface_Desc)).Index)));
+   end Tag_Interface;
+
+   procedure Tag_Is_Abstract
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Is_Abstract(Index : Integer) -> Boolean
+   pragma Export (Ada, Tag_Is_Abstract, "_psc_tag_is_abstract");
+
+   procedure Tag_Is_Abstract
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      Desc : constant Non_Op_Map_Type_Ptr :=
+        Tagged_Type (Fetch_Word (Params, 1));
+   begin
+      Store_Word (Params, 0, Boolean'Pos
+        (Desc /= null
+         and then (Desc.Is_Abstract or else Desc.Is_Partially_Abstract)));
+   end Tag_Is_Abstract;
+
+   procedure Tag_Num_Types
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Num_Types() -> Integer
+   pragma Export (Ada, Tag_Num_Types, "_psc_tag_num_types");
+
+   procedure Tag_Num_Types
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word (Params, 0, Word_Type (Num_Type_Descriptors));
+   end Tag_Num_Types;
+
+   procedure Tag_Is_Tag
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Is_Tag(Index : Integer) -> Boolean
+   pragma Export (Ada, Tag_Is_Tag, "_psc_tag_is_tag");
+
+   procedure Tag_Is_Tag
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      Index : constant Word_Type := Fetch_Word (Params, 1);
+      Desc : constant Non_Op_Map_Type_Ptr := Tagged_Type (Index);
+   begin
+      Store_Word (Params, 0, Boolean'Pos
+        (Desc /= null and then Desc.Is_Tagged
+         and then not Desc.Is_Polymorphic
+         and then Word_Type (Desc.Index) = Index));
+   end Tag_Is_Tag;
+
    use Strings;
 begin
+
+   Register_Builtin (String_Lookup ("#tag_of_type"), Tag_Of_Type'Access);
+   Register_Builtin (String_Lookup ("#tag_of_object"), Tag_Of_Object'Access);
+   Register_Builtin (String_Lookup ("#tag_name"), Tag_Name'Access);
+   Register_Builtin (String_Lookup ("#tag_parent"), Tag_Parent'Access);
+   Register_Builtin (String_Lookup ("#tag_interface"), Tag_Interface'Access);
+   Register_Builtin
+     (String_Lookup ("#tag_is_abstract"), Tag_Is_Abstract'Access);
+   Register_Builtin (String_Lookup ("#tag_num_types"), Tag_Num_Types'Access);
+   Register_Builtin (String_Lookup ("#tag_is_tag"), Tag_Is_Tag'Access);
 
    Register_Builtin
      (String_Lookup ("#class_compare"), Class_Compare'Access);
@@ -1352,9 +1605,21 @@ begin
    Register_Builtin
      (String_Lookup ("#check_real_range"), Check_Real_Range'Access);
    Register_Builtin
+     (String_Lookup ("#check_last"), Check_Last'Access);
+   Register_Builtin
+     (String_Lookup ("#check_modular_last"), Check_Modular_Last'Access);
+   Register_Builtin
+     (String_Lookup ("#check_real_last"), Check_Real_Last'Access);
+   Register_Builtin
      (String_Lookup ("#range_length"), Range_Length'Access);
    Register_Builtin
      (String_Lookup ("#modular_range_length"), Modular_Range_Length'Access);
+   Register_Builtin
+     (String_Lookup ("#univ_bit_and"), Univ_Bit_And'Access);
+   Register_Builtin
+     (String_Lookup ("#univ_bit_or"), Univ_Bit_Or'Access);
+   Register_Builtin
+     (String_Lookup ("#univ_bit_xor"), Univ_Bit_Xor'Access);
    Register_Builtin
      (String_Lookup ("#boolean_combine"), Boolean_Combine'Access);
    Register_Builtin

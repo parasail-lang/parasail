@@ -699,6 +699,30 @@ package body PSC.Interpreter.Host_IO is
          Return_Text (Params, "", Status_Of (E));
    end Real_Image;
 
+   procedure Plain_Real_Image
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Real_Image (Item : Univ_Real; Fore, Aft, Exp : Univ_Integer)
+   --    return Univ_String
+   --  Like Real_Image, but with no status
+
+   procedure Plain_Real_Image
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Buffer : String (1 .. 1024);
+   begin
+      Real_IO.Put
+        (Buffer, Long_Float (To_Univ_Real (Fetch_Word (Params, 1))),
+         Aft => Field (Fetch_Word (Params, 3)),
+         Exp => Field (Fetch_Word (Params, 4)));
+      Store_Word (Params, 0, Univ_Strings.To_Word_Type
+        (Univ_Strings.From_String (Trimmed (Buffer),
+           Null_For_Rgn => Fetch_Word (Params, 0))));
+   end Plain_Real_Image;
+
    -----------------
    -- Local_Clock --
    -----------------
@@ -764,4 +788,6 @@ begin
      (String_Lookup ("#host_integer_image"), Integer_Image'Access);
    Builtins.Register_Builtin
      (String_Lookup ("#host_real_image"), Real_Image'Access);
+   Builtins.Register_Builtin
+     (String_Lookup ("#real_image"), Plain_Real_Image'Access);
 end PSC.Interpreter.Host_IO;

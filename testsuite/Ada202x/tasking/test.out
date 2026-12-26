@@ -1,0 +1,48 @@
+*** servers
+ 10
+ 15
+swap abc 15
+ 14
+full 20
+left 4
+not open
+timed out
+Exit status 0
+*** queues
+ 8
+main: boom
+TRUEFALSE
+stopping
+FALSETRUE
+tasking error
+E FALSE 7 0
+E TRUE 9 0
+A done
+aborted 3
+triggered
+E TRUE 11 0
+immediate
+abortable done
+Exit status 0
+*** components
+go rec
+go  1
+go  2
+go  3
+go pt
+ 10
+activation failed
+Exit status 0
+*** indexes
+ok
+ok
+ok
+ok 1
+ok 2
+ok 3
+Exit status 0
+*** main_unit
+ 2 3
+gG
+E
+Exit status 0

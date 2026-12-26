@@ -672,6 +672,62 @@ package body Ada.Text_IO is
 
    end Fixed_IO;
 
+   package body Decimal_IO is
+
+      function Value (Image : String) return Num is
+      begin
+         return Num'Value (Image);
+      exception
+         when Constraint_Error => raise Data_Error;
+      end Value;
+
+      function Image (Item : Num; Fore, Aft, Exp : Field) return String is
+        (Host.Text_Of
+           (Host.Real_Image (Standard."real_to_univ" (Float (Item)), Fore, Aft, Exp)));
+
+      procedure Get
+        (File : in File_Type; Item : out Num; Width : in Field := 0) is
+      begin
+         Item := Value (Get_Image (File, Host.Real, Width));
+      end Get;
+
+      procedure Get (Item : out Num; Width : in Field := 0) is
+      begin
+         Item := Value (Get_Image (Current_Input, Host.Real, Width));
+      end Get;
+
+      procedure Put
+        (File : in File_Type; Item : in Num; Fore : in Field := Default_Fore;
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp) is
+      begin
+         Put_Image (File, Image (Item, Fore, Aft, Exp));
+      end Put;
+
+      procedure Put
+        (Item : in Num; Fore : in Field := Default_Fore;
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp) is
+      begin
+         Put_Image (Current_Output, Image (Item, Fore, Aft, Exp));
+      end Put;
+
+      procedure Get
+        (From : in String; Item : out Num; Last : out Positive) is
+         Text : String (1 .. From'Length + 40);
+         Len : Natural;
+      begin
+         Scan (From, Host.Real, Text, Len, Last);
+         Item := Value (Text (1 .. Len));
+      end Get;
+
+      procedure Put
+        (To : out String; Item : in Num; Aft : in Field := Default_Aft;
+         Exp : in Field := Default_Exp) is
+      begin
+         Justify (To, Image (Item, 0, Aft, Exp));
+      end Put;
+
+   end Decimal_IO;
+
    package body Enumeration_IO is
 
       function Value (Image : String) return Enum is

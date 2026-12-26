@@ -16,6 +16,7 @@
 --                                                                          --
 -- The ParaSail language and implementation were originally developed by    --
 
+with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Vectors;
 with PSC.Strings;
@@ -94,13 +95,18 @@ package body PSC.Trees.Semantics.Instances is
                   or else Is_Relational (Name)
                   or else Name (Name'First) = '!'
                   or else Character'Pos (Name (Name'First)) >= 128)
-        and then Name not in "null" | "true" | "false"
+        and then Name /= "null"
+        and then Ada.Characters.Handling.To_Lower (Name) not in
+          "true" | "false"
       then
          return Strings.String_Lookup ('!' & Name);
       else
          return Str;
       end if;
    end Marked;
+
+   Noter : Name_Noter := null;
+   --  Called for each identifier that Deep_Copy copies
 
    function Deep_Copy (OT : Optional_Tree; Mark : Boolean := False)
      return Optional_Tree is
@@ -146,6 +152,9 @@ package body PSC.Trees.Semantics.Instances is
          end if;
 
          if T in Identifier.Tree then
+            if Noter /= null then
+               Noter (Strings.To_String (Identifier.Tree (T).Str));
+            end if;
             if Mark then
                Identifier.Tree (T).Str := Marked (Identifier.Tree (T).Str);
             end if;
@@ -270,6 +279,14 @@ package body PSC.Trees.Semantics.Instances is
       end loop;
       return Result;
    end Deep_Copy;
+
+   procedure Note_Names (OT : Optional_Tree; Note : Name_Noter) is
+      Ignore : Optional_Tree;
+   begin
+      Noter := Note;
+      Ignore := Deep_Copy (OT);
+      Noter := null;
+   end Note_Names;
 
    procedure Make_Empty (Unit : in out Module.Tree) is
    begin
@@ -419,6 +436,12 @@ package body PSC.Trees.Semantics.Instances is
                  (Qualifiers =>
                     (Qualifier.Is_Polymorphic => True, others => False),
                   Operand => Property.Tree (Tree_Ptr_Of (Value).all).Operand);
+            elsif Tree_Ptr_Of (Value).all in Property.Tree
+              and then Ada.Characters.Handling.To_Lower (Id_Str (Property.Tree
+                (Tree_Ptr_Of (Value).all).Property_Id)) = "@base"
+            then
+               --  TBD: This should be the unconstrained subtype
+               Value := Property.Tree (Tree_Ptr_Of (Value).all).Operand;
             end if;
             return Type_Decl.Make
               (Name => Deep_Copy (Type_Decl.Tree (T).Name),
@@ -724,8 +747,19 @@ package body PSC.Trees.Semantics.Instances is
             Add_Names (Param_Decl.Tree (T).Param_Default, Names);
          elsif T in Qualified_Name.Tree then
             Add_Names (Qualified_Name.Tree (T).Prefix, Names);
+            if Id_Str (Qualified_Name.Tree (T).Id) in
+              "Access_Values" | "Access_Constant_Values"
+            then
+               --  See Put_Types_First
+               Names.Include (Id_Str (Qualified_Name.Tree (T).Id));
+            end if;
          elsif T in Selection.Tree then
             Add_Names (Selection.Tree (T).Prefix, Names);
+         elsif T in Reference.Tree
+           and then Id_Str (Reference.Tree (T).Key) /= ""
+         then
+            --  The key is almost always the name of a component or parameter
+            Add_Names (Reference.Tree (T).Referent, Names);
          else
             for I in 1 .. Num_Operands (T) loop
                Add_Names (Nth_Operand (T, I), Names);
@@ -779,8 +813,10 @@ package body PSC.Trees.Semantics.Instances is
             return;
          end if;
          Add_Names (Decl (I), Used (I));
-         if Used (I).Contains ("Access_Values")
-           or else Used (I).Contains ("Access_Constant_Values")
+         if Tree_Ptr_Of (Decl (I)).all in Type_Decl.Tree
+           and then
+             (Used (I).Contains ("Access_Values")
+              or else Used (I).Contains ("Access_Constant_Values"))
          then
             --  An access type can precede what it designates
             Used (I).Clear;

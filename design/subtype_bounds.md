@@ -84,15 +84,27 @@ and is not checked.
 An operand that has been wrapped is remembered in `Already_Checked`
 (`psc-trees-semantics-static.adb`), so visiting it again adds no second check.
 
+The bounds of a subtype are checked when it is elaborated: `S@Last` is
+initialized by `"check_last" (Last, First, Low, High)`, which raises
+`Constraint_Error` unless `First .. Last` is null or within the range of the
+parent subtype, or of the index subtype for an index constraint
+(`Strict_Ada.Checked_Last`). A subtype of `T'Base` has an `S@Of_Base`, which
+turns this off.
+
+If a variable of a scalar subtype with its own bounds is passed as an `out` or
+`in out` parameter, the call uses a copy with the subtype of the parameter, and
+then assigns it to the variable, with a check (`With_Copy_Back`).
+
+An access subtype with a constraint has `S@Fits` and `S@Checked_Access`; see
+"Variants, constraints and derived types" in `ada_rts_notes.md`.
+
 ## Not checked yet
 
-* Copying back `out` and `in out` parameters.
-* Bounds of a generic formal type. The name is looked up at compile time in the
-  formal's scope, so `T'First` of a formal type fails. The instance would have
-  to supply them.
-* An index constraint against the index subtype, as in `U (3 .. 8)` where `U`
-  is indexed by `1 .. 5`.
+* Copying back into a component of an array, or an access parameter.
 * The length of each row of a multi-dimensional aggregate; only the number of
   rows is checked.
 * The inner slice of `A (1 .. 5) (2 .. 3)` against the outer one.
-* Bounds that depend on a discriminant, and discriminants themselves.
+* The constraint of an access type's designated subtype against its index
+  subtype (C35003A), and the bounds of an array subtype named by a subtype mark,
+  `V : A (Index_Subtype)` (C36172A).
+* Overflow in types narrower than 64 bits.

@@ -97,7 +97,9 @@ package body PSC.Trees.Obj_Decl is
                       Is_Global => Is_Global,
                       Obj_Type => Obj_Type,
                       Is_Move => Now_Is_Move,
-                      Obj_Value => Obj_Value_To_Use));
+                      Obj_Value => Obj_Value_To_Use,
+                      Presence => Null_Optional_Tree,
+                      Constraint => Null_Optional_Tree));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

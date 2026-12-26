@@ -3,7 +3,9 @@
 package Ada.Strings is
    pragma Pure;
 
-   Space : constant Character := ' ';
+   Space           : constant Character := ' ';
+   Wide_Space      : constant Wide_Character := ' ';
+   Wide_Wide_Space : constant Wide_Wide_Character := ' ';
 
    Length_Error, Pattern_Error, Index_Error, Translation_Error : exception;
 

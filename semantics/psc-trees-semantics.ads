@@ -175,6 +175,17 @@ package PSC.Trees.Semantics is
    procedure Sem_Error (T : Trees.Tree'Class; S : String);
    --  Produce an error message on the Current_Error file
 
+   procedure Legality_Error
+     (S : String;
+      Src_Pos : Source_Positions.Source_Position);
+   --  Report an error found by the strict Ada parser in a construct for which
+   --  it can still make a tree.  Unlike for a syntax error, the semantic
+   --  analysis goes on, but no code is generated.
+
+   Num_Legality_Errors : Natural := 0;
+   --  Number of calls of Legality_Error that matter.  The driver takes back
+   --  those for a file that turns out not to be needed.
+
    procedure Sem_Warning
      (S : String;
       Src_Pos : Source_Positions.Source_Position :=

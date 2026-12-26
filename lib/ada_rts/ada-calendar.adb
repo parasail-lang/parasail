@@ -50,6 +50,12 @@ package body Ada.Calendar is
 
    function Clock return Time is (Time (Host_IO.Local_Clock));
 
+   function Until_Time (Date : Time) return Duration is
+      Nanos : constant Integer := Integer (Date) - Integer (Clock);
+   begin
+      return (if Nanos <= 0 then 0.0 else To_Duration (Nanos));
+   end Until_Time;
+
    procedure Split
      (Date    : in Time;
       Year    : out Year_Number;

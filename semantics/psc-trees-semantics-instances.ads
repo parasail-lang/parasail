@@ -43,6 +43,11 @@ package PSC.Trees.Semantics.Instances is
    --  Copy_Tree, this covers statements and declarations.  If Mark is True,
    --  put a '!' in front of each name that is directly visible.
 
+   type Name_Noter is access procedure (Name : String);
+
+   procedure Note_Names (OT : Optional_Tree; Note : Name_Noter);
+   --  Call Note with each identifier in OT, which can be a statement
+
    function New_Template (Spec : in out Module.Tree; Region : Symbols.Region_Ptr)
      return Template_Index;
    --  Record a generic package, and make Spec the spec of an empty package

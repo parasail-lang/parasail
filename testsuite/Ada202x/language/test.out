@@ -1,0 +1,156 @@
+*** gotos
+ 4
+ 4
+ 6-1
+loop 5
+loop 6
+handler
+loop 8
+loop 9
+done
+Exit status 0
+*** variants
+ 4 8 xxxx 4TRUE
+ 3 6 xxx 3TRUE
+ 2 4 xx 2TRUE
+ 5 10 xxxxx 5TRUE
+CIRCLE 7 5
+SQUARE 6abc
+SQUARE 6
+CIRCLE 1 2
+NOTHING 3
+ 3 1 xyz 3FALSE
+ 3 9 uvw 3TRUE
+FALSETRUE
+TRUE
+ce1
+ce2
+ce3
+ok3 3
+Exit status 0
+*** private_discriminants
+ 5hello 2ab 2zz 2pq
+ 5 2TRUE 5
+ 4 8 9 4 5 6 6 2 3 20
+ 3dee 3
+ 9 3
+abc 2
+CE a
+ 5LLOEH
+CE b
+CE c
+ 7
+TRUEFALSETRUE
+Exit status 0
+*** derived_variants
+TRUE
+TRUE
+Exit status 0
+*** constraints_by_new
+ 5TRUE
+ 5 3
+ 5
+CE
+CE
+GREEN
+Exit status 0
+*** subprogram_values
+hi 1
+hi 11
+all 22
+x 34
+ 47 14
+Exit status 0
+*** allocators
+ 2 3 4 5 6 7
+in
+Exit status 0
+*** default_values
+ 6 18
+CE
+Exit status 0
+*** hidden_operations
+ 1 TRUE
+ 4
+Exit status 0
+*** extensions
+root 1
+d 9
+ 5
+d 3
+ 7
+d 1
+ 3
+ 8
+Exit status 0
+*** class_results
+ 7
+ 5
+Exit status 0
+*** class_operations
+TRUETRUE
+B.P 2
+A.P 8
+FALSEFALSETRUE
+B.P 2
+TRUE
+FALSE
+B.P 2
+FALSETRUE
+Exit status 0
+*** controlled_arrays
+init 1
+init 2
+a
+fin 2
+fin 1
+init 3
+b
+fin 3
+cinit 4
+cinit 5
+c
+cfin 5
+cfin 4
+cinit 6
+cinit 7
+d
+cfin 7
+cfin 6
+Exit status 0
+*** tags
+TAGS.P.T FALSE
+TAGS.P.D TRUE
+parent TAGS.P.T
+TAGS.P.E FALSE
+parent TAGS.P.D
+TAGS.P.D TRUE
+parent TAGS.P.T
+TRUE
+TRUE
+TRUE
+TRUE
+TRUE
+FALSE
+TRUE
+ 1
+tag error
+tag error
+Exit status 0
+*** operators
+-1
+TRUE
+-3
+ 7
+ 7
+Exit status 0
+*** generic_operators
+TRUE
+FALSE
+a
+c
+FALSE
+TRUE
+b
+d
+Exit status 0

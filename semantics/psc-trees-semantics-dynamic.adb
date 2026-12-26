@@ -138,7 +138,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
    pragma Warnings (Off);
    --  Maximum PSVM instructions per operation
-   Max_Code_Length : Code_Length_Type := 30_000;
+   Max_Code_Length : Code_Length_Type := 32_000;
 
    --  Maximum PSVM instructions per block within operation
    Max_Block_Length : Code_Length_Type := 15_000;
@@ -2104,8 +2104,13 @@ package body PSC.Trees.Semantics.Dynamic is
          end;
       end if;
 
-      if T.Kind /= Type_Conversion then
-         --  The prefix of a type conversion is just a type name
+      if T.Kind /= Type_Conversion
+        and then not
+          (T.Kind = Class_Aggregate and then Not_Null (T.Prefix)
+           and then Tree_Ptr_Of (T.Prefix).all in Selection.Tree)
+      then
+         --  The prefix of a type conversion is just a type name, and so is
+         --  that of P.T'(...)
          Pre_Cg (T.Prefix, Visitor.Read_Write,
            Annotation_Mode => Visitor.Annotation_Mode);
       end if;
@@ -3504,6 +3509,10 @@ package body PSC.Trees.Semantics.Dynamic is
    begin  --  Emit
 
       Visitor.Last_Instr_Escapes := False;  --  Reset state
+      if Visitor.Num_Instrs >= Visitor.Current_Code.Instrs'Last then
+         --  Offsets in the code have only 16 bits
+         raise Program_Error with "too much code for one subprogram";
+      end if;
       Visitor.Num_Instrs := Visitor.Num_Instrs + 1;
       Visitor.Current_Code.Instrs (Visitor.Num_Instrs) := Instr;
 
@@ -4799,6 +4808,8 @@ package body PSC.Trees.Semantics.Dynamic is
          use Interpreter.Cur_Inst_Params;
       begin
          for I in 1 .. Type_Desc.Num_Operations loop
+            --  In strict Ada there might be no routine for an operation
+            if Type_Desc.Operations (I).Index /= 0 then
             declare
                Info    : Routine_Info renames Type_Desc.Operations (I);
                Routine : constant Routine_Ptr := Nth_Routine (Info.Index);
@@ -4830,6 +4841,7 @@ package body PSC.Trees.Semantics.Dynamic is
                   end if;
                end loop;
             end;
+            end if;
          end loop;
       end Finish_Type_Cur_Inst_Param_Info;
 
@@ -11017,6 +11029,8 @@ package body PSC.Trees.Semantics.Dynamic is
                        Find_Operation_Routine_Index (Op_Sem);
                   begin
                      if Call_Sem.Assoc_Type_Region = null
+                       and then Routine_Sym /= null
+                       --  It is null for a call through a component
                        and then Routine_Sym.Enclosing_Region.
                                   Associated_Symbol /= null
                        and then Routine_Sym.Enclosing_Region.Associated_Symbol.

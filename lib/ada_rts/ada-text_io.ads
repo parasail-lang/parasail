@@ -263,7 +263,32 @@ package Ada.Text_IO is
 
    end Fixed_IO;
 
-   --  TBD: Decimal_IO
+   generic
+      type Num is delta <> digits <>;
+   package Decimal_IO is
+
+      Default_Fore : Field := Num'Fore;
+      Default_Aft  : Field := Num'Aft;
+      Default_Exp  : Field := 0;
+
+      procedure Get
+        (File : in File_Type; Item : out Num; Width : in Field := 0);
+      procedure Get (Item : out Num; Width : in Field := 0);
+
+      procedure Put
+        (File : in File_Type; Item : in Num; Fore : in Field := Default_Fore;
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+      procedure Put
+        (Item : in Num; Fore : in Field := Default_Fore;
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+
+      procedure Get
+        (From : in String; Item : out Num; Last : out Positive);
+      procedure Put
+        (To : out String; Item : in Num; Aft : in Field := Default_Aft;
+         Exp : in Field := Default_Exp);
+
+   end Decimal_IO;
 
    --  Generic package for Input-Output of Enumeration Types
 
