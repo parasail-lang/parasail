@@ -1491,6 +1491,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Without_Integer (Interval : Optional_Tree) return Optional_Tree;
 
+   procedure Get_Iterator_Type
+     (Sym : Sym_Ptr; Its_Type, Has_Element, Cursor : out Sym_Ptr);
+   --  If the type Sym comes from an iterator type of an instance of
+   --  Ada.Iterator_Interfaces, perhaps by derivation, then return this type
+   --  and two declarations of the instance, else set Its_Type to null
+
    function Array_Aggregate
      (Sym : Sym_Ptr; Operands : Lists.List;
       From : Region_Ptr; Pos : Position;
@@ -1598,6 +1604,33 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Lists.Nth_Element
            (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Iterators, 1));
 
+      function Has_Iterator (OT : Optional_Tree) return Boolean is
+      --  Return True for "for X of Name => Value", and for "for C in Name =>
+      --  Value" if Name is an iterator
+      begin
+         if not Is_Iterated (OT) then
+            return False;
+         end if;
+         declare
+            Iter : Iterator.Tree renames
+              Iterator.Tree (Tree_Ptr_Of (Iterator_Of (OT)).all);
+            Its_Type, Has_Element, Cursor : Sym_Ptr;
+         begin
+            if Iterator."=" (Iter.Kind, Iterator.Each_Value) then
+               return True;
+            elsif Not_Null (Iter.Obj_Type) or else Is_Null (Iter.Obj_Value)
+              or else Tree_Ptr_Of (Iter.Obj_Value).all in Binary.Tree
+              or else Type_Symbol (Iter.Obj_Value, From) /= null
+            then
+               return False;
+            end if;
+            Get_Iterator_Type
+              (Extended_Type (Iter.Obj_Value, From), Its_Type, Has_Element,
+               Cursor);
+            return Its_Type /= null;
+         end;
+      end Has_Iterator;
+
       function Choices_Of (OT : Optional_Tree) return Optional_Tree is
       --  Return the choices of an association, or null
       begin
@@ -1668,7 +1701,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          then
             Fail ("""use"" is not permitted in an array aggregate",
                   T.Loop_Body);
-         elsif Not_Null (T.Filter) then
+         elsif Not_Null (T.Filter) and then not Has_Iterator (Opnd) then
             Fail ("A filter is not permitted after a list of choices",
                   T.Filter);
          end if;
@@ -1842,6 +1875,186 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Else_Part => Filler);
       end Unless_Covered;
 
+      function By_Iteration return Optional_Tree is
+      --  Return an expression for an aggregate in which all associations have
+      --  an iterator, RM 4.3.3 (20.2/6 to 20.5/6):
+      --     (declare
+      --         N@1 : Integer := 0;
+      --         for X of C when F loop N@1 := N@1 + 1; end loop;
+      --         A@1 : T := room for N@1 components;
+      --         P@1 : Integer := 0;
+      --         for X of C when F loop
+      --            P@1 := P@1 + 1;
+      --            component P@1 of A@1 := V;
+      --         end loop;
+      --      begin A@1)
+         Prologue : Lists.List;
+         Num_Checks : Natural := 0;
+         Low : constant Optional_Tree :=
+           (if Not_Null (Low_Bound) then Low_Bound
+            else Bound_Or_Base (Index, "First", From, Pos));
+
+         function Count return Optional_Tree is (Id ("N@1", Pos));
+         function Place return Optional_Tree is (Id ("P@1", Pos));
+
+         function Standard (Name : String) return Optional_Tree is
+           (Selection.Make
+              (Prefix => Id ("Standard", Pos), Selector => Id (Name, Pos)));
+
+         function Position_Of (Mark, Value : Optional_Tree)
+           return Optional_Tree is
+           (Call
+              (Property.Make
+                 (Operand => Mark, Property_Id => Id ("@Pos", Pos),
+                  Source_Pos => Pos),
+               Lists.Make ((1 => Value)), Pos));
+
+         function Is_Simple_Array (Name : Optional_Tree) return Boolean is
+         --  Return True if the length of Name is the number of iterations
+            Its_Type : constant Sym_Ptr := Extended_Type (Name, From);
+         begin
+            return Its_Type /= null and then Is_Array (Its_Type)
+              and then Find (Its_Type, "Row") = null
+              and then Is_Evaluated_Once (Name, From);
+         end Is_Simple_Array;
+
+         procedure Declare_Object
+           (Name : String; Mark, Value : Optional_Tree;
+            Is_Var : Boolean := True) is
+         begin
+            Lists.Append (Prologue, Obj_Decl.Make
+              (Name => Identifier.Tree (Tree_Ptr_Of (Id (Name, Pos)).all),
+               Is_Var => Is_Var,
+               Is_Const => not Is_Var,
+               Is_Ref => False,
+               Is_Optional => False,
+               Obj_Type => Mark,
+               Obj_Value => Value));
+         end Declare_Object;
+
+         procedure Check (Test : Optional_Tree) is
+         --  Raise Constraint_Error unless Test is True
+         begin
+            Num_Checks := Num_Checks + 1;
+            Declare_Object
+              ("Check@" & Num_Checks'Image (2 .. Num_Checks'Image'Last),
+               Standard ("Boolean"), Require (Test, From, Pos),
+               Is_Var => False);
+         end Check;
+
+         function Plus (Left, Right : Optional_Tree) return Optional_Tree is
+           (Binary.Make (Binary.Plus_Op, Left, Right, Source_Pos => Pos));
+
+         function Add (Object, Value : Optional_Tree) return Optional_Tree is
+           (Assign_Stmt.Make
+              (Assign_Operator => Assign_Stmt.Assign_Op,
+               LHS => Object,
+               RHS => Plus (Copy_Tree (Object), Value)));
+
+         procedure Add_Loop
+           (Loop_Tree : Optional_Tree; Statements : Optional_Tree) is
+         --  Append a loop with the iterator and filter of Loop_Tree
+            T : For_Loop_Construct.Tree renames
+              For_Loop_Construct.Tree (Tree_Ptr_Of (Loop_Tree).all);
+            Result : constant Optional_Tree := For_Loop_Construct.Make
+              (Source_Pos => Pos,
+               Kind => For_Loop_Construct.For_Loop_Statement,
+               Iterators => T.Iterators,
+               Filter => Lists.Empty_List,
+               Loop_Body => Statements,
+               Direction => Strings.Null_U_String,
+               End_With_Values => Null_Optional_Tree,
+               Check_Label => False,
+               Label => Null_Optional_Tree);
+         begin
+            For_Loop_Construct.Tree (Tree_Ptr_Of (Result).all).Filter :=
+              T.Filter;
+            Lists.Append (Prologue, Result);
+         end Add_Loop;
+      begin
+         Declare_Object ("N@1", Standard ("Integer"), Id ("0", Pos));
+         for I in 1 .. Lists.Length (Operands) loop
+            declare
+               Opnd : constant Optional_Tree :=
+                 Instances.Deep_Copy (Lists.Nth_Element (Operands, I));
+               Iter : Iterator.Tree renames
+                 Iterator.Tree (Tree_Ptr_Of (Iterator_Of (Opnd)).all);
+            begin
+               if Is_Null
+                 (For_Loop_Construct.Tree (Tree_Ptr_Of (Opnd).all).Filter)
+                 and then Is_Simple_Array (Iter.Obj_Value)
+               then
+                  Lists.Append (Prologue, Add
+                    (Count,
+                     Call
+                       (Property.Make
+                          (Operand => Iter.Obj_Value,
+                           Property_Id => Id ("@Length", Pos),
+                           Source_Pos => Pos),
+                        Lists.Make ((1 => Id ("1", Pos))), Pos)));
+               else
+                  Add_Loop (Opnd, Add (Count, Id ("1", Pos)));
+               end if;
+            end;
+         end loop;
+
+         --  RM 4.3.3 (28)
+         Check (Binary.Make
+           (Binary.Or_Else_Op,
+            Binary.Make
+              (Binary.Equal_Op, Count, Id ("0", Pos), Source_Pos => Pos),
+            Binary.Make
+              (Binary.LEQ_Op,
+               Plus
+                 (Position_Of
+                    (Reference_To (Index, From, Pos),
+                     Instances.Deep_Copy (Low)),
+                  Position_Of (Standard ("Integer"), Count)),
+               Plus
+                 (Position_Of
+                    (Reference_To (Index, From, Pos),
+                     Bound_Or_Base (Index, "Last", From, Pos)),
+                  Id ("1", Pos)),
+               Source_Pos => Pos),
+            Source_Pos => Pos));
+         Declare_Object
+           ("A@1", Null_Optional_Tree,
+            Call
+              (Member (Sym, """allocate""", From, Pos),
+               Lists.Make
+                 ((Call
+                     (Member (Sym, """[]""", From, Pos), Lists.Empty_List,
+                      Pos),
+                   Low, Position_Of (Standard ("Integer"), Count))), Pos));
+         Declare_Object ("P@1", Standard ("Integer"), Id ("0", Pos));
+         for I in 1 .. Lists.Length (Operands) loop
+            declare
+               Opnd : constant Optional_Tree :=
+                 Instances.Deep_Copy (Lists.Nth_Element (Operands, I));
+            begin
+               Add_Loop
+                 (Opnd,
+                  Instances.Sequence (Lists.Make
+                    ((Add (Place, Id ("1", Pos)),
+                      Call
+                        (Member (Sym, """set_nth""", From, Pos),
+                         Lists.Make
+                           ((Id ("A@1", Pos),
+                             Position_Of (Standard ("Integer"), Place),
+                             Value (For_Loop_Construct.Tree
+                               (Tree_Ptr_Of (Opnd).all).Loop_Body))),
+                         Pos)))));
+            end;
+         end loop;
+         Check (Binary.Make
+           (Binary.Equal_Op, Place, Count, Source_Pos => Pos));
+         return For_Loop_Construct.Make_Declare
+           (Prologue => Prologue, Value => Id ("A@1", Pos),
+            Source_Pos => Pos);
+      end By_Iteration;
+
+      Num_Iterators : Natural := 0;
+
       procedure Check_Associations is
       begin
          for I in 1 .. Lists.Length (Operands) loop
@@ -1849,17 +2062,30 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Opnd : constant Optional_Tree :=
                  Lists.Nth_Element (Operands, I);
             begin
+               if Has_Iterator (Opnd) then
+                  Num_Iterators := Num_Iterators + 1;
+                  if Row /= null or else Dimension > 1 then
+                     Fail ("An iterator is not permitted in an aggregate "
+                           & "with several dimensions", Opnd);
+                  end if;
+               end if;
                if Is_Iterated (Opnd) then
                   Check_Iterated (Opnd);
                end if;
             end;
          end loop;
+         if Num_Iterators not in 0 | Lists.Length (Operands) then
+            Fail ("Either all associations of an array aggregate must have "
+                  & "an iterator, or none", Lists.Nth_Element (Operands, 1));
+         end if;
       end Check_Associations;
 
    begin  --  Array_Aggregate
       Check_Associations;
       if Failed then
          return Null_Optional_Tree;
+      elsif Num_Iterators > 0 then
+         return By_Iteration;
       end if;
 
       Result :=
@@ -3961,6 +4187,33 @@ package body PSC.Trees.Semantics.Strict_Ada is
    procedure Add_Predicate_Filter
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr);
 
+   procedure Get_Iterator_Type
+     (Sym : Sym_Ptr; Its_Type, Has_Element, Cursor : out Sym_Ptr) is
+   begin
+      Has_Element := null;
+      Cursor := null;
+      Its_Type := Sym;
+      for I in 1 .. Max_Chain loop
+         Its_Type := Declared_Type (Its_Type);
+         if Its_Type = null or else Its_Type.Enclosing_Region = null then
+            Its_Type := null;
+            return;
+         end if;
+         Has_Element := Lookup_In_Region
+           (Its_Type.Enclosing_Region, Strings.String_Lookup ("Has_Element"));
+         Cursor := Lookup_In_Region
+           (Its_Type.Enclosing_Region, Strings.String_Lookup ("Cursor"));
+         if Has_Element /= null and then Cursor /= null
+           and then Sym_Name (Its_Type) in
+             "Forward_Iterator" | "Reversible_Iterator"
+         then
+            return;
+         end if;
+         Its_Type := Record_Parent (Its_Type);
+      end loop;
+      Its_Type := null;
+   end Get_Iterator_Type;
+
    procedure Expand_Loop
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
       use type Iterator.Iterator_Kind_Enum;
@@ -4005,6 +4258,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Is_Reverse : constant Boolean :=
            Strings."=" (Iter.Direction, For_Loop_Construct.Reverse_Str);
          Container, Iterate_Type, Has_Element, Cursor : Sym_Ptr;
+         Container_Type : Sym_Ptr;
          Iterate, Element, Loop_Param, Update, Object : Optional_Tree;
          Decls : Lists.List;
 
@@ -4059,26 +4313,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Iterate := Iter.Obj_Value;
          end if;
 
-         --  The iterator type comes from an instance of
-         --  Ada.Iterator_Interfaces, perhaps by derivation
-         for I in 1 .. Max_Chain loop
-            Iterate_Type := Declared_Type (Iterate_Type);
-            if Iterate_Type = null or else Iterate_Type.Enclosing_Region = null
-            then
-               return;
-            end if;
-            Has_Element := Lookup_In_Region
-              (Iterate_Type.Enclosing_Region,
-               Strings.String_Lookup ("Has_Element"));
-            Cursor := Lookup_In_Region
-              (Iterate_Type.Enclosing_Region,
-               Strings.String_Lookup ("Cursor"));
-            exit when Has_Element /= null and then Cursor /= null
-              and then Sym_Name (Iterate_Type) in
-                "Forward_Iterator" | "Reversible_Iterator";
-            Iterate_Type := Record_Parent (Iterate_Type);
-         end loop;
-         if Has_Element = null or else Cursor = null then
+         Container_Type := Iterate_Type;
+         Get_Iterator_Type
+           (Container_Type, Iterate_Type, Has_Element, Cursor);
+         if Iterate_Type = null then
             return;
          end if;
 

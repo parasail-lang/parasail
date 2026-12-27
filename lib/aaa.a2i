@@ -4350,6 +4350,13 @@ package A2X.Core.Array_Types is
     function "fill_range"(A : Array_Type; First, Last : Indexed_By;
       Value : access function (Index : Indexed_By) return Component_Type) return Array_Type
       --  Like "put_range", but evaluate Value for each component
+    function "allocate"(A : Array_Type; First : Indexed_By;
+      Count : Univ_Integer) return Array_Type
+      --  Return an array with Count components that have no value yet.
+      --  A is not used.
+    procedure "set_nth"(A : in out Array_Type; N : Univ_Integer;
+      Value : Component_Type)
+      --  Replace the Nth component, which must exist
     function "nth_index"(A : Array_Type; First : Indexed_By; N : Univ_Integer)
       return Indexed_By is (First + (N - 1))
     function "slide_to"(A, Target : Array_Type) return Array_Type
@@ -4613,6 +4620,20 @@ package body A2X.Core.Array_Types is
       Value : Component_Type) return Array_Type is
         return Put_One(A, First + (N - 1), Value)
     end Put_Nth
+
+    function "allocate"(A : Array_Type; First : Indexed_By;
+      Count : Univ_Integer) return Array_Type is
+        return (Data => Create(Count, null),
+          Bounds => First .. First + (Count - 1))
+    end "allocate"
+
+    procedure "set_nth"(A : in out Array_Type; N : Univ_Integer;
+      Value : Component_Type) is
+        if N > |A.Data| then
+            "check_failed"("more values than counted in an array aggregate")
+        end if
+        A.Data[N] := Value
+    end "set_nth"
 
     function Slide(A : Array_Type; First, Last : Indexed_By)
       return Array_Type is
