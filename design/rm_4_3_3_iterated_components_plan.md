@@ -1,7 +1,8 @@
 # Iterated components of arrays in strict Ada (RM 4.3.3)
 
 Plan of 2026-12-27, for `[for X of C => F (X)]`, `(for I in 1 | 3 => I, ...)` and
-`(for I in others => I)`. **To be reviewed before it is implemented.** The tests are in
+`(for I in others => I)`. **Implemented on 2026-12-27; section 7 says what differs
+from this plan.** The tests are in
 `Tests_RM_4_3_3` of the ACATS_2Y repository: B433005 and C433009 to C433011, with
 objectives 4.3.3-I1 to -I22 and problems I1 to I3.
 
@@ -111,8 +112,69 @@ checks are useful for ordinary aggregates as well.
 Container aggregates (`rm_4_3_5_container_aggregates_plan.md`) use the same iterators, with
 a call instead of the assignment, and no count. So this feature is best done first.
 
-## 6. Questions for the review
+## 6. Questions for the review (both accepted)
 
 * Is it acceptable that a filter or an iterable function is evaluated twice (as the RM
   says, and permits to avoid), or is alternative B worth it?
 * Is default initialization of controlled components before they are assigned acceptable?
+
+## 7. What was done, and learned
+
+C433009, C433010 and C433011 pass, and a2xi finds 16 of the 18 errors of B433005.
+The regression tests are `iterated_components` and `iterated_component_errors` in
+`testsuite/Ada2Y`.
+
+**Choices** (`Array_Aggregate`, `Add_Iterated`). No case expression was needed for
+`others`: the engine already filled all components with "if the index is in one of the other
+choices then null, else V", and then stored the other values. `for I in others`
+does the same. (29/3) needs no check of its own: a choice outside of the bounds makes the array
+longer, and the check of its length fails.
+
+The index parameter was the parameter of the function that the engine calls for
+each component, with the base type of the index. It is now a constant of the index
+subtype, declared around the value. This adds about 15% to the time.
+
+The operands of an aggregate with an iterated component are no longer analyzed before its
+type is known, as `for I in A | B` means nothing without it. Each candidate type
+gets a copy of them, as was the case for aggregates in brackets.
+
+A null range as the only choice determines the bounds, so `"fill_range"` in
+`lib/aaa.a2i` keeps them.
+
+**Iterators** (`By_Iteration`). The general form is used for all of them, with two
+differences from section 3:
+
+* The array is made by the engine operation `"allocate"`, whose components have no value at
+  all. So there is no default initialization, and components of types that exclude null
+  or are limited are no problem.
+* `"set_nth"` stores a component by its number, so no index is computed. It raises
+  `Constraint_Error` if there are more values than were counted.
+
+`Y'Length` replaces the counting loop for an array with one dimension, unless a function
+call would be evaluated twice. The separate form for arrays in section 3 was
+not needed.
+
+A controlled value is stored by `"copy_to_nth"`, which adjusts the copy *inside* the call.
+Adjusting the actual instead went wrong: it was finalized as a temporary at the end of the
+statement, and again with the array.
+
+**Rules.** `Check_Array_Choices` uses the sets of static values made for predicates, and works for
+all array aggregates. As elsewhere, only what is certain is reported.
+
+**Also corrected**
+
+* `V := [2 => 1, others => 8]` had no bounds. `In_Parentheses` turns an aggregate in brackets
+  into one in parentheses wherever the type is known to be an array.
+* `for X of M loop` over an array with several dimensions. It is one loop over the number of
+  the component, not nested ones, so that `exit` works. (GNAT leaves only the inner loop.)
+
+**Left**
+
+* The two lines of B433005: `K + 1` for an enumeration type is accepted, and a constant as an
+  `in out` actual is reported only if there are no other errors. Both are older and are
+  listed in `ada_2022_gaps.md`.
+* A choice that contains a function call is evaluated again for `others`.
+* Filling by a function takes about four times as long as a loop with assignments, and
+  as the iterators. `allocate` and `set_nth` would do for choices as well.
+* A string literal is accepted after `of`.
+* Compiled code was not checked; that is postponed until its finalization is done.

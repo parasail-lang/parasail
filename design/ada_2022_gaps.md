@@ -28,11 +28,9 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 
 | Area | What fails |
 |---|---|
-| Iterated array components | `[for E of X => ...]`, several choices (`for I in 1 \| 3 =>`; delta aggregates have them), and nested `for` components of a 2-D array |
 | `'Image` | Of records, arrays, access and private types; `Put_Image` (its `Text_Buffers` unit is missing too). `Big_Integer` and `Big_Real` have it by the aspect `Image_Function`, which is our own |
 | Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
 | Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body |
-| Iterator filters | `for E of Vector when ...`: `E` is not visible. Arrays and ranges work |
 | Renaming | `M renames Named_Number;`, and a renaming of a slice of a variable outside a declare expression ("Not yet supported") |
 | Conditional expressions | `(if B then Square'(...) else Oblong'(...))` where `Shape'Class` is expected: the branches have different specific types |
 | Static expression functions | As the bound of a type. In a named number or a case choice they work |
@@ -78,10 +76,12 @@ even if the condition, known on entry, is False, and can raise
 * For a private type or a record type, no error is reported for a range constraint, the
   value of a number declaration, a conversion to or from an integer, or a membership test
   with a range.
+* `C + 1` is accepted for a value C of an enumeration type.
+* A constant as the actual for an `in out` parameter is reported only if there are
+  no other errors, since that check is made when code is generated.
 * Synchronized interfaces, and quantified expressions over containers.
 * `pragma Import` is rejected, but the *aspect* `Import` is accepted, and the call
   then overflows the stack.
-* `for E of` a multidimensional array.
 * An assignment to a component of a variant that does not exist does not raise
   `Constraint_Error`. In a delta aggregate it does.
 * The components of a private type are visible outside its package.
@@ -126,3 +126,5 @@ parameters; `Discrete_Random.Random` with bounds.
 * Predicates (3.2.4), 2026-12-27; not a gap of Ada 2022, but found by the survey.
 * Container aggregates (4.3.5), 2026-12-27, for user-defined types and the containers of
   the library.
+* Iterated array components (4.3.3), 2026-12-27: several choices, `others` and iterators.
+  The survey's filters over containers (`for E of Vector when ...`) work as well.

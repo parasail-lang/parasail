@@ -101,9 +101,9 @@ is possible and that the base expression can have.
   the expansion declares a constant `Check@N` whose value raises `Constraint_Error`
   if the condition for the presence of the component is not True for `D@1`. The
   names in that condition are looked up where the type is declared.
-* *Several choices in an iterated component*, `for I in 1 | 3 => ...`, are accepted
-  by the grammar for all array aggregates now, but reported as "Not yet supported"
-  outside a delta aggregate (see `rm_4_3_3_iterated_components_plan.md`).
+* *Several choices in an iterated component*, `for I in 1 | 3 => ...`, were first
+  supported here, and later in other array aggregates (see
+  `rm_4_3_3_iterated_components_plan.md`).
 * `X'Old` can be used in any part of a delta aggregate. So the statements in the
   prologue of a declare expression are searched for entry temporaries too.
 * The base is finalized at the end of the statement. GNAT keeps some of these
