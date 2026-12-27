@@ -19,6 +19,7 @@
 ------------------------------------------------------------------------------
 
 with PSC.Languages;
+with PSC.Messages;
 with PSC.Strings;
 with PSC.Symbols;
 with PSC.Interpreter;
@@ -210,6 +211,16 @@ package PSC.Trees.Semantics is
    --  The number of syntax errors, all of them repaired by the parser.  If
    --  there are any, Analyze does semantic analysis, but nothing more.
 
+   type Trial_State is limited private;
+
+   procedure Begin_Trial (Saved : out Trial_State);
+   --  Begin to analyze a tree that might turn out not to fit.  Its errors are
+   --  not reported.  Trials can be nested.
+
+   procedure End_Trial (Saved : Trial_State; Succeeded : out Boolean);
+   --  End the trial.  Set Succeeded to False if there were errors.  Those
+   --  about unknown names are reported.
+
    Num_Legality_Errors : Natural := 0;
    --  Number of calls of Legality_Error that matter.  The driver takes back
    --  those for a file that turns out not to be needed.
@@ -329,5 +340,13 @@ package PSC.Trees.Semantics is
    --  operation was not found, the wrong number of arguments was given,
    --  or the operand of a built-in command was not understood.
    Num_Command_Errors : Natural := 0;
+
+private
+
+   type Trial_State is limited record
+      Num_Problems, Sem_Error_Count, Num_Legality_Errors, Num_Suppressed,
+        Num_Reported_Names : Natural := 0;
+      Captured : Messages.Captured_Messages;
+   end record;
 
 end PSC.Trees.Semantics;

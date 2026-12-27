@@ -114,6 +114,11 @@ package PSC.Messages is
    procedure End_Capture (Saved : out Captured_Messages);
       --  Stop capturing, and return the messages saved since Begin_Capture
 
+   procedure Begin_Trial (Outer : out Captured_Messages);
+      --  Begin to capture messages that are thrown away by End_Trial.  This
+      --  is allowed while capturing; Outer holds the state to be restored.
+   procedure End_Trial (Outer : Captured_Messages);
+
    procedure Replay (Saved : Captured_Messages);
       --  Write out the given saved messages, as they would have been
 
@@ -134,6 +139,7 @@ private
 
    type Captured_Messages is record
       Messages : Saved_Message_Vectors.Vector;
+      Is_Nested : Boolean := False;  --  Was capturing when a trial began
    end record;
 
 end PSC.Messages;

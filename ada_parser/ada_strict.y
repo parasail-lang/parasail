@@ -1980,6 +1980,7 @@ name :
         $$ := (One_Tree, Qualify ($1, $3.Tree));
     }
   | name '(' assoc_list ')' {
+        Set_Operator_Keys ($3.List);
         $$ := (One_Tree, Operator_Call ($1, $3.List));
         if Is_Null ($$.Tree) then
            $$ := (One_Tree, Invocation.Make
@@ -2187,7 +2188,7 @@ container_aggregate :
            Source_Pos => $1.Source_Pos));
     }
   | '[' assoc_list ']' {
-        Check_Iterated ($2.List);
+        Check_Iterated ($2.List, Is_Bracketed => True);
         $$ := (One_Tree, Invocation.Make
           (Kind => Invocation.Container_Aggregate,
            Prefix => Null_Optional_Tree,
@@ -2221,17 +2222,19 @@ assoc :
   | BOX { $$ := (One_Tree, Full_Range ($1)); }
   | choice_list REFERS_TO assoc_value {
         $$ := (One_Tree, Reference.Make
-          (Key => As_Operator ((One_Tree, Join ($1.List))).Tree,
+          (Key => Join ($1.List),
            Referent => $3.Tree));
     }
-  | FOR_kw iterator opt_filter REFERS_TO assoc_value {
+  | FOR_kw iterator opt_filter opt_key REFERS_TO assoc_value {
         Check_Not_Procedural ($2.Tree);
         $$ := (One_Tree, For_Loop_Construct.Make
           (Source_Pos => $1.Source_Pos,
            Kind => For_Loop_Construct.Container_Comprehension,
            Iterators => Lists.Make ((1 => $2.Tree)),
            Filter => $3.List,
-           Loop_Body => $5.Tree));
+           Loop_Body =>
+             (if Is_Null ($4.Tree) then $6.Tree
+              else Reference.Make (Key => $4.Tree, Referent => $6.Tree))));
     }
   | FOR_kw id IN_kw opt_REVERSE_kw choice_list '|' choice
       REFERS_TO assoc_value {
@@ -2245,10 +2248,17 @@ assoc :
            Kind => For_Loop_Construct.Container_Comprehension,
            Iterators => Lists.Make ((1 => Make_Iterator
              ($2.Tree, False, Null_Optional_Tree,
-              As_Operator ((One_Tree, Join ($5.List))).Tree))),
+              Join ($5.List)))),
            Filter => Lists.Empty_List,
            Loop_Body => $9.Tree));
     }
+  ;
+
+--  The key of an iterated element association in a container aggregate
+opt_key : {
+        $$ := (One_Tree, Null_Optional_Tree);
+    }
+  | USE_kw expression { $$ := $2; }
   ;
 
 assoc_value :
@@ -2733,6 +2743,25 @@ package body Ada_Strict_Parser is
          return Name;
       end if;
    end As_Operator;
+
+   procedure Set_Operator_Keys (Items : in out Lists.List) is
+   --  In a generic instantiation, a string literal before "=>" is the name
+   --  of an operator; elsewhere it is an ordinary string
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         if Not_Null (Lists.Nth_Element (Items, I))
+           and then Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all in
+             Reference.Tree
+         then
+            declare
+               Item : Reference.Tree renames Reference.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all);
+            begin
+               Item.Key := As_Operator ((One_Tree, Item.Key)).Tree;
+            end;
+         end if;
+      end loop;
+   end Set_Operator_Keys;
 
    function Attribute (Token : YYSType) return YYSType is
    --  Add an '@' on the front of the attribute name
@@ -5029,6 +5058,105 @@ package body Ada_Strict_Parser is
             Else_Part => Local ("@V")));
    end Declare_Predicates;
 
+   procedure Declare_Aggregate_Names
+     (Name, Value : Optional_Tree; Pos : Src_Pos;
+      To : in out Lists.List) is
+   --  Append hidden constants with the names of the operations in the value
+   --  of the aspect Aggregate of type Name, and check RM 4.3.5 (5/7)
+      type Part is
+        (Empty, Add_Named, Add_Unnamed, New_Indexed, Assign_Indexed);
+      Seen : array (Part) of Boolean := (others => False);
+
+      function Image (P : Part) return String is
+        (case P is
+            when Empty          => "Empty",
+            when Add_Named      => "Add_Named",
+            when Add_Unnamed    => "Add_Unnamed",
+            when New_Indexed    => "New_Indexed",
+            when Assign_Indexed => "Assign_Indexed");
+
+      procedure Declare_Name (Key, Op : Optional_Tree) is
+      begin
+         if Tree_Of (Key) in Identifier.Tree
+           and then Tree_Of (Op) in Identifier.Tree | Selection.Tree
+         then
+            for P in Part loop
+               if Lower (Id_Str (Key)) = Lower (Image (P)) then
+                  if Seen (P) then
+                     Complain (Image (P) & " is given twice",
+                               Find_Source_Pos (Key));
+                     return;
+                  end if;
+                  Seen (P) := True;
+                  Lists.Append (To, Obj_Decl.Make
+                    (Name => Identifier.Tree (Tree_Of
+                       (Hidden (Name, "Agg_" & Image (P)))),
+                     Is_Var => False,
+                     Is_Const => True,
+                     Is_Ref => False,
+                     Is_Optional => False,
+                     Obj_Type => Selection.Make
+                       (Prefix => Id_Tree ("Standard", Pos),
+                        Selector => Id_Tree ("String", Pos)),
+                     Obj_Value => Id_Tree
+                       ('"' & Id_Str
+                          (if Tree_Of (Op) in Selection.Tree
+                           then Selection.Tree (Tree_Of (Op)).Selector
+                           else Op) & '"', Find_Source_Pos (Op))));
+                  return;
+               end if;
+            end loop;
+         end if;
+         Complain ("Empty, Add_Named, Add_Unnamed, New_Indexed or "
+                   & "Assign_Indexed, and the name of an operation, expected",
+                   Find_Source_Pos (Key));
+      end Declare_Name;
+
+   begin
+      if Is_Null (Value)
+        or else Tree_Of (Value) not in Invocation.Tree
+        or else Not_Null (Invocation.Tree (Tree_Of (Value)).Prefix)
+      then
+         Complain ("The value of the aspect Aggregate must have the form "
+                   & "(Empty => F, Add_Unnamed => P)", Pos);
+         return;
+      end if;
+      declare
+         Items : Lists.List renames
+           Invocation.Tree (Tree_Of (Value)).Operands;
+      begin
+         for I in 1 .. Lists.Length (Items) loop
+            declare
+               Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+            begin
+               if Not_Null (Item) and then Tree_Of (Item) in Reference.Tree
+               then
+                  Declare_Name
+                    (Reference.Tree (Tree_Of (Item)).Key,
+                     Reference.Tree (Tree_Of (Item)).Referent);
+               else
+                  Complain ("""=>"" expected in the aspect Aggregate", Pos);
+                  return;
+               end if;
+            end;
+         end loop;
+      end;
+      if not Seen (Empty) then
+         Complain ("Empty is missing in the aspect Aggregate", Pos);
+      elsif Seen (New_Indexed) /= Seen (Assign_Indexed) then
+         Complain ("New_Indexed and Assign_Indexed must be specified "
+                   & "together", Pos);
+      elsif not (Seen (Add_Named) or Seen (Add_Unnamed)
+                 or Seen (Assign_Indexed))
+      then
+         Complain ("Add_Named, Add_Unnamed or Assign_Indexed is missing in "
+                   & "the aspect Aggregate", Pos);
+      elsif Seen (Add_Named) and Seen (Assign_Indexed) then
+         Complain ("Add_Named and Assign_Indexed cannot both be specified",
+                   Pos);
+      end if;
+   end Declare_Aggregate_Names;
+
    function Aspect_Entities (Name : Optional_Tree; Aspects : Lists.List)
      return Lists.List is
    --  Return hidden declarations for the aspects that concern user-defined
@@ -5069,6 +5197,9 @@ package body Ada_Strict_Parser is
                  (Name, "external_tag", "String", Aspect.Referent, Result);
             elsif Mark in "read" | "write" | "input" | "output" then
                Declare_Stream_Op (Name, False, Mark, Aspect.Referent, Result);
+            elsif Mark = "aggregate" then
+               Declare_Aggregate_Names
+                 (Name, Aspect.Referent, Pos, Result);
             elsif Mark in "constant_indexing" | "variable_indexing"
               | "default_iterator" | "implicit_dereference"
               | "integer_literal" | "real_literal" | "string_literal"
@@ -6104,9 +6235,10 @@ package body Ada_Strict_Parser is
       end if;
    end As_Class_Aggregate;
 
-   procedure Check_Iterated (Items : Lists.List) is
+   procedure Check_Iterated
+     (Items : Lists.List; Is_Bracketed : Boolean := False) is
    --  Report iterated components with several choices, which can be handled
-   --  only in a delta aggregate.
+   --  only in a delta aggregate, and those with a key in parentheses.
       Item : Optional_Tree;
    begin
       for I in 1 .. Lists.Length (Items) loop
@@ -6120,9 +6252,17 @@ package body Ada_Strict_Parser is
                Iter : constant Optional_Tree := Lists.Nth_Element
                  (For_Loop_Construct.Tree
                     (Tree_Ptr_Of (Item).all).Iterators, 1);
-               Value : Optional_Tree;
+               Value : Optional_Tree := For_Loop_Construct.Tree
+                 (Tree_Ptr_Of (Item).all).Loop_Body;
                use type Binary.Binary_Operator_Enum;
             begin
+               if not Is_Bracketed and then Not_Null (Value)
+                 and then Tree_Ptr_Of (Value).all in Reference.Tree
+               then
+                  Complain ("""use"" is permitted only in a container "
+                            & "aggregate, which has brackets",
+                            Find_Source_Pos (Value));
+               end if;
                if Not_Null (Iter)
                  and then Tree_Ptr_Of (Iter).all in Iterator.Tree
                then

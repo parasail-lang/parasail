@@ -884,6 +884,36 @@ package body PSC.Trees.Semantics is
       Num_Legality_Errors := Num_Legality_Errors + 1;
    end Legality_Error;
 
+   function Num_Problems return Natural;
+   --  Return the number of errors, including those that are not reported
+
+   procedure Begin_Trial (Saved : out Trial_State) is
+   begin
+      Saved.Num_Problems := Num_Problems;
+      Saved.Sem_Error_Count := Sem_Error_Count;
+      Saved.Num_Legality_Errors := Num_Legality_Errors;
+      Saved.Num_Suppressed := Num_Suppressed;
+      Saved.Num_Reported_Names := Natural (Reported_Names.Length);
+      Messages.Begin_Trial (Saved.Captured);
+   end Begin_Trial;
+
+   procedure End_Trial (Saved : Trial_State; Succeeded : out Boolean) is
+      Trial_Messages : Messages.Captured_Messages;
+   begin
+      Messages.End_Capture (Trial_Messages);
+      Messages.End_Trial (Saved.Captured);
+      Succeeded := Num_Problems = Saved.Num_Problems;
+      if Natural (Reported_Names.Length) > Saved.Num_Reported_Names then
+         --  They will not be reported again
+         Messages.Skip_Info := False;
+         Messages.Replay (Trial_Messages);
+      else
+         Sem_Error_Count := Saved.Sem_Error_Count;
+         Num_Legality_Errors := Saved.Num_Legality_Errors;
+         Num_Suppressed := Saved.Num_Suppressed;
+      end if;
+   end End_Trial;
+
    procedure Sem_Warning
      (S : String;
       Src_Pos : Source_Positions.Source_Position :=
@@ -991,6 +1021,9 @@ package body PSC.Trees.Semantics is
                    Use_Short_Form);
       end if;
    end Type_Sem_Image;
+
+   function Num_Problems return Natural is
+     (Sem_Error_Count + Num_Legality_Errors + Num_Suppressed);
 
    procedure Set_Language (Lang : Languages.Language_Enum) is
    --  This is called once at the beginning of processing to establish

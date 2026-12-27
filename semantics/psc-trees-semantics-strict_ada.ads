@@ -622,6 +622,22 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Result to a null tree and set Problem and Place.
    --  See design/rm_4_3_4_delta_aggregates_plan.md.
 
+   function Has_Aggregate_Aspect (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if the aspect Aggregate is specified for type Sym, or
+   --  inherited
+
+   procedure Expand_Container_Aggregate
+     (Sym : Symbols.Sym_Ptr; Is_Class_Wide : Boolean; Items : Lists.List;
+      From : Symbols.Region_Ptr; Pos : Position;
+      Result : out Optional_Tree;
+      Problem : out Strings.U_String; Place : out Position);
+   --  Set Result to a declare expression that has the value of the container
+   --  aggregate [Items] of type Sym or Sym'Class, which has the aspect
+   --  Aggregate.  It calls Empty or New_Indexed, and then Add_Unnamed,
+   --  Add_Named or Assign_Indexed for each element.  If this is not possible,
+   --  then set Result to a null tree and set Problem and Place.
+   --  See design/rm_4_3_5_container_aggregates_plan.md.
+
    function Symbol_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  Return the symbol of the declared subtype of the object Sym
 

@@ -2061,7 +2061,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Result := Lookup_In_Region
                  (Module.Nested_Region,
                   Identifier.Tree (Tree_Ptr_Of (Name).all).Str);
-               if Result /= null then
+               if Result /= null and then Result.Kind /= Operation_Sym_Kind
+               then
                   return Result;
                end if;
             end if;
@@ -3944,6 +3945,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Decls, Declare_Object
               (Cur, Reference_To (Cursor, From, Pos),
                Of_It (if Is_Reverse then "Last" else "First")));
+         if Not_Null (T.Filter) then
+            --  The loop parameter is declared in the loop body
+            T.Loop_Body := Conditional.Make
+              (Source_Pos => Find_Source_Pos (T.Filter),
+               Kind => Conditional.If_Stmt,
+               Cond => Nth_Operand (Tree_Ptr_Of (T.Filter).all, 1),
+               Then_Part => T.Loop_Body,
+               Else_Part => Null_Optional_Tree);
+            T.Filter := Null_Optional_Tree;
+         end if;
          T.Loop_Body := Block
            (Decls,
             While_Stmt.Make
@@ -4581,6 +4592,30 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Without_Integer;
 
+   function Outside_Type (Sym : Sym_Ptr) return Sym_Ptr is
+   --  Return the symbol of the type as declared, if Sym is the one that is
+   --  used for it within its own module
+      Module_Sym : constant Sym_Ptr :=
+        (if Sym.Enclosing_Region = null then null
+         else Sym.Enclosing_Region.Associated_Symbol);
+      Next : Sym_Ptr;
+      use type Strings.U_String;
+   begin
+      if Module_Sym /= null and then Module_Sym.Kind = Module_Sym_Kind
+        and then Module_Sym.Str = Sym.Str
+        and then Module_Sym.Enclosing_Region /= null
+      then
+         Next := Lookup_In_Region (Module_Sym.Enclosing_Region, Sym.Str);
+         while Next /= null loop
+            if Next.Kind = Type_Sym_Kind then
+               return Next;
+            end if;
+            Next := Next_Homonym_In_Region (Next);
+         end loop;
+      end if;
+      return Sym;
+   end Outside_Type;
+
    procedure Expand_Delta_Aggregate
      (Sym : Sym_Ptr; Is_Class_Wide, Is_Bracketed : Boolean;
       Base : Optional_Tree; Items : Lists.List;
@@ -4590,33 +4625,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
    is
       Object_Name : constant String := "D@1";
 
-      function Outside (Sym : Sym_Ptr) return Sym_Ptr is
-      --  Return the symbol of the type as declared, if Sym is the one that is
-      --  used for it within its own module
-         Module_Sym : constant Sym_Ptr :=
-           (if Sym.Enclosing_Region = null then null
-            else Sym.Enclosing_Region.Associated_Symbol);
-         Next : Sym_Ptr;
-         use type Strings.U_String;
-      begin
-         if Module_Sym /= null and then Module_Sym.Kind = Module_Sym_Kind
-           and then Module_Sym.Str = Sym.Str
-           and then Module_Sym.Enclosing_Region /= null
-         then
-            Next := Lookup_In_Region (Module_Sym.Enclosing_Region, Sym.Str);
-            while Next /= null loop
-               if Next.Kind = Type_Sym_Kind then
-                  return Next;
-               end if;
-               Next := Next_Homonym_In_Region (Next);
-            end loop;
-         end if;
-         return Sym;
-      end Outside;
-
       Its_Type : constant Sym_Ptr := Declared_Type (Sym);
       Whole_Type : constant Sym_Ptr :=
-        Outside (if Its_Type = null then Sym else Its_Type);
+        Outside_Type (if Its_Type = null then Sym else Its_Type);
       Prologue : Lists.List;
       Used : array (1 .. 1000) of Boolean := (others => False);
       Failed : Boolean := False;
@@ -7855,6 +7866,913 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else Qualified (Reference_To (Declared_Type (Sym), From, Pos), Value,
                          Pos));
    end Static_Literal;
+
+   --------------------------
+   -- Container aggregates --
+   --------------------------
+
+   function Are_Same_Type (Left, Right : Sym_Ptr) return Boolean is
+   --  The partial and the full view are different symbols
+     (Left = Right
+      or else
+        (Left /= null and then Right /= null
+         and then Sym_Name (Left) = Sym_Name (Right)
+         and then Left.Enclosing_Region /= null
+         and then Right.Enclosing_Region /= null
+         and then Left.Enclosing_Region.Associated_Symbol =
+           Right.Enclosing_Region.Associated_Symbol));
+
+   function Is_Signed_Integer (Sym : Sym_Ptr) return Boolean is
+     (Sym /= null
+      and then
+        (Has_Numeric_Range (Sym)
+         or else Standard_Name (Sym) in
+           "integer" | "natural" | "positive" | "long_integer"
+             | "short_integer" | "long_long_integer"));
+
+   function Param_Type_Of (Op : Sym_Ptr; N : Positive) return Optional_Tree is
+   --  Return the subtype mark of parameter N of the operation Op, or a null
+   --  tree
+      Param : constant Optional_Tree := Lists.Nth_Element
+        (Operation.Tree (Tree_Ptr_Of (Op.Definition).all).Operation_Inputs, N);
+   begin
+      return
+        (if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+         then Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type
+         else Null_Optional_Tree);
+   end Param_Type_Of;
+
+   function Param_Subtype (Op : Sym_Ptr; N : Positive) return Sym_Ptr is
+     (Type_Symbol (Param_Type_Of (Op, N), Op.Enclosing_Region));
+
+   procedure Find_Aggregate_Op
+     (Sym : Sym_Ptr; Aspect : String; Op, Owner : out Sym_Ptr) is
+   --  Set Op to the operation given for part of the aspect Aggregate of type
+   --  Sym, such as "Add_Named", and Owner to the type for which it is
+   --  declared: Sym or an ancestor.  Set both to null if there is none.
+      Name : constant String := Aspect_Name (Sym, "Agg_" & Aspect);
+      Num_Params : constant Natural :=
+        (if Aspect = "Empty" then 0
+         elsif Aspect in "Add_Unnamed" | "New_Indexed" then 2
+         else 3);
+      Is_Function : constant Boolean := Aspect in "Empty" | "New_Indexed";
+
+      function Has_Right_Profile (Func : Sym_Ptr) return Boolean is
+         T : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Func.Definition).all);
+         Num : constant Natural := Lists.Length (T.Operation_Inputs);
+      begin
+         return Lists.Length (T.Operation_Outputs) = Boolean'Pos (Is_Function)
+           and then
+             (Num = Num_Params
+              or else
+                (Aspect = "Empty" and then Num = 1
+                 and then Is_Signed_Integer (Param_Subtype (Func, 1))))
+           and then
+             (if Is_Function
+              then Are_Same_Type
+                (Declared_Type (Result_Type (Func)), Owner)
+              else Are_Same_Type
+                (Declared_Type (Param_Subtype (Func, 1)), Owner));
+      end Has_Right_Profile;
+
+      Next : Sym_Ptr := Sym;
+   begin
+      Op := null;
+      Owner := null;
+      if Name = "" then
+         return;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         Owner := Declared_Type (Next);
+         exit when Owner = null or else Owner.Enclosing_Region = null;
+         Op := Lookup_In_Region
+           (Owner.Enclosing_Region, Strings.String_Lookup (Name));
+         while Op /= null loop
+            if Op.Kind = Operation_Sym_Kind
+              and then Not_Null (Op.Definition)
+              and then Tree_Ptr_Of (Op.Definition).all in Operation.Tree
+              and then Has_Right_Profile (Op)
+            then
+               return;
+            end if;
+            Op := Next_Homonym_In_Region (Op);
+         end loop;
+         Next := Record_Parent (Owner);
+      end loop;
+      Op := null;
+      Owner := null;
+   end Find_Aggregate_Op;
+
+   function Has_Aggregate_Aspect (Sym : Sym_Ptr) return Boolean is
+     (Aspect_Name (Outside_Type (Declared_Type (Sym)), "Agg_Empty") /= "");
+
+   procedure Expand_Container_Aggregate
+     (Sym : Sym_Ptr; Is_Class_Wide : Boolean; Items : Lists.List;
+      From : Region_Ptr; Pos : Position;
+      Result : out Optional_Tree;
+      Problem : out Strings.U_String; Place : out Position)
+   is
+      Object_Name : constant String := "C@1";
+      Whole_Type : constant Sym_Ptr := Outside_Type (Declared_Type (Sym));
+      Prologue : Lists.List;
+      Failed : Boolean := False;
+
+      type Aggregate_Op is record
+         Op, Owner : Sym_Ptr;
+      end record;
+
+      function Get_Op (Aspect : String) return Aggregate_Op is
+      begin
+         return Result : Aggregate_Op do
+            Find_Aggregate_Op (Whole_Type, Aspect, Result.Op, Result.Owner);
+         end return;
+      end Get_Op;
+
+      Empty_Op    : constant Aggregate_Op := Get_Op ("Empty");
+      Unnamed_Op  : constant Aggregate_Op := Get_Op ("Add_Unnamed");
+      Named_Op    : constant Aggregate_Op := Get_Op ("Add_Named");
+      Create_Op   : constant Aggregate_Op := Get_Op ("New_Indexed");
+      Assign_Op   : constant Aggregate_Op := Get_Op ("Assign_Indexed");
+
+      Add_Op : Aggregate_Op;
+      --  The one that is used for this aggregate
+      Is_Indexed : Boolean := False;
+      Key_Sym, Key_Base : Sym_Ptr := null;
+      --  The subtype of the key parameter, and its unconstrained type
+
+      procedure Fail (Message : String; Where : Optional_Tree) is
+      --  Remember the first problem
+      begin
+         if not Failed then
+            Failed := True;
+            Problem := Strings.String_Lookup (Message);
+            Place :=
+              (if Is_Null (Where) then Pos else Find_Source_Pos (Where));
+         end if;
+      end Fail;
+
+      function Type_Image return String is (Sym_Name (Whole_Type));
+
+      ------------- Trees -------------
+
+      function Fresh_Copy (OT : Optional_Tree) return Optional_Tree is
+        (Instances.Deep_Copy (OT));
+      --  Unlike Unresolved_Copy, this gives the scopes of conditional and
+      --  quantified expressions in OT new regions, in which the parameters of
+      --  the loops made here are visible.
+
+      function Number (N : Natural) return Optional_Tree is
+         Image : constant String := N'Image;
+      begin
+         return Id (Image (Image'First + 1 .. Image'Last), Pos);
+      end Number;
+
+      function Mark (Sym : Sym_Ptr) return Optional_Tree is
+        (Reference_To (Sym, From, Pos));
+
+      function Class_Mark (Sym : Sym_Ptr; Is_Class_Wide : Boolean)
+        return Optional_Tree is
+        (if Is_Class_Wide
+         then Qualifier.Qualify
+           (Qualifiers => (Qualifier.Is_Polymorphic => True, others => False),
+            Operand => Mark (Sym))
+         else Mark (Sym));
+
+      function Convert (Target : Sym_Ptr; Value : Optional_Tree)
+        return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.General_Invocation,
+            Prefix => Mark (Target),
+            Operands => Lists.Make ((1 => Value)),
+            Source_Pos => Pos));
+
+      function Attribute (Name : String; Value : Optional_Tree)
+        return Optional_Tree is
+      --  Return a call of 'Pos or 'Val for the type of the key
+        (Call
+           (Property.Make
+              (Operand => Mark (Key_Base),
+               Property_Id => Id (Name, Pos), Source_Pos => Pos),
+            Lists.Make ((1 => Value)), Pos));
+
+      function Actual (Op : Sym_Ptr; N : Positive; Value : Optional_Tree)
+        return Optional_Tree is
+      --  Return Value, qualified with the type of parameter N.  This is
+      --  needed to choose the right one of several operations.
+         Its_Type : constant Optional_Tree := Param_Type_Of (Op, N);
+         Its_Sym : constant Sym_Ptr := Param_Subtype (Op, N);
+      begin
+         return
+           (if Its_Sym = null then Fresh_Copy (Value)
+            else Qualified
+              (Class_Mark
+                 (Its_Sym,
+                  Qualifier.Qualifiers (Its_Type) (Qualifier.Is_Polymorphic)),
+               Fresh_Copy (Value), Find_Source_Pos (Value)));
+      end Actual;
+
+      function Add_Call (Key, Value : Optional_Tree) return Optional_Tree is
+      --  Return a call of Add_Op.  Key is null for Add_Unnamed.
+         Object : constant Optional_Tree :=
+           (if Add_Op.Owner = Whole_Type
+              or else Are_Same_Type (Add_Op.Owner, Whole_Type)
+            then Id (Object_Name, Pos)
+            else Convert (Add_Op.Owner, Id (Object_Name, Pos)));
+         Func : constant Optional_Tree :=
+           Reference_To (Add_Op.Op, From, Find_Source_Pos (Value));
+      begin
+         return Call
+           (Func,
+            (if Is_Null (Key)
+             then Lists.Make ((Object, Actual (Add_Op.Op, 2, Value)))
+             else Lists.Make
+               ((Object, Actual (Add_Op.Op, 2, Key),
+                 Actual (Add_Op.Op, 3, Value)))),
+            Find_Source_Pos (Value));
+      end Add_Call;
+
+      function Initial_Value (Op : Aggregate_Op; Args : Lists.List)
+        return Optional_Tree is
+         Value : constant Optional_Tree := Qualified
+           (Mark (Op.Owner), Call (Reference_To (Op.Op, From, Pos), Args, Pos),
+            Pos);
+      begin
+         return
+           (if Are_Same_Type (Op.Owner, Whole_Type) then Value
+            else Convert (Whole_Type, Value));
+      end Initial_Value;
+
+      Num_Constants : Natural := 0;
+
+      function New_Constant (Its_Type : Sym_Ptr; Value : Optional_Tree)
+        return Optional_Tree is
+      --  Append the declaration of a constant, and return its name
+         Image : constant String := Num_Constants'Image;
+         Name : constant String :=
+           "B@" & Image (Image'First + 1 .. Image'Last);
+      begin
+         Num_Constants := Num_Constants + 1;
+         Lists.Append (Prologue, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (Id (Name, Pos)).all),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Mark (Its_Type),
+            Obj_Value => Fresh_Copy (Value)));
+         return Id (Name, Pos);
+      end New_Constant;
+
+      ------------- Associations -------------
+
+      type Choice is record
+         Low, High : Optional_Tree;   --  Low = High for a single value
+         Is_Range  : Boolean;
+      end record;
+
+      package Choice_Vectors is new Ada.Containers.Vectors (Positive, Choice);
+
+      type Association is record
+         Choices : Choice_Vectors.Vector;
+         Loop_Tree : Optional_Tree;   --  For an iterated association
+         Is_Discrete : Boolean := False;   --  A loop over a discrete range
+         Key, Value : Optional_Tree;
+         --  Key is an expression after "use", or null
+      end record;
+
+      package Association_Vectors is new
+        Ada.Containers.Vectors (Positive, Association);
+
+      Assocs : Association_Vectors.Vector;
+      Num_Positional : Natural := 0;
+      Has_Choices, Has_Use, Has_Discrete : Boolean := False;
+
+      function Iterator_Of (Loop_Tree : Optional_Tree) return Optional_Tree is
+        (Lists.Nth_Element
+           (For_Loop_Construct.Tree (Tree_Ptr_Of (Loop_Tree).all).Iterators,
+            1));
+
+      function Range_Of (OT : Optional_Tree; Sym : Sym_Ptr)
+        return Choice is
+      --  Return the bounds of an interval or subtype
+      begin
+         if Is_Interval (OT) then
+            declare
+               Bounds : constant Optional_Tree := Without_Integer (OT);
+            begin
+               return
+                 (Binary.Tree (Tree_Ptr_Of (Bounds).all).Left_Operand,
+                  Binary.Tree (Tree_Ptr_Of (Bounds).all).Right_Operand, True);
+            end;
+         else
+            return (Bound_Or_Base (Sym, "First", From, Pos),
+                    Bound_Or_Base (Sym, "Last", From, Pos), True);
+         end if;
+      end Range_Of;
+
+      procedure Get_Choices
+        (OT : Optional_Tree; Choices : in out Choice_Vectors.Vector) is
+         Sym : Sym_Ptr;
+      begin
+         if Tree_Ptr_Of (OT).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (OT).all).Operator =
+             Binary.Combine_Op
+         then
+            Get_Choices
+              (Binary.Tree (Tree_Ptr_Of (OT).all).Left_Operand, Choices);
+            Get_Choices
+              (Binary.Tree (Tree_Ptr_Of (OT).all).Right_Operand, Choices);
+         elsif Is_Box (OT) then
+            Fail ("""others"" is not permitted in an aggregate of type "
+                  & Type_Image, OT);
+         else
+            Sym := Type_Symbol (OT, From);
+            Choices.Append
+              (if Sym /= null or else Is_Interval (OT)
+               then Range_Of (OT, Sym)
+               else (OT, OT, False));
+         end if;
+      end Get_Choices;
+
+      procedure Get_Associations is
+      begin
+         for I in 1 .. Lists.Length (Items) loop
+            declare
+               Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+               Next : Association;
+               use type Iterator.Iterator_Kind_Enum;
+            begin
+               if Is_Null (Item) then
+                  Failed := True;   --  A syntax error
+                  return;
+               elsif Tree_Ptr_Of (Item).all in Reference.Tree then
+                  Next.Value := Reference.Tree
+                    (Tree_Ptr_Of (Item).all).Referent;
+                  Get_Choices
+                    (Reference.Tree (Tree_Ptr_Of (Item).all).Key,
+                     Next.Choices);
+                  Has_Choices := True;
+               elsif Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree then
+                  Next.Loop_Tree := Item;
+                  Next.Value :=
+                    For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all).Loop_Body;
+                  if Tree_Ptr_Of (Next.Value).all in Reference.Tree then
+                     Next.Key :=
+                       Reference.Tree (Tree_Ptr_Of (Next.Value).all).Key;
+                     Next.Value :=
+                       Reference.Tree (Tree_Ptr_Of (Next.Value).all).Referent;
+                     Has_Use := True;
+                  end if;
+                  declare
+                     Iter : Iterator.Tree renames Iterator.Tree
+                       (Tree_Ptr_Of (Iterator_Of (Item)).all);
+                  begin
+                     Next.Is_Discrete := Iter.Kind /= Iterator.Each_Value
+                       and then
+                         (Not_Null (Iter.Obj_Type)
+                          or else Is_Interval (Iter.Obj_Value)
+                          or else Type_Symbol (Iter.Obj_Value, From) /= null);
+                  end;
+                  if Next.Is_Discrete then
+                     Has_Discrete := True;
+                  end if;
+               else
+                  Next.Value := Item;
+                  Num_Positional := Num_Positional + 1;
+                  if Is_Interval (Item) then
+                     Fail ("A range is not permitted as an element", Item);
+                  end if;
+               end if;
+               Assocs.Append (Next);
+            end;
+         end loop;
+         if Num_Positional /= 0
+           and then Num_Positional /= Natural (Assocs.Length)
+         then
+            Fail ("An aggregate cannot have both positional and named "
+                  & "associations", Null_Optional_Tree);
+         end if;
+      end Get_Associations;
+
+      procedure Choose_Operation is
+      --  Set Add_Op and Is_Indexed, and check that the operation fits
+      begin
+         if Num_Positional > 0 then
+            Is_Indexed := Unnamed_Op.Op = null and then Assign_Op.Op /= null;
+            Add_Op := (if Is_Indexed then Assign_Op else Unnamed_Op);
+            if Add_Op.Op = null then
+               Fail ("A positional aggregate is not permitted, since "
+                     & Type_Image
+                     & " has neither Add_Unnamed nor Assign_Indexed",
+                     Null_Optional_Tree);
+            end if;
+         else
+            Is_Indexed := Assign_Op.Op /= null
+              and then (Unnamed_Op.Op = null or else Has_Choices
+                        or else Has_Discrete);
+            Add_Op :=
+              (if Is_Indexed then Assign_Op
+               elsif Has_Choices or else Has_Use then Named_Op
+               elsif Unnamed_Op.Op /= null then Unnamed_Op
+               else Named_Op);
+            if Add_Op.Op = null then
+               Fail ((if Has_Choices then "Keys are" else """use"" is")
+                     & " not permitted, since " & Type_Image
+                     & " has no Add_Named"
+                     & (if Has_Choices then " or Assign_Indexed" else ""),
+                     Null_Optional_Tree);
+            end if;
+         end if;
+         for Assoc of Assocs loop
+            if Is_Indexed and then Not_Null (Assoc.Loop_Tree) then
+               if not Assoc.Is_Discrete then
+                  Fail ("Only a loop parameter with a range is permitted in "
+                        & "an indexed aggregate", Assoc.Loop_Tree);
+               elsif Not_Null (Assoc.Key) then
+                  Fail ("""use"" is not permitted in an indexed aggregate",
+                        Assoc.Key);
+               elsif Not_Null (For_Loop_Construct.Tree
+                 (Tree_Ptr_Of (Assoc.Loop_Tree).all).Filter)
+               then
+                  Fail ("A filter is not permitted in an indexed aggregate",
+                        Assoc.Loop_Tree);
+               end if;
+            end if;
+            if Is_Box (Assoc.Value)
+              and then (not Is_Indexed or else Not_Null (Assoc.Loop_Tree)
+                        or else Num_Positional > 0)
+            then
+               Fail ("""<>"" is permitted only after ""=>"" in an indexed "
+                     & "aggregate", Null_Optional_Tree);
+            end if;
+         end loop;
+         if Add_Op.Op /= null and then Add_Op.Op /= Unnamed_Op.Op then
+            Key_Sym := Param_Subtype (Add_Op.Op, 2);
+            if Is_Signed_Integer (Key_Sym)
+              or else (Key_Sym /= null and then Is_Scalar (Key_Sym))
+            then
+               Key_Base := Base_Subtype (Key_Sym);
+               if Key_Base = null then
+                  Key_Base := Declared_Type (Key_Sym);
+               end if;
+            else
+               for Assoc of Assocs loop
+                  if (for some C of Assoc.Choices => C.Is_Range) then
+                     Fail ("A range is not permitted, since the type of the "
+                           & "key is not discrete", Null_Optional_Tree);
+                  end if;
+               end loop;
+            end if;
+         end if;
+      end Choose_Operation;
+
+      ------------- Bounds and the number of elements -------------
+
+      function Discrete_Range (Assoc : Association) return Choice is
+      --  Return the bounds of the loop of Assoc
+         Iter : Iterator.Tree renames Iterator.Tree
+           (Tree_Ptr_Of (Iterator_Of (Assoc.Loop_Tree)).all);
+      begin
+         return
+           (if Is_Null (Iter.Obj_Value)
+            then Range_Of (Iter.Obj_Type, Type_Symbol (Iter.Obj_Type, From))
+            else Range_Of
+              (Iter.Obj_Value, Type_Symbol (Iter.Obj_Value, From)));
+      end Discrete_Range;
+
+      procedure Set_Discrete_Range
+        (Assoc : in out Association; Its_Type : Sym_Ptr; To : Choice) is
+      --  Replace the range of the loop of Assoc
+         Copy : constant Optional_Tree := Fresh_Copy (Assoc.Loop_Tree);
+         Iter : Iterator.Tree renames Iterator.Tree
+           (Tree_Ptr_Of (Iterator_Of (Copy)).all);
+      begin
+         if Is_Null (Iter.Obj_Type) then
+            Iter.Obj_Type := Mark (Its_Type);
+         end if;
+         Iter.Obj_Value := Interval (To.Low, To.High, Pos);
+         Assoc.Loop_Tree := Copy;
+      end Set_Discrete_Range;
+
+      function Is_Integer_Literal (OT : Optional_Tree) return Boolean is
+         Value : constant Optional_Tree := Inside_Parentheses (OT);
+      begin
+         if Is_Null (Value) then
+            return False;
+         elsif Tree_Ptr_Of (Value).all in Unary.Tree then
+            return Is_Integer_Literal
+              (Unary.Tree (Tree_Ptr_Of (Value).all).Operand);
+         else
+            return Tree_Ptr_Of (Value).all in Identifier.Tree
+              and then Sym_Name (Identifier.Tree
+                (Tree_Ptr_Of (Value).all)) (1) in '0' .. '9'
+              and then Position_Of (Sym_Name (Identifier.Tree
+                (Tree_Ptr_Of (Value).all)), ".") = 0;
+         end if;
+      end Is_Integer_Literal;
+
+      function Loop_Type (Assoc : Association) return Sym_Ptr is
+      --  Return the type of the loop parameter, or null if it is not known
+      --  at this point
+         Iter : Iterator.Tree renames Iterator.Tree
+           (Tree_Ptr_Of (Iterator_Of (Assoc.Loop_Tree)).all);
+         Result : Sym_Ptr;
+      begin
+         if Not_Null (Iter.Obj_Type) then
+            Result := Type_Symbol (Iter.Obj_Type, From);
+         elsif Not_Null (Iter.Obj_Value)
+           and then not Is_Interval (Iter.Obj_Value)
+         then
+            Result := Type_Symbol (Iter.Obj_Value, From);
+         elsif Key_Base /= null and then Is_Null (Assoc.Key) then
+            return Key_Base;
+         else
+            declare
+               T : Binary.Tree renames
+                 Binary.Tree (Tree_Ptr_Of (Iter.Obj_Value).all);
+            begin
+               Result := Extended_Type (T.Left_Operand, From);
+               if Result = null then
+                  Result := Extended_Type (T.Right_Operand, From);
+               end if;
+               if Result = null
+                 and then Is_Integer_Literal (T.Left_Operand)
+                 and then Is_Integer_Literal (T.Right_Operand)
+               then
+                  --  RM 3.6 (18)
+                  Result := Type_Symbol
+                    (Selection.Make
+                       (Prefix => Id ("Standard", Pos),
+                        Selector => Id ("Integer", Pos)), From);
+               end if;
+            end;
+         end if;
+         if Result /= null and then Base_Subtype (Result) /= null then
+            return Base_Subtype (Result);
+         end if;
+         return Result;
+      end Loop_Type;
+
+      procedure Get_Static_Range
+        (Bounds : Choice; Its_Type : Sym_Ptr;
+         Low, High : out Static_Integer; Known : out Boolean) is
+      begin
+         High := 0;
+         Get_Position (Bounds.Low, Its_Type, From, Low, Known);
+         if Known then
+            Get_Position (Bounds.High, Its_Type, From, High, Known);
+         end if;
+      end Get_Static_Range;
+
+      procedure Freeze (Bounds : in out Choice; Its_Type : Sym_Ptr) is
+      --  Put the bounds in constants, so that they are evaluated only once
+      begin
+         Bounds.Low := New_Constant (Its_Type, Bounds.Low);
+         Bounds.High :=
+           (if Bounds.Is_Range then New_Constant (Its_Type, Bounds.High)
+            else Bounds.Low);
+      end Freeze;
+
+      procedure Get_Count (Count : out Optional_Tree) is
+      --  Set Count to an expression for the number of elements, or to a null
+      --  tree if it is not known.
+         Static_Part : Static_Integer := 0;
+         Low, High : Static_Integer;
+         Known : Boolean;
+
+         procedure Add_Length (Bounds : Choice; Its_Type : Sym_Ptr) is
+            function Position_Of (Value : Optional_Tree)
+              return Optional_Tree is
+              (Call
+                 (Property.Make
+                    (Operand => Mark (Its_Type),
+                     Property_Id => Id ("@Pos", Pos), Source_Pos => Pos),
+                  Lists.Make ((1 => Value)), Pos));
+            Length : constant Optional_Tree := Conditional.Make
+              (Kind => Conditional.If_Expr,
+               Source_Pos => Pos,
+               Cond => Binary.Make
+                 (Binary.GEQ_Op, Position_Of (Fresh_Copy (Bounds.High)),
+                  Position_Of (Fresh_Copy (Bounds.Low)),
+                  Source_Pos => Pos),
+               Then_Part => Binary.Make
+                 (Binary.Plus_Op,
+                  Binary.Make
+                    (Binary.Minus_Op,
+                     Position_Of (Fresh_Copy (Bounds.High)),
+                     Position_Of (Fresh_Copy (Bounds.Low)),
+                     Source_Pos => Pos),
+                  Number (1), Source_Pos => Pos),
+               Else_Part => Number (0));
+         begin
+            Count :=
+              (if Is_Null (Count) then Length
+               else Binary.Make
+                 (Binary.Plus_Op, Count, Length, Source_Pos => Pos));
+         end Add_Length;
+      begin
+         Count := Null_Optional_Tree;
+         if (for some Assoc of Assocs => Not_Null (Assoc.Loop_Tree)
+               and then
+                 (not Assoc.Is_Discrete
+                  or else Not_Null (For_Loop_Construct.Tree
+                    (Tree_Ptr_Of (Assoc.Loop_Tree).all).Filter)
+                  or else Loop_Type (Assoc) = null))
+         then
+            return;
+         end if;
+         for Assoc of Assocs loop
+            if Not_Null (Assoc.Loop_Tree) then
+               declare
+                  Bounds : Choice := Discrete_Range (Assoc);
+                  Its_Type : constant Sym_Ptr := Loop_Type (Assoc);
+               begin
+                  Get_Static_Range (Bounds, Its_Type, Low, High, Known);
+                  if Known then
+                     Static_Part := Static_Part +
+                       Static_Integer'Max (0, High - Low + 1);
+                  else
+                     Freeze (Bounds, Its_Type);
+                     Set_Discrete_Range (Assoc, Its_Type, Bounds);
+                     Add_Length (Bounds, Its_Type);
+                  end if;
+               end;
+            elsif Assoc.Choices.Is_Empty then
+               Static_Part := Static_Part + 1;
+            else
+               for Next of Assoc.Choices loop
+                  if not Next.Is_Range then
+                     Static_Part := Static_Part + 1;
+                  else
+                     Get_Static_Range (Next, Key_Base, Low, High, Known);
+                     if Known then
+                        Static_Part := Static_Part +
+                          Static_Integer'Max (0, High - Low + 1);
+                     else
+                        Freeze (Next, Key_Base);
+                        Add_Length (Next, Key_Base);
+                     end if;
+                  end if;
+               end loop;
+            end if;
+         end loop;
+         Static_Part := Static_Integer'Min (Static_Part, 2 ** 31 - 1);
+         Count :=
+           (if Is_Null (Count) then Number (Natural (Static_Part))
+            elsif Static_Part = 0 then Count
+            else Binary.Make
+              (Binary.Plus_Op, Count, Number (Natural (Static_Part)),
+               Source_Pos => Pos));
+      end Get_Count;
+
+      procedure Get_Indexed_Bounds (Low, High : out Optional_Tree) is
+      --  Determine the parameters of New_Indexed, RM 4.3.5 (29/5 to 34/5)
+         All_Known : Boolean := True;
+         Covered : Value_Set;
+
+         procedure Cover (Bounds : Choice; Its_Type : Sym_Ptr) is
+            Next : Value_Range;
+            Known : Boolean;
+         begin
+            Get_Static_Range (Bounds, Its_Type, Next.Low, Next.High, Known);
+            if not Known or else Next.Low > Next.High then
+               All_Known := False;
+            else
+               Covered.Append (Next);
+            end if;
+         end Cover;
+
+         First, Last, Total : Static_Integer;
+      begin
+         Low := Null_Optional_Tree;
+         High := Null_Optional_Tree;
+         if Num_Positional > 0 then
+            Low := New_Constant
+              (Key_Base, Bound_Or_Base (Key_Sym, "First", From, Pos));
+            High := Attribute
+              ("@Val",
+               Binary.Make
+                 (Binary.Plus_Op, Attribute ("@Pos", Copy_Tree (Low)),
+                  Number (Num_Positional - 1), Source_Pos => Pos));
+            return;
+         end if;
+
+         if Natural (Assocs.Length) = 1
+           and then
+             (Not_Null (Assocs (1).Loop_Tree)
+              or else Natural (Assocs (1).Choices.Length) = 1)
+         then
+            declare
+               Assoc : Association renames Assocs (1);
+               Bounds : Choice :=
+                 (if Not_Null (Assoc.Loop_Tree) then Discrete_Range (Assoc)
+                  else Assoc.Choices (1));
+            begin
+               Freeze (Bounds, Key_Base);
+               if Not_Null (Assoc.Loop_Tree) then
+                  Set_Discrete_Range (Assoc, Key_Base, Bounds);
+               else
+                  Assoc.Choices (1) := Bounds;
+               end if;
+               Low := Bounds.Low;
+               High := Bounds.High;
+               return;
+            end;
+         end if;
+
+         for Assoc of Assocs loop
+            if Not_Null (Assoc.Loop_Tree) then
+               Cover (Discrete_Range (Assoc), Key_Base);
+            else
+               for Next of Assoc.Choices loop
+                  Cover (Next, Key_Base);
+               end loop;
+            end if;
+         end loop;
+         if not All_Known then
+            Fail ("The keys of an indexed aggregate with several choices "
+                  & "must be static", Null_Optional_Tree);
+            return;
+         end if;
+         First := Covered (1).Low;
+         Last := Covered (1).High;
+         Total := 0;
+         for I in 1 .. Covered.Last_Index loop
+            First := Static_Integer'Min (First, Covered (I).Low);
+            Last := Static_Integer'Max (Last, Covered (I).High);
+            Total := Total + Covered (I).High - Covered (I).Low + 1;
+            for J in 1 .. I - 1 loop
+               if Covered (I).Low <= Covered (J).High
+                 and then Covered (J).Low <= Covered (I).High
+               then
+                  Fail ("A key of an indexed aggregate is given twice",
+                        Null_Optional_Tree);
+               end if;
+            end loop;
+         end loop;
+         if Total /= Last - First + 1 then
+            Fail ("The keys of an indexed aggregate must be a contiguous "
+                  & "range", Null_Optional_Tree);
+         end if;
+         Low := Static_Literal (First, Key_Base, From, Pos);
+         High := Static_Literal (Last, Key_Base, From, Pos);
+      end Get_Indexed_Bounds;
+
+      ------------- Statements -------------
+
+      function Make_Loop (Iter, Filter, Statement : Optional_Tree)
+        return Optional_Tree is
+         Result : constant Optional_Tree := For_Loop_Construct.Make
+           (Source_Pos => Pos,
+            Kind => For_Loop_Construct.For_Loop_Statement,
+            Iterators => Lists.Make ((1 => Iter)),
+            Filter => Lists.Empty_List,
+            Loop_Body => Statement,
+            Direction => Strings.Null_U_String,
+            End_With_Values => Null_Optional_Tree,
+            Check_Label => False,
+            Label => Null_Optional_Tree);
+      begin
+         For_Loop_Construct.Tree (Tree_Ptr_Of (Result).all).Filter := Filter;
+         return Result;
+      end Make_Loop;
+
+      procedure Add_Elements (Assoc : Association; Index : Positive) is
+      --  Append the statements for Assoc
+      begin
+         if Not_Null (Assoc.Loop_Tree) then
+            declare
+               Copy : constant Optional_Tree :=
+                 Fresh_Copy (Assoc.Loop_Tree);
+               T : For_Loop_Construct.Tree renames
+                 For_Loop_Construct.Tree (Tree_Ptr_Of (Copy).all);
+               Param : constant Optional_Tree := Iterator.Tree
+                 (Tree_Ptr_Of (Iterator_Of (Copy)).all).Name;
+            begin
+               Lists.Append (Prologue, Make_Loop
+                 (Iterator_Of (Copy), T.Filter,
+                  Add_Call
+                    ((if Add_Op.Op = Unnamed_Op.Op then Null_Optional_Tree
+                      elsif Not_Null (Assoc.Key) then Assoc.Key
+                      else Param), Assoc.Value)));
+            end;
+         elsif Assoc.Choices.Is_Empty then
+            Lists.Append (Prologue, Add_Call
+              ((if Is_Indexed
+                then Attribute
+                  ("@Val",
+                   Binary.Make
+                     (Binary.Plus_Op, Attribute ("@Pos", Id ("B@0", Pos)),
+                      Number (Index - 1), Source_Pos => Pos))
+                else Null_Optional_Tree), Assoc.Value));
+         elsif not Is_Box (Assoc.Value) then
+            for Next of Assoc.Choices loop
+               if Next.Is_Range then
+                  declare
+                     Iter : constant Optional_Tree := Iterator.Make
+                       (Kind => Iterator.Set_Iterator,
+                        Name => Id ("K@", Pos),
+                        Is_Ref => False,
+                        Obj_Type => Mark (Key_Base),
+                        Obj_Value => Interval
+                          (Qualified (Mark (Key_Base),
+                             Fresh_Copy (Next.Low), Pos),
+                           Fresh_Copy (Next.High), Pos));
+                  begin
+                     Iterator.Add_Direction
+                       (Iter, For_Loop_Construct.Forward_Str);
+                     Lists.Append (Prologue, Make_Loop
+                       (Iter, Null_Optional_Tree,
+                        Add_Call (Id ("K@", Pos), Assoc.Value)));
+                  end;
+               else
+                  Lists.Append (Prologue, Add_Call (Next.Low, Assoc.Value));
+               end if;
+            end loop;
+         end if;
+      end Add_Elements;
+
+      Args : Lists.List;
+   begin  --  Expand_Container_Aggregate
+      Result := Null_Optional_Tree;
+      Problem := Strings.Null_U_String;
+      Place := Pos;
+
+      Get_Associations;
+      if not Assocs.Is_Empty and then not Failed then
+         Choose_Operation;
+      end if;
+      if not Is_Indexed and then Empty_Op.Op = null then
+         Fail ("The aspect Aggregate of " & Type_Image
+               & " names no suitable function for Empty", Null_Optional_Tree);
+      elsif Is_Indexed and then (Create_Op.Op = null or else Key_Base = null)
+      then
+         Fail ("The aspect Aggregate of " & Type_Image
+               & " names no suitable function for New_Indexed",
+               Null_Optional_Tree);
+      end if;
+      if Failed then
+         return;
+      end if;
+
+      if Is_Indexed then
+         declare
+            Low, High : Optional_Tree;
+         begin
+            Get_Indexed_Bounds (Low, High);
+            if Failed then
+               return;
+            end if;
+            Args := Lists.Make
+              ((Fresh_Copy (Low), Fresh_Copy (High)));
+         end;
+      elsif Lists.Length (Operation.Tree
+        (Tree_Ptr_Of (Empty_Op.Op.Definition).all).Operation_Inputs) = 1
+      then
+         declare
+            Count : Optional_Tree;
+         begin
+            Get_Count (Count);
+            if Is_Null (Count) and then Is_Null
+              (Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element (Operation.Tree
+                 (Tree_Ptr_Of (Empty_Op.Op.Definition).all)
+                    .Operation_Inputs, 1)).all).Param_Default)
+            then
+               Count := Number (0);
+            end if;
+            if Not_Null (Count) then
+               Args := Lists.Make
+                 ((1 => Convert
+                    (Param_Subtype (Empty_Op.Op, 1),
+                     Qualified
+                       (Selection.Make
+                          (Prefix => Id ("Standard", Pos),
+                           Selector => Id ("Integer", Pos)), Count, Pos))));
+            end if;
+         end;
+      end if;
+
+      Lists.Append (Prologue, Obj_Decl.Make
+        (Name => Identifier.Tree (Tree_Ptr_Of (Id (Object_Name, Pos)).all),
+         Is_Var => True,
+         Is_Const => False,
+         Is_Ref => False,
+         Is_Optional => False,
+         Obj_Type => Class_Mark (Whole_Type, Is_Class_Wide),
+         Obj_Value => Initial_Value
+           ((if Is_Indexed then Create_Op else Empty_Op), Args)));
+
+      for I in 1 .. Assocs.Last_Index loop
+         Add_Elements (Assocs (I), I);
+      end loop;
+
+      Result := For_Loop_Construct.Make_Declare
+        (Prologue => Prologue,
+         Value => Id (Object_Name, Pos),
+         Source_Pos => Pos);
+   end Expand_Container_Aggregate;
 
    procedure Expand_Choice
      (Choice : in out Optional_Tree; From : Region_Ptr) is

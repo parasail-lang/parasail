@@ -338,13 +338,30 @@ package body PSC.Messages is
          raise;
    end Close_Error_File;
 
+   procedure Begin_Trial (Outer : out Captured_Messages) is
+   begin
+      if Capturing then
+         Outer := Captured;
+         Outer.Is_Nested := True;
+      else
+         Outer := (Is_Nested => False, others => <>);
+      end if;
+      Begin_Capture;
+   end Begin_Trial;
+
+   procedure End_Trial (Outer : Captured_Messages) is
+   begin
+      Captured := Outer;
+      Capturing := Outer.Is_Nested;
+   end End_Trial;
+
    -------------------
    -- Begin_Capture --
    -------------------
 
    procedure Begin_Capture is
    begin
-      Captured := (Messages => Saved_Message_Vectors.Empty_Vector);
+      Captured := (others => <>);
       Capturing := True;
    end Begin_Capture;
 
@@ -356,7 +373,7 @@ package body PSC.Messages is
    begin
       Capturing := False;
       Saved := Captured;
-      Captured := (Messages => Saved_Message_Vectors.Empty_Vector);
+      Captured := (others => <>);
    end End_Capture;
 
    ------------

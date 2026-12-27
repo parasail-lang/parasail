@@ -924,6 +924,8 @@ package PSC.Trees.Semantics.Info is
 
          Decl_Region : Symbols.Region_Ptr := null;
          --  Region where the aggregate occurs, if in strict Ada
+         Operands_Analyzed : Boolean := False;
+         --  In strict Ada, the operands are analyzed when they are needed
 
          Aggregate_Kind : Invocation.Aggregate_Kind_Enum :=
            Invocation.Container_Aggregate;

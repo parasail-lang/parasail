@@ -16616,6 +16616,66 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Create_Delta_Agg_Interp;
 
+   procedure Create_Aggregate_Aspect_Interp
+     (Agg_Sem : Container_Agg_Sem_Ptr; Target_Type : Type_Sem_Ptr;
+      Diagnose : Boolean) is
+   --  Create interp for a container aggregate in strict Ada, for a type with
+   --  the aspect Aggregate.  Several types might be tried, so there are no
+   --  messages about problems unless Diagnose is True.
+      Target_Region : constant Type_Region_Ptr :=
+        U_Base_Type_Region (Target_Type);
+      Equiv, Chosen : Optional_Tree;
+      Interp_Added : Boolean;
+      Generic_Param_Map : Param_Mapping_Ptr := null;
+      Ambiguity : Ambiguity_List := null;
+      Problem : Strings.U_String;
+      Place : Source_Positions.Source_Position;
+      Trial : Trial_State;
+      Succeeded : Boolean;
+   begin
+      Interpretations.Add_Interp
+        (Agg_Sem.Interps, Associated_Type_Region => Target_Region,
+         Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
+
+      Strict_Ada.Expand_Container_Aggregate
+        (Target_Type.Associated_Symbol,
+         Is_Class_Wide => Target_Type.Is_Polymorphic,
+         Items => Invocation.Tree
+           (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands,
+         From => Agg_Sem.Decl_Region,
+         Pos => Find_Source_Pos (Agg_Sem.Definition),
+         Result => Equiv, Problem => Problem, Place => Place);
+
+      if Is_Null (Equiv) then
+         if Diagnose then
+            Messages.Put_Message
+              (Strings.To_String (Problem), Src_Pos => Place,
+               Message_Kind => "Info");
+         end if;
+         return;
+      end if;
+
+      if not Diagnose then
+         Begin_Trial (Trial);
+      end if;
+      Second_Pass (Agg_Sem.Decl_Region, Equiv, Context => Operand_Context);
+      Find_Interp_Of_Type
+        (Target_Region, Equiv, Target_Type, Generic_Param_Map, Chosen,
+         Ambiguity);
+      if not Diagnose then
+         End_Trial (Trial, Succeeded);
+         if not Succeeded then
+            return;
+         end if;
+      end if;
+
+      if Not_Null (Chosen) then
+         Interpretations.Add_Interp
+           (Agg_Sem.Interps, Associated_Type_Region => Target_Region,
+            Interp => Chosen, Interp_Added => Interp_Added);
+      end if;
+   end Create_Aggregate_Aspect_Interp;
+
    procedure Create_Extension_Agg_Interp
      (Agg_Sem : Class_Agg_Sem_Ptr; Target_Type : Type_Sem_Ptr) is
    --  Create interp for an extension aggregate in strict Ada.
@@ -17087,6 +17147,19 @@ package body PSC.Trees.Semantics.Static is
       elsif Target_Type /= null
         and then Agg_Sem.Decl_Region /= null
         and then Target_Type.Associated_Symbol /= null
+        and then Strict_Ada.Has_Aggregate_Aspect
+          (Target_Type.Associated_Symbol)
+      then
+         --  A type with the aspect Aggregate in strict Ada
+         if Diagnose
+           or else not Interpretations.Has_Type_Region
+             (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
+         then
+            Create_Aggregate_Aspect_Interp (Agg_Sem, Target_Type, Diagnose);
+         end if;
+      elsif Target_Type /= null
+        and then Agg_Sem.Decl_Region /= null
+        and then Target_Type.Associated_Symbol /= null
         and then Strict_Ada.Is_Array (Target_Type.Associated_Symbol)
       then
          --  In strict Ada, [X, Y] means the same as (X, Y) for an array
@@ -17152,6 +17225,16 @@ package body PSC.Trees.Semantics.Static is
               (Agg_Sem.Interps,
                Associated_Type_Region => U_Base_Type_Region (Target_Type),
                Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
+
+            if Agg_Sem.Decl_Region /= null
+              and then not Agg_Sem.Operands_Analyzed
+            then
+               --  A type of the core library in strict Ada
+               Agg_Sem.Operands_Analyzed := True;
+               Second_Pass_List
+                 (Agg_Sem.Decl_Region, Container_Agg.Operands,
+                  Context => Container_Agg_Context);
+            end if;
 
             if Var_Indexing_Op /= null then
                --  Get Index_Type and Element_Type from Indexing op
@@ -28978,18 +29061,14 @@ package body PSC.Trees.Semantics.Static is
       return Result;
    end Denotes_Access_Object;
 
-   Trial_Depth : Natural := 0;
-   --  Number of active calls of Add_Implicit_Dereference and
-   --  Denotes_Subprogram_Value
-
    function Denotes_Subprogram_Value
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
    --  Return True if Name, which has not been visited, denotes an object of
    --  an access-to-subprogram type.  These are represented by the operation
    --  types of the engine.
       Name_Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (Name);
-      Errors_Before : constant Natural := Sem_Error_Count;
-      Ignored : Messages.Captured_Messages;
+      Trial : Trial_State;
+      Ignored : Boolean;
       Result : Boolean := False;
 
       procedure Check_One_Interp
@@ -29008,16 +29087,9 @@ package body PSC.Trees.Semantics.Static is
       procedure Check_All_Interps is new Interpretations.Iterate_Interps
         (Check_One_Interp);
    begin
-      if Trial_Depth = 0 then
-         Messages.Begin_Capture;
-      end if;
-      Trial_Depth := Trial_Depth + 1;
+      Begin_Trial (Trial);
       Second_Pass (Region, Name_Copy, Context => Selector_Prefix_Context);
-      Trial_Depth := Trial_Depth - 1;
-      if Trial_Depth = 0 then
-         Messages.End_Capture (Ignored);
-      end if;
-      Sem_Error_Count := Errors_Before;
+      End_Trial (Trial, Ignored);
       if Sem_Info (Name_Copy) /= null
         and then Sem_Info (Name_Copy).all in Operand_Semantic_Info'Class
       then
@@ -29072,8 +29144,8 @@ package body PSC.Trees.Semantics.Static is
    procedure Add_Implicit_Dereference
      (Name : in out Optional_Tree; Region : Region_Ptr) is
       Name_Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (Name);
-      Errors_Before : constant Natural := Sem_Error_Count;
-      Ignored : Messages.Captured_Messages;
+      Trial : Trial_State;
+      Ignored : Boolean;
    begin
       if Tree_Ptr_Of (Name).all in Identifier.Tree
         and then Identifier.Tree (Tree_Ptr_Of (Name).all).Sem_Info = null
@@ -29101,16 +29173,9 @@ package body PSC.Trees.Semantics.Static is
       end if;
       --  This is only a trial, since Name might be the name of an operation,
       --  so do not report any errors.
-      if Trial_Depth = 0 then
-         Messages.Begin_Capture;
-      end if;
-      Trial_Depth := Trial_Depth + 1;
+      Begin_Trial (Trial);
       Second_Pass (Region, Name_Copy, Context => Selector_Prefix_Context);
-      Trial_Depth := Trial_Depth - 1;
-      if Trial_Depth = 0 then
-         Messages.End_Capture (Ignored);
-      end if;
-      Sem_Error_Count := Errors_Before;
+      End_Trial (Trial, Ignored);
       if Denotes_Access_Object (Name_Copy) then
          Name := Dereference_Of (Name);
       end if;
@@ -31062,7 +31127,8 @@ package body PSC.Trees.Semantics.Static is
             end if;
 
          when Container_Aggregate | Map_Set_Aggregate =>
-            if Lists.Is_Empty (T.Operands) then
+            if Lists.Is_Empty (T.Operands) and then not Is_Strict (Visitor)
+            then
                --  Simple "[]"
                declare
                   Op_Name : constant Strings.U_String :=
@@ -31117,7 +31183,9 @@ package body PSC.Trees.Semantics.Static is
                   --  Walk the prefix and operands
                   Visitor.Context := Type_Context;
                   Visit (T.Prefix, Visitor);
-                  if Extension_Marker (Agg_Sem.Definition) /= "@Delta" then
+                  if not Is_Strict (Visitor) then
+                     --  In strict Ada, copies of the operands are analyzed
+                     --  when the type is known
                      Second_Pass_List
                        (Visitor.Decl_Region, T.Operands,
                         Context => Container_Agg_Context);
