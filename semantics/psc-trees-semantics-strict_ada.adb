@@ -8009,6 +8009,21 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Param_Subtype (Op : Sym_Ptr; N : Positive) return Sym_Ptr is
      (Type_Symbol (Param_Type_Of (Op, N), Op.Enclosing_Region));
 
+   function Have_Same_Type (Left, Right : Sym_Ptr) return Boolean is
+   --  The same for two subtypes.  Those in Standard are types of the engine,
+   --  which does not know that Natural and Positive are subtypes of Integer.
+     (Are_Same_Type (Declared_Type (Left), Declared_Type (Right))
+      or else
+        (Left /= null and then Right /= null
+         and then Standard_Name (Declared_Type (Left)) in
+           "integer" | "natural" | "positive"
+         and then Standard_Name (Declared_Type (Right)) in
+           "integer" | "natural" | "positive"));
+
+   function Is_In_Library (Pos : Position) return Boolean is
+     (Ada.Strings.Fixed.Index
+        (Strings.To_String (Strings.To_U_String (Pos.File)), "/ada_rts/") > 0);
+
    function Num_Aggregate_Params (Aspect : String) return Natural is
      (if Aspect = "Empty" then 0
       elsif Aspect in "Add_Unnamed" | "New_Indexed" then 2
@@ -8017,7 +8032,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Fits_Aggregate_Aspect
      (Op, Owner : Sym_Ptr; Aspect : String) return Boolean is
    --  Return True if the operation Op has the right profile for the given
-   --  part of the aspect Aggregate of type Owner, RM 4.3.5 (6-10)
+   --  part of the aspect Aggregate of type Owner, RM 4.3.5 (6-10).  The
+   --  modes do not matter for this choice, 4.3.5 (9.1/7).
       T : Operation.Tree renames
         Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
       Num : constant Natural := Lists.Length (T.Operation_Inputs);
@@ -8025,11 +8041,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
       function Is_Key (Its_Type : Sym_Ptr) return Boolean is
         (Is_Signed_Integer (Its_Type)
          or else (Its_Type /= null and then Is_Scalar (Its_Type)));
-
-      function Is_Updated (N : Positive) return Boolean is
-        (Param_Decl.Param_Is_Var
-           (Param_Decl.Tree (Tree_Ptr_Of
-              (Lists.Nth_Element (T.Operation_Inputs, N)).all).Kind));
    begin
       if (for some I in 1 .. Num =>
             Tree_Ptr_Of (Lists.Nth_Element (T.Operation_Inputs, I)).all
@@ -8043,7 +8054,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
               or else
                 (Aspect = "Empty" and then Num = 1
                  and then Is_Signed_Integer (Param_Subtype (Op, 1))))
-           and then (for all I in 1 .. Num => not Is_Updated (I))
            and then Are_Same_Type
              (Declared_Type (Result_Type (Op)), Owner)
            and then
@@ -8055,11 +8065,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
            and then Num = Num_Aggregate_Params (Aspect)
            and then Are_Same_Type
              (Declared_Type (Param_Subtype (Op, 1)), Owner)
-           and then Is_Updated (1)
-           and then (for all I in 2 .. Num => not Is_Updated (I))
-           and then not Are_Same_Type
-             (Declared_Type (Param_Subtype (Op, Num)), Owner)
-           --  Append for a whole vector is still there as well
+           and then not
+             (Is_In_Library (Find_Source_Pos (Op.Definition))
+              and then Are_Same_Type
+                (Declared_Type (Param_Subtype (Op, Num)), Owner))
+           --  Our Vectors still have Append for a whole vector as well
            and then
              (if Aspect = "Assign_Indexed"
               then Is_Key (Param_Subtype (Op, 2)));
@@ -8122,7 +8132,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Sym, Op, Owner, Other, Other_Owner : Sym_Ptr;
 
       function Type_Of (Func : Sym_Ptr; N : Positive) return Sym_Ptr is
-        (Declared_Type (Param_Subtype (Func, N)));
+        (Param_Subtype (Func, N));
+
+      function Kind_Of (Func : Sym_Ptr; N : Positive)
+        return Param_Decl.Param_Kind is
+        (Param_Decl.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (Operation.Tree
+              (Tree_Ptr_Of (Func.Definition).all).Operation_Inputs, N)).all)
+            .Kind);
 
       function Num_Params (Func : Sym_Ptr) return Natural is
         (Lists.Length (Operation.Tree
@@ -8135,7 +8152,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       function Differ (Left, Right : Sym_Ptr) return Boolean is
       --  Return True if these are certainly different types
         (Left /= null and then Right /= null
-         and then not Are_Same_Type (Left, Right));
+         and then not Have_Same_Type (Left, Right));
    begin
       if Place = 0 then
          return;
@@ -8189,6 +8206,22 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end if;
             Other := Next_Aggregate_Op
               (Next_Homonym_In_Region (Other), Owner, Aspect);
+         end loop;
+
+         for I in 1 .. Num_Params (Op) loop
+            if Param_Decl.Param_Is_Var (Kind_Of (Op, I)) /=
+                (I = 1 and then Aspect not in "Empty" | "New_Indexed")
+              or else (I = 1 and then Kind_Of (Op, I) in
+                Param_Decl.Out_Param | Param_Decl.Ref_Out_Param)
+            then
+               Legality_Error (Aspect & " must denote " & Expected, Pos);
+               return;
+            elsif Kind_Of (Op, I) in Param_Decl.Ref_Param_Kinds then
+               Legality_Error
+                 (Aspect & " cannot denote a subprogram with an ""aliased"" "
+                  & "parameter", Pos);
+               return;
+            end if;
          end loop;
 
          if Aspect = "New_Indexed"

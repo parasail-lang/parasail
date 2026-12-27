@@ -1,7 +1,7 @@
 # Container aggregates in strict Ada (RM 4.3.5)
 
 Plan of 2026-12-27, for `[1, 2, 3]`, `["a" => 1]`, `[for X of C => F (X)]` and the
-aspect `Aggregate`. **To be reviewed before it is implemented.** The tests are in
+aspect `Aggregate`. Implemented on the same day; section 9 says what was learned. The tests are in
 `Tests_RM_4_3_5` of the ACATS_2Y repository: B435001, B435002 and C435002 to C435006,
 with objectives 4.3.5-1 to -48 and problems E1 to E4; and `c435001.adb` in ACATS_22.
 
@@ -137,3 +137,42 @@ Steps 2 and 3 share the treatment of iterators with
   recommended, since the tests are ACATS_2Y tests, or only what is in Ada 2022?
 * Should `Empty` as a constant (Ada 2022, removed by AI22-0002-1) be accepted?
   Recommended: no.
+
+## 9. Progress
+
+All steps are done, except for the tag of a class-wide aggregate (below). The questions
+of section 8 were settled as recommended.
+
+* The parser turns the aspect into hidden constants `T@Agg_Empty`, `T@Agg_Add_Named` and
+  so on. `Strict_Ada.Expand_Container_Aggregate` makes the declare expression,
+  `Find_Aggregate_Op` finds the operations, also those of an ancestor, and
+  `Check_Aggregate_Aspect` checks the profiles where the aspect is given.
+* *Trials.* An aggregate is tried for several types, and each trial used to note names
+  that are not visible, which hid later errors. `Begin_Trial` and `End_Trial` (and the
+  captured messages) now nest, so that a trial that fails leaves nothing behind.
+* *Copies.* The parts are copied with `Instances.Deep_Copy`. `Unresolved_Copy` lost the
+  parameter of an iterated association.
+* *Keys that are strings.* `"abc" =>` looked like the name of an operator, and was made
+  lower case. This is now done only in the parameter list of a call.
+* A prefix that is an aggregate, as in `for X of Vector'([1, 2])`, is evaluated once and
+  kept in a constant; otherwise the loop used an object that had been freed.
+* Four nested levels of `Vectors` take 6 seconds with the debugging build, so the cost
+  feared in section 4 is bearable, though not small.
+* `Natural` and `Positive` are different types of the engine. Rules that compare types
+  must use `Have_Same_Type`; C435001 found this.
+* Overload resolution for the names ignores the modes (AI22-0146-1): two procedures
+  that differ only in this way are an error.
+* `Append` for a whole vector is still in our `Vectors`, besides the new
+  `Append_Vector`, since older programs use it. Therefore this case is
+  ignored for our own library, though by 4.3.5(7) `Append` would be ambiguous.
+
+*Known to be missing:*
+
+* An aggregate of a class-wide type always has the type for which the aspect was
+  specified, since a function cannot get its tag from the context here. So the
+  assignment in C435006 D fails.
+* The rule about limited element types, 4.3.5(11), since limitedness is not tracked
+  (B435001, line 212), and that about abstract operations, 4.3.5(11.2).
+* A case expression with such an aggregate, or with any declare expression, in a branch
+  crashes when it is the initial value of an object. This is an older error of code
+  generation for case expressions, and is known to the work on finalization.

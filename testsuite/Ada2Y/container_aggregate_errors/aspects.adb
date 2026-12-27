@@ -22,7 +22,13 @@ procedure Aspects is
       type T8 is array (1 .. 3) of Integer
         with Aggregate => (Empty => None, Add_Unnamed => Add);       -- ERROR
       type T9 is private
-        with Aggregate => (Empty => None, Add_Unnamed => Add);       -- OK
+        with Aggregate => (Empty => None, Add_Unnamed => Add);       -- ERROR
+      type Ta is private
+        with Aggregate => (Empty => None, Add_Unnamed => Add);       -- ERROR
+      type Tb is private
+        with Aggregate => (Empty          => None,
+                           New_Indexed    => Create,
+                           Assign_Indexed => Set);                   -- OK
       function None return T1;
       function None (Size : Float) return T4;
       procedure Add (X : in out T4; Item : Integer);
@@ -38,6 +44,11 @@ procedure Aspects is
       function None (Size : Natural) return T9;
       procedure Add (X : in out T9; Item : Integer);
       procedure Add (X : in out T9; Items : T9);
+      function None return Ta;
+      procedure Add (X : in out Ta; Item : aliased Integer);
+      function None return Tb;
+      function Create (First, Last : Natural) return Tb;
+      procedure Set (X : in out Tb; Key : Positive; Item : Integer);
    private
       type T1 is null record;
       type T2 is null record;
@@ -47,6 +58,8 @@ procedure Aspects is
       type T6 is null record;
       type T7 is null record;
       type T9 is null record;
+      type Ta is null record;
+      type Tb is null record;
    end P;
 begin
    null;

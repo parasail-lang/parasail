@@ -28,7 +28,6 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 
 | Area | What fails |
 |---|---|
-| Container aggregates | `[1, 2, 3]`, `[]`, `[K => V]`, iterated and `use` key forms for vectors, sets and maps; the aspect `Aggregate` |
 | Iterated array components | `[for E of X => ...]`, several choices (`for I in 1 \| 3 =>`; delta aggregates have them), and nested `for` components of a 2-D array |
 | `'Image` | Of records, arrays, access and private types; `Put_Image` (its `Text_Buffers` unit is missing too). `Big_Integer` and `Big_Real` have it by the aspect `Image_Function`, which is our own |
 | Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
@@ -65,7 +64,7 @@ even if the condition, known on entry, is False, and can raise
 
 * `Ada.Strings.Text_Buffers.*`, `Ada.Containers.Bounded_Indefinite_Holders`,
   `Ada.Directories.Hierarchical_File_Names`.
-* In the containers: `Empty`, `Append_Vector`, the nested package `Stable`,
+* In the containers: the nested package `Stable`,
   `Tampering_With_Cursors_Prohibited`, and the operations with both a container
   and a cursor.
 * `Parallel_Iterator` in `Ada.Iterator_Interfaces`.
@@ -88,7 +87,14 @@ even if the condition, known on entry, is False, and can raise
 * The components of a private type are visible outside its package.
 * `F (X).C`, where F returns an object with controlled parts: the result is
   never finalized.
-* `pragma Assertion_Policy (Ignore)` has no effect.
+* `T'(F)`, where F is a function, a declare expression or a conditional expression, as the
+  initial value of a class-wide object: `Constraint_Error` in the interpreter.
+* `S'Mod` (3.5.4(16.1)) is missing for modular types.
+* A call that gets its tag from the context (3.9.2(18)) uses the tag of the declared type.
+* `use Big_Integers;`, with the simple name of a sibling, has no effect in the body of a
+  child unit, and an inherited subprogram is visible only with a use clause for its unit.
+* A case expression as the initial value of an object can crash; see the plan of
+  finalization.
 * The actual type of a generic is not compared with the kind of the formal type
   (`range <>`, `mod <>`) nor with its aspect `Atomic`; `aliased` is not required of an
   actual parameter for an `aliased` formal parameter.
@@ -119,3 +125,6 @@ parameters; `Discrete_Random.Random` with bounds.
 * User-defined literals (4.2.1), 2026-12-27.
 * `Ada.Numerics.Big_Numbers.*` (A.5.5 to A.5.7), 2026-12-27, except for
   `Put_Image`.
+* Predicates (3.2.4), 2026-12-27; not a gap of Ada 2022, but found by the survey.
+* Container aggregates (4.3.5), 2026-12-27, for user-defined types and the containers of
+  the library.
