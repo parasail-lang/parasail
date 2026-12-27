@@ -1,8 +1,8 @@
 # Subtype predicates in strict Ada (RM 3.2.4)
 
 Plan of 2026-12-27, for `Static_Predicate`, `Dynamic_Predicate` and
-`Predicate_Failure`. **To be reviewed before it is implemented.** Big numbers are
-implemented without it (decision 5 in `rm_a_5_big_numbers_plan.md`).
+`Predicate_Failure`. Approved the same day; section 6 says what is done. Big numbers
+were implemented without it (decision 5 in `rm_a_5_big_numbers_plan.md`).
 
 Predicates are part of Ada 2012, so the ACATS 4.2 has tests for them, and
 new ones are not proposed:
@@ -91,6 +91,8 @@ independent of them.
 
 ## 5. Questions for the review
 
+Not answered one by one; the proposals below are followed.
+
 1. Is the order right: checks and membership tests first (steps 1 to 4), then static
    predicates and rules (5 and 6), then `Assertion_Policy` (7)?
 2. `Type_Invariant` (7.3.2) is not checked either, and would use the same kind of hidden
@@ -98,3 +100,38 @@ independent of them.
 3. Predicate checks are enabled if no policy is given? The RM leaves the default to the
    implementation; `Pre`, `Post` and `Assert` are always checked here, so the same is
    proposed.
+
+## 6. Progress and notes
+
+*Done:* the hidden functions, the checks for objects, assignments, components, results,
+conversions, qualified expressions, allocators and parameters of subprograms with a
+body, and membership tests. `testsuite/Ada2Y/predicates/checks.adb` prints the same as
+with GNAT. C324003 passes.
+
+What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
+
+| Name | |
+|---|---|
+| `S@Plain` | S without its predicates; the type of the parameters below |
+| `S@Satisfies (V)` | The predicates of S itself; those of its ancestors are added by `Satisfies_Predicates` in `Strict_Ada` |
+| `S@Required (V)` | The same, or else an exception with the message or the exception of `Predicate_Failure` |
+| `S@Enforced (V)` | V, or an exception |
+| `S@Static_Predicate` | Says that all predicates of S are given by `Static_Predicate` |
+
+* *Names declared later.* The check that a name is declared before its use is left out
+  in these functions (`Is_In_Predicate`). In a package the bodies are analyzed after all
+  the declarations; in the declarations of a subprogram or block, `Operation_Action`
+  postpones the bodies to the end of the enclosing operation.
+* *Checks without end.* For a derived type, the call of `S@Enforced` is itself converted,
+  and the conversion was checked again. The component `Is_Checked` of `Invocation.Tree`
+  now says that a conversion has its checks already. It replaces a global variable,
+  which did not survive a copy of the tree.
+* GNAT goes into endless recursion if a predicate of a private *type* calls a function
+  with a parameter of that type. Here the predicate is evaluated without it.
+
+*Known to be missing:*
+
+* Parameters of null procedures and of expression functions have no checks at all,
+  not even of ranges (`With_Param_Checks` is called for other bodies only).
+* Arrays; qualified aggregates; default-initialized objects; `out` and `in out`.
+* `'Valid`, which is not implemented for ranges either.

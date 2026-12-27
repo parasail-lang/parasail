@@ -1,0 +1,38 @@
+*** checks.adb
+BY_OBJECT 4: no exception
+BY_OBJECT 5: Assertion_Error
+BY_ASSIGNMENT 4: no exception
+BY_ASSIGNMENT 5: Assertion_Error
+BY_PARAMETER 4: no exception
+BY_PARAMETER 5: Assertion_Error
+BY_RESULT 4: no exception
+BY_RESULT 5: Assertion_Error
+BY_CONVERSION 4: no exception
+BY_CONVERSION 5: Assertion_Error
+BY_QUALIFICATION 4: no exception
+BY_QUALIFICATION 5: Assertion_Error
+BY_COMPONENT 4: no exception
+BY_COMPONENT 5: Assertion_Error
+BY_ARRAY 4: no exception
+BY_ARRAY 5: Assertion_Error
+BY_ALLOCATOR 4: no exception
+BY_ALLOCATOR 5: Assertion_Error
+Multiple 2: OK 2
+Multiple 3: Assertion_Error
+Multiple 4: Assertion_Error
+Multiple 5: Assertion_Error
+Multiple 6: OK 6
+Multiple 12: Constraint_Error
+Big_Odd 8: not odd
+Big_Odd 9: Assertion_Error
+Big_Odd 12: not odd
+Big_Odd 13: OK 13
+Pair 1 5: ordered wide 4
+Pair 1 2: ordered Constraint_Error
+Pair 2 1: Assertion_Error
+Memberships
+ 2 TRUE TRUE FALSE TRUE
+ 3 FALSE FALSE TRUE TRUE
+ 4 TRUE FALSE FALSE FALSE
+ 5 FALSE FALSE TRUE FALSE
+ 6 TRUE TRUE FALSE TRUE

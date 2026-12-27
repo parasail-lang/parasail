@@ -3567,6 +3567,11 @@ package body Ada_Strict_Parser is
 
    procedure Declare_Fits (Name : Optional_Tree; To : in out Lists.List);
 
+   procedure Declare_Predicates
+     (Name : Optional_Tree; Aspects : Lists.List; To : in out Lists.List);
+   --  Declare the functions that check the predicates in Aspects, if any,
+   --  of the type or subtype Name
+
    procedure Declare_Subtype
      (Name, Indication : Optional_Tree; To : in out Lists.List;
       Aspects : Lists.List := Lists.Empty_List) is
@@ -3595,6 +3600,7 @@ package body Ada_Strict_Parser is
       if Is_Composite_Constraint (Indication) then
          Declare_Fits (Name, To);
       end if;
+      Declare_Predicates (Name, Aspects, To);
    end Declare_Subtype;
 
    function Named_Subtype (Indication : Optional_Tree)
@@ -4764,6 +4770,156 @@ package body Ada_Strict_Parser is
       end if;
    end Extension_Functions;
 
+   function Raise_Expression
+     (Excep, Message : Optional_Tree; Token : YYSType) return Optional_Tree;
+
+   procedure Set_Current_Instance (OT : Optional_Tree; Type_Name : String) is
+   --  Within the predicate OT, Type_Name denotes the value that is tested, so
+   --  replace it by the name of the parameter
+   begin
+      if Is_Null (OT) then
+         return;
+      end if;
+      declare
+         T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if T in Identifier.Tree then
+            if Lower (Id_Str (OT)) = Type_Name then
+               Identifier.Tree (T).Str := PSC.Strings.String_Lookup ("@V");
+            end if;
+         elsif T in Selection.Tree then
+            Set_Current_Instance (Selection.Tree (T).Prefix, Type_Name);
+         elsif T in Property.Tree then
+            Set_Current_Instance (Property.Tree (T).Operand, Type_Name);
+         elsif T in Reference.Tree
+           and then Not_Null (Reference.Tree (T).Key)
+           and then Tree_Ptr_Of (Reference.Tree (T).Key).all in
+             Identifier.Tree
+         then
+            --  The name of a parameter or component
+            Set_Current_Instance (Reference.Tree (T).Referent, Type_Name);
+         else
+            for I in 1 .. Num_Operands (T) loop
+               Set_Current_Instance (Nth_Operand (T, I), Type_Name);
+            end loop;
+         end if;
+      end;
+   end Set_Current_Instance;
+
+   procedure Declare_Predicates
+     (Name : Optional_Tree; Aspects : Lists.List; To : in out Lists.List) is
+   --  For a subtype S with predicates, declare
+   --    S@Plain              S without its predicates
+   --    S@Satisfies (V)      whether V satisfies the predicates given for S
+   --    S@Required (V)       True, or the exception for a failed check
+   --    S@Enforced (V)       V, or this exception
+   --    S@Static_Predicate   a constant, if there is no Dynamic_Predicate
+   --  They concern only the predicates given for S itself, not those of the
+   --  subtype from which it is made.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Token : constant YYSType := 
+        (One_Token, Source_Pos => Pos, Str => PSC.Strings.Null_U_String);
+      Type_Name : constant String := Lower (Id_Str (Name));
+      Predicate, Failure : Optional_Tree;
+      Is_Static : Boolean := True;
+
+      function Local (Id : String) return Optional_Tree is
+        (Id_Tree (Id, Pos));
+
+      function Its_Boolean return Optional_Tree is
+        (Selection.Make
+           (Prefix => Local ("Standard"), Selector => Local ("Boolean")));
+
+      function Test (Suffix : String) return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Hidden (Name, Suffix),
+            Operands => Lists.Make ((1 => Local ("@V"))),
+            Source_Pos => Pos));
+
+      function In_Predicate (Value : Optional_Tree) return Optional_Tree is
+      begin
+         return Result : constant Optional_Tree := Copy_Tree (Value) do
+            Set_Current_Instance (Result, Type_Name);
+         end return;
+      end In_Predicate;
+
+      procedure Define (Suffix : String; Its_Type, Value : Optional_Tree) is
+         Func : constant Optional_Tree := Make_Operation
+           (Hidden (Name, Suffix), Operation.Function_Operation,
+            Lists.Make ((1 => Make_Parameter
+              (Local ("@V"), Param_Decl.Default_Param,
+               Hidden (Name, "Plain"), Null_Optional_Tree))),
+            Its_Type);
+         Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Func).all);
+      begin
+         Op.Is_Def := True;
+         Op.Is_Expression_Function := True;
+         Op.Statements := As_Class_Aggregate ((One_Tree, Value));
+         Lists.Append (To, Func);
+      end Define;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames
+              Reference.Tree (Tree_Of (Lists.Nth_Element (Aspects, I)));
+            Mark : constant String := Lower (Id_Str (Aspect.Key));
+         begin
+            if Mark in "static_predicate" | "dynamic_predicate" then
+               Is_Static := Is_Static and then Mark = "static_predicate";
+               Predicate :=
+                 (if Is_Null (Predicate) then In_Predicate (Aspect.Referent)
+                  else Binary.Make
+                    (Operator => Binary.And_Then_Op,
+                     Left_Operand => Predicate,
+                     Right_Operand => In_Predicate (Aspect.Referent),
+                     Source_Pos => Pos));
+            elsif Mark = "predicate_failure" then
+               Failure := In_Predicate (Aspect.Referent);
+            end if;
+         end;
+      end loop;
+      if Is_Null (Predicate) then
+         if Not_Null (Failure) then
+            Complain
+              ("Predicate_Failure needs a predicate of the same subtype",
+               Find_Source_Pos (Failure));
+         end if;
+         return;
+      end if;
+      if Is_Null (Failure) then
+         Failure := Local
+           ("""the predicate of " & Id_Str (Name) & " is not satisfied""");
+      end if;
+      Declare_Alias (Hidden (Name, "Plain"), Copy_Tree (Name), To);
+      if Is_Static then
+         Declare_Constant
+           (Hidden (Name, "Static_Predicate"), Its_Boolean,
+            Local ("#True"), To);
+      end if;
+      Define ("Satisfies", Its_Boolean, Predicate);
+      Define
+        ("Required", Its_Boolean,
+         Binary.Make
+           (Operator => Binary.Or_Else_Op,
+            Left_Operand => Test ("Satisfies"),
+            Right_Operand => Raise_Expression
+              (Qualified_Name.Make
+                 (Prefix => Core_Name ("Exceptions", Pos),
+                  Id => Local ("Assertion_Error")),
+               Failure, Token),
+            Source_Pos => Pos));
+      Define
+        ("Enforced", Hidden (Name, "Plain"),
+         Conditional.Make
+           (Source_Pos => Pos,
+            Kind => Conditional.If_Expr,
+            Cond => Test ("Required"),
+            Then_Part => Local ("@V"),
+            Else_Part => Local ("@V")));
+   end Declare_Predicates;
+
    function Aspect_Entities (Name : Optional_Tree; Aspects : Lists.List)
      return Lists.List is
    --  Return hidden declarations for the aspects that concern user-defined
@@ -4836,6 +4992,7 @@ package body Ada_Strict_Parser is
             end if;
          end;
       end loop;
+      Declare_Predicates (Name, Aspects, Result);
       return Result;
    end Aspect_Entities;
 

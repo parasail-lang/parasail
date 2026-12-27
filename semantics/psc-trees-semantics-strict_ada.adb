@@ -26,6 +26,7 @@ with PSC.Trees.Block_Stmt;
 with PSC.Trees.While_Stmt;
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
@@ -192,6 +193,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             declare
                Former : constant Position := Set_Use_Position
                  (if Is_Strict_Ada_Region (From)
+                    and then not Is_In_Predicate (From)
                   then Identifier.Tree (T).Source_Pos
                   else Source_Positions.Null_Source_Position);
             begin
@@ -252,6 +254,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
       return null;
    end Object_Type_Symbol;
+
+   package Sym_Lists is new Ada.Containers.Vectors (Positive, Sym_Ptr);
+   subtype Sym_List is Sym_Lists.Vector;
 
    function Hidden (Sym : Sym_Ptr; Suffix : String) return Sym_Ptr is
      (Lookup_In_Region
@@ -1822,8 +1827,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
    end Unqualified_Boolean;
 
    function Membership
+     (Value, Choices : Optional_Tree; From : Region_Ptr; Pos : Position;
+      Ignore_Predicates : Boolean) return Optional_Tree;
+   --  Like Membership below, but optionally test only the constraint and tag
+
+   function Membership
      (Value, Choices : Optional_Tree; From : Region_Ptr; Pos : Position)
       return Optional_Tree is
+     (Membership (Value, Choices, From, Pos, Ignore_Predicates => False));
+
+   function Membership
+     (Value, Choices : Optional_Tree; From : Region_Ptr; Pos : Position;
+      Ignore_Predicates : Boolean) return Optional_Tree is
       Sym : Sym_Ptr;
       Low, High : Optional_Tree;
 
@@ -1876,6 +1891,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Sym = null then
             return Binary.Make
               (Binary.Equal_Op, Value, Choices, Source_Pos => Pos);
+         elsif Has_Predicate (Sym) and then not Ignore_Predicates then
+            return Binary.Make
+              (Binary.And_Then_Op,
+               Membership
+                 (Value, Choices, From, Pos, Ignore_Predicates => True),
+               Satisfies_Predicates (Value, Sym, From, Pos),
+               Source_Pos => Pos);
          end if;
          Get_Bounds (Sym, From, Pos, Low, High);
          if Is_Null (Low) and then Is_Null (High) then
@@ -5467,7 +5489,89 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Unresolved_Copy;
 
-   function Checked
+   function Ends_With (Sym : Sym_Ptr; Suffix : String) return Boolean is
+     (Ada.Strings.Fixed.Tail (Sym_Name (Sym), Suffix'Length) = Suffix);
+
+   function Predicate_Owners (Sym : Sym_Ptr) return Sym_List is
+   --  Return the subtypes whose predicates apply to subtype Sym, starting
+   --  with Sym itself
+      Result : Sym_List;
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null
+           or else Is_Base_Subtype (Next)
+           or else Ends_With (Next, "@Plain");
+         if Hidden (Next, "Satisfies") /= null then
+            Result.Append (Next);
+         end if;
+         Next := Record_Parent (Next);
+      end loop;
+      return Result;
+   end Predicate_Owners;
+
+   function Is_In_Predicate (Region : Region_Ptr) return Boolean is
+      Next : Region_Ptr := Region;
+   begin
+      while Next /= null and then Next.Associated_Symbol /= null loop
+         if Ends_With (Next.Associated_Symbol, "@Satisfies")
+           or else Ends_With (Next.Associated_Symbol, "@Required")
+         then
+            return True;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_In_Predicate;
+
+   function Has_Predicate (Sym : Sym_Ptr) return Boolean is
+     (Sym /= null and then not Predicate_Owners (Sym).Is_Empty);
+
+   function Predicate_Call
+     (Its_Owner, Sym : Sym_Ptr; Suffix : String; Value : Optional_Tree;
+      From : Region_Ptr; Pos : Position; Convert_Result : Boolean := False)
+      return Optional_Tree is
+   --  Return Its_Owner@Suffix (Value), where Value is of subtype Sym, which
+   --  inherits the predicates of Its_Owner
+      Is_Derived : constant Boolean :=
+        Declared_Type (Its_Owner) /= Declared_Type (Sym);
+      Result : Optional_Tree :=
+        (if not Is_Derived then Value
+         else Call
+           (Reference_To (Hidden (Its_Owner, "Plain"), From, Pos),
+            Lists.Make ((1 => Value)), Pos));
+   begin
+      Result := Call
+        (Reference_To (Hidden (Its_Owner, Suffix), From, Pos),
+         Lists.Make ((1 => Result)), Pos);
+      return
+        (if not Convert_Result or else not Is_Derived then Result
+         else Call
+           (Reference_To (Declared_Type (Sym), From, Pos),
+            Lists.Make ((1 => Result)), Pos));
+   end Predicate_Call;
+
+   function Satisfies_Predicates
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
+      Pos : Position; Is_Check : Boolean := False) return Optional_Tree is
+      Result, Test : Optional_Tree;
+   begin
+      if Sym = null then
+         return Null_Optional_Tree;
+      end if;
+      for S of reverse Predicate_Owners (Sym) loop
+         Test := Predicate_Call
+           (S, Sym, (if Is_Check then "Required" else "Satisfies"),
+            Copy_Tree (Value), From, Pos);
+         Result :=
+           (if Is_Null (Result) then Test
+            else Binary.Make
+              (Binary.And_Then_Op, Result, Test, Source_Pos => Pos));
+      end loop;
+      return Result;
+   end Satisfies_Predicates;
+
+   function Constraint_Checked
      (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
       return Optional_Tree is
       Pos : Position;
@@ -5551,7 +5655,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Choice : Conditional.Tree renames
               Conditional.Tree (Tree_Ptr_Of (Result).all);
             Checked_Part : constant Optional_Tree :=
-              Checked (Choice.Then_Part, Sym, From);
+              Constraint_Checked (Choice.Then_Part, Sym, From);
          begin
             if Checked_Part = Choice.Then_Part then
                --  There is nothing to check.  Value might have been visited,
@@ -5622,11 +5726,84 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Convert_Operands => True, Convert_Result => True));
       end if;
       return Checked_Object (Value);
+   end Constraint_Checked;
+
+   function Checked
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+      Result : constant Optional_Tree :=
+        Constraint_Checked (Value, Sym, From);
+      Region_Name : constant String :=
+        (if From.Associated_Symbol = null then ""
+         else Sym_Name (From.Associated_Symbol));
+      Owners : Sym_List;
+
+      function Is_Exempt (Value : Optional_Tree) return Boolean is
+      --  Return True for a component that has no initial value, and for the
+      --  result of a function that already did the check
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Value).all;
+      begin
+         if T in Identifier.Tree then
+            return Sym_Name (Identifier.Tree (T)) = "null"
+              and then
+                (Designated_Type (Sym) = null
+                 or else Ada.Strings.Fixed.Index (Region_Name, "@") > 0);
+         elsif Is_Box (Value) then
+            return True;
+         elsif T in Property.Tree then
+            return Subtree_Image (Property.Tree (T).Property_Id) = "@Default";
+         elsif T in Conditional.Tree then
+            --  A component of a variant
+            return Not_Null (Conditional.Tree (T).Else_Part)
+              and then Is_Exempt (Conditional.Tree (T).Else_Part);
+         elsif T in Invocation.Tree then
+            return
+              (Invocation."="
+                 (Invocation.Tree (T).Kind, Invocation.Class_Aggregate)
+               and then Lists.Length (Invocation.Tree (T).Operands) = 1
+               and then Not_Null
+                 (Lists.Nth_Element (Invocation.Tree (T).Operands, 1))
+               and then Tree_Ptr_Of (Lists.Nth_Element
+                 (Invocation.Tree (T).Operands, 1)).all in Identifier.Tree
+               and then Is_Exempt
+                 (Lists.Nth_Element (Invocation.Tree (T).Operands, 1)))
+              or else
+                (Not_Null (Invocation.Tree (T).Prefix)
+                 and then Ada.Strings.Fixed.Index
+                   (Subtree_Image (Invocation.Tree (T).Prefix),
+                    "@Enforced") > 0);
+         else
+            return False;
+         end if;
+      end Is_Exempt;
+   begin
+      if Is_Null (Value) or else Sym = null then
+         return Result;
+      end if;
+      Owners := Predicate_Owners (Sym);
+      if Owners.Is_Empty or else Is_Exempt (Value)
+        or else Ada.Strings.Fixed.Tail (Region_Name, 15) = "@Checked_Access"
+        or else
+          (Is_Scalar (Sym)
+           and then (for all S of Owners =>
+                       Hidden (S, "Static_Predicate") /= null)
+           and then Subtype_Of (Value, From) = Sym)
+      then
+         return Result;
+      end if;
+      return Checked_Result : Optional_Tree := Result do
+         for S of reverse Owners loop
+            Checked_Result := Predicate_Call
+              (S, Sym, "Enforced", Checked_Result, From,
+               Find_Source_Pos (Value), Convert_Result => True);
+         end loop;
+      end return;
    end Checked;
 
-   function Param_Check
+   function Constraint_Param_Check
      (Name : Optional_Tree; From : Region_Ptr; Pos : Position)
       return Optional_Tree is
+   --  Do the work of Param_Check for the constraint
       Sym : constant Sym_Ptr := Subtype_Of (Name, From);
       Low, High : Optional_Tree;
    begin
@@ -5660,6 +5837,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end if;
       return Standard_True (Pos);
+   end Constraint_Param_Check;
+
+   function Param_Check
+     (Name : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+      Predicates : constant Optional_Tree := Satisfies_Predicates
+        (Name, Subtype_Of (Name, From), From, Pos, Is_Check => True);
+      Constraint : constant Optional_Tree :=
+        Constraint_Param_Check (Name, From, Pos);
+   begin
+      return
+        (if Is_Null (Predicates) then Constraint
+         else Binary.Make
+           (Binary.And_Then_Op, Constraint, Predicates, Source_Pos => Pos));
    end Param_Check;
 
    -------------

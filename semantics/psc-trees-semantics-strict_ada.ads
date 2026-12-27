@@ -73,6 +73,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --                         The same for these aspects
    --    T@Iterator_Element   Subtype given for the aspect
    --
+   --    T@Plain, T@Satisfies (V), T@Required (V), T@Enforced (V),
+   --    T@Static_Predicate
+   --                         For the predicates given for T itself.  See
+   --                         Declare_Predicates in ada_strict.y.
+   --
    --  The hidden entities of tasks and protected units are described in
    --  ada_strict.y, at Declare_Concurrent.
    --
@@ -136,15 +141,31 @@ package PSC.Trees.Semantics.Strict_Ada is
      (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
       From : Symbols.Region_Ptr) return Optional_Tree;
    --  Return an expression that evaluates Value, and raises Constraint_Error
-   --  if it is not in the range of the scalar subtype Sym.  Return just Value
-   --  if there is nothing to check.  Sym may be null.
+   --  if it does not satisfy the constraint of subtype Sym, or
+   --  Assertion_Error if it does not satisfy the predicates.  Return just
+   --  Value if there is nothing to check.  Sym may be null.
 
    function Param_Check
      (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
       return Optional_Tree;
-   --  Return a Boolean expression that raises Constraint_Error if the
-   --  parameter with the given name does not satisfy the constraint of its
-   --  subtype
+   --  Return a Boolean expression that raises an exception if the parameter
+   --  with the given name does not satisfy the constraint and the predicates
+   --  of its subtype
+
+   function Has_Predicate (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if a predicate applies to the subtype Sym, which may be
+   --  null
+
+   function Is_In_Predicate (Region : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Region is within a hidden function for a predicate
+
+   function Satisfies_Predicates
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr; Pos : Position;
+      Is_Check : Boolean := False) return Optional_Tree;
+   --  Return a Boolean expression that tells whether Value satisfies all
+   --  predicates of the subtype Sym, or null if there are none.  If Is_Check
+   --  is True, then an exception is raised instead of returning False.
 
    function Find
      (Sym : Symbols.Sym_Ptr; Suffix : String) return Symbols.Sym_Ptr;

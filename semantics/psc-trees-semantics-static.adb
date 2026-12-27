@@ -19020,10 +19020,12 @@ package body PSC.Trees.Semantics.Static is
 
       Former := Set_Use_Position
         (if Sym_Name (T) (Sym_Name (T)'First) = '!'
+           or else Strict_Ada.Is_In_Predicate (Decl_Region)
          then Source_Positions.Null_Source_Position
          else T.Source_Pos);
       --  A name that starts with '!' is that of an actual parameter, whereas
-      --  the position is that in the generic unit
+      --  the position is that in the generic unit.  A predicate can refer to
+      --  functions that are declared after the subtype.
       if Is_Null (Prefix) and then Prefix_Type = null
         and then Context in Operand_Or_Agg_Contexts | No_Context
         and then Lookup_In_Region_Chain (Decl_Region, T.Str) = null
@@ -24566,8 +24568,9 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Implements_Element_Action;
 
-   procedure Operation_Action
+   procedure Analyze_Operation
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Operation.Tree) is
+   --  Do the work of Operation_Action
 
       function Declared_Op return Operation_Sem_Ptr is
       --  Return the info created by the first pass.  A lambda expression made
@@ -25633,6 +25636,52 @@ package body PSC.Trees.Semantics.Static is
       --  Restore Current_Module global
       Current_Module := Saved_Current_Module;
 
+   end Analyze_Operation;
+
+   type Postponed_Body is record
+      Definition : Optional_Tree;
+      Region : Region_Ptr;
+      Context : Context_Enum;
+   end record;
+
+   package Postponed_Lists is new Ada.Containers.Vectors
+     (Positive, Postponed_Body);
+   Postponed_Bodies : Postponed_Lists.Vector;
+   --  Functions for the predicates of local subtypes, whose expressions are
+   --  still to be analyzed.  They can use names that are declared later.
+
+   procedure Operation_Action
+     (Visitor : in out Sem_Second_Pass_Visitor; T : in out Operation.Tree) is
+      Num_Postponed : constant Natural := Natural (Postponed_Bodies.Length);
+   begin
+      if Visitor.Mode = Decls_And_Exprs
+        and then T.Is_Expression_Function
+        and then T.Sem_Info /= null
+        and then T.Sem_Info.all in Operation_Semantic_Info
+        and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Strict_Ada.Is_In_Predicate
+          (Operation_Sem_Ptr (T.Sem_Info).Nested_Region)
+      then
+         Postponed_Bodies.Append
+           ((Operation_Sem_Ptr (T.Sem_Info).Definition, Visitor.Decl_Region,
+             Visitor.Context));
+         Visitor.Mode := Decls_Only;
+         Analyze_Operation (Visitor, T);
+         Visitor.Mode := Decls_And_Exprs;
+         return;
+      end if;
+      Analyze_Operation (Visitor, T);
+      while Natural (Postponed_Bodies.Length) > Num_Postponed loop
+         declare
+            Next : constant Postponed_Body :=
+              Postponed_Bodies (Num_Postponed + 1);
+         begin
+            Postponed_Bodies.Delete (Num_Postponed + 1);
+            Second_Pass
+              (Next.Region, Next.Definition, Context => Next.Context,
+               Mode => Exprs_Only);
+         end;
+      end loop;
    end Operation_Action;
 
    function Is_Strict (Visitor : Sem_Second_Pass_Visitor) return Boolean is
@@ -28253,10 +28302,6 @@ package body PSC.Trees.Semantics.Static is
       Visitor.Context := Context;
    end Assign_Stmt_Action;
 
-   Already_Checked : Trees.Tree_Ptr := null;
-   --  A conversion or qualified expression that is the operand of a range
-   --  check, so it does not need another one
-
    function Array_Check
      (Visitor : Sem_Second_Pass_Visitor; T : Invocation.Tree;
       Check : String; Pos : Source_Positions.Source_Position)
@@ -28279,7 +28324,7 @@ package body PSC.Trees.Semantics.Static is
       Inner := Invocation.Make
         (Kind => T.Kind, Prefix => T.Prefix, Operands => T.Operands,
          Source_Pos => Pos);
-      Already_Checked := Tree_Ptr_Of (Inner);
+      Invocation.Tree (Tree_Ptr_Of (Inner).all).Is_Checked := True;
       return Strict_Ada.Call
         (Strict_Ada.Member (Sym, Check, Visitor.Decl_Region, Pos),
          Lists.Make
@@ -28869,7 +28914,7 @@ package body PSC.Trees.Semantics.Static is
              Class_Aggregate | Operation_Call | General_Invocation
            or else Is_Null (T.Prefix)
            or else Lists.Length (T.Operands) /= 1
-           or else Tree_Ptr_Of (Self) = Already_Checked
+           or else T.Is_Checked
            or else Is_Null (Lists.Nth_Element (T.Operands, 1))
            or else Is_Null_Literal (Lists.Nth_Element (T.Operands, 1))
            or else Is_Hidden_Call (Lists.Nth_Element (T.Operands, 1))
@@ -28899,7 +28944,7 @@ package body PSC.Trees.Semantics.Static is
          Inner := Invocation.Make
            (Kind => T.Kind, Prefix => T.Prefix, Operands => T.Operands,
             Source_Pos => Find_Source_Pos (Self));
-         Already_Checked := Tree_Ptr_Of (Inner);
+         Invocation.Tree (Tree_Ptr_Of (Inner).all).Is_Checked := True;
          return Strict_Ada.Checked (Inner, Sym, Visitor.Decl_Region);
       end Range_Check;
 
@@ -29727,6 +29772,9 @@ package body PSC.Trees.Semantics.Static is
                   Tree_Ptr_Of (Optional (T'Access)));
                if Is_Null (Equiv) then
                   return;
+               elsif Tree_Ptr_Of (Equiv).all in Invocation.Tree then
+                  --  T has been checked already
+                  Invocation.Tree (Tree_Ptr_Of (Equiv).all).Is_Checked := True;
                end if;
             end;
          end if;

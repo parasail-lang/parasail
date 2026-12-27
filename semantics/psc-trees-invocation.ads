@@ -42,6 +42,10 @@ package PSC.Trees.Invocation is
       Prefix : Optional_Tree;
       Operands : Lists.List;
       Extends : Optional_Tree;
+      Is_Checked : Boolean := False;
+      --  True for a conversion or qualified expression that is the operand of
+      --  a check of its subtype, so it does not need another one.  Copies of
+      --  the tree have it as well.
    end record;
 
    function Make
