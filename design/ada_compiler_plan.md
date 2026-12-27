@@ -9,6 +9,7 @@ reflection interface and writes an LLVM file for each source file.
 Related notes:
 
 - `design/ada_compiler_fixes.md`: every fix made while preparing this plan
+- `design/ada_finalization_plan.md`: finalization in compiled code (a plan only)
 - `design/type_descriptor_sharing_plan.md`: one copy of each type descriptor;
   its steps 1 to 3 are done
 
@@ -67,25 +68,10 @@ It is not only about controlled types: a task master is a controlled object,
 so without finalization a program does not wait for its tasks.  This is what
 makes `map_reduce`, `parallel_qsort`, `rendezvous` and others go wrong.
 
-The front end already emits `Lifetime_Op`; the compiler writes a comment
-"Lifetime_Op omitted", and `a2xc.csh` warns.  The interpreter calls
-`Finalization.Perform (Context, Lifetime, Address, Mark)`.  Needed:
-
-1. An exported run-time routine that does the same given an address and a mark.
-2. Objects with a lifetime must be in memory.  The compiler keeps locals in
-   LLVM registers where it can; the target of a `Lifetime_Op` must be treated
-   like one whose address is taken.
-3. A mark for each scope.  The interpreter uses the address of the first local
-   in its local area, and expects later scopes to have higher addresses.  The
-   C stack grows the other way.  Use a counter kept in the context instead, and
-   use it in the interpreter too, so that there is one rule.
-4. Leaving a scope by an exception.  Where compiled code catches the exception
-   at the thread boundary, finalize down to the mark recorded on entry, before
-   the handler runs.  A frame without a handler needs nothing of its own.
-5. Masters left open by an exception: the interpreter does
-   `Abandon_Open_Master`; the compiled path must too.
-6. Library-level objects: `Register_Global` during initialization, and
-   `Finalize_Permanent` at the end of `call_compiled_a2x_main`.
+The plan for this is in `ada_finalization_plan.md`, which also describes how the
+interpreter does it.  It replaces the outline that was here.  That outline said
+to finalize where the exception is caught, at the thread boundary; this cannot
+work, since the frames that hold the objects are gone by then.
 
 Done when all 75 programs agree, also when each is run 20 times.
 
