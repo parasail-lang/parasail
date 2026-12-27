@@ -1,0 +1,98 @@
+# Ada 2022 features that strict Ada does not support
+
+Survey of 2026-12-27, at 22c91f0. It was made with 164 small programs, one for
+each feature, run with `a2xi`, and with GNAT 15.1.2 where GNAT knows the
+feature. Only the interpreter was tried, not `a2xc.csh`. It does not cover every
+rule of the RM. When a feature is done, move its line to "Done" at the end.
+
+## Plans and tests
+
+Each feature has a plan here, named after the subclause of the RM and the
+feature, and tests in a directory with the same subclause in the repository
+`~/Documents/AdaRapGroup/ACATS_2Y`:
+
+| Feature | RM | Plan (`design/`) | Tests (`ACATS_2Y/`) |
+|---|---|---|---|
+| Delta aggregates | 4.3.4 | `rm_4_3_4_delta_aggregates_plan.md` | `Tests_RM_4_3_4` |
+| Declare expressions | 4.5.9 | `rm_4_5_9_declare_expressions_plan.md` | `Tests_RM_4_5_9` |
+| Atomic operations | C.6.1 to C.6.5 | `rm_c_6_atomic_operations_plan.md` | `Tests_RM_C_6` |
+| Big numbers | A.5.5 to A.5.7 | `rm_a_5_big_numbers_plan.md` | `Tests_RM_A_5` |
+| Container aggregates | 4.3.5 | `rm_4_3_5_container_aggregates_plan.md` | `Tests_RM_4_3_5` |
+| Iterated array components | 4.3.3 | `rm_4_3_3_iterated_components_plan.md` | `Tests_RM_4_3_3` |
+| User-defined literals | 4.2.1 | `rm_4_2_1_user_defined_literals_plan.md` | `Tests_RM_4_2_1` |
+
+Two older plans have other names: `procedural_iterators_plan.md` goes with
+`Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
+
+## Rejected at compile time
+
+| Area | What fails |
+|---|---|
+| Delta aggregates | Record and array forms: "Not yet supported" |
+| Declare expressions | "Not yet supported" |
+| Container aggregates | `[1, 2, 3]`, `[]`, `[K => V]`, iterated and `use` key forms for vectors, sets and maps; the aspect `Aggregate` |
+| Iterated array components | `[for E of X => ...]`, and nested `for` components of a 2-D array |
+| User-defined literals | `Integer_Literal`, `Real_Literal`, `String_Literal` |
+| `'Image` | Of records, arrays, access and private types; `Put_Image` (its `Text_Buffers` unit is missing too) |
+| Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
+| Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body |
+| Iterator filters | `for E of Vector when ...`: `E` is not visible. Arrays and ranges work |
+| Renaming | `X : T renames F;`, of a conversion, and `M renames Named_Number;` stop with an internal error |
+| Static expression functions | As the bound of a type. In a named number or a case choice they work |
+| Generic formals | `type T is private or use Integer` |
+| Nonreturning functions | A body with `return raise ...`; the expression function works |
+| Attributes | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` |
+| Conventions | `C_Variadic_n` |
+
+## Accepted, but without effect
+
+These are worse, since nothing tells the user.
+
+* `Pre` and `Post` of an access-to-subprogram type, and `Pre` of a formal
+  subprogram (`Pre` of a subprogram and `Post` of a generic one do work).
+* `Default_Initial_Condition` and `Stable_Properties`.
+* `Nonblocking`: a violation is not reported.
+* Conflict checks (9.10.1): an evident race in a parallel loop is accepted.
+* The number of chunks, `parallel (3)`.
+* `Object_Size` of a subtype.
+* **An unknown aspect**, such as `Bogus_Aspect => 3`, is accepted, which hides
+  every gap of this kind. A warning for each aspect that has no effect would
+  be the best remedy.
+
+`X.all'Old` in the dependent expression of a postcondition is evaluated on entry
+even if the condition, known on entry, is False, and can raise
+`Constraint_Error`. That is our reading of 6.1.1; GNAT rejects the test program.
+
+## Missing in the library
+
+* `Ada.Numerics.Big_Numbers.*`, `System.Atomic_Operations.*`,
+  `Ada.Strings.Text_Buffers.*`, `Ada.Containers.Bounded_Indefinite_Holders`,
+  `Ada.Directories.Hierarchical_File_Names`.
+* In the containers: `Empty`, `Append_Vector`, the nested package `Stable`,
+  `Tampering_With_Cursors_Prohibited`, and the operations with both a container
+  and a cursor.
+* `Parallel_Iterator` in `Ada.Iterator_Interfaces`.
+
+## Found on the way, older than Ada 2022
+
+* `Static_Predicate`, `Dynamic_Predicate` and `Type_Invariant` are never checked.
+* Synchronized interfaces, and quantified expressions over containers.
+* `pragma Import` is rejected, but the *aspect* `Import` is accepted, and the call
+  then overflows the stack.
+* `for E of` a multidimensional array.
+* `pragma Assertion_Policy (Ignore)` has no effect.
+* Missing units: the bounded containers, `Indefinite_Holders`, `Ada.Command_Line`,
+  `Ada.Wide_Text_IO`, `Ada.Calendar.Formatting`, `Ada.Strings.UTF_Encoding`,
+  `Ada.Directories`, `System.Multiprocessors`, `System.Storage_Pools.Subpools`.
+
+## What works
+
+`@`; `[...]` for arrays, also empty; `for I in` components; `'Reduce` over arrays
+and ranges, with filters; filters in loops over arrays and ranges; `parallel` loops
+and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
+an object of a scalar type; `'Index` in the contract of an entry; aspects of
+parameters; `Discrete_Random.Random` with bounds.
+
+## Done
+
+Nothing yet.
