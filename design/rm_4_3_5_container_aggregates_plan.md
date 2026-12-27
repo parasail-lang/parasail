@@ -176,6 +176,3 @@ of section 8 were settled as recommended.
   assignment in C435006 D fails.
 * The rule about limited element types, 4.3.5(11), since limitedness is not tracked
   (B435001, line 212), and that about abstract operations, 4.3.5(11.2).
-* A case expression with such an aggregate, or with any declare expression, in a branch
-  crashes when it is the initial value of an object. This is an older error of code
-  generation for case expressions, and is known to the work on finalization.

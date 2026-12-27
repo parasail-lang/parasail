@@ -93,8 +93,6 @@ even if the condition, known on entry, is False, and can raise
 * A call that gets its tag from the context (3.9.2(18)) uses the tag of the declared type.
 * `use Big_Integers;`, with the simple name of a sibling, has no effect in the body of a
   child unit, and an inherited subprogram is visible only with a use clause for its unit.
-* A case expression as the initial value of an object can crash; see the plan of
-  finalization.
 * The actual type of a generic is not compared with the kind of the formal type
   (`range <>`, `mod <>`) nor with its aspect `Atomic`; `aliased` is not required of an
   actual parameter for an `aliased` formal parameter.
