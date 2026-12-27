@@ -69,6 +69,8 @@ package PSC.Trees.Semantics.Strict_Ada is
    --    T@Constant_Indexing, T@Variable_Indexing, T@Default_Iterator,
    --    T@Implicit_Dereference
    --                         String constant with the name given for the aspect
+   --    T@Integer_Literal, T@Real_Literal, T@String_Literal
+   --                         The same for these aspects
    --    T@Iterator_Element   Subtype given for the aspect
    --
    --  The hidden entities of tasks and protected units are described in
@@ -114,6 +116,21 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the symbol of the declared subtype of the object denoted by
    --  Name, which may be a component, or null if it is not known.  Name
    --  need not have been through the second pass.
+
+   function User_Literal
+     (Operand : Optional_Tree; Object, Sym : Symbols.Sym_Ptr)
+      return Optional_Tree;
+   --  If Operand is a literal, or a name of the named number Object, and type
+   --  Sym has the aspect Integer_Literal, Real_Literal or String_Literal for
+   --  this kind of literal, then return the equivalent call (4.2.1), which is
+   --  to be resolved where Sym is declared.  Otherwise return null.  Object
+   --  may be null.
+
+   procedure Check_Literal_Aspect
+     (Hidden_Name : String; From : Symbols.Region_Ptr; Pos : Position);
+   --  If Hidden_Name is that of the hidden constant for one of these aspects,
+   --  then check that the type may have it, and that there is a function with
+   --  the right profile
 
    function Checked
      (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
@@ -356,6 +373,18 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Extended_Type (Name : Optional_Tree; From : Symbols.Region_Ptr)
      return Symbols.Sym_Ptr;
    --  Return the type of the object denoted by Name, or null if not known
+
+   function Has_User_Literals (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if type Sym, which may be null, has the aspect
+   --  Integer_Literal or Real_Literal
+
+   function Image_Call
+     (Sym : Symbols.Sym_Ptr; Operand : Optional_Tree;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  Return a call of the function given by the aspect Image_Function of
+   --  type Sym or an ancestor, or null if there is none.  Sym may be null.
+   --  The aspect is specific to this implementation; it is used in
+   --  lib/ada_rts, until Put_Image is supported.
 
    function Is_Real (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym denotes a floating point or fixed point type

@@ -17,6 +17,9 @@
 -- The ParaSail language and implementation were originally developed by    --
 
 with PSC.Strings;
+with PSC.Literal_Texts;
+with PSC.Rationals;
+with PSC.Univ_Integers;
 
 with PSC.Trees.Assign_Stmt;
 with PSC.Trees.Block_Stmt;
@@ -2206,6 +2209,426 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return null;
    end Result_Type;
 
+   ---------------------------
+   -- User-defined literals --
+   ---------------------------
+
+   function Max_Exponent return Rationals.Rational is
+     (Rationals.Value ("20_000"));
+   --  Larger exponents in named numbers are not evaluated at compile time
+
+   function Aspect_Owner (Sym : Sym_Ptr; Aspect : String) return Sym_Ptr is
+   --  Return type Sym, or the ancestor from which it inherits the aspect
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Hidden (Next, Aspect) /= null then
+            return Next;
+         end if;
+         Next := Record_Parent (Next);
+      end loop;
+      return null;
+   end Aspect_Owner;
+
+   function Is_Exponent (Prefix : Optional_Tree) return Boolean is
+     (Not_Null (Prefix)
+      and then Tree_Ptr_Of (Prefix).all in Property.Tree
+      and then Strings.To_String (Identifier.Tree
+        (Tree_Ptr_Of (Property.Tree
+           (Tree_Ptr_Of (Prefix).all).Property_Id).all).Str) = "@Pos");
+   --  The parser puts Standard.Integer'Pos around the right operand of "**"
+
+   function Has_Literal_Function
+     (Sym : Sym_Ptr; Aspect : String; Num_Params : Positive;
+      Is_Inherited : Boolean := True) return Boolean
+   is
+   --  Return True if type Sym, or the ancestor from which it inherits the
+   --  aspect Integer_Literal, Real_Literal or String_Literal, has a function
+   --  for it with the given number of parameters.  If Is_Inherited is False,
+   --  then the function must be declared with Sym and return Sym.
+      Name : constant String := Aspect_Name (Sym, Aspect);
+      Owner, Func : Sym_Ptr;
+
+      function Is_Same_Type (Left, Right : Sym_Ptr) return Boolean is
+      --  The partial and the full view are different symbols
+        (Left = Right
+         or else
+           (Left /= null and then Right /= null
+            and then Sym_Name (Left) = Sym_Name (Right)
+            and then Left.Enclosing_Region /= null
+            and then Right.Enclosing_Region /= null
+            and then Left.Enclosing_Region.Associated_Symbol =
+              Right.Enclosing_Region.Associated_Symbol));
+
+      function Has_Right_Profile (Op : Operation.Tree) return Boolean is
+      begin
+         if Lists.Length (Op.Operation_Inputs) /= Num_Params
+           or else Lists.Length (Op.Operation_Outputs) /= 1
+         then
+            return False;
+         end if;
+         for I in 1 .. Num_Params loop
+            declare
+               Param : Trees.Tree'Class renames Tree_Ptr_Of
+                 (Lists.Nth_Element (Op.Operation_Inputs, I)).all;
+               Its_Type : Sym_Ptr;
+            begin
+               if Param not in Param_Decl.Tree
+                 or else Is_Null (Param_Decl.Tree (Param).Param_Type)
+               then
+                  return False;
+               end if;
+               Its_Type := Type_Symbol
+                 (Param_Decl.Tree (Param).Param_Type, Func.Enclosing_Region);
+               if Its_Type = null
+                 or else Sym_Name (Its_Type) /=
+                   (if Aspect = "String_Literal" then "Wide_Wide_String"
+                    else "String")
+               then
+                  return False;
+               end if;
+            end;
+         end loop;
+         declare
+            Mark : Optional_Tree :=
+              Lists.Nth_Element (Op.Operation_Outputs, 1);
+         begin
+            if Tree_Ptr_Of (Mark).all in Param_Decl.Tree then
+               Mark := Param_Decl.Tree (Tree_Ptr_Of (Mark).all).Param_Type;
+            end if;
+            return Not_Null (Mark)
+              and then Is_Same_Type
+                (Declared_Type (Type_Symbol (Mark, Func.Enclosing_Region)),
+                 Owner);
+         end;
+      end Has_Right_Profile;
+
+   begin
+      if Name = "" then
+         return False;
+      end if;
+      Owner := (if Is_Inherited then Aspect_Owner (Sym, Aspect) else Sym);
+      if Owner = null then
+         return False;
+      end if;
+      Func := Lookup_In_Region
+        (Owner.Enclosing_Region, Strings.String_Lookup (Name));
+      Owner := Declared_Type (Owner);
+      while Func /= null loop
+         if Func.Kind = Operation_Sym_Kind
+           and then Not_Null (Func.Definition)
+           and then Tree_Ptr_Of (Func.Definition).all in Operation.Tree
+           and then Has_Right_Profile
+             (Operation.Tree (Tree_Ptr_Of (Func.Definition).all))
+         then
+            return True;
+         end if;
+         Func := Next_Homonym_In_Region (Func);
+      end loop;
+      return False;
+   end Has_Literal_Function;
+
+   function Is_Named_Number (Sym : Sym_Ptr) return Boolean is
+     (Sym /= null and then Sym.Kind = Object_Sym_Kind
+      and then Not_Null (Sym.Definition)
+      and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+      and then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Const
+      and then Is_Null
+        (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Type)
+      and then Not_Null
+        (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value)
+      and then Is_Strict_Ada_Region (Sym.Enclosing_Region));
+
+   procedure Get_Number
+     (OT : Optional_Tree; From : Region_Ptr; Value : out Rationals.Rational;
+      Is_Real, Known : out Boolean) is
+   --  Evaluate the static expression OT of a universal type exactly.  Known
+   --  is False if it is not made of literals, named numbers and operators.
+      use Rationals;
+      T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+   begin
+      Value := Zero;
+      Is_Real := False;
+      Known := False;
+      if T in Identifier.Tree then
+         declare
+            Str : constant String :=
+              Strings.To_String (Identifier.Tree (T).Str);
+         begin
+            if Str /= "" and then Str (Str'First) in '0' .. '9' then
+               Value := Rationals.Value (Str);
+               Is_Real := (for some C of Str => C = '.');
+               Known := True;
+               return;
+            end if;
+         end;
+      end if;
+      if T in Identifier.Tree | Selection.Tree then
+         declare
+            Sym : constant Sym_Ptr := Name_Symbol (OT, From);
+         begin
+            if Is_Named_Number (Sym) then
+               Get_Number
+                 (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value,
+                  Sym.Enclosing_Region, Value, Is_Real, Known);
+            end if;
+         end;
+      elsif T in Unary.Tree then
+         Get_Number (Unary.Tree (T).Operand, From, Value, Is_Real, Known);
+         case Unary.Tree (T).Operator is
+            when Unary.Plus_Op  => null;
+            when Unary.Minus_Op => Value := -Value;
+            when Unary.Abs_Op   => Value := abs Value;
+            when others         => Known := False;
+         end case;
+      elsif T in Binary.Tree then
+         declare
+            Left, Right : Rational;
+            Left_Real, Right_Real : Boolean;
+            UI_Zero : constant Univ_Integer := Num (Zero);
+
+            function Quotient return Rational is
+              (To_Rational (Univ_Integers."/" (Num (Left), Num (Right))));
+         begin
+            Get_Number
+              (Binary.Tree (T).Left_Operand, From, Left, Left_Real, Known);
+            if not Known then
+               return;
+            end if;
+            Get_Number
+              (Binary.Tree (T).Right_Operand, From, Right, Right_Real, Known);
+            if not Known then
+               return;
+            end if;
+            Is_Real := Left_Real or Right_Real;
+            case Binary.Tree (T).Operator is
+               when Binary.Plus_Op  => Value := Left + Right;
+               when Binary.Minus_Op => Value := Left - Right;
+               when Binary.Times_Op => Value := Left * Right;
+               when Binary.Divide_Op | Binary.Mod_Op | Binary.Rem_Op =>
+                  if Univ_Integers."=" (Num (Right), UI_Zero) then
+                     Known := False;
+                  elsif Is_Real then
+                     Value := Left / Right;
+                     Known := Binary.Tree (T).Operator = Binary.Divide_Op;
+                  elsif Binary.Tree (T).Operator = Binary.Divide_Op then
+                     Value := Quotient;
+                  elsif Binary.Tree (T).Operator = Binary.Rem_Op then
+                     Value := To_Rational
+                       (Univ_Integers."rem" (Num (Left), Num (Right)));
+                  else
+                     Value := To_Rational
+                       (Univ_Integers."mod" (Num (Left), Num (Right)));
+                  end if;
+               when Binary.Power_Op =>
+                  Is_Real := Left_Real;
+                  if Right_Real or else abs Right > Max_Exponent
+                    or else (Right < Zero
+                             and then (not Is_Real or else Left = Zero))
+                  then
+                     Known := False;
+                  else
+                     Value := Left ** Integer
+                       (Univ_Integers.From_Univ_Integer (Num (Right)));
+                  end if;
+               when others =>
+                  Known := False;
+            end case;
+         end;
+      elsif T in Invocation.Tree
+        and then Lists.Length (Invocation.Tree (T).Operands) = 1
+        and then
+          (Invocation.Is_Parenthesized_Expression (OT)
+           or else Is_Exponent (Invocation.Tree (T).Prefix))
+      then
+         Get_Number
+           (Lists.Nth_Element (Invocation.Tree (T).Operands, 1), From, Value,
+            Is_Real, Known);
+      end if;
+   exception
+      when Constraint_Error | Invalid_Literal =>
+         --  It is too large, or there is an error in a literal
+         Known := False;
+   end Get_Number;
+
+   function Is_Numeric (Sym : Sym_Ptr) return Boolean is
+      Next : Sym_Ptr := Sym;
+      Def : Optional_Tree;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if not Is_Strict_Ada_Region (Next.Enclosing_Region) then
+            --  Package Standard is not in strict Ada
+            return Sym_Name (Next) in
+              "Integer" | "Natural" | "Positive" | "Long_Integer"
+                | "Short_Integer" | "Long_Long_Integer" | "Float"
+                | "Long_Float" | "Short_Float" | "Duration";
+         end if;
+         exit when Is_Null (Next.Definition)
+           or else Tree_Ptr_Of (Next.Definition).all not in Type_Decl.Tree;
+         Def := Type_Decl.Tree
+           (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+         if Not_Null (Def)
+           and then Tree_Ptr_Of (Def).all in Qualified_Name.Tree
+           and then Subtree_Image
+             (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Id) in
+               "Integer" | "Modular" | "Float" | "Fixed"
+           and then Tree_Ptr_Of (Qualified_Name.Tree
+             (Tree_Ptr_Of (Def).all).Prefix).all in Invocation.Tree
+         then
+            return True;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Is_Numeric;
+
+   procedure Check_Literal_Aspect
+     (Hidden_Name : String; From : Region_Ptr; Pos : Position) is
+      At_Sign : constant Natural :=
+        Ada.Strings.Fixed.Index (Hidden_Name, "@", Ada.Strings.Backward);
+      Aspect : constant String :=
+        (if At_Sign = 0 then ""
+         else Hidden_Name (At_Sign + 1 .. Hidden_Name'Last));
+      Sym : Sym_Ptr;
+      Comp : Sym_Ptr;
+   begin
+      if Aspect not in "Integer_Literal" | "Real_Literal" | "String_Literal"
+      then
+         return;
+      end if;
+      Sym := Type_Symbol
+        (Id (Hidden_Name (Hidden_Name'First .. At_Sign - 1), Pos), From);
+      if Sym = null then
+         return;
+      elsif Aspect = "String_Literal" then
+         if Is_Array (Sym) and then not Has_Composite_Components (Sym) then
+            Comp := Find (Sym, "Comp");
+            if Comp /= null
+              and then Sym_Name (Declared_Type (Comp)) in
+                "Character" | "Wide_Character" | "Wide_Wide_Character"
+            then
+               Legality_Error
+                 ("String_Literal cannot be specified for a string type", Pos);
+               return;
+            end if;
+         end if;
+      elsif Is_Numeric (Sym) then
+         Legality_Error
+           (Aspect & " cannot be specified for a numeric type", Pos);
+         return;
+      end if;
+      if not Has_Literal_Function (Sym, Aspect, 1)
+        and then not
+          (Aspect = "Real_Literal" and then Has_Literal_Function
+             (Sym, Aspect, 2))
+      then
+         Legality_Error
+           (Aspect & " must denote a function with a parameter of type "
+            & (if Aspect = "String_Literal" then "Wide_Wide_String"
+               else "String")
+            & " and result type " & Sym_Name (Sym), Pos);
+      end if;
+   end Check_Literal_Aspect;
+
+   function User_Literal
+     (Operand : Optional_Tree; Object, Sym : Sym_Ptr) return Optional_Tree
+   is
+      Pos : constant Position := Find_Source_Pos (Operand);
+
+      function Argument (Str, Its_Type : String) return Optional_Tree is
+        (Qualified
+           (Selection.Make
+              (Prefix => Id ("Standard", Pos), Selector => Id (Its_Type, Pos)),
+            Id (Str, Pos), Pos));
+
+      function Image (Val : Rationals.Univ_Integer) return Optional_Tree is
+        (Argument ('"' & Univ_Integers.Image (Val) & '"', "String"));
+
+      function Equivalent_Call (Aspect : String; Args : Lists.List)
+        return Optional_Tree is
+      --  Call the function of the type itself.  If there is none, then call
+      --  that of the ancestor, and convert the result.
+      --  The qualification chooses between overloaded functions.
+         Result : constant Optional_Tree :=
+           Call (Id (Aspect_Name (Sym, Aspect), Pos), Args, Pos);
+         Its_Name : constant Optional_Tree := Id (Sym_Name (Sym), Pos);
+      begin
+         return
+           (if Has_Literal_Function
+              (Sym, Aspect, Lists.Length (Args), Is_Inherited => False)
+            then Qualified (Its_Name, Result, Pos)
+            else Invocation.Make
+              (Kind => Invocation.General_Invocation,
+               Prefix => Its_Name,
+               Operands => Lists.Make
+                 ((1 => Qualified
+                    (Reference_To
+                       (Aspect_Owner (Sym, Aspect), Sym.Enclosing_Region,
+                        Pos),
+                     Result, Pos))),
+               Source_Pos => Pos));
+      end Equivalent_Call;
+
+      Str : constant String :=
+        (if Tree_Ptr_Of (Operand).all in Identifier.Tree
+         then Strings.To_String (Identifier.Tree
+           (Tree_Ptr_Of (Operand).all).Str)
+         else "");
+   begin
+      if Str /= "" and then Str (Str'First) in '0' .. '9' then
+         declare
+            Aspect : constant String :=
+              (if (for some C of Str => C = '.') then "Real_Literal"
+               else "Integer_Literal");
+         begin
+            return
+              (if not Has_Literal_Function (Sym, Aspect, 1)
+               then Null_Optional_Tree
+               else Equivalent_Call
+                 (Aspect, Lists.Make
+                    ((1 => Argument
+                       ('"' & Literal_Texts.Original_Text (Pos, Str) & '"',
+                        "String")))));
+         end;
+      elsif Str'Length > 1 and then Str (Str'First) = '"' then
+         return
+           (if not Has_Literal_Function (Sym, "String_Literal", 1)
+            then Null_Optional_Tree
+            else Equivalent_Call
+              ("String_Literal",
+               Lists.Make ((1 => Argument (Str, "Wide_Wide_String")))));
+      elsif Is_Named_Number (Object)
+        and then (Has_Literal_Function (Sym, "Integer_Literal", 1)
+                  or else Has_Literal_Function (Sym, "Real_Literal", 2))
+      then
+         declare
+            Value : Rationals.Rational;
+            Is_Real, Known : Boolean;
+         begin
+            Get_Number
+              (Obj_Decl.Tree (Tree_Ptr_Of (Object.Definition).all).Obj_Value,
+               Object.Enclosing_Region, Value, Is_Real, Known);
+            if Known
+              and then Has_Literal_Function
+                (Sym, (if Is_Real then "Real_Literal" else "Integer_Literal"),
+                 (if Is_Real then 2 else 1))
+            then
+               return
+                 (if Is_Real then Equivalent_Call
+                    ("Real_Literal", Lists.Make
+                       ((Image (Rationals.Num (Value)),
+                         Image (Rationals.Den (Value)))))
+                  else Equivalent_Call
+                    ("Integer_Literal",
+                     Lists.Make ((1 => Image (Rationals.Num (Value))))));
+            end if;
+         end;
+      end if;
+      return Null_Optional_Tree;
+   end User_Literal;
+
    function Operation_Of (Sym : Sym_Ptr; Name : String) return Sym_Ptr is
    --  Return a primitive operation of type Sym, or another operation with
    --  the given name declared next to the type or to an ancestor of it
@@ -2223,6 +2646,35 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end loop;
       return null;
    end Operation_Of;
+
+   function Has_User_Literals (Sym : Sym_Ptr) return Boolean is
+     (Aspect_Name (Sym, "Integer_Literal") /= ""
+        or else Aspect_Name (Sym, "Real_Literal") /= "");
+
+   function Image_Call
+     (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
+      Pos : Position) return Optional_Tree
+   is
+      Name  : constant String := Aspect_Name (Sym, "Image_Function");
+      Owner : constant Sym_Ptr :=
+        (if Name = "" then null else Aspect_Owner (Sym, "Image_Function"));
+      Func  : constant Sym_Ptr :=
+        (if Owner = null then null else Operation_Of (Owner, Name));
+   begin
+      return
+        (if Func = null then Null_Optional_Tree
+         else Call
+           (Reference_To (Func, From, Pos),
+            Lists.Make
+              ((1 =>
+                  (if Owner = Sym then Operand
+                   else Invocation.Make
+                     (Kind => Invocation.General_Invocation,
+                      Prefix => Reference_To (Owner, From, Pos),
+                      Operands => Lists.Make ((1 => Operand)),
+                      Source_Pos => Pos)))),
+            Pos));
+   end Image_Call;
 
    function Is_Prefixed_Function
      (Name : Optional_Tree; From : Region_Ptr; Num_Params : Natural)
@@ -5098,8 +5550,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Result : constant Optional_Tree := Unresolved_Copy (Value);
             Choice : Conditional.Tree renames
               Conditional.Tree (Tree_Ptr_Of (Result).all);
+            Checked_Part : constant Optional_Tree :=
+              Checked (Choice.Then_Part, Sym, From);
          begin
-            Choice.Then_Part := Checked (Choice.Then_Part, Sym, From);
+            if Checked_Part = Choice.Then_Part then
+               --  There is nothing to check.  Value might have been visited,
+               --  and the copy would not be.
+               return Value;
+            end if;
+            Choice.Then_Part := Checked_Part;
             return Result;
          end;
       elsif Is_Aggregate (Value) then

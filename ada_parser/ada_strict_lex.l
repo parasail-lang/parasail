@@ -174,22 +174,22 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 
   -- Numeric literals
 
-{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Integer_Literal; }
-{DIGIT_SEQUENCE}[.]{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Real_Literal; }
-{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Integer_Literal; }
-{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[.]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token (Trim_Zeros (yytext)); return Real_Literal; }
+{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Number; return Integer_Literal; }
+{DIGIT_SEQUENCE}[.]{DIGIT_SEQUENCE}{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Number; return Real_Literal; }
+{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Number; return Integer_Literal; }
+{DIGIT_SEQUENCE}[#]{HEX_SEQUENCE}[.]{HEX_SEQUENCE}[#]{EXPONENT}?  { ECHO_L; ENTER (CHARLIT); yylval := Create_Number; return Real_Literal; }
 
   -- Replacements for the characters '#', '"' and '|' (RM J.2)
 
 {DIGIT_SEQUENCE}[:]{HEX_SEQUENCE}[:]{EXPONENT}?  {
         ECHO_L; ENTER (CHARLIT);
-        yylval := Create_Token (Trim_Zeros (Replace (yytext, ':', '#')));
+        yylval := Create_Number (Replace (yytext, ':', '#'));
         return Integer_Literal;
 }
 
 {DIGIT_SEQUENCE}[:]{HEX_SEQUENCE}[.]{HEX_SEQUENCE}[:]{EXPONENT}?  {
         ECHO_L; ENTER (CHARLIT);
-        yylval := Create_Token (Trim_Zeros (Replace (yytext, ':', '#')));
+        yylval := Create_Number (Replace (yytext, ':', '#'));
         return Real_Literal;
 }
 
@@ -280,6 +280,7 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 
 %%
 
+with PSC.Literal_Texts;
 with PSC.Messages;
 with Ada_Strict_Tokens;
 use  Ada_Strict_Tokens;
@@ -306,6 +307,10 @@ package Ada_Strict_Lex is
 
    function Create_Token (Text : String := yytext) return YYSType;
    --  Return a token for the parser, positioned at the start of Text
+
+   function Create_Number (Text : String := yytext) return YYSType;
+   --  Return a token for the numeric literal Text, in a form that A2X can
+   --  handle, and remember the text in the source
 
    function Replace (S : String; From, To : Character) return String;
    --  Return S with each From changed to To
@@ -337,6 +342,15 @@ package body Ada_Strict_Lex is
       Src_Pos.Col := Column_Number'Max (1, Src_Pos.Col - yytext'Length + 1);
       return (One_Token, Src_Pos, String_Lookup (Text));
    end Create_Token;
+
+   function Create_Number (Text : String := yytext) return YYSType is
+      Trimmed : constant String := Trim_Zeros (Text);
+      Result : constant YYSType := Create_Token (Trimmed);
+   begin
+      PSC.Literal_Texts.Note_Text
+        (Result.Source_Pos, Changed => Trimmed, Original => yytext);
+      return Result;
+   end Create_Number;
 
    procedure Check_Literal (S : String) is
    --  Check the base, the digits and the exponent of a numeric literal

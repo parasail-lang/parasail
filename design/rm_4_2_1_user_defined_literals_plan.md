@@ -79,3 +79,17 @@ arithmetic is that of the new package `PSC.Rationals`, which big numbers and
 * The function is called each time the literal is evaluated. If it is a pure function
   (`Global => null`), then the value could be kept, as constants of `Big_Integer` in a loop
   deserve. Not planned now.
+
+## 6. Progress
+
+Implemented on 2026-12-27. B421001, C421001, C421002 and C421003 pass.
+
+* The parser declares a hidden constant for each aspect, with the name of the function.
+  `Strict_Ada.User_Literal` makes the call, `Check_Literal_Aspect` checks the profile, and
+  `Get_Number` evaluates named numbers with `PSC.Rationals`.
+* The lexer normalizes numbers (`007`, `16#ff#E1`), but the function must get the original
+  text, so `PSC.Literal_Texts` keeps it where it differs.
+* If both an operator of a universal type and one of a type with these aspects are possible,
+  the first is preferred (8.6(29)).
+* A literal of a limited type is accepted (problem L1).
+* Corrected on the way: `A : Ptr := (if B then new T else null);` was rejected.

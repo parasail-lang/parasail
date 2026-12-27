@@ -1,0 +1,30 @@
+*** aspects.adb
+aspects.adb:5:11: Error: Integer_Literal must denote a function with a parameter of type String and result type T1
+aspects.adb:11:11: Error: String_Literal must denote a function with a parameter of type Wide_Wide_String and result type T2
+aspects.adb:15:11: Error: Integer_Literal cannot be specified for a numeric type
+aspects.adb:19:11: Error: String_Literal cannot be specified for a string type
+aspects.adb:23:11: Error: Integer_Literal cannot be specified for a numeric type
+Exit status 0
+*** uses.adb
+uses.adb:10:15: Error: not resolved:
+uses.adb:10:15: Info:   1.0
+uses.adb:10:15: Info: operand's type (Univ_Real<>.)Univ_Real<> does not match param type Int is record ...
+uses.adb:10:15: Info: operand 1.0 is of univ type *not* convertible to Int is record ...
+uses.adb:11:15: Error: not resolved:
+uses.adb:11:15: Info:   "1"
+uses.adb:11:15: Info: operand's type (Univ_String<>.)Univ_String<> does not match param type Int is record ...
+uses.adb:11:15: Info: operand "1" is of univ type *not* convertible to Int is record ...
+uses.adb:12:17: Error: not resolved:
+uses.adb:12:17: Info:   1
+uses.adb:12:17: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type Plain is record ...
+uses.adb:12:17: Info: operand 1 is of univ type *not* convertible to Plain is record ...
+uses.adb:13:15: Error: not resolved:
+uses.adb:13:15: Info:   N
+uses.adb:13:15: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type Int is record ...
+uses.adb:15:16: Error: does not resolve to Int is record ...:
+uses.adb:15:16: Info:   (if Yes then 1 else 1.0)
+uses.adb:15:16: Info: no interpretations for: (if Yes then 1 else 1.0)
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1

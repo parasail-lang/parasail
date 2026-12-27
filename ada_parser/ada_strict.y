@@ -4806,12 +4806,18 @@ package body Ada_Strict_Parser is
                Declare_Stream_Op (Name, False, Mark, Aspect.Referent, Result);
             elsif Mark in "constant_indexing" | "variable_indexing"
               | "default_iterator" | "implicit_dereference"
+              | "integer_literal" | "real_literal" | "string_literal"
+              | "image_function"
             then
                Lists.Append (Result, Obj_Decl.Make
                  (Name => Identifier.Tree (Tree_Of (Hidden (Name,
                     (if Mark = "constant_indexing" then "Constant_Indexing"
                      elsif Mark = "variable_indexing"
                      then "Variable_Indexing"
+                     elsif Mark = "integer_literal" then "Integer_Literal"
+                     elsif Mark = "real_literal" then "Real_Literal"
+                     elsif Mark = "string_literal" then "String_Literal"
+                     elsif Mark = "image_function" then "Image_Function"
                      elsif Mark = "default_iterator" then "Default_Iterator"
                      else "Implicit_Dereference")))),
                   Is_Var => False,
@@ -4822,7 +4828,11 @@ package body Ada_Strict_Parser is
                     (Prefix => Id_Tree ("Standard", Pos),
                      Selector => Id_Tree ("String", Pos)),
                   Obj_Value => Id_Tree
-                    ('"' & Id_Str (Aspect.Referent) & '"', Pos)));
+                    ('"' & Id_Str
+                       (if Tree_Of (Aspect.Referent) in Selection.Tree
+                        then Selection.Tree
+                          (Tree_Of (Aspect.Referent)).Selector
+                        else Aspect.Referent) & '"', Pos)));
             end if;
          end;
       end loop;

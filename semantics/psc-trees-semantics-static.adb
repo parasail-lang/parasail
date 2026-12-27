@@ -11258,6 +11258,57 @@ package body PSC.Trees.Semantics.Static is
           (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Enclosing_Region);
    end Calls_Strict;
 
+   function Strict_Type_Symbol (To_Type : Type_Sem_Ptr) return Sym_Ptr is
+   --  Return the symbol to which the aspects of a type declared in strict
+   --  Ada belong, or null.
+   --  The root type of a record type, which is used for the branches of a
+   --  conditional expression, has a symbol in the module for the record.  The
+   --  aspects belong to the one next to that module.
+      Sym : constant Sym_Ptr :=
+        (if To_Type = null then null
+         elsif To_Type.Associated_Symbol /= null
+         then To_Type.Associated_Symbol
+         elsif To_Type.Associated_Module /= null
+         then To_Type.Associated_Module.Associated_Symbol
+         else null);
+      Outer : constant Sym_Ptr :=
+        (if Sym = null or else Sym.Enclosing_Region = null then null
+         else Sym.Enclosing_Region.Associated_Symbol);
+   begin
+      return
+        (if Sym = null
+           or else not Symbols.Is_Strict_Ada_Region (Sym.Enclosing_Region)
+         then null
+         elsif Outer /= null and then Outer.Kind = Module_Sym_Kind
+           and then Strings."=" (Outer.Str, Sym.Str)
+           and then Outer.Enclosing_Region /= null
+           and then Symbols.Is_Strict_Ada_Region (Outer.Enclosing_Region)
+         then Strict_Ada.Type_Symbol
+           (Identifier.Make (Sym.Str), Outer.Enclosing_Region)
+         elsif Sym.Kind = Type_Sym_Kind then Sym
+         else Strict_Ada.Type_Symbol
+           (Identifier.Make (Sym.Str), Sym.Enclosing_Region));
+   end Strict_Type_Symbol;
+
+   function Is_Universal_Call (Interp : Optional_Tree) return Boolean is
+   --  Return True if Interp is a call on an operator of universal_integer or
+   --  universal_real
+     (Not_Null (Interp)
+        and then not Calls_Strict (Interp)
+        and then Resolved_Type (Interp) /= null
+        and then
+          (for some Kind in Integer_Literal .. Real_Literal =>
+             Univ_Types (Kind) /= null
+             and then Resolved_Type (Interp).U_Base_Type =
+               Univ_Types (Kind).U_Base_Type));
+
+   function Has_User_Literals (Interp : Optional_Tree) return Boolean is
+   --  Return True if Interp is a call on an operation declared in strict Ada,
+   --  and the type of the result has user-defined literals
+     (Calls_Strict (Interp)
+        and then Strict_Ada.Has_User_Literals
+          (Strict_Type_Symbol (Resolved_Type (Interp))));
+
    function Compare_Interps
      (Prior_Interp : Optional_Tree; Prior_Is_Call_On_Generic : Boolean;
       Prior_Univ_Conversion_Count : Natural;
@@ -11350,6 +11401,17 @@ package body PSC.Trees.Semantics.Static is
             end if;
             return Prefer_New;
          end if;
+      elsif Is_Universal_Call (Prior_Interp)
+        and then Has_User_Literals (New_Interp)
+      then
+         --  RM 8.6(29): the operators of the root numeric types are
+         --  preferred.  The literals in 2 ** 100 or -1 may also be of a type
+         --  with user-defined literals.
+         return Prefer_Prior;
+      elsif Is_Universal_Call (New_Interp)
+        and then Has_User_Literals (Prior_Interp)
+      then
+         return Prefer_New;
       elsif Prior_Univ_Conversion_Count /= New_Univ_Conversion_Count then
          --  We prefer fewer conversions to/from univ types
          if Prior_Univ_Conversion_Count < New_Univ_Conversion_Count then
@@ -17585,6 +17647,35 @@ package body PSC.Trees.Semantics.Static is
       end Create_Strict_Literal;
 
    begin  --  Create_From_Univ_Call
+
+      if To_Type.Associated_Symbol /= null
+        or else To_Type.Associated_Module /= null
+      then
+         --  See whether this is a user-defined literal
+         declare
+            Type_Sym : constant Sym_Ptr := Strict_Type_Symbol (To_Type);
+            Sem : constant Root_Sem_Ptr := Sem_Info (Operand);
+            Result : Optional_Tree :=
+              (if Type_Sym = null then Null_Optional_Tree
+               else Strict_Ada.User_Literal
+              (Operand,
+               Object =>
+                 (if Sem /= null and then Sem.all in Sym_Reference_Info
+                  then Sym_Ref_Ptr (Sem).Associated_Symbol else null),
+               Sym => Type_Sym));
+         begin
+            if Not_Null (Result) then
+               Second_Pass
+                 (Type_Sym.Enclosing_Region, Result,
+                  Context => Operand_Context);
+               return
+                 (if Sem_Info (Result) /= null
+                    and then Sem_Info (Result).all in
+                      Operand_Semantic_Info'Class
+                  then Result else Null_Optional_Tree);
+            end if;
+         end;
+      end if;
 
       if Tree_Ptr_Of (Operand).all in Identifier.Tree
         and then To_Type.Associated_Symbol /= null
@@ -25754,6 +25845,13 @@ package body PSC.Trees.Semantics.Static is
             Visitor.Decl_For_Annotations := Obj_Sem.Definition;
 
             if Visitor.Mode in Analyze_Decls then
+               if Is_Strict (Visitor) then
+                  Strict_Ada.Check_Literal_Aspect
+                    (Sym_Name (New_Obj), Visitor.Decl_Region,
+                     (if Is_Null (T.Obj_Value) then New_Obj.Source_Pos
+                      else Find_Source_Pos (T.Obj_Value)));
+               end if;
+
                --  Analyze the type
 
                Visitor.Context := Type_Context;
@@ -27496,9 +27594,24 @@ package body PSC.Trees.Semantics.Static is
                  (if Sym /= null then null
                   else Strict_Ada.Extended_Type
                     (T.Operand, Visitor.Decl_Region));
+               Image_Call : constant Optional_Tree :=
+                 (if Context in Operation_Name_Contexts
+                  then Null_Optional_Tree
+                  else Strict_Ada.Image_Call
+                    (Object_Type, T.Operand, Visitor.Decl_Region,
+                     T.Source_Pos));
                Equiv : Optional_Tree;
             begin
-               if Sym /= null and then Strict_Ada.Is_Real (Sym) then
+               if Not_Null (Image_Call) then
+                  --  X'Image; see Invocation_Action for T'Image (X)
+                  Equiv := Strict_Ada.Call
+                    (Qualified_Name.Make
+                       (Prefix => Identifier.Make ("Standard", T.Source_Pos),
+                        Id => Identifier.Make
+                          ("""string_image""", T.Source_Pos)),
+                     Lists.Make ((1 => Image_Call)),
+                     T.Source_Pos);
+               elsif Sym /= null and then Strict_Ada.Is_Real (Sym) then
                   Equiv := Strict_Ada.Member
                     (Sym, """ada_image""", Visitor.Decl_Region,
                      T.Source_Pos);
@@ -29743,6 +29856,35 @@ package body PSC.Trees.Semantics.Static is
                   T.Sem_Info := Sem_Info (Equiv);
                   Visitor.Context := Call_Context;
                   return;  ----  all done  ----
+               end if;
+            end;
+         end if;
+
+         if Is_Strict (Visitor) and then T.Sem_Info = null
+           and then Tree_Ptr_Of (T.Prefix).all in Property.Tree
+           and then Lists.Length (T.Operands) = 1
+         then
+            --  T'Image (X) for a type with the aspect Image_Function
+            declare
+               Prop : Property.Tree renames
+                 Property.Tree (Tree_Ptr_Of (T.Prefix).all);
+               Equiv : Optional_Tree;
+            begin
+               if Sym_Name (Identifier.Tree
+                 (Tree_Ptr_Of (Prop.Property_Id).all)) = "@Image"
+               then
+                  Equiv := Strict_Ada.Image_Call
+                    (Strict_Ada.Type_Symbol
+                       (Prop.Operand, Visitor.Decl_Region),
+                     Lists.Nth_Element (T.Operands, 1),
+                     Visitor.Decl_Region, T.Source_Pos);
+                  if Not_Null (Equiv) then
+                     Visitor.Context := Call_Context;
+                     Visit (Equiv, Visitor);
+                     T.Sem_Info := Sem_Info (Equiv);
+                     Visitor.Context := Call_Context;
+                     return;  ----  all done  ----
+                  end if;
                end if;
             end;
          end if;
