@@ -43,6 +43,24 @@ Exit status 0
  9 8 7 19 18 17
  1 6: 0 2 2 2 2 2
 Exit status 0
+*** failures.adb
+ 3 3
+none iterator: 0
+ 3 3
+none choices: 0
+ 3 3
+none others: 0
+ 3 3
+none vector: 0
+second iterator, exception: 0
+second choices, exception: 0
+second others, exception: 0
+second vector, exception: 0
+third iterator, exception: 0
+third choices, exception: 0
+third others, exception: 0
+third vector, exception: 0
+Exit status 0
 *** iterators.adb
  4 2
  2: 1 2
