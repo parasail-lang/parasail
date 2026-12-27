@@ -1,0 +1,28 @@
+*** bank
+ 120 1
+ 125 2
+ 0 0
+Exit status 0
+*** use_kinds
+ 3
+ 12
+ 42
+Exit status 0
+*** call_through
+ 3
+ 6
+Exit status 0
+*** constants
+ 10 11
+ 10
+ 11
+ 10 11
+stock 10
+Exit status 0
+*** old_values
+level 7
+Assertion_Error for 3
+Assertion_Error for-1
+ 7
+Assertion_Error for Next
+Exit status 0

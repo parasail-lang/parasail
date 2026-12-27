@@ -566,20 +566,15 @@ Found and fixed on the way, though not about streams:
   `Integer`. The expected output of two tests has another serial number for a
   type because of it.
 
-## Ada 2022 features that are missing
+## Ada 2022 features added late
 
-ACATS 4.2 has no test for either of these, so its results don't show them.
-Checked on 2026-12-26 with small programs:
+ACATS 4.2 has no test for either of these, so its results did not show that they
+were missing. Both were added on 2026-12-26:
 
-* **Procedural iterators** (5.5.3), `for (X) of Iterate (1, 4) loop`: were
-  missing, now being added. See `procedural_iterators_plan.md`, which also lists
-  what else was fixed on the way.
-* **`Global` and `Global'Class`** (6.1.2): `Global => null` and
-  `Global'Class => null` are accepted and **ignored**, so a subprogram that
-  breaks its promise is not reported. Every other form (`in out Count`, `in all`,
-  `synchronized`, a list with modes) is a syntax error. The operation trees have
-  `Global_Read_List` and `Global_Update_List`, from ParaSail, which the strict
-  parser does not fill in.
+* **Procedural iterators** (5.5.3), `for (X) of Iterate (1, 4) loop`. See
+  `procedural_iterators_plan.md`.
+* **`Global` and `Global'Class`** (6.1.2). See `global_aspects_plan.md`. The
+  aspects are not given yet for the run-time library.
 
 ## Known gaps after phase 6
 
@@ -619,6 +614,20 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 
 ## Bugs found and fixed
 
+* A constant of a package whose value depends on a variable of the package,
+  `C : constant Integer := Start;`, failed with an access check, since constants
+  were evaluated before all variables. Such a constant is now evaluated where it
+  is declared, and passed by reference like a variable.
+* A call of a procedure without parameters through an access value that is
+  declared in an enclosing subprogram raised `Constraint_Error`: no room was kept
+  for the empty list of parameters.
+* `P'Access` for a subprogram that uses variables of its package failed when it was
+  called, since the value did not refer to the package.
+* A formal object of an anonymous access-to-subprogram type stopped the compiler.
+* `X'Old` in a postcondition was missing. Pre- and postconditions given on a body
+  without a separate declaration were ignored.
+* A handler for `Ada.Assertions.Assertion_Error` did not get the exception that a
+  failed assertion raises.
 * A package that is a library unit could not use a deferred constant of a
   private type as the default of a parameter, or a private type in an anonymous
   access-to-subprogram parameter, and an instance of `Ada.Containers.Vectors`
@@ -646,9 +655,8 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 
 ## Bugs found and not fixed
 
-* A constant of a library package whose value depends on a variable of the
-  package, `C : constant Rec := (Start, 1);`, fails with an access check.
-  Constants are evaluated before all variables.
+* `pragma Assertion_Policy (Ignore)` has no effect: assertions, pre- and
+  postconditions are always checked.
 * `Integer ((Clock - T0) * 1000)` with a `Duration` is "ambiguous".
 
 These are in the shared semantics or run time. Those marked * were reproduced

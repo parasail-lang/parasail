@@ -46,6 +46,7 @@ with Ada.Strings.Hash;
 with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Instances;
+with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Loop_Rules;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
@@ -4756,7 +4757,12 @@ package body PSC.Trees.Semantics.Static is
       Op_Region.Associated_Symbol := New_Op;
       Op_Region.Enclosing_Region := New_Op.Enclosing_Region;
 
-      if not T.Is_Def and then Not_Null (T.Post_Annotation) then
+      if Not_Null (T.Post_Annotation)
+        and then
+          (not T.Is_Def
+           --  A body of strict Ada without a separate declaration
+           or else Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region))
+      then
          --  Check for pre, post, import, etc. in the Post_Annotation
          declare
             Annot :
@@ -4767,7 +4773,7 @@ package body PSC.Trees.Semantics.Static is
                --  We have an annotation made up of a list of "Key => Value"
                --  pairs.  Allow Pre/Post, etc. to be specified
                --  in a "post" annotation.
-               if not T.Is_Import
+               if not T.Is_Import and then not T.Is_Def
                  and then Not_Null
                    (Referent_From_List
                       (Annot.Annotations, Import_Annotation_Id_Str))
@@ -20335,7 +20341,13 @@ package body PSC.Trees.Semantics.Static is
       elsif Sem.all in Operation_Semantic_Info then
          --  A value of "func" type.
          --  Must be stand-alone function or component of module.
-         if Operation_Sem_Ptr (Sem).Level = 0 then
+         --  A parameter of a module can also be an operation of strict Ada.
+         if Operation_Sem_Ptr (Sem).Level = 0
+           and then not (Disallow_Concurrent_Types
+                         and then Sem.Associated_Symbol /= null
+                         and then Symbols.Is_Strict_Ada_Region
+                           (Sem.Associated_Symbol.Enclosing_Region))
+         then
             return True;
          elsif Diagnose then
             Give_Reason ("Operation is nested");
@@ -20343,7 +20355,17 @@ package body PSC.Trees.Semantics.Static is
          return False;
       elsif Sem.all in Resolved_Operation_Info then
          --  Check that lambda expression is nesed directly inside a module.
-         if Resolved_Op_Ptr (Sem).Level = 0 then
+         --  In strict Ada, P'Access refers to the package of P as well,
+         --  so its value cannot be computed ahead of time.
+         if Resolved_Op_Ptr (Sem).Level = 0
+           and then not
+             (Disallow_Concurrent_Types
+              and then Resolved_Op_Ptr (Sem).Op_Sem /= null
+              and then Resolved_Op_Ptr (Sem).Op_Sem.Associated_Symbol /= null
+              and then Symbols.Is_Strict_Ada_Region
+                (Resolved_Op_Ptr (Sem).Op_Sem.Associated_Symbol
+                   .Enclosing_Region))
+         then
             return True;
          elsif Diagnose then
             Give_Reason ("Operation is nested");
@@ -24077,6 +24099,13 @@ package body PSC.Trees.Semantics.Static is
          Finish_Type_Sem_Info (Mod_Sem.Cur_Inst_Sem, Mod_Sem.Nested_Region);
       end if;
 
+      if Globals.Is_Used and then Languages.Language in Languages.Ada_Ish
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then T.Is_Interface
+      then
+         Globals.Check_Aspects (T.Aspects, Mod_Region);
+      end if;
+
       if not Lists.Is_Empty (T.Class_Locals) then
          --  Analyze the items preceding the word "exports"
 
@@ -25110,6 +25139,9 @@ package body PSC.Trees.Semantics.Static is
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
       then
          Loop_Rules.Check_Aspects (Op_Sem, Visitor.Decl_Region);
+         if Globals.Is_Used then
+            Globals.Check_Aspects (Op_Sem, Visitor.Decl_Region);
+         end if;
       end if;
 
       if Not_Null (T.Op_Location) then
@@ -25368,6 +25400,14 @@ package body PSC.Trees.Semantics.Static is
                Second_Pass
                  (Op_Sem.Body_Region, T.Statements,
                   Context => Statement_Context);
+            end if;
+
+            if Globals.Is_Used
+              and then Languages.Language in Languages.Ada_Ish
+              --  The region of a library subprogram is that of the library
+              and then Symbols.Is_Strict_Ada_Region (Op_Sem.Body_Region)
+            then
+               Globals.Check_Body (Op_Sem);
             end if;
          end if;
       end if;
@@ -25692,6 +25732,13 @@ package body PSC.Trees.Semantics.Static is
          end;
       end if;
       In_Bound_Decl := Was_In_Bound_Decl;
+
+      if Globals.Is_Used and then Is_Strict (Visitor)
+        and then Visitor.Mode in Analyze_Exprs
+        and then Visitor.Decl_Region.Kind = Module_Region_Kind
+      then
+         Globals.Check_Object (T, Visitor.Decl_Region);
+      end if;
    end Obj_Decl_Action;
 
    procedure Param_Decl_Action
@@ -26264,6 +26311,18 @@ package body PSC.Trees.Semantics.Static is
 
       if Deferred_Operations /= null and then Is_Strict (Visitor) then
          Copy_Deferred_Operations (Type_Sem_Ptr (T.Sem_Info));
+      end if;
+
+      if Globals.Is_Used and then Is_Strict (Visitor)
+        and then Not_Null (T.Type_Definition)
+        and then Tree_Ptr_Of
+          (Qualifier.Unqualified_Tree (T.Type_Definition)).all
+            in Operation.Tree
+      then
+         Globals.Check_Aspects
+           (Operation.Tree (Tree_Ptr_Of
+              (Qualifier.Unqualified_Tree (T.Type_Definition)).all).Aspects,
+            Visitor.Decl_Region);
       end if;
    end Type_Decl_Action;
 
@@ -27360,6 +27419,37 @@ package body PSC.Trees.Semantics.Static is
                T.Sem_Info := Sem_Info (Equiv);
                return;
             end;
+         end if;
+
+         if Id_Str = "@Old" and then Is_Strict (Visitor) then
+            --  X'Old has the type of X.  It has info of its own, for the place
+            --  where the value is kept; see Property_Action in Dynamic.
+            Visitor.Context := Context;
+            Second_Pass
+              (Visitor.Decl_Region, T.Operand, Context => Operand_Context,
+               Resolve_Expr => True);
+            if Resolved_Type (T.Operand) /= null then
+               declare
+                  Interp : constant Optional_Tree :=
+                    Property.Make (T.Operand, T.Property_Id);
+                  Interp_Sem : constant Computation_Sem_Ptr :=
+                    new Computation_Semantic_Info;
+                  Old_Sem : constant Computation_Sem_Ptr :=
+                    new Computation_Semantic_Info;
+                  Added : Boolean;
+               begin
+                  Interp_Sem.Definition := Interp;
+                  Interp_Sem.Resolved_Type := Resolved_Type (T.Operand);
+                  Set_Sem_Info (Interp, Root_Sem_Ptr (Interp_Sem));
+                  Old_Sem.Definition := Optional (T'Access);
+                  Interpretations.Add_Interp
+                    (Old_Sem.Interps,
+                     U_Base_Type_Region (Interp_Sem.Resolved_Type), Interp,
+                     Interp_Added => Added);
+                  T.Sem_Info := Root_Sem_Ptr (Old_Sem);
+               end;
+            end if;
+            return;
          end if;
 
          if Id_Str = "@Address" and then Is_Strict (Visitor) then

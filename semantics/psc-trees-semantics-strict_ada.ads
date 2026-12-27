@@ -465,4 +465,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  of a package, whose region is From.  Null procedures that are
    --  overridden, or inherited from the parent type, are left out.
 
+   function Symbol_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the symbol of the declared subtype of the object Sym
+
+   function Component (Rec : Symbols.Sym_Ptr; Name : Optional_Tree)
+     return Symbols.Sym_Ptr;
+   --  Return the symbol of the component of record type Rec
+
 end PSC.Trees.Semantics.Strict_Ada;

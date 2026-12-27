@@ -612,6 +612,9 @@ private package PSC.Trees.Semantics.Static is
    --  Follow the Parent_Type chain up from Descendant_Type
    --  until finding a type associated with the given Ancestor_Module
 
+   function Is_Constant_Access (T : Type_Sem_Ptr) return Boolean;
+   --  Return True if T is an access-to-constant type
+
    function Is_Access_Type (T : Type_Sem_Ptr) return Boolean;
    --  Return True if T is an access-to-object type of strict Ada
 

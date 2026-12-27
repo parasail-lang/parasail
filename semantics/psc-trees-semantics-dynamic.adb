@@ -751,6 +751,15 @@ package body PSC.Trees.Semantics.Dynamic is
         Boolean'Image (Info.Has_Exit_Value_Of_Output));
    end Put_Entry_Exit_Info;
 
+   function Is_Old_Value (T : Property.Tree) return Boolean is
+   --  Return True for X'Old in strict Ada
+     (Not_Null (T.Property_Id)
+      and then Tree_Ptr_Of (T.Property_Id).all in Identifier.Tree
+      and then Strings.To_String
+        (Identifier.Tree (Tree_Ptr_Of (T.Property_Id).all).Str) = "@Old"
+      and then T.Sem_Info /= null
+      and then T.Sem_Info.all in Computation_Semantic_Info);
+
    function Entry_Exit_Info (T : Optional_Tree) return Entry_Exit_Info_Type is
    --  Return Entry_Exit_Info, if any, on tree
       Sem : constant Root_Sem_Ptr := Sem_Info (Resolved_Tree (T));
@@ -1715,6 +1724,7 @@ package body PSC.Trees.Semantics.Dynamic is
          when Short_Circuit_Ops =>
             Eval_In_Parallel := False;
             if Visitor.Annotation_Mode in Postcondition_Mode
+              and then Languages.Language not in Languages.Ada_Ish
               and then Entry_Exit_Info (T.Right_Operand).Num_Entry_Temps > 0
             then
                --  Trouble: We have an entry temp in the right-operand
@@ -1933,7 +1943,20 @@ package body PSC.Trees.Semantics.Dynamic is
       Id_Sem : constant Sem_Ptr :=
         Underlying_Sem_Info (Sem_Ptr (T.Sem_Info));
    begin
-      if Visitor.Annotation_Mode in Pre_Post_Condition_Mode
+      if Is_Old_Value (T) then
+         --  This is evaluated on entry, even if nothing else in the
+         --  postcondition refers to a variable
+         if Visitor.Annotation_Mode in Postcondition_Mode then
+            Pre_Cg (T.Operand, Visitor.Read_Write);
+            Operand_Sem_Ptr (T.Sem_Info).Entry_Temp_Info :=
+              new Object_Location_Info;
+            Operand_Sem_Ptr (T.Sem_Info).Entry_Exit_Info :=
+              (Has_Exit_Value_Of_Var => True, Num_Entry_Temps => 1,
+               others => <>);
+         else
+            Sem_Error (T, "'Old is only allowed in a postcondition");
+         end if;
+      elsif Visitor.Annotation_Mode in Pre_Post_Condition_Mode
         and then Id_Sem /= null
         and then T.Sem_Info.all in Sym_Reference_Info'Class
       then
@@ -4221,8 +4244,11 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
 
       --  Initialize Type_Desc
-      if Operand_Sem.Resolved_Type /= null
-        and then Operand_Sem.Resolved_Type.Func_Type_Op_Sem /= null
+      if (Operand_Sem.Resolved_Type /= null
+          and then Operand_Sem.Resolved_Type.Func_Type_Op_Sem /= null)
+        or else
+          (Operand_Sem.Resolved_Type = null
+           and then Operand_Sem.Target_Result_Type = null)
       then
          --  Value is an operation descriptor; no type descriptor
          Type_Desc := null;
@@ -4447,6 +4473,10 @@ package body PSC.Trees.Semantics.Dynamic is
                   Target_Object => Visitor.Target_Object,
                   Opnd_Sem => Opnd_Sem,
                   Source_Pos => Find_Source_Pos (T_Copy));
+            end if;
+            if not Visitor.Gen_Parallel_Invocations_Only then
+               --  Bump the offset, as Identifier_Code_Gen does
+               Visitor.Target_Local_Offset := Visitor.Target_Local_Offset + 1;
             end if;
          end;
       elsif not Visitor.Gen_Parallel_Invocations_Only
@@ -8491,6 +8521,16 @@ package body PSC.Trees.Semantics.Dynamic is
                      Is_Glob_Var : constant Boolean :=
                        Static.Sem_Info_Is_For_Variable
                          (Sem_Ptr (Obj_Ref));
+                     Want_Address : constant Boolean :=
+                       Current_Visitor.Is_Lvalue_Context
+                         and then
+                           (Is_Glob_Var
+                            --  A constant of a package in strict Ada
+                            or else
+                              (Obj_Location.Offset in Type_Nested_Obj_Offsets
+                               and then Symbols.Is_Strict_Ada_Region
+                                 (Obj_Ref.Associated_Symbol
+                                    .Enclosing_Region)));
                      Dest_Type_Info : constant Object_Locator :=
                        Run_Time_Type_Info
                           (Obj_Ref.Resolved_Type,
@@ -8520,8 +8560,7 @@ package body PSC.Trees.Semantics.Dynamic is
                          Destination => (Local_Area, Temp_Offset,
                                          Temp_Obj_VM_Info),
                          Dest_Name => Strings.Null_U_String_Index,
-                         Is_By_Ref =>
-                           Is_Glob_Var and Current_Visitor.Is_Lvalue_Context,
+                         Is_By_Ref => Want_Address,
                          Is_Var => Is_Glob_Var,
                          Declare_Type_Info => Run_Time_Type_Info
                            (Obj_Ref.Resolved_Type,
@@ -8531,7 +8570,7 @@ package body PSC.Trees.Semantics.Dynamic is
                      Current_Visitor.Target_Local_Offset :=
                        Current_Visitor.Target_Local_Offset + 1;
 
-                     if Is_Glob_Var and Current_Visitor.Is_Lvalue_Context then
+                     if Want_Address then
                         --  Is a type-relative global and we want its address.
                         Emit
                           (Current_Visitor.all,
@@ -11198,7 +11237,10 @@ package body PSC.Trees.Semantics.Dynamic is
                New_Visitor.Target_VM_Info := Value_Location.VM_Obj_Id;
                Emit_Code_For_Resolved_Tree (Op_Sem.Target_Value, New_Visitor);
                Check_And_Set_Local_Offset
-                 (New_Visitor, Value_Location.Offset + 1);
+                 (New_Visitor, Value_Location.Offset + 2);
+               --  Leave room for the parameter area, even if it is empty,
+               --  since the interpreter computes its address
+               New_Visitor.Target_Local_Offset := Value_Location.Offset + 1;
             end if;
 
             declare
@@ -16190,12 +16232,27 @@ package body PSC.Trees.Semantics.Dynamic is
                            then Resolved_Op_Ptr (Id_Sem).Op_Sem
                            else Operation_Sem_Ptr
                                   (Underlying_Op_Sem_Info (Sem_Ptr (Id_Sem))));
-                        Assoc_Region_To_Use : constant Type_Region_Ptr :=
+                        Given_Region : constant Type_Region_Ptr :=
                           (if Is_Resolved_Op
                            then Resolved_Op_Ptr (Id_Sem).Assoc_Type_Region
                            elsif Id_Sem.all in Sym_Reference_Info'Class
                            then Sym_Ref_Ptr (Id_Sem).Prefix_Type_Region
                            else null);
+                        Assoc_Region_To_Use : constant Type_Region_Ptr :=
+                          (if Given_Region = null
+                             and then Op_Sem_To_Use.Originating_Module /= null
+                             and then Op_Sem_To_Use.Func_Type_Sem = null
+                             and then Op_Sem_To_Use.Associated_Symbol /= null
+                             and then Op_Sem_To_Use.Associated_Symbol
+                               .Enclosing_Region.Kind = Module_Region_Kind
+                             and then Symbols.Is_Strict_Ada_Region
+                               (Op_Sem_To_Use.Associated_Symbol
+                                  .Enclosing_Region)
+                           then Type_Region_Ptr
+                             (Op_Sem_To_Use.Originating_Module.Cur_Inst_Sem)
+                           else Given_Region);
+                        --  In strict Ada, the body of a subprogram of a
+                        --  package can use the variables of the package.
                         Call_Target : constant Object_Locator :=
                           Routine_Locator
                             (Op_Sem_To_Use,
@@ -17067,12 +17124,26 @@ package body PSC.Trees.Semantics.Dynamic is
                   --  constant.
                   declare
                      Constant_Index : Natural;
+
+                     function Must_Elaborate_In_Order return Boolean is
+                     --  In strict Ada, the value of a constant can depend on
+                     --  the variables that are declared before it
+                       (Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+                        and then Not_Null (T.Obj_Value)
+                        and then
+                          (not Static.Is_Compile_Time_Known
+                             (Resolved_Tree (T.Obj_Value),
+                              Disallow_Concurrent_Types => True,
+                              Decl_Region => Visitor.Decl_Region)
+                           or else Static.Might_Raise
+                             (T.Obj_Value, Visitor.Decl_Region)));
                   begin
                      if Enc_Module = null
                        or else
                          (not Static.Sym_Is_Variable (New_Obj)
                              and then
-                           (Enc_Module.Cur_Inst_Sem.All_Parameters_Known
+                           ((Enc_Module.Cur_Inst_Sem.All_Parameters_Known
+                              and then not Must_Elaborate_In_Order)
                              or else
                             Static.Is_Compile_Time_Known
                                   (Resolved_Tree (T.Obj_Value),
@@ -18131,6 +18202,9 @@ package body PSC.Trees.Semantics.Dynamic is
       if T.Sem_Info.all not in Operand_Semantic_Info'Class then
          Sem_Error (T, Subtree_Image (T) &
            " does not denote an object");
+      elsif Is_Old_Value (T) then
+         --  This is on entry; see Emit_Entry_Temp_Initializations
+         Emit_Code_For_Resolved_Tree (T.Operand, Visitor);
       else
          Identifier_Code_Gen (Visitor, Operand_Sem_Ptr (T.Sem_Info));
       end if;

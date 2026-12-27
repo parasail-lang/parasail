@@ -84,6 +84,9 @@ package PSC.Trees.Operation is
       --  The aspects of a subprogram or entry of strict Ada that are used by
       --  the semantic phase, each a Reference.  These are not operands.
       Is_Formal : Boolean := False;
+      Is_Generic_Formal : Boolean := False;
+      --  True for a formal subprogram of a generic unit of strict Ada, also
+      --  in the sample instance, where Is_Formal is False.
       --  True for the declaration, in an instance, of a formal subprogram,
       --  which is not visible outside the instance
       Op_Equiv : Optional_Tree;

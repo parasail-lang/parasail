@@ -1,0 +1,1938 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2026, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public --
+-- License for  more details.  You should have  received  a copy of the GNU --
+-- General  Public  License  distributed  with  this  software;   see  file --
+-- COPYING3.  If not, go to http://www.gnu.org/licenses for a complete copy --
+-- of the license.                                                          --
+------------------------------------------------------------------------------
+
+with Ada.Characters.Handling;
+with Ada.Containers.Indefinite_Hashed_Sets;
+with Ada.Containers.Vectors;
+with Ada.Strings.Fixed;
+with Ada.Strings.Hash;
+
+with PSC.Source_Positions;
+with PSC.Strings;
+with PSC.Trees.Annotation;
+with PSC.Trees.Assign_Stmt;
+with PSC.Trees.Binary;
+with PSC.Trees.Block_Stmt;
+with PSC.Trees.Identifier;
+with PSC.Trees.Invocation;
+with PSC.Trees.Module;
+with PSC.Trees.Operation;
+with PSC.Trees.Param_Decl;
+with PSC.Trees.Property;
+with PSC.Trees.Qualified_Name;
+with PSC.Trees.Qualifier;
+with PSC.Trees.Reference;
+with PSC.Trees.Selection;
+with PSC.Trees.Type_Decl;
+with PSC.Trees.Unary;
+with PSC.Trees.Semantics.Static;
+with PSC.Trees.Semantics.Strict_Ada;
+package body PSC.Trees.Semantics.Globals is
+
+   use PSC.Symbols;
+   use type PSC.Symbols.Sym_Index;
+   use PSC.Trees.Semantics.Info;
+   use type Invocation.Invocation_Kind_Enum;
+   use type Operation.Operation_Kind_Enum;
+
+   -------------------- Sets of variables --------------------
+
+   type Path_Element is record
+      Name  : Strings.U_String := Strings.Null_U_String;
+      --  Name of a component, or null for an index
+      Index : Long_Long_Integer := 0;
+      Is_Known : Boolean := True;
+      --  False for an index that is not static
+   end record;
+   package Paths is new Ada.Containers.Vectors (Positive, Path_Element);
+
+   type Item_Kind is
+     (All_Variables, Synchronized_Variables, One_Object, One_Package);
+
+   type Item is record
+      Kind    : Item_Kind := All_Variables;
+      Updates : Boolean := False;
+      --  True for the modes "out" and "in out".  The variables can always be
+      --  read.
+      Sym     : Sym_Ptr := null;
+      --  The object or package
+      Path    : Paths.Vector;
+      --  The component of the object
+      Name    : Optional_Tree := Null_Optional_Tree;
+   end record;
+   package Item_Vectors is new Ada.Containers.Vectors (Positive, Item);
+
+   type Global_Set is record
+      Is_Known : Boolean := False;
+      --  False for Unspecified
+      Items    : Item_Vectors.Vector;
+   end record;
+
+   Unspecified : constant Global_Set := (others => <>);
+   No_Globals  : constant Global_Set := (Is_Known => True, others => <>);
+
+   package Position_Sets is new Ada.Containers.Indefinite_Hashed_Sets
+     (String, Ada.Strings.Hash, "=");
+   Reported : Position_Sets.Set;
+   --  Where errors have been reported.  The body of a generic unit is
+   --  analyzed again for each instance.
+
+   ------------------------- Trees -------------------------
+
+   function Lower (Str : String) return String
+     renames Ada.Characters.Handling.To_Lower;
+
+   function Is_Id (OT : Optional_Tree) return Boolean is
+     (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Identifier.Tree);
+
+   function Image (Id : Optional_Tree) return String is
+     (if Is_Id (Id)
+      then Strings.To_String (Identifier.Tree (Tree_Ptr_Of (Id).all).Str)
+      else "");
+
+   function Is_Hidden (Sym : Sym_Ptr) return Boolean is
+     (for some C of Sym_Name (Sym) => C = '@');
+   --  Return True for an entity that the parser has added
+
+   function Is_Call (OT : Optional_Tree; Name : String) return Boolean is
+   --  Return True for the internal function call "name" (...)
+     (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Invocation.Tree
+      and then Image (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix) =
+        '"' & Name & '"');
+
+   function First_Operand (OT : Optional_Tree) return Optional_Tree is
+     (Lists.Nth_Element (Invocation.Tree (Tree_Ptr_Of (OT).all).Operands, 1));
+
+   procedure Report (OT : Optional_Tree; Message : String) is
+      use Source_Positions;
+      Pos : constant Source_Position := Find_Source_Pos (OT);
+      Key : constant String := Pos.File'Image & Pos.Line'Image & Pos.Col'Image;
+   begin
+      if not Reported.Contains (Key) then
+         Reported.Insert (Key);
+         Sem_Error (OT, Message);
+      end if;
+   end Report;
+
+   function Aspect_Value (Aspects : Lists.List; Mark : String)
+     return Optional_Tree is
+   --  Return the value of the aspect, or a null tree
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Trees.Tree'Class renames
+              Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all;
+         begin
+            if Aspect in Reference.Tree
+              and then Lower (Image (Reference.Tree (Aspect).Key)) = Mark
+            then
+               return Reference.Tree (Aspect).Referent;
+            end if;
+         end;
+      end loop;
+      return Null_Optional_Tree;
+   end Aspect_Value;
+
+   function Has_Aspect (Decl : Optional_Tree; Mark : String) return Boolean is
+   --  Return True if the Boolean aspect was given for Decl and not as False
+   begin
+      if Is_Null (Decl)
+        or else Is_Null (Tree_Ptr_Of (Decl).Post_Annotation)
+      then
+         return False;
+      end if;
+      declare
+         Value : constant Optional_Tree := Aspect_Value
+           (Annotation.Tree
+              (Tree_Ptr_Of (Tree_Ptr_Of (Decl).Post_Annotation).all)
+                .Annotations, Mark);
+      begin
+         return Not_Null (Value)
+           and then Lower (Image (Value)) not in "#false" | "false";
+      end;
+   end Has_Aspect;
+
+   ------------------------ Symbols ------------------------
+
+   function Is_Local_Copy_Of (Region : Region_Ptr; Pack : Sym_Ptr)
+     return Boolean is
+   --  Return True if Region is that of the block into which the translation
+   --  has made Pack, a package that is declared within a subprogram.  The
+   --  block has its own symbols for all declarations of the package.
+     (Region /= null and then Region.Kind = Block_Stmt_Region_Kind
+      and then Region.Associated_Symbol /= null
+      and then Region.Associated_Symbol.Kind /= Module_Sym_Kind
+      and then Pack /= null and then Pack.Kind = Module_Sym_Kind
+      and then Pack.Nested_Region /= null
+      and then Pack.Nested_Region.Associated_Symbol /= null
+      and then Sym_Full_Name (Region.Associated_Symbol) =
+        Sym_Full_Name (Pack.Nested_Region.Associated_Symbol));
+
+   function Is_Local_Package_Region (Region : Region_Ptr) return Boolean is
+   --  Return True for the region of such a block
+     (Region /= null and then Region.Kind = Block_Stmt_Region_Kind
+      and then Region.Enclosing_Region /= null
+      and then
+        (for some I in 1 .. Num_Symbols_In_Region (Region.Enclosing_Region) =>
+           Is_Local_Copy_Of
+             (Region, Nth_Symbol_In_Region (Region.Enclosing_Region, I))));
+
+   function Is_Copy_Of (Copy, Sym : Sym_Ptr) return Boolean is
+   --  Return True if Sym is declared in a package within a subprogram, and
+   --  Copy is the symbol for the same object in the block for that package
+     (Copy /= null and then Sym /= null
+      and then Strings."=" (Copy.Str, Sym.Str)
+      and then Copy.Kind = Object_Sym_Kind and then Sym.Kind = Object_Sym_Kind
+      and then Sym.Enclosing_Region /= null
+      and then Sym.Enclosing_Region.Kind = Module_Region_Kind
+      and then Is_Local_Copy_Of
+        (Copy.Enclosing_Region, Sym.Enclosing_Region.Associated_Symbol));
+
+   function Same_Entity (Left, Right : Sym_Ptr) return Boolean is
+   --  A deferred constant has two symbols, and a package has one each for
+   --  its declaration, its body and its renamings
+     (Left = Right
+      or else Is_Copy_Of (Left, Right) or else Is_Copy_Of (Right, Left)
+      or else
+        (Left /= null and then Right /= null
+         and then Left.Kind = Module_Sym_Kind
+         and then Right.Kind = Module_Sym_Kind
+         and then Left.Nested_Region /= null
+         and then Left.Nested_Region = Right.Nested_Region)
+      or else
+        (Left /= null and then Right /= null and then Left.Kind = Right.Kind
+         and then Strings."=" (Left.Str, Right.Str)
+         and then Left.Kind in Object_Sym_Kind | Module_Sym_Kind
+         and then Left.Enclosing_Region /= null
+         and then Right.Enclosing_Region /= null
+         and then Left.Enclosing_Region.Kind = Right.Enclosing_Region.Kind
+         and then
+           (Left.Enclosing_Region = Right.Enclosing_Region
+            or else
+              (Left.Enclosing_Region.Kind = Module_Region_Kind
+               and then Same_Entity
+                 (Left.Enclosing_Region.Associated_Symbol,
+                  Right.Enclosing_Region.Associated_Symbol)))));
+
+   function Is_Unit_Operation (Sym : Sym_Ptr) return Boolean is
+     (Ada.Strings.Fixed.Index (Sym_Name (Sym), "@Op@") > 0
+      or else Ada.Strings.Fixed.Index (Sym_Name (Sym), "@Body") > 0
+      or else Ada.Strings.Fixed.Index (Sym_Name (Sym), "@Barrier@") > 0);
+   --  Return True for an entry or protected operation, or the body of one of
+   --  them or of a task
+
+   function Is_Object (Sym : Sym_Ptr) return Boolean is
+     (Sym /= null and then Not_Null (Sym.Definition)
+      and then
+        (Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+         or else Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree));
+
+   function Renamed_Object (Sym : Sym_Ptr) return Optional_Tree is
+     (if Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+        and then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Ref
+      then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value
+      else Null_Optional_Tree);
+
+   function Object_Type (Sym : Sym_Ptr) return Type_Sem_Ptr is
+     (if Sym.Sem_Info /= null
+        and then Sym.Sem_Info.all in Operand_Semantic_Info'Class
+      then Operand_Sem_Ptr (Sym.Sem_Info).Resolved_Type
+      else null);
+
+   function Is_Variable (Sym : Sym_Ptr) return Boolean is
+   --  Return True if Sym is a variable, or a constant that might have
+   --  a variable view
+   begin
+      if Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree then
+         return Param_Decl.Param_Is_Var
+           (Param_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Kind);
+      elsif Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Var then
+         return True;
+      else
+         return Object_Type (Sym) /= null
+           and then Static.Has_Controlled_Part (Object_Type (Sym));
+      end if;
+   end Is_Variable;
+
+   function Op_Of (Sym : Sym_Ptr) return Operation_Sem_Ptr is
+     (if Sym /= null and then Sym.Sem_Info /= null
+        and then Sym.Sem_Info.all in Operation_Semantic_Info'Class
+      then Operation_Sem_Ptr (Sym.Sem_Info)
+      else null);
+
+   function Op_Tree (Op_Sem : Operation_Sem_Ptr) return Tree_Ptr is
+     (Tree_Ptr_Of (Op_Sem.Definition));
+
+   function Is_Within (Sym : Sym_Ptr; Op_Sem : Operation_Sem_Ptr)
+     return Boolean is
+   --  Return True if Sym is declared inside the operation
+      Region : Region_Ptr := Sym.Enclosing_Region;
+      Owner : Operation_Sem_Ptr;
+   begin
+      while Region /= null loop
+         if Region = Op_Sem.Nested_Region or else Region = Op_Sem.Body_Region
+         then
+            return True;
+         end if;
+         Owner := Op_Of (Region.Associated_Symbol);
+         if Owner /= null
+           and then (Owner = Op_Sem or else Owner.Spec_Sem = Op_Sem
+                     or else Owner = Op_Sem.Spec_Sem)
+         then
+            return True;
+         end if;
+         Region := Region.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_Within;
+
+   function Is_Package_Region (Region : Region_Ptr) return Boolean is
+   --  Return True for the region of a package, which is not a module region
+   --  if the package is declared within a subprogram
+     (Region.Associated_Symbol /= null
+      and then Region.Associated_Symbol.Kind = Module_Sym_Kind);
+
+   function Is_State_Of (Sym, Pack : Sym_Ptr) return Boolean is
+   --  Return True if Sym is declared in the private part or body of the
+   --  package, or in a private descendant
+      Child : Sym_Ptr := Sym;
+      Region : Region_Ptr;
+
+      function Is_Visible_In_Pack (Sym : Sym_Ptr) return Boolean is
+        (for some I in 1 .. Pack.Nested_Region.Syms.Num_Visible =>
+           Strings."="
+             (Nth_Symbol_In_Region (Pack.Nested_Region, I).Str, Sym.Str));
+   begin
+      while Child /= null loop
+         Region := Child.Enclosing_Region;
+         while Region /= null and then not Is_Package_Region (Region)
+           and then not Is_Local_Copy_Of (Region, Pack)
+         loop
+            Region := Region.Enclosing_Region;
+         end loop;
+         exit when Region = null;
+         if not Is_Package_Region (Region) then
+            --  In the block that has been made of Pack
+            return Child.Enclosing_Region /= Region
+              or else Pack.Nested_Region.Syms = null
+              or else not Is_Visible_In_Pack (Child);
+         end if;
+         if Same_Entity (Region.Associated_Symbol, Pack) then
+            if Tree_Ptr_Of (Region.Associated_Symbol.Definition).all
+              in Module.Tree
+              and then not Module.Tree (Tree_Ptr_Of
+                (Region.Associated_Symbol.Definition).all).Is_Interface
+            then
+               return True;  --  In the body
+            end if;
+            if Child.Kind = Module_Sym_Kind
+              and then Not_Null (Child.Definition)
+              and then Tree_Ptr_Of (Child.Definition).all in Module.Tree
+              and then Not_Null (Prefix (Module.Tree
+                (Tree_Ptr_Of (Child.Definition).all).Name))
+            then
+               --  A child unit.  Its declaration says whether it is private.
+               return Module.Tree
+                 (Tree_Ptr_Of (Child.Definition).all).Is_Private_Child
+                 or else
+                   (Child.Sem_Info /= null
+                    and then Child.Sem_Info.all in Module_Semantic_Info'Class
+                    and then Module_Sem_Ptr (Child.Sem_Info).Other_Part /= null
+                    and then Module.Tree (Tree_Ptr_Of (Module_Sem_Ptr
+                      (Child.Sem_Info).Other_Part.Definition).all)
+                        .Is_Private_Child);
+            end if;
+            return Region.Syms /= null
+              and then Child.Enclosing_Region = Region
+              and then Child.Index > Region.Syms.Num_Visible;
+         end if;
+         Child := Region.Associated_Symbol;
+      end loop;
+      return False;
+   end Is_State_Of;
+
+   ------------------ Synchronized variables ------------------
+
+   function Is_Synchronized_Type (Sym : Sym_Ptr; Depth : Natural := 0)
+     return Boolean;
+   --  Return True if objects of the type are synchronized (RM 9.10), or all
+   --  of their components are
+
+   function Is_Synchronized (Comp : Sym_Ptr; Depth : Natural := 0)
+     return Boolean is
+   --  Return True for such an object or component
+     (Has_Aspect (Comp.Definition, "atomic")
+      or else Has_Aspect (Comp.Definition, "atomic_components")
+      or else Is_Synchronized_Type
+        (Strict_Ada.Symbol_Type (Comp), Depth + 1));
+
+   function Is_Synchronized_Type (Sym : Sym_Ptr; Depth : Natural := 0)
+     return Boolean
+   is
+      Its_Type : constant Sym_Ptr :=
+        (if Sym = null then null else Strict_Ada.Declared_Type (Sym));
+
+      function Unit_Name (Name : String) return String is
+      --  The type of a single protected object T is T@Unit
+        (if Name'Length > 5
+           and then Name (Name'Last - 4 .. Name'Last) = "@Unit"
+         then Name (Name'First .. Name'Last - 5) else Name);
+
+      function Is_Discriminant (Comp : Sym_Ptr) return Boolean is
+         Func : constant Operation_Sem_Ptr :=
+           Op_Of (Strict_Ada.Find (Its_Type, "Constrain"));
+      begin
+         if Func = null then
+            return False;
+         end if;
+         declare
+            Inputs : constant Lists.List :=
+              Operation.Tree (Op_Tree (Func).all).Operation_Inputs;
+         begin
+            return
+              (for some I in 1 .. Lists.Length (Inputs) =>
+                 Lower (Image (Param_Decl.Tree (Tree_Ptr_Of
+                   (Lists.Nth_Element (Inputs, I)).all).Name)) =
+                     Lower (Sym_Name (Comp)));
+         end;
+      end Is_Discriminant;
+
+      Unit : Sym_Ptr;
+      Num_Components : Natural := 0;
+   begin
+      if Its_Type = null or else Its_Type.Enclosing_Region = null
+        or else Depth > 20
+      then
+         return False;
+      elsif Has_Aspect (Its_Type.Definition, "atomic")
+        or else Has_Aspect (Its_Type.Definition, "atomic_components")
+        or else Lookup_In_Region
+          (Its_Type.Enclosing_Region, Strings.String_Lookup
+             (Unit_Name (Sym_Name (Its_Type)) & "@Self")) /= null
+        --  A task or protected type
+      then
+         return True;
+      elsif Strict_Ada.Is_Array (Its_Type) then
+         return Is_Synchronized_Type
+           (Strict_Ada.Find
+              (Strict_Ada.Row_Type (Its_Type, 20), "Comp"), Depth + 1);
+      elsif Strict_Ada.Is_Record (Its_Type) then
+         Unit := Lookup_In_Region (Its_Type.Enclosing_Region, Its_Type.Str);
+         while Unit /= null loop
+            if Unit.Kind = Module_Sym_Kind and then Unit.Nested_Region /= null
+            then
+               for I in 1 .. Num_Symbols_In_Region (Unit.Nested_Region) loop
+                  declare
+                     Comp : constant Sym_Ptr :=
+                       Nth_Symbol_In_Region (Unit.Nested_Region, I);
+                  begin
+                     if Is_Object (Comp) and then not Is_Hidden (Comp)
+                       and then Tree_Ptr_Of (Comp.Definition).all
+                         in Obj_Decl.Tree
+                       and then not Is_Discriminant (Comp)
+                     then
+                        Num_Components := Num_Components + 1;
+                        if not Is_Synchronized (Comp, Depth) then
+                           return False;
+                        end if;
+                     end if;
+                  end;
+               end loop;
+            end if;
+            Unit := Next_Homonym_In_Region (Unit);
+         end loop;
+         return Num_Components > 0;
+      end if;
+      return False;
+   end Is_Synchronized_Type;
+
+   function Is_Synchronized (Sym : Sym_Ptr; Path : Paths.Vector)
+     return Boolean
+   is
+      Next : Sym_Ptr;
+   begin
+      if Is_Synchronized (Sym) then
+         return True;
+      end if;
+      Next := Strict_Ada.Symbol_Type (Sym);
+      for Element of Path loop
+         exit when Next = null;
+         if Strings."/=" (Element.Name, Strings.Null_U_String) then
+            declare
+               Comp : constant Sym_Ptr := Strict_Ada.Component
+                 (Next, Identifier.Make
+                    (Element.Name, Source_Positions.Null_Source_Position));
+            begin
+               if Comp = null then
+                  return False;
+               elsif Is_Synchronized (Comp) then
+                  return True;
+               end if;
+               Next := Strict_Ada.Symbol_Type (Comp);
+            end;
+         else
+            Next := Strict_Ada.Find
+              (Next,
+               (if Strict_Ada.Find (Next, "Row") /= null then "Row"
+                else "Comp"));
+            if Is_Synchronized_Type (Next) then
+               return True;
+            end if;
+         end if;
+      end loop;
+      return False;
+   end Is_Synchronized;
+
+   -------------------- Names of globals --------------------
+
+   procedure Find_Global_Name
+     (Name : Optional_Tree; From : Region_Ptr; Result : in out Item;
+      Problem : out Optional_Tree; Depth : Natural := 0)
+   is
+   --  Set Kind, Sym and Path of Result.  If Name does not statically denote
+   --  an object or package, then set Problem to the tree where the problem is.
+
+      Sym : Sym_Ptr;
+      Elements : Lists.List;
+
+      function Current_Instance (Unit : Sym_Ptr) return Sym_Ptr is
+      --  Within an instance, the name of the generic unit denotes the
+      --  instance
+         Region : Region_Ptr := From;
+      begin
+         while Region /= null loop
+            if Is_Package_Region (Region)
+              and then Tree_Ptr_Of (Region.Associated_Symbol.Definition).all
+                in Module.Tree
+            then
+               declare
+                  Generic_Name : Optional_Tree := Module.Tree (Tree_Ptr_Of
+                    (Region.Associated_Symbol.Definition).all).Instance_Of;
+               begin
+                  if Not_Null (Generic_Name)
+                    and then Tree_Ptr_Of (Generic_Name).all in Invocation.Tree
+                  then
+                     Generic_Name := Invocation.Tree
+                       (Tree_Ptr_Of (Generic_Name).all).Prefix;
+                  end if;
+                  if Not_Null (Generic_Name)
+                    and then
+                      (Same_Entity
+                         (Unit, Strict_Ada.Name_Symbol
+                            (Generic_Name,
+                             Region.Associated_Symbol.Enclosing_Region))
+                       or else
+                         --  The name might not be visible from there
+                         (Unit.Kind = Module_Sym_Kind
+                          and then Lower (Strings.Simple_Name
+                            (Subtree_Image (Generic_Name))) =
+                              Lower (Sym_Name (Unit))))
+                  then
+                     return Region.Associated_Symbol;
+                  end if;
+               end;
+            end if;
+            Region := Region.Enclosing_Region;
+         end loop;
+         return Unit;
+      end Current_Instance;
+
+      procedure Find_Index (Index : Optional_Tree; Array_Type : Sym_Ptr;
+        Dimension : Positive) is
+         Value, First, Last : Long_Long_Integer;
+         Known : Boolean;
+
+         procedure Find_Bound (Which : String; Bound : out Long_Long_Integer)
+         is
+            OT : constant Optional_Tree := Strict_Ada.Bound
+              (Array_Type, Which, Dimension, From, Find_Source_Pos (Index));
+         begin
+            Bound := 0;
+            if Known and then Not_Null (OT) then
+               Strict_Ada.Evaluate (OT, From, Bound, Known);
+            else
+               Known := False;
+            end if;
+         end Find_Bound;
+      begin
+         Strict_Ada.Evaluate (Index, From, Value, Known);
+         Find_Bound ("First", First);
+         Find_Bound ("Last", Last);
+         if not Known or else Value not in First .. Last then
+            Problem := Name;
+         else
+            Result.Path.Append
+              (Path_Element'(Index => Value, others => <>));
+         end if;
+      end Find_Index;
+   begin
+      Problem := Null_Optional_Tree;
+      if Is_Null (Name) or else Depth > 20 then
+         Problem := Name;
+         return;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      begin
+         if T in Identifier.Tree | Selection.Tree | Qualified_Name.Tree then
+            Sym := Strict_Ada.Name_Symbol (Name, From);
+         end if;
+         if Is_Object (Sym) then
+            if Not_Null (Renamed_Object (Sym)) then
+               Find_Global_Name
+                 (Renamed_Object (Sym), Sym.Enclosing_Region, Result, Problem,
+                  Depth + 1);
+            else
+               Result.Kind := One_Object;
+               Result.Sym := Sym;
+            end if;
+         elsif Sym /= null then
+            if Sym.Kind = Module_Sym_Kind and then Not_Null (Sym.Definition)
+              and then Tree_Ptr_Of (Sym.Definition).all in Module.Tree
+              and then not Module.Tree
+                (Tree_Ptr_Of (Sym.Definition).all).Treat_As_Type
+            then
+               if Not_Null
+                 (Module.Tree (Tree_Ptr_Of (Sym.Definition).all).Renamed)
+               then
+                  Find_Global_Name
+                    (Module.Tree (Tree_Ptr_Of (Sym.Definition).all).Renamed,
+                     Sym.Enclosing_Region, Result, Problem, Depth + 1);
+               else
+                  Result.Kind := One_Package;
+                  Result.Sym := Current_Instance (Sym);
+               end if;
+            else
+               Problem := Name;
+            end if;
+         elsif T in Selection.Tree then
+            Find_Global_Name
+              (Selection.Tree (T).Prefix, From, Result, Problem, Depth + 1);
+            if Is_Null (Problem) then
+               Sym := Strict_Ada.Subtype_Of (Selection.Tree (T).Prefix, From);
+               if Result.Kind /= One_Object or else Sym = null
+                 or else Strict_Ada.Designated_Type (Sym) /= null
+               then
+                  Problem := Name;
+                  return;
+               end if;
+               Sym := Strict_Ada.Component (Sym, Selection.Tree (T).Selector);
+               if not Is_Object (Sym)
+                 or else Tree_Ptr_Of (Sym.Definition).all not in Obj_Decl.Tree
+                 or else Not_Null (Obj_Decl.Tree
+                   (Tree_Ptr_Of (Sym.Definition).all).Presence)
+               then
+                  --  Not a component, or one in a variant part
+                  Problem := Name;
+               else
+                  Result.Path.Append
+                    (Path_Element'(Name => Sym.Str, others => <>));
+               end if;
+            end if;
+         elsif T in Invocation.Tree and then not Is_Call (Name, "deref")
+           and then Not_Null (Invocation.Tree (T).Prefix)
+         then
+            Find_Global_Name
+              (Invocation.Tree (T).Prefix, From, Result, Problem, Depth + 1);
+            if Is_Null (Problem) then
+               Sym := Strict_Ada.Subtype_Of
+                 (Invocation.Tree (T).Prefix, From);
+               Elements := Invocation.Tree (T).Operands;
+               if Result.Kind /= One_Object or else Sym = null
+                 or else not Strict_Ada.Is_Array (Sym)
+               then
+                  Problem := Name;
+                  return;
+               end if;
+               for I in 1 .. Lists.Length (Elements) loop
+                  Find_Index (Lists.Nth_Element (Elements, I), Sym, I);
+                  exit when Not_Null (Problem);
+               end loop;
+            end if;
+         else
+            Problem := Name;
+         end if;
+      end;
+   end Find_Global_Name;
+
+   function Is_Unspecified (Value : Optional_Tree) return Boolean is
+     (Is_Null (Value)
+      or else
+        (Image (Value) /= "null"
+         and then
+           (Tree_Ptr_Of (Value).all not in Invocation.Tree
+            or else Image (Invocation.Tree
+              (Tree_Ptr_Of (Value).all).Prefix) /= "Global@")));
+
+   function Set_Of
+     (Value : Optional_Tree; From : Region_Ptr; Diagnose : Boolean := False)
+      return Global_Set
+   is
+   --  Return the set for a global_aspect_definition.  If Diagnose, then
+   --  report the errors in it.
+      Result : Global_Set;
+      Elements : Lists.List;
+
+      procedure Add_Name (Name : Optional_Tree; Updates : Boolean) is
+         Next : Item := (Updates => Updates, Name => Name, others => <>);
+         Problem : Optional_Tree;
+      begin
+         if Image (Name) = "all@" then
+            Next.Kind := All_Variables;
+         elsif Image (Name) = "synchronized@" then
+            Next.Kind := Synchronized_Variables;
+         else
+            Find_Global_Name (Name, From, Next, Problem);
+            if Not_Null (Problem) then
+               if Diagnose then
+                  Report
+                    (Name, "A name in a Global aspect must statically denote "
+                     & "an object or a package");
+               end if;
+               return;
+            end if;
+            if Diagnose then
+               for Other of Result.Items loop
+                  if Other.Kind = Next.Kind
+                    and then Same_Entity (Other.Sym, Next.Sym)
+                    and then Paths."=" (Other.Path, Next.Path)
+                  then
+                     Report
+                       (Name, Subtree_Image (Name)
+                        & " is named twice in the Global aspect");
+                  end if;
+               end loop;
+            end if;
+         end if;
+         Result.Items.Append (Next);
+      end Add_Name;
+   begin
+      if Is_Unspecified (Value) then
+         return Unspecified;
+      elsif Image (Value) = "null" then
+         return No_Globals;
+      end if;
+      Result.Is_Known := True;
+      Elements := Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
+      for I in 1 .. Lists.Length (Elements) loop
+         declare
+            Element : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Elements, I)).all);
+            Mode : constant String := Image (Element.Key);
+            Names : constant Lists.List := Invocation.Tree
+              (Tree_Ptr_Of (Element.Referent).all).Operands;
+         begin
+            if Diagnose
+              and then (for some J in 1 .. I - 1 => Image (Reference.Tree
+                (Tree_Ptr_Of (Lists.Nth_Element (Elements, J)).all).Key) =
+                  Mode)
+            then
+               Report
+                 (Element.Key, "The mode """ & Mode
+                  & """ is given twice in the Global aspect");
+            end if;
+            for J in 1 .. Lists.Length (Names) loop
+               Add_Name (Lists.Nth_Element (Names, J), Mode /= "in");
+            end loop;
+         end;
+      end loop;
+      return Result;
+   end Set_Of;
+
+   --------------------- Aspects of entities ---------------------
+
+   function Unit_Default
+     (From : Region_Ptr; Explicit_Only : Boolean := False) return Global_Set
+   is
+   --  Return the default for an entity declared in From: that of the
+   --  enclosing library unit if this is at library level, else Unspecified.
+   --  This is null for a pure unit, unless Explicit_Only.
+      Region : Region_Ptr := From;
+
+      function Aspect_Of (Sym : Sym_Ptr) return Global_Set is
+         Value : Optional_Tree;
+      begin
+         if Sym = null or else Is_Null (Sym.Definition)
+           or else Tree_Ptr_Of (Sym.Definition).all not in Module.Tree
+         then
+            return Unspecified;
+         end if;
+         Value := Aspect_Value
+           (Module.Tree (Tree_Ptr_Of (Sym.Definition).all).Aspects, "global");
+         if Is_Null (Value) and then not Explicit_Only
+           and then Not_Null (Aspect_Value (Module.Tree
+             (Tree_Ptr_Of (Sym.Definition).all).Aspects, "pure"))
+         then
+            return No_Globals;
+         end if;
+         return Set_Of
+           (Value,
+            (if Sym.Nested_Region /= null then Sym.Nested_Region
+             else Sym.Enclosing_Region));
+      end Aspect_Of;
+   begin
+      while Region /= null and then Region.Kind = Module_Region_Kind loop
+         declare
+            Sym : constant Sym_Ptr := Region.Associated_Symbol;
+            Result : Global_Set := Aspect_Of (Sym);
+         begin
+            if not Result.Is_Known and then Sym /= null
+              and then Sym.Sem_Info /= null
+              and then Sym.Sem_Info.all in Module_Semantic_Info'Class
+              and then Module_Sem_Ptr (Sym.Sem_Info).Other_Part /= null
+            then
+               --  The aspect is that of the declaration
+               Result := Aspect_Of
+                 (Module_Sem_Ptr (Sym.Sem_Info).Other_Part
+                    .Associated_Symbol);
+            end if;
+            if Result.Is_Known then
+               return Result;
+            end if;
+         end;
+         Region := Region.Enclosing_Region;
+      end loop;
+      return Unspecified;
+   end Unit_Default;
+
+   function Next_Equivalent (Op_Sem : Operation_Sem_Ptr)
+     return Operation_Sem_Ptr is
+   --  Return what Op_Sem renames, or null
+     (Op_Sem.Equiv_To);
+
+   function Declaration (Op_Sem : Operation_Sem_Ptr) return Operation_Sem_Ptr
+     is (if Op_Sem.Spec_Sem /= null then Op_Sem.Spec_Sem else Op_Sem);
+
+   function Aspects_Of (Op_Sem : Operation_Sem_Ptr) return Lists.List is
+     (if Is_Null (Op_Sem.Definition)
+        or else Op_Tree (Op_Sem).all not in Operation.Tree
+      then Lists.Empty_List
+      else Operation.Tree (Op_Tree (Op_Sem).all).Aspects);
+
+   function Region_Of (Op_Sem : Operation_Sem_Ptr) return Region_Ptr is
+   --  The region where the names in its aspects are looked up
+     (if Op_Sem.Nested_Region /= null then Op_Sem.Nested_Region
+      elsif Op_Sem.Associated_Symbol /= null
+      then Op_Sem.Associated_Symbol.Enclosing_Region
+      else null);
+
+   function Own_Aspect
+     (Op_Sem : Operation_Sem_Ptr; Class_Wide : Boolean := False)
+      return Optional_Tree
+   is
+   --  Return the value of Global that is given for Op_Sem, or a null tree.
+   --  If Class_Wide, then return that of Global'Class if there is one.
+      Aspects : constant Lists.List := Aspects_Of (Declaration (Op_Sem));
+      Result : Optional_Tree;
+   begin
+      if Class_Wide then
+         Result := Aspect_Value (Aspects, "global'class");
+      end if;
+      return
+        (if Not_Null (Result) then Result
+         else Aspect_Value (Aspects, "global"));
+   end Own_Aspect;
+
+   function Is_In_Strict_Ada (Op_Sem : Operation_Sem_Ptr) return Boolean is
+   --  Return True if Op_Sem is declared in strict Ada.  The region of a
+   --  library subprogram is that of the library, which tells nothing.
+     (Is_Strict_Ada_Region (Op_Sem.Associated_Symbol.Enclosing_Region)
+      or else (Op_Sem.Body_Region /= null
+               and then Is_Strict_Ada_Region (Op_Sem.Body_Region))
+      or else (Op_Sem.Nested_Region /= null
+               and then Is_Strict_Ada_Region (Op_Sem.Nested_Region)));
+
+   function Set_For
+     (Op_Sem : Operation_Sem_Ptr; Class_Wide : Boolean := False;
+      Explicit_Only : Boolean := False) return Global_Set
+   is
+      Next : Operation_Sem_Ptr := Op_Sem;
+   begin
+      for I in 1 .. 20 loop
+         exit when Next = null;
+         Next := Declaration (Next);
+         if Not_Null (Own_Aspect (Next, Class_Wide)) then
+            return Set_Of (Own_Aspect (Next, Class_Wide), Region_Of (Next));
+         elsif Next_Equivalent (Next) = null then
+            if Next.Associated_Symbol = null then
+               return Unspecified;
+            elsif not Is_In_Strict_Ada (Next)
+              or else
+                (Is_Hidden (Next.Associated_Symbol)
+                 and then not Is_Unit_Operation (Next.Associated_Symbol))
+            then
+               --  A predefined operator, or a part of the implementation
+               return No_Globals;
+            else
+               return Unit_Default
+                 (Next.Associated_Symbol.Enclosing_Region, Explicit_Only);
+            end if;
+         end if;
+         Next := Next_Equivalent (Next);
+      end loop;
+      return Unspecified;
+   end Set_For;
+
+   function Subprogram_Type (Sym : Sym_Ptr) return Sym_Ptr is
+   --  If Sym is an access-to-subprogram type, or a subtype of one, then
+   --  return the symbol of the type, else null.  Leave out anonymous types.
+      Result : Sym_Ptr;
+   begin
+      if Sym = null or else Sym.Enclosing_Region = null
+        or else not Is_Strict_Ada_Region (Sym.Enclosing_Region)
+      then
+         return null;
+      end if;
+      Result := Strict_Ada.Declared_Type (Sym);
+      if Result /= null and then Not_Null (Result.Definition)
+        and then not Is_Hidden (Result)
+        --  An anonymous type
+        and then Tree_Ptr_Of (Result.Definition).all in Type_Decl.Tree
+      then
+         declare
+            Def : constant Optional_Tree := Qualifier.Unqualified_Tree
+              (Type_Decl.Tree
+                 (Tree_Ptr_Of (Result.Definition).all).Type_Definition);
+         begin
+            if Not_Null (Def)
+              and then Tree_Ptr_Of (Def).all in Operation.Tree
+            then
+               return Result;
+            end if;
+         end;
+      end if;
+      return null;
+   end Subprogram_Type;
+
+   function Set_For_Type (Sym : Sym_Ptr) return Global_Set is
+   --  Return the Global aspect of the access-to-subprogram type Sym
+      Value : constant Optional_Tree := Aspect_Value
+        (Operation.Tree (Tree_Ptr_Of (Qualifier.Unqualified_Tree
+           (Type_Decl.Tree
+              (Tree_Ptr_Of (Sym.Definition).all).Type_Definition)).all)
+                .Aspects, "global");
+   begin
+      return
+        (if Not_Null (Value) then Set_Of (Value, Sym.Enclosing_Region)
+         else Unit_Default (Sym.Enclosing_Region));
+   end Set_For_Type;
+
+   ------------------------ Inclusion ------------------------
+
+   function Allows_Everything (Set : Global_Set) return Boolean is
+     (not Set.Is_Known
+      or else (for some Element of Set.Items =>
+                 Element.Kind = All_Variables and then Element.Updates));
+
+   function Is_Prefix (Left, Right : Paths.Vector) return Boolean is
+     (Left.Last_Index <= Right.Last_Index
+      and then (for all I in 1 .. Left.Last_Index =>
+                  Right (I).Is_Known and then Left (I) = Right (I)));
+
+   function Contains (Set : Global_Set; Element : Item) return Boolean is
+   --  Return True if Set identifies all variables that Element does, for an
+   --  update if Element has one
+     (for some Mine of Set.Items =>
+        (Mine.Updates or else not Element.Updates)
+        and then
+          (case Mine.Kind is
+              when All_Variables => True,
+              when Synchronized_Variables =>
+                 Element.Kind = Synchronized_Variables
+                 or else (Element.Kind = One_Object
+                          and then Is_Synchronized
+                            (Element.Sym, Element.Path)),
+              when One_Object =>
+                 Element.Kind = One_Object
+                 and then Same_Entity (Mine.Sym, Element.Sym)
+                 and then Is_Prefix (Mine.Path, Element.Path),
+              when One_Package =>
+                 (Element.Kind = One_Package
+                  and then Same_Entity (Mine.Sym, Element.Sym))
+                 or else
+                   (Element.Kind in One_Object | One_Package
+                    and then Is_State_Of (Element.Sym, Mine.Sym))));
+
+   function Path_Image (Path : Paths.Vector; First : Positive := 1)
+     return String is
+     (if First > Path.Last_Index then ""
+      else
+        (if Strings."/=" (Path (First).Name, Strings.Null_U_String)
+         then "." & Strings.To_String (Path (First).Name)
+         elsif Path (First).Is_Known
+         then " (" & Path (First).Index'Image & ")"
+         else " (...)") & Path_Image (Path, First + 1));
+
+   function Image (Element : Item) return String is
+     (case Element.Kind is
+         when All_Variables => "all variables",
+         when Synchronized_Variables => "synchronized variables",
+         when One_Object =>
+            Sym_Name (Element.Sym) & Path_Image (Element.Path),
+         when One_Package => "the state of " & Sym_Name (Element.Sym));
+
+   function Difference
+     (Inner, Outer : Global_Set; Except : Operation_Sem_Ptr := null)
+      return Item_Vectors.Vector is
+   --  Return an element of Inner that Outer doesn't contain, if any.
+   --  Leave out what is declared in Except.
+   begin
+      return Result : Item_Vectors.Vector do
+         if not Allows_Everything (Outer) and then Inner.Is_Known then
+            for Element of Inner.Items loop
+               if not Contains (Outer, Element)
+                 and then
+                   (Except = null or else Element.Sym = null
+                    or else not Is_Within (Element.Sym, Except))
+               then
+                  Result.Append (Element);
+                  return;
+               end if;
+            end loop;
+         end if;
+      end return;
+   end Difference;
+
+   --------------------- Values that can be called ---------------------
+
+   function Only_Declaration (First : Sym_Ptr) return Sym_Ptr is
+   --  Return the only subprogram that First and its homonyms declare, or if
+   --  there are several, the only one without parameters, else null.  A body
+   --  does not count if the subprogram has been declared before it.
+
+      function Num_Inputs (Sym : Sym_Ptr) return Natural is
+        (Lists.Length
+           (Operation.Tree (Op_Tree (Op_Of (Sym)).all).Operation_Inputs));
+
+      function Is_Body_Of_Another (Sym : Sym_Ptr) return Boolean is
+         Other : Sym_Ptr := First;
+      begin
+         if Op_Of (Sym).Spec_Sem /= null then
+            return True;
+         elsif not Op_Of (Sym).Is_Def then
+            return False;
+         end if;
+         while Other /= null loop
+            if Op_Of (Other) /= null and then not Op_Of (Other).Is_Def
+              and then Num_Inputs (Other) = Num_Inputs (Sym)
+            then
+               return True;
+            end if;
+            Other := Next_Homonym_In_Region (Other);
+         end loop;
+         return False;
+      end Is_Body_Of_Another;
+
+      Next : Sym_Ptr := First;
+      Any, Without_Params : Sym_Ptr;
+      Num, Num_Without_Params : Natural := 0;
+   begin
+      while Next /= null loop
+         if Op_Of (Next) = null
+           or else Op_Tree (Op_Of (Next)).all not in Operation.Tree
+         then
+            return null;
+         elsif not Is_Body_Of_Another (Next) then
+            Any := Next;
+            Num := Num + 1;
+            if Num_Inputs (Next) = 0 then
+               Without_Params := Next;
+               Num_Without_Params := Num_Without_Params + 1;
+            end if;
+         end if;
+         Next := Next_Homonym_In_Region (Next);
+      end loop;
+      return
+        (if Num = 1 then Any
+         elsif Num_Without_Params = 1 then Without_Params
+         else null);
+   end Only_Declaration;
+
+   function Resolved_Sym (OT : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+   --  Return the symbol that a name denotes, whether or not it has been
+   --  resolved
+      Sem : Sem_Ptr;
+      Sym : Sym_Ptr;
+   begin
+      if Is_Null (OT) then
+         return null;
+      end if;
+      if Sem_Info (OT) /= null then
+         Sem := Underlying_Sem_Info (Resolved_Tree (OT));
+         if Sem /= null and then Sem.all in Resolved_Operation_Info'Class
+           and then Resolved_Op_Ptr (Sem).Op_Sem /= null
+         then
+            return Resolved_Op_Ptr (Sem).Op_Sem.Associated_Symbol;
+         elsif Sem /= null and then Sem.Associated_Symbol /= null then
+            return Sem.Associated_Symbol;
+         end if;
+      end if;
+      if Tree_Ptr_Of (OT).all in
+        Identifier.Tree | Selection.Tree | Qualified_Name.Tree
+      then
+         Sym := Strict_Ada.Name_Symbol (OT, From);
+         if Sym /= null and then Sym.Kind = Operation_Sym_Kind
+           and then Next_Homonym_In_Region (Sym) /= null
+         then
+            Sym := Only_Declaration (Sym);
+         end if;
+      end if;
+      return Sym;
+   end Resolved_Sym;
+
+   procedure Check_Access_Value
+     (Value : Optional_Tree; Target : Sym_Ptr; From : Region_Ptr)
+   is
+   --  Check that Value, which is converted to type Target, has a Global
+   --  aspect that is covered by that of the type, if it is P'Access or the
+   --  name of a subprogram
+      Its_Type : constant Sym_Ptr := Subprogram_Type (Target);
+      Outer : Global_Set;
+      Name : Optional_Tree := Value;
+      Op_Sem : Operation_Sem_Ptr;
+   begin
+      if Its_Type = null or else Is_Null (Value) then
+         return;
+      end if;
+      Outer := Set_For_Type (Its_Type);
+      if Allows_Everything (Outer) then
+         return;
+      end if;
+      while Is_Call (Name, "access_to")
+        or else Invocation.Is_Parenthesized_Expression (Name)
+      loop
+         Name := First_Operand (Name);
+      end loop;
+      Op_Sem := Op_Of (Resolved_Sym (Name, From));
+      if Op_Sem = null then
+         return;
+      end if;
+      declare
+         Inner : constant Global_Set := Set_For (Op_Sem);
+         Missing : constant Item_Vectors.Vector := Difference (Inner, Outer);
+      begin
+         if not Inner.Is_Known then
+            Report
+              (Value, "The Global aspect of " & Subtree_Image (Name)
+               & " is Unspecified, but that of type " & Sym_Name (Its_Type)
+               & " is not");
+         elsif not Missing.Is_Empty then
+            Report
+              (Value, "The Global aspect of type " & Sym_Name (Its_Type)
+               & " does not allow " & Subtree_Image (Name)
+               & (if Missing (1).Updates then " to update " else " to read ")
+               & Image (Missing (1)));
+         end if;
+      end;
+   end Check_Access_Value;
+
+   procedure Check_Conversion
+     (Call : Optional_Tree; From : Region_Ptr)
+   is
+   --  Call might be the conversion of a value to an access-to-subprogram
+   --  type.  Check that the type of the value has a Global aspect that is
+   --  covered by that of the type.
+      T : Invocation.Tree renames Invocation.Tree (Tree_Ptr_Of (Call).all);
+      Target, Source : Sym_Ptr;
+      Outer : Global_Set;
+   begin
+      if Lists.Length (T.Operands) /= 1 or else Is_Null (T.Prefix)
+        or else Tree_Ptr_Of (T.Prefix).all not in
+          Identifier.Tree | Selection.Tree | Qualified_Name.Tree
+      then
+         return;
+      end if;
+      Target := Subprogram_Type (Strict_Ada.Type_Symbol (T.Prefix, From));
+      if Target = null then
+         return;
+      end if;
+      Outer := Set_For_Type (Target);
+      if Allows_Everything (Outer) then
+         return;
+      end if;
+      declare
+         Value : constant Optional_Tree := Lists.Nth_Element (T.Operands, 1);
+      begin
+         if Is_Call (Value, "access_to") then
+            Check_Access_Value (Value, Target, From);
+            return;
+         elsif Image (Value) = "null" then
+            return;
+         end if;
+         Source := Subprogram_Type (Strict_Ada.Subtype_Of (Value, From));
+         if Source = null then
+            if Op_Of (Resolved_Sym (Value, From)) = null then
+               Report
+                 (Call, "The operand of a conversion to type "
+                  & Sym_Name (Target) & " must be of a named type, because of "
+                  & "its Global aspect");
+            end if;
+            return;
+         end if;
+         declare
+            Inner : constant Global_Set := Set_For_Type (Source);
+         begin
+            if not Inner.Is_Known
+              or else not Difference (Inner, Outer).Is_Empty
+            then
+               Report
+                 (Call, "The Global aspect of type " & Sym_Name (Source)
+                  & " is not covered by that of type " & Sym_Name (Target));
+            end if;
+         end;
+      end;
+   end Check_Conversion;
+
+   ---------------------------- Bodies ----------------------------
+
+   type Context is record
+      Op_Sem : Operation_Sem_Ptr;
+      --  What is being checked, or null for the initial value of an object
+      Set    : Global_Set;
+      From   : Region_Ptr;
+      Where  : Optional_Tree := Null_Optional_Tree;
+      --  If not null, then errors are reported here
+   end record;
+
+   procedure Complain (C : Context; Where : Optional_Tree; Message : String) is
+   begin
+      Report ((if Not_Null (C.Where) then C.Where else Where), Message);
+   end Complain;
+
+   function Entity_Name (C : Context) return String is
+   --  The name of a hidden operation ends with that of the operation in the
+   --  source, or starts with that of the task
+      Name : constant String := Sym_Name (C.Op_Sem.Associated_Symbol);
+   begin
+      for I in reverse Name'Range loop
+         if Name (I) = '@' then
+            return
+              (if Name (I + 1 .. Name'Last) = "Body"
+               then Name (Name'First .. I - 1)
+               else Name (I + 1 .. Name'Last));
+         end if;
+      end loop;
+      return Name;
+   end Entity_Name;
+
+   procedure Walk (OT : Optional_Tree; C : Context; Updates : Boolean := False);
+   --  Check the references in OT.  Updates says whether the object that OT
+   --  denotes, if it does, might be updated.
+
+   procedure Walk_List (List : Lists.List; C : Context) is
+   begin
+      for I in 1 .. Lists.Length (List) loop
+         Walk (Lists.Nth_Element (List, I), C);
+      end loop;
+   end Walk_List;
+
+   function Is_Array_Element (T : Invocation.Tree) return Boolean is
+   --  Return True for A (I), which might have been resolved to a call of an
+   --  indexing operation
+      Sem : constant Sem_Ptr :=
+        (if T.Sem_Info = null then null
+         else Underlying_Sem_Info (Sem_Ptr (T.Sem_Info)));
+   begin
+      if Lists.Is_Empty (T.Operands) then
+         return False;
+      elsif Sem /= null and then Sem.all in Call_Semantic_Info'Class
+        and then Call_Sem_Ptr (Sem).Op_Sem /= null
+        and then Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol /= null
+      then
+         return Lists.Length (T.Operands) >= 2
+           and then
+             (Strings."="
+                (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Str,
+                 Static.Indexing_Op_Str)
+              or else Strings."="
+                (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Str,
+                 Static.Var_Indexing_Op_Str));
+      else
+         return T.Kind = Invocation.Container_Indexing
+           and then Not_Null (T.Prefix);
+      end if;
+   end Is_Array_Element;
+
+   procedure Find_Object
+     (Name : Optional_Tree; C : Context; Result : in out Item;
+      Found : out Boolean; Depth : Natural := 0)
+   is
+   --  Set Sym and Path of Result if Name denotes an object, or a component of
+   --  one, without a dereference.  Check the references in what remains, such
+   --  as the value of an index.
+      OT : constant Optional_Tree := Resolved_Tree (Name);
+      Sym : Sym_Ptr;
+   begin
+      Found := False;
+      if Is_Null (OT) or else Depth > 50 then
+         return;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if T in Identifier.Tree | Selection.Tree | Qualified_Name.Tree then
+            if T not in Selection.Tree
+              or else T.Sem_Info = null
+              or else T.Sem_Info.all not in Selection_Semantic_Info'Class
+            then
+               Sym := Resolved_Sym (OT, C.From);
+            end if;
+            if Is_Object (Sym) then
+               if Not_Null (Renamed_Object (Sym)) then
+                  Find_Object
+                    (Renamed_Object (Sym), C, Result, Found, Depth + 1);
+               else
+                  Result.Kind := One_Object;
+                  Result.Sym := Sym;
+                  Found := True;
+               end if;
+               return;
+            end if;
+         end if;
+         if T in Selection.Tree then
+            Find_Object
+              (Selection.Tree (T).Prefix, C, Result, Found, Depth + 1);
+            if Found then
+               if Resolved_Type (Selection.Tree (T).Prefix) /= null
+                 and then Static.Is_Access_Type
+                   (Resolved_Type (Selection.Tree (T).Prefix))
+               then
+                  --  What is designated is ignored, but not the access value
+                  Result.Updates := False;
+               else
+                  Result.Path.Append
+                    (Path_Element'
+                       (Name   => (if Is_Id (Selection.Tree (T).Selector)
+                                   then Identifier.Tree (Tree_Ptr_Of
+                                     (Selection.Tree (T).Selector).all).Str
+                                   else Strings.Null_U_String),
+                        others => <>));
+               end if;
+            end if;
+         elsif T in Invocation.Tree
+           and then Is_Array_Element (Invocation.Tree (T))
+         then
+            declare
+               Operands : constant Lists.List :=
+                 Invocation.Tree (T).Operands;
+               Has_Prefix : constant Boolean :=
+                 Not_Null (Invocation.Tree (T).Prefix)
+                 and then Lists.Length (Operands) >= 1
+                 and then Invocation.Tree (T).Kind =
+                   Invocation.Container_Indexing;
+               First : constant Optional_Tree :=
+                 (if Has_Prefix then Invocation.Tree (T).Prefix
+                  else Lists.Nth_Element (Operands, 1));
+            begin
+               Find_Object (First, C, Result, Found, Depth + 1);
+               for I in (if Has_Prefix then 1 else 2) ..
+                 Lists.Length (Operands)
+               loop
+                  declare
+                     Index : constant Optional_Tree :=
+                       Lists.Nth_Element (Operands, I);
+                     Element : Path_Element;
+                  begin
+                     Walk (Index, C);
+                     Strict_Ada.Evaluate
+                       (Index, C.From, Element.Index, Element.Is_Known);
+                     Result.Path.Append (Element);
+                  end;
+               end loop;
+            end;
+         end if;
+      end;
+   end Find_Object;
+
+   procedure Check_Reference
+     (Element : Item; C : Context; Where : Optional_Tree)
+   is
+   --  Check that the reference to a variable is allowed
+      Is_Read_Only : Item := Element;
+   begin
+      if C.Op_Sem = null or else Allows_Everything (C.Set)
+        or else Is_Hidden (Element.Sym)
+        or else not Is_Variable (Element.Sym)
+        or else Is_Within (Element.Sym, C.Op_Sem)
+        or else Contains (C.Set, Element)
+      then
+         return;
+      end if;
+      Is_Read_Only.Updates := False;
+      Complain
+        (C, Where,
+         Image (Element) & (if Element.Updates then " is updated" else
+           " is read") & " here, but the Global aspect of " & Entity_Name (C)
+         & (if Element.Updates and then Contains (C.Set, Is_Read_Only)
+            then " identifies it with mode ""in"""
+            else " does not identify it"));
+   end Check_Reference;
+
+   procedure Check_Effects
+     (Effects : Global_Set; C : Context; Where, Name : Optional_Tree)
+   is
+   --  Check the possible effects of a call of Name
+      Missing : constant Item_Vectors.Vector :=
+        Difference (Effects, C.Set, Except => C.Op_Sem);
+   begin
+      if C.Op_Sem /= null and then not Missing.Is_Empty then
+         Complain
+           (C, Where,
+            "This call of " & Subtree_Image (Name, Use_Short_Form => True)
+            & " might "
+            & (if Missing (1).Updates then "update " else "read ")
+            & Image (Missing (1)) & ", which the Global aspect of "
+            & Entity_Name (C) & " does not allow");
+      end if;
+   end Check_Effects;
+
+   procedure Check_Actuals
+     (Callee : Operation_Sem_Ptr; C : Context; Where, Name : Optional_Tree)
+   is
+   --  If Callee belongs to an instance of a generic unit, then check the
+   --  effects of the actual subprograms
+      Region : Region_Ptr :=
+        (if Callee.Associated_Symbol = null then null
+         else Callee.Associated_Symbol.Enclosing_Region);
+   begin
+      while Region /= null and then Region.Kind = Module_Region_Kind loop
+         if C.Op_Sem.Associated_Symbol = null
+           or else not Region_Encloses_Region
+             (Region, C.Op_Sem.Associated_Symbol.Enclosing_Region)
+         then
+            for I in 1 .. Num_Symbols_In_Region (Region) loop
+               declare
+                  Formal : constant Operation_Sem_Ptr :=
+                    Op_Of (Nth_Symbol_In_Region (Region, I));
+               begin
+                  if Formal /= null and then Not_Null (Formal.Definition)
+                    and then Op_Tree (Formal).all in Operation.Tree
+                    and then Operation.Tree (Op_Tree (Formal).all).Is_Formal
+                    and then Formal.Equiv_To /= null
+                  then
+                     Check_Effects
+                       (Set_For (Formal.Equiv_To), C, Where, Name);
+                  end if;
+               end;
+            end loop;
+         end if;
+         Region := Region.Enclosing_Region;
+      end loop;
+   end Check_Actuals;
+
+   function Formal_Type (Callee : Operation_Sem_Ptr; Param : Optional_Tree)
+     return Sym_Ptr is
+     (if Is_Null (Param) or else Tree_Ptr_Of (Param).all not in Param_Decl.Tree
+        or else Region_Of (Callee) = null
+      then null
+      else Strict_Ada.Type_Symbol
+        (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type,
+         Region_Of (Callee)));
+
+   function Is_Subprogram_Param (Param : Optional_Tree) return Boolean is
+   --  Return True if the parameter is of an anonymous access-to-subprogram
+   --  type
+   begin
+      if Is_Null (Param) or else Tree_Ptr_Of (Param).all not in Param_Decl.Tree
+      then
+         return False;
+      end if;
+      declare
+         Mark : constant Optional_Tree := Qualifier.Unqualified_Tree
+           (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type);
+      begin
+         return Not_Null (Mark)
+           and then Tree_Ptr_Of (Mark).all in Operation.Tree;
+      end;
+   end Is_Subprogram_Param;
+
+   procedure Walk_Call
+     (Call : Optional_Tree; T : Invocation.Tree; Callee : Operation_Sem_Ptr;
+      Is_Dispatching : Boolean; C : Context)
+   is
+   --  Check the effects of a call and of the evaluation of its parameters
+      Decl : constant Operation_Sem_Ptr :=
+        (if Callee = null then null else Declaration (Callee));
+      Inputs : Lists.List;
+      Is_Param_Call : Boolean := False;
+      Next : Operation_Sem_Ptr := Callee;
+      Target : Sym_Ptr;
+      Name : constant Optional_Tree :=
+        (if Is_Null (T.Prefix) then Call else T.Prefix);
+   begin
+      if Decl /= null and then Not_Null (Decl.Definition)
+        and then Op_Tree (Decl).all in Operation.Tree
+      then
+         Inputs := Operation.Tree (Op_Tree (Decl).all).Operation_Inputs;
+         if Not_Null (Decl.Target_Value) then
+            --  A call through an access value
+            Target := Subprogram_Type
+              (Strict_Ada.Subtype_Of (Decl.Target_Value, C.From));
+            if Target /= null then
+               Check_Effects (Set_For_Type (Target), C, Call, Name);
+            end if;
+            Is_Param_Call := True;
+         elsif Operation.Tree (Op_Tree (Decl).all).Is_Generic_Formal then
+            Is_Param_Call := True;
+         end if;
+         if not Is_Param_Call and then C.Op_Sem /= null then
+            Check_Effects
+              (Set_For (Decl, Class_Wide => Is_Dispatching), C, Call, Name);
+            for I in 1 .. 20 loop
+               exit when Next = null;
+               Check_Actuals (Declaration (Next), C, Call, Name);
+               Next := Next_Equivalent (Declaration (Next));
+            end loop;
+         end if;
+      end if;
+
+      for I in 1 .. Lists.Length (T.Operands) loop
+         declare
+            Actual : Optional_Tree := Lists.Nth_Element (T.Operands, I);
+            Formal : Optional_Tree :=
+              (if I <= Lists.Length (Inputs)
+               then Lists.Nth_Element (Inputs, I) else Null_Optional_Tree);
+            Op_Sem : Operation_Sem_Ptr;
+         begin
+            if Not_Null (Actual)
+              and then Tree_Ptr_Of (Actual).all in Reference.Tree
+            then
+               --  Name => Value
+               for J in 1 .. Lists.Length (Inputs) loop
+                  if Tree_Ptr_Of (Lists.Nth_Element (Inputs, J)).all
+                    in Param_Decl.Tree
+                    and then Lower (Image (Param_Decl.Tree (Tree_Ptr_Of
+                      (Lists.Nth_Element (Inputs, J)).all).Name)) =
+                        Lower (Image (Reference.Tree
+                          (Tree_Ptr_Of (Actual).all).Key))
+                  then
+                     Formal := Lists.Nth_Element (Inputs, J);
+                  end if;
+               end loop;
+               Actual := Reference.Tree (Tree_Ptr_Of (Actual).all).Referent;
+            end if;
+            if Is_Subprogram_Param (Formal) then
+               Op_Sem := Op_Of (Resolved_Sym
+                 ((if Is_Call (Actual, "access_to")
+                   then First_Operand (Actual) else Actual), C.From));
+               if Op_Sem /= null and then C.Op_Sem /= null
+                 and then Op_Sem.Associated_Symbol /= null
+                 and then not Is_Hidden (Op_Sem.Associated_Symbol)
+               then
+                  Check_Effects (Set_For (Op_Sem), C, Call, Actual);
+               end if;
+            elsif Callee /= null then
+               Check_Access_Value
+                 (Actual, Formal_Type (Callee, Formal), C.From);
+            end if;
+            Walk
+              (Actual, C,
+               Updates => Not_Null (Formal)
+                 and then Tree_Ptr_Of (Formal).all in Param_Decl.Tree
+                 and then Param_Decl.Param_Is_Var
+                   (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind));
+         end;
+      end loop;
+   end Walk_Call;
+
+   function Is_Dispatching (Call_Sem : Call_Sem_Ptr; T : Invocation.Tree)
+     return Boolean is
+   --  Return True if the operand that controls the call is class-wide
+      Callee : constant Operation_Sem_Ptr := Call_Sem.Op_Sem;
+   begin
+      if Call_Sem.Polymorphic_Param_Index /= 0 then
+         return True;
+      elsif Callee = null or else Is_Null (Callee.Definition)
+        or else Op_Tree (Callee).all not in Operation.Tree
+      then
+         return False;
+      end if;
+      declare
+         Inputs : constant Lists.List :=
+           Operation.Tree (Op_Tree (Callee).all).Operation_Inputs;
+      begin
+         return
+           (for some I in 1 .. Integer'Min
+              (Lists.Length (Inputs), Lists.Length (T.Operands)) =>
+                Resolved_Type (Lists.Nth_Element (T.Operands, I)) /= null
+                and then Resolved_Type
+                  (Lists.Nth_Element (T.Operands, I)).Is_Polymorphic
+                and then Resolved_Type
+                  (Lists.Nth_Element (Inputs, I)) /= null
+                and then not Resolved_Type
+                  (Lists.Nth_Element (Inputs, I)).Is_Polymorphic);
+      end;
+   end Is_Dispatching;
+
+   function Is_Part (Op : Operation.Tree; Sym : Sym_Ptr) return Boolean is
+   --  Return True for an operation that the translation has made of a part of
+   --  the enclosing body, such as an accept statement, or for its own use
+     (Op.Operation_Kind = Operation.Lambda_Operation
+      or else Operation."/=" (Op.Loop_Part, Operation.Not_A_Loop_Body)
+      or else
+        (Sym /= null and then Is_Hidden (Sym)
+         and then
+           (not Is_Unit_Operation (Sym)
+            or else Ada.Strings.Fixed.Index (Sym_Name (Sym), "@Op@") > 0)));
+
+   procedure Walk (OT : Optional_Tree; C : Context; Updates : Boolean := False)
+   is
+      Tree : constant Optional_Tree := Resolved_Tree (OT);
+
+      procedure Walk_Name is
+      --  Check the reference to an object
+         Element : Item := (Updates => Updates, others => <>);
+         Found : Boolean;
+      begin
+         Find_Object (Tree, C, Element, Found);
+         if Found then
+            Check_Reference (Element, C, OT);
+         elsif C.Op_Sem /= null
+           and then Op_Of (Resolved_Sym (Tree, C.From)) /= null
+         then
+            --  A call without parameters that has not been resolved
+            Check_Effects
+              (Set_For (Op_Of (Resolved_Sym (Tree, C.From))), C, OT, Tree);
+         elsif Tree_Ptr_Of (Tree).all in Selection.Tree then
+            Walk (Selection.Tree (Tree_Ptr_Of (Tree).all).Prefix, C);
+         end if;
+      end Walk_Name;
+
+      procedure Walk_Operands (T : Trees.Tree'Class) is
+      begin
+         for I in 1 .. Num_Operands (T) loop
+            Walk (Nth_Operand (T, I), C);
+         end loop;
+      end Walk_Operands;
+
+      procedure Walk_Invocation (T : Invocation.Tree) is
+         Sem : constant Sem_Ptr :=
+           (if T.Sem_Info = null then null
+            else Underlying_Sem_Info (Sem_Ptr (T.Sem_Info)));
+      begin
+         if Is_Array_Element (T) then
+            Walk_Name;
+         elsif Is_Call (Tree, "access_to") then
+            --  An access value of an object that can be updated with it counts
+            --  as an update
+            if Op_Of (Resolved_Sym
+              (Lists.Nth_Element (T.Operands, 1), C.From)) /= null
+            then
+               return;
+            end if;
+            Walk
+              (Lists.Nth_Element (T.Operands, 1), C,
+               Updates => Resolved_Type (Tree) = null
+                 or else not Static.Is_Access_Type (Resolved_Type (Tree))
+                 or else not Static.Is_Constant_Access (Resolved_Type (Tree)));
+         elsif Is_Call (Tree, "deref") then
+            Walk (Lists.Nth_Element (T.Operands, 1), C);
+         elsif Sem /= null and then Sem.all in Replaced_Call_Info'Class
+           and then Not_Null (Replaced_Call_Ptr (Sem).Replacement)
+         then
+            Walk (Replaced_Call_Ptr (Sem).Replacement, C, Updates);
+         elsif Sem /= null and then Sem.all in Call_Semantic_Info'Class then
+            Walk_Call
+              (Tree, T, Call_Sem_Ptr (Sem).Op_Sem,
+               Is_Dispatching (Call_Sem_Ptr (Sem), T), C);
+         elsif T.Kind = Invocation.Type_Conversion then
+            Check_Conversion (Tree, C.From);
+            for I in 1 .. Lists.Length (T.Operands) loop
+               Walk (Lists.Nth_Element (T.Operands, I), C, Updates);
+            end loop;
+         elsif Sem = null and then Not_Null (T.Prefix)
+           and then T.Kind in Invocation.Operation_Call
+             | Invocation.General_Invocation
+         then
+            --  Not resolved
+            Check_Conversion (Tree, C.From);
+            Walk_Call
+              (Tree, T, Op_Of (Resolved_Sym (T.Prefix, C.From)), False, C);
+            if Is_Object (Resolved_Sym (T.Prefix, C.From)) then
+               Walk (T.Prefix, C, Updates);
+            end if;
+         else
+            Walk_List (T.Operands, C);
+         end if;
+      end Walk_Invocation;
+
+      procedure Walk_Operator (T : Trees.Tree'Class) is
+      --  The operator might be that of the user
+         Sem : constant Sem_Ptr :=
+           (if T.Sem_Info = null then null
+            else Underlying_Sem_Info (Sem_Ptr (T.Sem_Info)));
+      begin
+         if C.Op_Sem /= null and then Sem /= null
+           and then Sem.all in Resolved_Operation_Info'Class
+           and then Resolved_Op_Ptr (Sem).Op_Sem /= null
+         then
+            Check_Effects
+              (Set_For (Resolved_Op_Ptr (Sem).Op_Sem), C, OT, OT);
+         end if;
+         Walk_Operands (T);
+      end Walk_Operator;
+   begin
+      if Is_Null (Tree) then
+         return;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Tree).all;
+      begin
+         if T in Identifier.Tree | Qualified_Name.Tree | Selection.Tree then
+            Walk_Name;
+         elsif T in Invocation.Tree then
+            Walk_Invocation (Invocation.Tree (T));
+         elsif T in Assign_Stmt.Tree then
+            Walk (Assign_Stmt.Tree (T).LHS, C, Updates => True);
+            Check_Access_Value
+              (Assign_Stmt.Tree (T).RHS,
+               Strict_Ada.Subtype_Of (Assign_Stmt.Tree (T).LHS, C.From),
+               C.From);
+            Walk
+              (Assign_Stmt.Tree (T).RHS, C,
+               Updates => Assign_Stmt.Tree (T).Assign_Operator in
+                 Assign_Stmt.Swap_Op | Assign_Stmt.Move_Op
+                   | Assign_Stmt.Combine_Move_Op);
+         elsif T in Obj_Decl.Tree then
+            if not Obj_Decl.Tree (T).Is_Ref then
+               Check_Access_Value
+                 (Obj_Decl.Tree (T).Obj_Value,
+                  Strict_Ada.Type_Symbol (Obj_Decl.Tree (T).Obj_Type, C.From),
+                  C.From);
+               Walk (Obj_Decl.Tree (T).Obj_Value, C);
+            end if;
+         elsif T in Operation.Tree and then Not_Null (OT)
+           and then Tree_Ptr_Of (OT).all
+             in Identifier.Tree | Qualified_Name.Tree | Selection.Tree
+         then
+            --  The name of a function, resolved to its declaration: a call
+            --  without parameters
+            if C.Op_Sem /= null
+              and then Op_Of (Resolved_Sym (OT, C.From)) /= null
+            then
+               Check_Effects
+                 (Set_For (Op_Of (Resolved_Sym (OT, C.From))), C, OT, OT);
+            end if;
+         elsif T in Operation.Tree then
+            if Is_Part (Operation.Tree (T), Resolved_Sym (Tree, C.From)) then
+               Walk (Operation.Tree (T).Statements, C);
+            end if;
+         elsif T in Reference.Tree then
+            Walk (Reference.Tree (T).Referent, C);
+         elsif T in Block_Stmt.Tree then
+            declare
+               Inner : Context := C;
+            begin
+               if T.Sem_Info /= null
+                 and then T.Sem_Info.all in Composite_Stmt_Semantic_Info'Class
+                 and then Composite_Stmt_Sem_Ptr (T.Sem_Info).Nested_Region /= null
+               then
+                  --  Names of a local package or of a block statement
+                  Inner.From := Composite_Stmt_Sem_Ptr (T.Sem_Info).Nested_Region;
+               end if;
+               Walk (Block_Stmt.Tree (T).Block_Body, Inner);
+            end;
+         elsif T in Property.Tree then
+            --  An attribute
+            if Lower (Image (Property.Tree (T).Property_Id)) not in
+              "@first" | "@last" | "@length" | "@range" | "@size" | "@class"
+                | "@result"
+                | "@alignment" | "@address" | "@tag" | "@constrained"
+            then
+               Walk (Property.Tree (T).Operand, C);
+            end if;
+         elsif T in Type_Decl.Tree | Param_Decl.Tree then
+            null;
+         elsif T in Module.Tree then
+            --  A local package
+            if not Module.Tree (T).Treat_As_Type
+              and then Is_Null (Module.Tree (T).Renamed)
+            then
+               Walk_List (Module.Tree (T).Module_Exports, C);
+               Walk_List (Module.Tree (T).Module_Implements, C);
+               Walk_List (Module.Tree (T).Class_Locals, C);
+            end if;
+         elsif T in Unary.Tree | Binary.Tree then
+            Walk_Operator (T);
+         else
+            Walk_Operands (T);
+         end if;
+      end;
+   end Walk;
+
+   procedure Check_Assertions (Op_Sem : Operation_Sem_Ptr; Set : Global_Set)
+   is
+   --  Check the references in the pre- and postconditions of a subprogram
+      Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
+      C : constant Context :=
+        (Op_Sem => Op_Sem, Set => Set, From => Region_Of (Op_Sem),
+         Where => Null_Optional_Tree);
+   begin
+      if not Allows_Everything (Set) then
+         Walk (Op.Preconditions, C);
+         Walk (Op.Postconditions, C);
+      end if;
+   end Check_Assertions;
+
+   function Is_Dispatching_Operation (Op_Sem : Operation_Sem_Ptr)
+     return Boolean is
+   --  Return True for a primitive operation of a tagged type
+      Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
+      Region : constant Region_Ptr :=
+        (if Op_Sem.Associated_Symbol = null then null
+         else Op_Sem.Associated_Symbol.Enclosing_Region);
+
+      function Is_Controlling (Param : Optional_Tree) return Boolean is
+         Mark : constant Optional_Tree :=
+           (if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+            then Qualifier.Unqualified_Tree
+              (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type)
+            else Null_Optional_Tree);
+         Sym : Sym_Ptr;
+      begin
+         if Is_Null (Mark) or else Strict_Ada.Is_Class_Wide (Mark)
+           or else (Resolved_Type (Param) /= null
+                    and then Resolved_Type (Param).Is_Polymorphic)
+         then
+            return False;
+         end if;
+         Sym := Strict_Ada.Type_Symbol (Mark, Region);
+         if Sym /= null and then Strict_Ada.Designated_Type (Sym) /= null
+           and then Tree_Ptr_Of (Mark).all in Qualified_Name.Tree
+         then
+            --  An access parameter
+            Sym := Strict_Ada.Designated_Type (Sym);
+         end if;
+         return Sym /= null
+           and then
+             (Sym.Enclosing_Region = Region
+              or else Sym.Enclosing_Region = Region.Enclosing_Region)
+           --  The operation might be a copy in the region of the type
+           and then Strict_Ada.Is_Tagged (Sym);
+      end Is_Controlling;
+   begin
+      return Region /= null
+        and then (Region.Kind = Module_Region_Kind
+                  or else Is_Local_Package_Region (Region))
+        and then
+          ((for some I in 1 .. Lists.Length (Op.Operation_Inputs) =>
+              Is_Controlling (Lists.Nth_Element (Op.Operation_Inputs, I)))
+           or else
+             (for some I in 1 .. Lists.Length (Op.Operation_Outputs) =>
+                Is_Controlling (Lists.Nth_Element (Op.Operation_Outputs, I))));
+   end Is_Dispatching_Operation;
+
+   ------------------ Operations for other packages ------------------
+
+   procedure Check_Aspects
+     (Op_Sem : Operation_Sem_Ptr; From : Region_Ptr)
+   is
+      Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
+      Region : constant Region_Ptr :=
+        (if Region_Of (Op_Sem) = null then From else Region_Of (Op_Sem));
+      Mine : constant Optional_Tree := Aspect_Value (Op.Aspects, "global");
+      Class_Wide : constant Optional_Tree :=
+        Aspect_Value (Op.Aspects, "global'class");
+      Set : Global_Set;
+
+      procedure Check_Ancestor (Class_Set : Global_Set; Whose : String) is
+      --  Check that the aspect is within Global'Class of an ancestor
+         Missing : constant Item_Vectors.Vector :=
+           Difference (Set, Class_Set);
+      begin
+         if not Missing.Is_Empty then
+            Report
+              (Missing (1).Name, "The Global'Class aspect of " & Whose
+               & " does not allow " & Sym_Name (Op_Sem.Associated_Symbol)
+               & (if Missing (1).Updates then " to update " else " to read ")
+               & Image (Missing (1)));
+         end if;
+      end Check_Ancestor;
+
+      procedure Check_Overridden (Old : Sym_Ptr) is
+      begin
+         if Op_Of (Old) /= null then
+            Check_Ancestor
+              (Set_For (Op_Of (Old), Class_Wide => True),
+               "the overridden subprogram");
+         end if;
+      end Check_Overridden;
+   begin
+      if Not_Null (Mine) then
+         Set := Set_Of (Mine, Region, Diagnose => True);
+         Check_Assertions (Op_Sem, Set);
+      end if;
+      if Not_Null (Class_Wide) then
+         if not Is_Dispatching_Operation (Op_Sem) then
+            Report
+              (Class_Wide, "Global'Class is only allowed for a dispatching "
+               & "subprogram");
+         else
+            Check_Ancestor
+              (Set_Of (Class_Wide, Region, Diagnose => True),
+               "this subprogram");
+         end if;
+      end if;
+      if Set.Is_Known and then Op_Sem.Associated_Symbol /= null then
+         Strict_Ada.Visit_Overridden
+           (Op_Sem.Associated_Symbol, Check_Overridden'Access);
+      end if;
+   end Check_Aspects;
+
+   procedure Check_Aspects
+     (Aspects : Lists.List; From : Region_Ptr)
+   is
+      Value : constant Optional_Tree := Aspect_Value (Aspects, "global");
+      Ignored : Global_Set;
+   begin
+      if Not_Null (Value) then
+         Ignored := Set_Of (Value, From, Diagnose => True);
+      end if;
+   end Check_Aspects;
+
+   procedure Check_Body (Op_Sem : Operation_Sem_Ptr) is
+      Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
+   begin
+      if Is_Null (Op.Statements) or else Op_Sem.Associated_Symbol = null
+        or else Is_Part (Op, Op_Sem.Associated_Symbol)
+        --  Made for the value of a constant, or of a component
+        or else Sym_Name (Op_Sem.Associated_Symbol) (1) = '$'
+      then
+         return;
+      end if;
+      Walk
+        (Op.Statements,
+         (Op_Sem => Op_Sem,
+          Set    => Set_For (Op_Sem, Explicit_Only => True),
+          From   => (if Op_Sem.Body_Region /= null then Op_Sem.Body_Region
+                     else Region_Of (Op_Sem)),
+          Where  => Null_Optional_Tree));
+   end Check_Body;
+
+   procedure Check_Object (Obj : Obj_Decl.Tree; From : Region_Ptr) is
+      C : constant Context :=
+        (Op_Sem => null, From => From, others => <>);
+   begin
+      if not Obj.Is_Ref then
+         Check_Access_Value
+           (Obj.Obj_Value, Strict_Ada.Type_Symbol (Obj.Obj_Type, From), From);
+         Walk (Obj.Obj_Value, C);
+      end if;
+   end Check_Object;
+
+end PSC.Trees.Semantics.Globals;

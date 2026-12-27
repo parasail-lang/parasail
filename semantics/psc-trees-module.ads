@@ -67,6 +67,13 @@ package PSC.Trees.Module is
 
       Is_Tagged : Boolean := False;
       --  True if this represents a tagged type or interface in strict Ada
+
+      Is_Private_Child : Boolean := False;
+      --  True for a private child unit
+
+      Aspects : List;
+      --  The aspects of a package in strict Ada that the semantic phase uses,
+      --  as Reference trees
    end record;
 
    function Make

@@ -1,0 +1,40 @@
+*** names.adb
+names.adb:17:14: Error: The aspect Global is only for subprograms, entries, tasks, protected units, access-to-subprogram types and library packages
+names.adb:9:42: Error: A name in a Global aspect must statically denote an object or a package:
+names.adb:9:42: Info:   Missing
+names.adb:11:49: Error: A is named twice in the Global aspect:
+names.adb:11:49: Info:   A
+names.adb:13:42: Error: A name in a Global aspect must statically denote an object or a package:
+names.adb:13:42: Info:   P1
+names.adb:14:41: Error: Global'Class is only allowed for a dispatching subprogram:
+names.adb:14:41: Info:   null
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1
+*** overriding_calls.adb
+overriding_calls.adb:15:63: Error: The Global'Class aspect of the overridden subprogram does not allow Op to update B:
+overriding_calls.adb:15:63: Info:   B
+overriding_calls.adb:45:10: Error: This call of Op might update A, which the Global aspect of Dispatch_Null does not allow:
+overriding_calls.adb:45:10: Info:   Op(X)
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** uses.adb
+uses.adb:23:10: Error: B is updated here, but the Global aspect of Set_A does not identify it:
+uses.adb:23:10: Info:   B
+uses.adb:35:12: Error: B is read here, but the Global aspect of Sum does not identify it:
+uses.adb:35:12: Info:   B
+uses.adb:39:21: Error: A is read here, but the Global aspect of Pure_Sum does not identify it:
+uses.adb:39:21: Info:   A
+uses.adb:46:10: Error: A is updated here, but the Global aspect of Read_Only identifies it with mode "in":
+uses.adb:46:10: Info:   A
+uses.adb:47:10: Error: This call of Set_A might update A, which the Global aspect of Read_Only does not allow:
+uses.adb:47:10: Info:   Set_A()
+uses.adb:57:37: Error: The Global aspect of type Action does not allow Swap to update B:
+uses.adb:57:37: Info:   "access_to"(Swap)
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

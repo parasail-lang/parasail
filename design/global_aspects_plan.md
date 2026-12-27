@@ -122,4 +122,37 @@ Each step ends with its tests, the strict Ada tests, the notes, and a commit.
 
 ## Progress
 
-Nothing yet.
+**Steps 1 to 5 are done** (2026-12-26). The rules are in
+`semantics/psc-trees-semantics-globals.adb`; the parser makes the lists. All ten
+tests in `Tests_RM_6_1_2` pass: for B612001 to B612006 every line marked as an
+error is reported and no other, and C612001 to C612004 print "PASSED". Tests of
+our own are in `testsuite/Ada2Y/global_aspects` and `global_errors`.
+
+Step 6, the aspects in the declarations of `lib/ada_rts`, is not done. Without
+them a call of, say, `Ada.Text_IO.Put_Line` from a subprogram with
+`Global => null` is **not reported**, since a call of a subprogram whose aspect is
+Unspecified never is.
+
+What was learned:
+
+* Nothing is done unless the parser has seen one of the aspects
+  (`Globals.Is_Used`), so other programs cannot be affected.
+* A package within a subprogram has two sets of symbols: those of its
+  declaration, and copies in the block that it is translated into. Names must be
+  compared with `Same_Entity`. `Is_Local_Package_Region` recognizes the block.
+* The region around a library subprogram is that of the library, which is not
+  marked as strict Ada. Test the subprogram's own region. Because of this the
+  body of a main program was at first not checked at all.
+* A body can be found as if it were another declaration of the same
+  subprogram, without its aspects. `Visit_Overridden` leaves bodies out now, for
+  the loop rules (`Allows_Exit`) as well.
+* A generic unit is analyzed first with a sample of each formal parameter.
+  `Is_Generic_Formal` marks its formal subprograms, which `Is_Formal` does not.
+  A call of one is not charged to the generic unit, but to the caller of the
+  instance.
+* The two mistakes above appeared only with a default for the whole package
+  (`package P with Global => in out synchronized`). None of the ten tests has one
+  together with overriding or a formal subprogram; `global_aspects/kinds.ads` has.
+
+Bugs found on the way, not specific to these aspects, are listed in
+`ada_rts_notes.md` ("Bugs found and fixed").

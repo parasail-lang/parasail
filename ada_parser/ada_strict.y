@@ -155,6 +155,7 @@ compilation : unit_list context_clause ;
 
 unit_list : { null; }
   | unit_list context_clause library_item {
+        Complain_About_Packages;
         Check_All_Gotos;
         Add_Units ($3.List, Imports => $2.List);
     }
@@ -214,7 +215,10 @@ use_clause :
 
 library_item :
     library_unit { $$ := $1; }
-  | PRIVATE_kw library_unit { $$ := $2; }
+  | PRIVATE_kw library_unit {
+        $$ := $2;
+        Set_Private ($$.List);
+    }
   | SEPARATE_kw '(' name ')' proper_body {
         Not_Yet ("subunit", $1);
         $$ := (One_List, Lists.Empty_List);
@@ -226,8 +230,14 @@ library_unit :
         Check_Library_Subprogram ($1.List);
         $$ := $1;
     }
-  | package_item { $$ := $1; }
-  | generic_item { $$ := $1; }
+  | package_item {
+        $$ := $1;
+        Allow_Global ($$.List);
+    }
+  | generic_item {
+        $$ := $1;
+        Allow_Global ($$.List);
+    }
   ;
 
 proper_body :
@@ -242,6 +252,9 @@ proper_body :
 --  Returns a list with at most one item
 pragma :
     PRAGMA_kw pragma_id ';' {
+        if Lower (Id_Str ($2.Tree)) = "pure" then
+           Mark (Pure_Mark, $1.Source_Pos);
+        end if;
         $$ := (One_List, Lists.Empty_List);
     }
   | PRAGMA_kw pragma_id '(' assoc_list ')' ';' {
@@ -313,6 +326,7 @@ id_list :
 object_declaration :
     id_list ':' object_qualifier object_type opt_init opt_aspects ';' {
         Check_Object_Type ($4, Has_Value => Not_Null ($5.Tree));
+        No_Global ($6.List);
         $$ := (One_List, Make_Objects
                  ($1.List, $3.Flag, Null_Optional_Tree, $5.Tree, $6.List));
         $$.List := With_Object_Type ($1.List, $4, $$.List);
@@ -333,10 +347,12 @@ object_declaration :
                   Null_Optional_Tree, $5.Tree, Lists.Empty_List));
     }
   | id_list RENAMES_kw name opt_aspects ';' {
+        No_Global ($4.List);
         $$ := (One_List, Make_Renamings
                  ($1.List, Null_Optional_Tree, Expand_Attribute ($3.Tree)));
     }
   | id_list ':' EXCEPTION_kw opt_aspects ';' {
+        No_Global ($4.List);
         $$ := (One_List, Make_Exceptions ($1.List));
     }
   | id_list ':' EXCEPTION_kw RENAMES_kw name opt_aspects ';' {
@@ -383,10 +399,15 @@ opt_init : {
 
 type_declaration :
     TYPE_kw id opt_discriminants IS_kw type_definition opt_aspects ';' {
+        if $5.Def_Kind /= Direct_Def or else not Is_Operation ($5.Def_Tree)
+        then
+           No_Global ($6.List);
+        end if;
         $$ := (One_List, Make_Type ($2.Tree, $3, $5, $6.List));
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
+        No_Global ($6.Def_Aspects);
         $$ := (One_List, Make_Derived ($2.Tree, $3, $5, $6));
         Append_List ($$.List, Aspect_Entities ($2.Tree, $6.Def_Aspects));
         Take_Pending ($$.List);
@@ -394,6 +415,7 @@ type_declaration :
   | TYPE_kw id opt_discriminants opt_aspects ';' {
         --  The full type is all that matters
         Incomplete_Seen := True;
+        No_Global ($4.List);
         $$ := (One_List, Aspect_Entities ($2.Tree, $4.List));
     }
   | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
@@ -405,6 +427,7 @@ subtype_declaration :
     SUBTYPE_kw id IS_kw subtype_indication opt_aspects ';' {
         $$ := (One_List, Lists.Empty_List);
         Declare_Subtype ($2.Tree, $4.Tree, $$.List, $5.List);
+        No_Global ($5.List);
         Take_Pending ($$.List);
     }
   ;
@@ -737,6 +760,7 @@ component_list :
 
 component_item :
     id_list ':' opt_ALIASED_kw component_type opt_init opt_aspects ';' {
+        No_Global ($6.List);
         Mark (Component_Mark, $2.Source_Pos);
         $$ := (One_List, Declare_Components
                  ($1.List, $4.Tree, $5.Tree, $6.List));
@@ -860,6 +884,7 @@ parameter_list :
 
 parameter :
     id_list ':' parameter_mode component_type opt_init opt_aspects {
+        No_Global ($6.List);
         Check_No_Constraint ($4.Tree);
         if Not_Null ($5.Tree)
           and then $3.Param_Kind in
@@ -967,8 +992,14 @@ package_item :
       END_kw opt_designator ';' {
         Check_End ($2, $8);
         Check_No_Bodies ($1.Source_Pos);
+        if Has_Global ($3.List) then
+           Mark (Package_Mark, $1.Source_Pos);
+        end if;
         $$ := Declare_Package
           ($2.Tree, Stream_Ops_Last ($5.List), Stream_Ops_Last ($6.List));
+        Set_Aspects ($$.List, $3.List,
+                     Is_Pure => Found_After (Pure_Mark, $1.Source_Pos));
+        Remove_After (Pure_Mark, $1.Source_Pos);
     }
   | PACKAGE_kw designator opt_aspects IS_kw NEW_kw name opt_aspects ';' {
         $$ := Instantiate_Package ($2.Tree, $6);
@@ -1177,12 +1208,13 @@ task_item :
         Check_Task_Items ($6.List);
         $$ := (One_List, Declare_Concurrent
           ($3.Tree, Is_Task => True, Is_Type => $2.Is_Present,
-           Discriminants => $4, Items => $6.List));
+           Discriminants => $4, Items => $6.List, Aspects => $5.List));
     }
   | TASK_kw opt_TYPE_kw id opt_discriminants opt_aspects ';' {
         $$ := (One_List, Declare_Concurrent
           ($3.Tree, Is_Task => True, Is_Type => $2.Is_Present,
-           Discriminants => $4, Items => Lists.Empty_List));
+           Discriminants => $4, Items => Lists.Empty_List,
+           Aspects => $5.List));
     }
   | task_body_head decl_part body_part opt_designator ';' {
         Check_End ($1, $4);
@@ -1213,7 +1245,7 @@ protected_item :
         Check_Protected_Items (Visible_Items);
         $$ := (One_List, Declare_Concurrent
           ($3.Tree, Is_Task => False, Is_Type => $2.Is_Present,
-           Discriminants => $4, Items => $6.List));
+           Discriminants => $4, Items => $6.List, Aspects => $5.List));
     }
   | protected_body_head decl_part END_kw opt_designator ';' {
         Check_End ($1, $4);
@@ -1357,12 +1389,77 @@ aspect :
   | aspect_mark REFERS_TO expression {
 	$$ := (One_Tree, Reference.Make
 	  (Key => $1.Tree, Referent => $3.Tree));
+        Note_Global ($$);
+    }
+  | aspect_mark REFERS_TO global_mode global_item {
+	$$ := Make_Global ($1, Lists.Make
+          ((1 => Global_Element ($3.Tree, $4.List))));
+    }
+  | aspect_mark REFERS_TO '(' global_list ')' {
+	$$ := Make_Global ($1, $4.List);
     }
   ;
 
 aspect_mark :
     id { $$ := $1; }
-  | id PRIME id { $$ := $1; }
+  | id PRIME id {
+        $$ := $1;
+        if Lower (Id_Str ($1.Tree)) = "global" then
+           if Lower (Id_Str ($3.Tree)) /= "class" then
+              Complain ("Only ""Class"" can follow ""Global'""",
+                        Find_Source_Pos ($3.Tree));
+           end if;
+           $$.Tree := Id_Tree ("Global'Class", Find_Source_Pos ($1.Tree));
+        end if;
+    }
+  ;
+
+--  global_aspect_definition (RM 6.1.2)
+
+global_list :
+    global_element { $$ := (One_List, Lists.Make ((1 => $1.Tree))); }
+  | global_list ';' global_element {
+        $$ := $1;
+        Lists.Append ($$.List, $3.Tree);
+    }
+  ;
+
+global_element :
+    global_mode global_set {
+        $$ := (One_Tree, Global_Element ($1.Tree, $2.List));
+    }
+  ;
+
+global_mode :
+    IN_kw { $$ := (One_Tree, Id_Tree ("in", $1.Source_Pos)); }
+  | OUT_kw { $$ := (One_Tree, Id_Tree ("out", $1.Source_Pos)); }
+  | IN_kw OUT_kw { $$ := (One_Tree, Id_Tree ("in out", $1.Source_Pos)); }
+  ;
+
+global_set :
+    global_item { $$ := $1; }
+  | global_set ',' name {
+        $$ := $1;
+        if Id_Str (Lists.Nth_Element ($1.List, 1)) in
+          "all@" | "synchronized@"
+        then
+           Complain ("""all"" and ""synchronized"" cannot be in a list",
+                     Token_Src_Pos ($2));
+        end if;
+        Lists.Append ($$.List, $3.Tree);
+    }
+  ;
+
+global_item :
+    ALL_kw {
+        $$ := (One_List, Lists.Make
+                 ((1 => Id_Tree ("all@", $1.Source_Pos))));
+    }
+  | SYNCHRONIZED_kw {
+        $$ := (One_List, Lists.Make
+                 ((1 => Id_Tree ("synchronized@", $1.Source_Pos))));
+    }
+  | name { $$ := (One_List, Lists.Make ((1 => $1.Tree))); }
   ;
 
 ------------------ Statements (RM 5) ------------------
@@ -2228,6 +2325,7 @@ with PSC.Trees.Annotation;
 with PSC.Trees.Property;
 with PSC.Trees.Compound_Stmt;
 with PSC.Trees.Semantics;
+with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
 
 package body Ada_Strict_Parser is
@@ -2830,6 +2928,21 @@ package body Ada_Strict_Parser is
          Operands => Operands,
          Source_Pos => Pos));
 
+   Not_For_Global : constant String :=
+     "The aspect Global is only for subprograms, entries, tasks, protected "
+     & "units, access-to-subprogram types and library packages";
+
+   function Semantic_Aspects (Aspects : Lists.List) return Lists.List;
+   function Without_Global (Aspects : Lists.List) return Lists.List;
+
+   function Is_Operation (OT : Optional_Tree) return Boolean is
+     (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Operation.Tree);
+
+   function Is_Subprogram_Type (Mark : Optional_Tree) return Boolean is
+     (Not_Null (Mark)
+      and then Is_Operation (Qualifier.Unqualified_Tree (Mark)));
+   --  Return True for an anonymous access-to-subprogram type
+
    function Direct (Def : Optional_Tree) return YYSType is
      (Type_Def, Direct_Def, Def_Tree => Def, others => <>);
 
@@ -3320,18 +3433,26 @@ package body Ada_Strict_Parser is
 
    function Named_Subtype (Indication : Optional_Tree)
      return Optional_Tree is
-   --  If Indication has a constraint, then declare a subtype in Pending and
-   --  return its name.  Otherwise return Indication.
+   --  If Indication has a constraint, or is an anonymous
+   --  access-to-subprogram type, then declare a subtype in Pending and return
+   --  its name.  Otherwise return Indication.
       Name : Optional_Tree;
    begin
-      if Is_Null (Constraint_Of (Indication)) then
+      if Is_Null (Constraint_Of (Indication))
+        and then not Is_Subprogram_Type (Indication)
+      then
          return Indication;
       end if;
       Num_Named := Num_Named + 1;
       Name := Id_Tree
         (Suffixed ("anonymous@subtype", Num_Named),
          Find_Source_Pos (Indication));
-      Declare_Subtype (Name, Indication, Pending);
+      if Is_Subprogram_Type (Indication) then
+         Declare_Alias
+           (Name, Qualifier.Unqualified_Tree (Indication), Pending);
+      else
+         Declare_Subtype (Name, Indication, Pending);
+      end if;
       return Copy_Tree (Name);
    end Named_Subtype;
 
@@ -3398,6 +3519,10 @@ package body Ada_Strict_Parser is
       elsif Not_Null (Constraint_Of (Obj_Type.Tree)) then
          Mark := Hidden (Name, "Type");
          Declare_Subtype (Mark, Obj_Type.Tree, Result);
+      elsif Is_Subprogram_Type (Obj_Type.Tree) then
+         Mark := Hidden (Name, "Type");
+         Declare_Alias
+           (Mark, Qualifier.Unqualified_Tree (Obj_Type.Tree), Result);
       else
          Mark := Obj_Type.Tree;
       end if;
@@ -4593,6 +4718,10 @@ package body Ada_Strict_Parser is
          when Array_Def =>
             Declare_Array (Name, Def, Result);
          when others =>
+            if Is_Operation (Def.Def_Tree) then
+               Operation.Tree (Tree_Ptr_Of (Def.Def_Tree).all).Aspects :=
+                 Semantic_Aspects (Aspects);
+            end if;
             Result := Lists.Make ((1 => New_Type (Name, Def.Def_Tree)));
             if Lists.Length (Def.Def_List) = 1 then
                --  The range of a real type
@@ -4611,7 +4740,7 @@ package body Ada_Strict_Parser is
         (Lists.Nth_Element
            (Result,
             (if Def.Def_Kind = Array_Def then Lists.Length (Result) else 1)),
-         Aspects);
+         Without_Global (Aspects));
       Append_List (Result, Aspect_Entities (Name, Aspects));
       return Result;
    end Make_Type;
@@ -4756,6 +4885,7 @@ package body Ada_Strict_Parser is
          if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
+               | "global" | "global'class"
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -4763,10 +4893,118 @@ package body Ada_Strict_Parser is
       return Result;
    end Semantic_Aspects;
 
+   function Is_Global (Aspect : Optional_Tree) return Boolean is
+     (Lower (Id_Str (Reference.Tree (Tree_Ptr_Of (Aspect).all).Key)) in
+        "global" | "global'class");
+
+   function Has_Global (Aspects : Lists.List) return Boolean is
+     (for some I in 1 .. Lists.Length (Aspects) =>
+        Is_Global (Lists.Nth_Element (Aspects, I)));
+
+   function Global_Only (Aspects : Lists.List) return Lists.List is
+   --  Return the aspect Global, if there is one
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         if Is_Global (Lists.Nth_Element (Aspects, I)) then
+            Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+         end if;
+      end loop;
+      return Result;
+   end Global_Only;
+
+   function Without_Global (Aspects : Lists.List) return Lists.List is
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         if not Is_Global (Lists.Nth_Element (Aspects, I)) then
+            Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+         end if;
+      end loop;
+      return Result;
+   end Without_Global;
+
+   procedure No_Global (Aspects : Lists.List) is
+   --  Report the aspect Global of an entity that can't have it
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         if Is_Global (Lists.Nth_Element (Aspects, I)) then
+            Complain (Not_For_Global, Find_Source_Pos
+              (Reference.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (Aspects, I)).all).Key));
+         end if;
+      end loop;
+   end No_Global;
+
+   procedure Note_Global (Aspect : YYSType) is
+   begin
+      if Is_Global (Aspect.Tree) then
+         Semantics.Globals.Is_Used := True;
+      end if;
+   end Note_Global;
+
+   function Global_Element (Mode : Optional_Tree; Names : Lists.List)
+     return Optional_Tree is
+     (Reference.Make
+        (Key => Mode, Referent => Invocation.Make
+           (Kind => Invocation.Container_Aggregate,
+            Prefix => Null_Optional_Tree,
+            Operands => Names,
+            Source_Pos => Find_Source_Pos (Mode))));
+
+   function Make_Global (Key : YYSType; Elements : Lists.List)
+     return YYSType is
+   --  Return Global => (Mode => (Name, ...), ...), for
+   --  PSC.Trees.Semantics.Globals
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Key.Tree);
+   begin
+      if Lower (Id_Str (Key.Tree)) not in "global" | "global'class" then
+         Complain ("Only the aspect Global can have a value with a mode",
+                   Pos);
+      end if;
+      Semantics.Globals.Is_Used := True;
+      return (One_Tree, Reference.Make
+        (Key => Key.Tree, Referent => Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Id_Tree ("Global@", Pos),
+            Operands => Elements,
+            Source_Pos => Pos)));
+   end Make_Global;
+
+   procedure Set_Aspects
+     (Units : Lists.List; Aspects : Lists.List; Is_Pure : Boolean) is
+   --  Set the aspects of the package that is the last one of Units
+      Unit : Module.Tree renames Module.Tree (Tree_Ptr_Of
+        (Lists.Nth_Element (Units, Lists.Length (Units))).all);
+      Pure : Boolean := Is_Pure;
+   begin
+      Unit.Aspects := Global_Only (Aspects);
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Lower (Id_Str (Aspect.Key)) = "pure"
+              and then not (Is_Id (Aspect.Referent)
+                and then Lower (Id_Str (Aspect.Referent)) in
+                  "false" | "#false")
+            then
+               Pure := True;
+            end if;
+         end;
+      end loop;
+      if Pure then
+         Lists.Append (Unit.Aspects, Reference.Make
+           (Key => Id_Tree ("Pure", Find_Source_Pos (Unit.Name)),
+            Referent => Id_Tree ("#True", Find_Source_Pos (Unit.Name))));
+      end if;
+   end Set_Aspects;
+
    function Declare_Operation (Spec : YYSType; Aspects : Lists.List)
      return YYSType is
    begin
-      Annotation.Add_Annotation (Spec.Tree, Aspects);
+      Annotation.Add_Annotation (Spec.Tree, Without_Global (Aspects));
       Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Aspects :=
         Semantic_Aspects (Aspects);
       return (One_List, Lists.Make ((1 => Spec.Tree)));
@@ -6855,6 +7093,11 @@ package body Ada_Strict_Parser is
          Lists.Append (Result, Make_Operation
            (Entity ("Barrier"), Operation.Function_Operation,
             Self & Family_Param ("Family@"), Standard_Name ("Boolean", Pos)));
+         for I in Lists.Length (Result) - 1 .. Lists.Length (Result) loop
+            Operation.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Result, I)).all).Aspects :=
+                Global_Only (Op.Aspects);
+         end loop;
       end if;
 
       Lists.Append (Result, Built_In
@@ -6958,6 +7201,9 @@ package body Ada_Strict_Parser is
          (if Is_Function then Operation.Function_Operation
           else Operation.Procedure_Operation),
          Body_Params, Result_Type));
+      Operation.Tree (Tree_Ptr_Of
+        (Lists.Nth_Element (Result, Lists.Length (Result))).all).Aspects :=
+          Global_Only (Op.Aspects);
       Lists.Append (Result, Built_In
         (Entity ("Call"),
          Lists.Make ((1 => Code_Param
@@ -6981,7 +7227,8 @@ package body Ada_Strict_Parser is
 
    function Declare_Concurrent
      (Name : Optional_Tree; Is_Task, Is_Type : Boolean;
-      Discriminants : YYSType; Items : Lists.List) return Lists.List is
+      Discriminants : YYSType; Items : Lists.List; Aspects : Lists.List)
+      return Lists.List is
    --  Return the declarations for a task or protected type, or a single task
    --  or protected object.  Type T is represented by a record with the
    --  discriminants, the components, and a number that identifies the object
@@ -7081,6 +7328,9 @@ package body Ada_Strict_Parser is
          Lists.Append (Result, Make_Operation
            (Unit_Entity (Unit, "Body", Pos), Operation.Procedure_Operation,
             Task_Body_Params, Null_Optional_Tree));
+         Operation.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (Result, Lists.Length (Result))).all).Aspects :=
+             Global_Only (Aspects);
          Lists.Append (Result, Built_In
            (Unit_Entity (Unit, "New", Pos),
             Lists.Make ((1 => Code_Param
@@ -7132,6 +7382,10 @@ package body Ada_Strict_Parser is
                     Operation.Tree (Tree_Ptr_Of (Item).all);
                   Op_Name : constant String := Id_Str (Op.Name);
                begin
+                  if not Is_Task and then not Has_Global (Op.Aspects) then
+                     --  The default is the aspect of the protected unit
+                     Append_List (Op.Aspects, Global_Only (Aspects));
+                  end if;
                   if Op_Name'Length > 6 and then
                     Op_Name (Op_Name'Last - 5 .. Op_Name'Last) = "@Entry"
                   then
@@ -7638,7 +7892,8 @@ package body Ada_Strict_Parser is
    type Mark_Kind is
      (Return_Mark, Label_Mark, Body_Mark, Entry_Mark, Accept_Mark,
       Terminate_Mark, Raise_Mark, Handler_Mark, Others_Mark, Component_Mark,
-      Accuracy_Mark, Variant_Mark);
+      Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark);
+   --  Package_Mark is for a package with the aspect Global
 
    type Mark_Info is record
       Kind : Mark_Kind;
@@ -7693,6 +7948,46 @@ package body Ada_Strict_Parser is
       end loop;
       Remove_After (Kind, Start);
    end Complain_After;
+
+   procedure Complain_About_Packages is
+   --  Report the aspect Global of the packages that aren't library units
+   begin
+      for I in reverse 1 .. Marks.Last_Index loop
+         if Marks (I).Kind = Package_Mark then
+            Complain (Not_For_Global, Marks (I).Pos);
+            Marks.Delete (I);
+         end if;
+      end loop;
+   end Complain_About_Packages;
+
+   procedure Set_Private (Units : Lists.List) is
+   begin
+      for I in 1 .. Lists.Length (Units) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (Units, I)).all in Module.Tree then
+            Module.Tree (Tree_Ptr_Of (Lists.Nth_Element (Units, I)).all)
+              .Is_Private_Child := True;
+         end if;
+      end loop;
+   end Set_Private;
+
+   procedure Allow_Global (Units : Lists.List) is
+   --  Units has a library unit, so if it is a package then it can have the
+   --  aspect Global.  Its mark is the last one.
+   begin
+      for I in 1 .. Lists.Length (Units) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (Units, I)).all in Module.Tree
+           and then Has_Global (Module.Tree (Tree_Ptr_Of
+             (Lists.Nth_Element (Units, I)).all).Aspects)
+         then
+            for J in reverse 1 .. Marks.Last_Index loop
+               if Marks (J).Kind = Package_Mark then
+                  Marks.Delete (J);
+                  return;
+               end if;
+            end loop;
+         end if;
+      end loop;
+   end Allow_Global;
 
    procedure Check_No_Accepts (Start : Src_Pos) is
    begin

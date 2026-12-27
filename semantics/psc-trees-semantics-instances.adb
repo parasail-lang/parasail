@@ -625,6 +625,7 @@ package body PSC.Trees.Semantics.Instances is
             end if;
             Op.Op_Equiv := Null_Optional_Tree;
             Op.Is_Formal := True;
+            Op.Is_Generic_Formal := True;
             if Not_Null (Value)
               and then Tree_Ptr_Of (Value).all in Control_Stmt.Tree
             then
@@ -715,6 +716,7 @@ package body PSC.Trees.Semantics.Instances is
             Op.Op_Equiv := Null_Optional_Tree;
             --  It is visible if this is a formal package with "<>"
             Op.Is_Formal := False;
+            Op.Is_Generic_Formal := True;
          end;
       end if;
       return Result;
@@ -801,6 +803,28 @@ package body PSC.Trees.Semantics.Instances is
          end loop;
          return Null_Optional_Tree;
       end Actual_For;
+
+      procedure Name_Subprogram_Type (Decl : Optional_Tree) is
+      --  If Decl is an object of an anonymous access-to-subprogram type, then
+      --  declare the type
+         T : Tree'Class renames Tree_Ptr_Of (Decl).all;
+         Mark : Optional_Tree;
+      begin
+         if T in Obj_Decl.Tree
+           and then Not_Null (Obj_Decl.Tree (T).Obj_Type)
+         then
+            Mark := Qualifier.Unqualified_Tree (Obj_Decl.Tree (T).Obj_Type);
+            if Tree_Ptr_Of (Mark).all in Operation.Tree then
+               Obj_Decl.Tree (T).Obj_Type := Id
+                 (Strings.To_String (Obj_Decl.Tree (T).Name.Str) & "@Type",
+                  Obj_Decl.Tree (T).Name.Source_Pos);
+               Lists.Append (Result, Type_Decl.Make
+                 (Name => Deep_Copy (Obj_Decl.Tree (T).Obj_Type),
+                  Is_New_Type => False,
+                  Type_Definition => Mark));
+            end if;
+         end if;
+      end Name_Subprogram_Type;
    begin
       Parent := Info.Spec_Region;
       for I in 1 .. Lists.Length (Spec.Module_Formals) loop
@@ -813,10 +837,29 @@ package body PSC.Trees.Semantics.Instances is
             if Unit.Is_Sample
               and then (Is_Null (Actual) or else Is_Box (Actual))
             then
-               Lists.Append (Result, Sample_Of (Formal));
+               declare
+                  Sample : constant Lists.List := Sample_Of (Formal);
+                  Num : Natural;
+               begin
+                  for J in 1 .. Lists.Length (Sample) loop
+                     Num := Lists.Length (Result);
+                     Name_Subprogram_Type (Lists.Nth_Element (Sample, J));
+                     if Lists.Length (Result) > Num then
+                        --  Now it can be the actual of an instance
+                        declare
+                           Obj : Obj_Decl.Tree renames Obj_Decl.Tree
+                             (Tree_Ptr_Of (Lists.Nth_Element (Sample, J)).all);
+                        begin
+                           Obj.Obj_Value := Any_Value (Obj.Obj_Type);
+                        end;
+                     end if;
+                     Lists.Append (Result, Lists.Nth_Element (Sample, J));
+                  end loop;
+               end;
             else
                Binding := Bind (Formal, Actual, Unit.Instance_Of);
                if Not_Null (Binding) then
+                  Name_Subprogram_Type (Binding);
                   Lists.Append (Result, Binding);
                end if;
             end if;
@@ -831,6 +874,8 @@ package body PSC.Trees.Semantics.Instances is
       end loop;
       Lists.Append (Result, Deep_Copy (Spec.Module_Exports));
       Unit.Module_Exports := Result;
+      Unit.Aspects := Deep_Copy (Module.Tree
+        (Tree_Ptr_Of (Info.Spec).all).Aspects);
       Unit.Module_Implements := Deep_Copy (Spec.Module_Implements);
    end Expand_Spec;
 

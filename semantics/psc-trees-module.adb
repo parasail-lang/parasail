@@ -123,7 +123,9 @@ package body PSC.Trees.Module is
                       Template => 0,
                       Is_Sample => False,
                       Is_Shared => False,
-                      Is_Tagged => Is_Tagged));
+                      Is_Tagged => Is_Tagged,
+                      Is_Private_Child => False,
+                      Aspects => Lists.Empty_List));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

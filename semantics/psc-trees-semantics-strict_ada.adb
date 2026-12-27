@@ -719,8 +719,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Nth_Component (Rec : Sym_Ptr; N : Positive) return Sym_Ptr;
 
-   function Component (Rec : Sym_Ptr; Name : Optional_Tree) return Sym_Ptr;
-
    function Inherits_Discriminants (Sym : Sym_Ptr) return Sym_Ptr is
    --  If Sym is a type extension that inherits its discriminants, then
    --  return the extension itself, else null
@@ -5250,6 +5248,32 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
       procedure Visit_Ancestor (Sym : Sym_Ptr; Depth : Natural) is
          Next : Sym_Ptr;
+
+         function Is_Candidate (Old : Sym_Ptr) return Boolean is
+           (Old /= Op_Sym and then Is_For (Old, Sym)
+            and then Lists.Length (Operation.Tree
+              (Tree_Ptr_Of (Old.Definition).all).Operation_Inputs) =
+                Lists.Length (Op.Operation_Inputs));
+
+         function Is_Def (Old : Sym_Ptr) return Boolean is
+           (Operation.Tree (Tree_Ptr_Of (Old.Definition).all).Is_Def);
+
+         function Is_Completion (Old : Sym_Ptr) return Boolean is
+         --  Return True if Old is probably the body of another candidate,
+         --  so that it does not have the aspects
+            Other : Sym_Ptr :=
+              (if Is_Def (Old)
+               then Lookup_In_Region (Sym.Enclosing_Region, Op_Sym.Str)
+               else null);
+         begin
+            while Other /= null loop
+               if Is_Candidate (Other) and then not Is_Def (Other) then
+                  return True;
+               end if;
+               Other := Next_Homonym_In_Region (Other);
+            end loop;
+            return False;
+         end Is_Completion;
       begin
          if Sym = null or else Sym.Enclosing_Region = null
            or else Depth > 20
@@ -5258,11 +5282,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
          Next := Lookup_In_Region (Sym.Enclosing_Region, Op_Sym.Str);
          while Next /= null loop
-            if Next /= Op_Sym and then Is_For (Next, Sym)
-              and then Lists.Length (Operation.Tree
-                (Tree_Ptr_Of (Next.Definition).all).Operation_Inputs) =
-                  Lists.Length (Op.Operation_Inputs)
-            then
+            if Is_Candidate (Next) and then not Is_Completion (Next) then
                Action (Next);
             end if;
             Next := Next_Homonym_In_Region (Next);
