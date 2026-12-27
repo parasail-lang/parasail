@@ -4074,8 +4074,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (if Sym = null then Is_Set
          else Binary.Make
            (Binary.And_Then_Op, Is_Set,
-            Membership
-              (Copy_Tree (Name), Reference_To (Sym, From, Pos), From, Pos),
+            (if Lists.Is_Empty (Literals_Of (Sym)) or else Has_Predicate (Sym)
+               or else Not_Null (Bound (Sym, "First", 0, From, Pos))
+             then Membership
+               (Copy_Tree (Name), Reference_To (Sym, From, Pos), From, Pos)
+             else Membership
+               (Copy_Tree (Name),
+                Interval
+                  (Static_Literal (0, Sym, From, Pos),
+                   Static_Literal
+                     (Static_Integer (Lists.Length (Literals_Of (Sym)) - 1),
+                      Sym, From, Pos), Pos), From, Pos)),
             Source_Pos => Pos));
    end Validity;
 
@@ -7712,9 +7721,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
              (Nth_Operand (Tree_Ptr_Of (OT).all, I), From, Depth + 1));
    end Depends_On_Variable;
 
+   Being_Checked : Sym_List;
+   --  The subtypes whose bounds are being looked at.  The checks of a bound
+   --  can mention the subtype itself.
+
    function Has_Variable_Bounds
      (Sym : Sym_Ptr; Depth : Natural := 0) return Boolean is
       Next : Sym_Ptr := Sym;
+      Result : Boolean := False;
 
       function Is_Variable (Bound : Sym_Ptr) return Boolean is
         (Bound /= null
@@ -7724,16 +7738,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Obj_Decl.Tree (Tree_Ptr_Of (Bound.Definition).all).Obj_Value,
             Bound.Enclosing_Region, Depth + 1));
    begin
+      if Being_Checked.Contains (Sym) then
+         return False;
+      end if;
+      Being_Checked.Append (Sym);
       for I in 1 .. Max_Chain loop
          exit when Next = null or else Next.Enclosing_Region = null;
-         if Is_Variable (Hidden (Next, "First"))
-           or else Is_Variable (Hidden (Next, "Last"))
-         then
-            return True;
-         end if;
+         Result := Is_Variable (Hidden (Next, "First"))
+           or else Is_Variable (Hidden (Next, "Last"));
+         exit when Result;
          Next := Parent (Next);
       end loop;
-      return False;
+      Being_Checked.Delete_Last;
+      return Result;
    end Has_Variable_Bounds;
 
    procedure Check_Predicate (Func : Operation.Tree; Region : Region_Ptr) is

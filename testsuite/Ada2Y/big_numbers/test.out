@@ -38,6 +38,13 @@ TRUE
 TRUEFALSE
 None is not valid
 Exit status 0
+*** predicates.adb
+FALSETRUETRUEFALSE
+CONSTRAINT_ERROR
+CONSTRAINT_ERROR
+PROGRAM_ERROR
+PROGRAM_ERROR
+Exit status 0
 *** reals.adb
 0.1 + 0.2 = 3 / 10
 TRUE

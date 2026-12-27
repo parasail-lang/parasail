@@ -7,8 +7,6 @@
 --  TBD: The aspect Put_Image needs Ada.Strings.Text_Buffers.  Instead,
 --       Image_Function, which is specific to this implementation, gives the
 --       function for 'Image.
---  TBD: The predicates have no effect yet.  The operations check that their
---       operands are valid.
 
 package Ada.Numerics.Big_Numbers.Big_Integers
   with Global => in out synchronized
@@ -93,8 +91,9 @@ private
    subtype Univ is A2X.Core.Univ_Integer.Univ_Integer;
 
    type Big_Integer is record
-      Value : Univ;
-      --  Null, if the object has not been initialized
+      Value : Univ := null;
+      --  Null, if the object has not been initialized.  Because of the default
+      --  expression, the predicate of an uninitialized object is checked.
    end record;
 
    function Image_Text (Arg : Big_Integer)

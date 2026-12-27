@@ -31207,7 +31207,14 @@ package body PSC.Trees.Semantics.Static is
          else Strict_Ada.Type_Symbol (Result_Type, Func.Enclosing_Region));
    begin
       Set_Array_Bounds (Visitor, Sym, Value);
-      Value := Strict_Ada.Checked (Value, Sym, Visitor.Decl_Region);
+      if Func = null
+        or else Sym_Name (Func) not in
+          "Unchecked_Conversion" | "Ada.Unchecked_Conversion"
+      then
+         --  The result of an unchecked conversion can have an invalid
+         --  value, RM 13.9 (10)
+         Value := Strict_Ada.Checked (Value, Sym, Visitor.Decl_Region);
+      end if;
    end Check_Result;
 
    procedure Control_Stmt_Action

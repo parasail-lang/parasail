@@ -199,7 +199,7 @@ mantissa times a power of two, so it goes through `Machine_Radix`, `Exponent` an
 | User-defined literals, `rm_4_2_1_user_defined_literals_plan.md` | `B := 1_000;`. All C-tests use them |
 | Several names in `Real_Literal`: the function with two parameters | Named numbers for `Big_Real` |
 | `Ada.Strings.Text_Buffers` and `Put_Image` | `B'Image`. Without them, `'Image` of these two types could be a special case that calls `To_String` |
-| Subtype predicates | `Valid_Big_Integer`, `Big_Positive`, `Big_Natural` and `Valid_Big_Real` have a `Dynamic_Predicate`. Strict Ada never checks predicates today, so `P : Big_Positive := 0;` would be accepted. The operations can check their own operands; the rest needs predicates |
+| Subtype predicates | `Valid_Big_Integer`, `Big_Positive`, `Big_Natural` and `Valid_Big_Real` have a `Dynamic_Predicate`. They are checked since predicates were implemented (`rm_3_2_4_predicates_plan.md`). The components have `null` as an explicit default value, so that `V : Valid_Big_Integer;` raises `Program_Error`. The checks cost about 3% |
 | `pragma Preelaborate`, `Global`, `Nonblocking` | exist |
 
 ## 7. Steps
@@ -259,8 +259,8 @@ Implemented on 2026-12-27: all steps of section 7.
 | Test | Result |
 |---|---|
 | CXA5017, CXA5020, CXA5021 | pass |
-| CXA5018 | rejected, because `'Wide_Image` is missing for all types. Without that line, only the parts that need predicates fail (A.5.6-3, -4 and -24) |
-| CXA5019 | only the part that needs predicates fails (A.5.7-21) |
+| CXA5018 | rejected, because `'Wide_Image` is missing for all types. It passes without that line |
+| CXA5019 | passes |
 | BXA5001 | 19 of 25 errors found. The others are missed for any private type: a range constraint, a number declaration, the actual for `type T is range <>`, a conversion to or from an integer, and a membership test with a range |
 
 Random operations were compared with Python: 800 pairs of operands, and 17,430 conversions

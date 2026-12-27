@@ -165,6 +165,11 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
   that is not a name, because the base range is not known.
 * A subtype *without* a predicate was never accepted as a choice of a `case`, only
   `S range L .. H`. It is replaced by its bounds now.
+* *Choices were slow.* `when 1 | 2 | ... | 12` took more than 12 seconds, because `|` was
+  resolved like an overloaded operator. `Visit_Choices` now visits the choices one by one.
+* *Bounds that mention their own subtype.* The checks of a bound can contain the subtype
+  itself, so `Has_Variable_Bounds` remembers which subtypes it is looking at.
+* The result of `Unchecked_Conversion` is not checked, so that it can be invalid.
 * An error in the first pass hides those of the second pass, so rules should be checked
   in the second one (`Check_Loop_Subtype`).
 
@@ -179,7 +184,7 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
 *Known to be missing:*
 
 * Function and entry calls with `out` parameters are not checked after the call.
-* The predicates of the library.
+* Predicates of the library other than those of `Big_Numbers`.
 * Rule 25 for index constraints, slices with `S range L .. H`, entry families and the
   second and later indexes of an array type: the parser drops the subtype mark, or there
   is no place yet that looks at it. This is most of what B324002 still misses.
