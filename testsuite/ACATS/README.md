@@ -21,6 +21,19 @@ python3 testsuite/ACATS/run_acats.py --parse
 python3 testsuite/ACATS/run_acats.py --expect testsuite/ACATS/expected_pass_42.txt
 ```
 
+A full run takes long, so it is meant for the end of a major task. After each
+step, run a random sample, B tests included, and all tests of `ACATS_2Y`:
+
+```bash
+python3 testsuite/ACATS/run_acats.py --sample 250 \
+    --also ~/Documents/AdaRapGroup/ACATS_2Y \
+    --baseline /tmp/acats/results.tsv --out /tmp/sample
+```
+
+It prints the seed, which chooses the same tests again (`--seed`), and the
+tests with another result than in the full run that `--baseline` names. Tests
+that are not in that file, such as new ones, are not compared.
+
 The results are explained at the start of the script. `pending` means that
 every message was "Not yet supported: ...", so the parser understood the file.
 

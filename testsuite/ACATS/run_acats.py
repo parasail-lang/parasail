@@ -31,6 +31,12 @@ or as pending, crash, or timeout as above.  This uses the lines of the
 location indicators such as {2:6;1}, but not the columns.  For L tests, or for
 an official result, give the trace to the ACATS 4.2 grading tools.
 
+A full run takes long.  For a check after a small step, --sample N runs N
+tests chosen at random among the executable tests and the B tests, --also DIR
+adds all tests in the directory tree DIR (such as ACATS_2Y), and --baseline
+FILE shows what differs from the results.tsv of an earlier run.  The seed is
+printed; with --seed the same tests are chosen again.
+
 Exit status: 0, unless a test listed in --expect did not pass (1), or the
 arguments were wrong (2).
 """
@@ -40,6 +46,7 @@ import collections
 import concurrent.futures
 import datetime
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -401,6 +408,40 @@ class Runner:
         return rows
 
 
+def other_tests(top):
+    """The (group, test, files) of all tests in the directory tree top."""
+    tests = collections.defaultdict(list)
+    for base, dirs, names in os.walk(top):
+        dirs.sort()
+        for name in sorted(names):
+            if SOURCE.search(name) and re.match(r'[A-E]\w{6}', stem(name)):
+                tests[stem(name)[:7]].append(os.path.join(base, name))
+    return [(base[0] + '-new', base, files)
+            for base, files in sorted(tests.items())]
+
+
+def print_changes(baseline, results):
+    """Compare with the results.tsv of an earlier run."""
+    with open(baseline, encoding='utf-8') as f:
+        old = {}
+        for line in f:
+            fields = line.rstrip('\n').split('\t')
+            old[fields[1]] = (fields[2], fields[3] if len(fields) > 3 else '')
+    count = 0
+    for r in results:
+        before = old.get(r['test'])
+        # For a B test the number of errors that are missed matters, too
+        if before and (before[0] != r['result'] or
+                       r['group'].startswith('B') and
+                       before[1] != r['detail']):
+            count += 1
+            print('%s %s: %s -> %s %s' % (
+                'LOST   ' if before[0] == 'passed' else 'CHANGED',
+                r['test'], before[0], r['result'], r['detail'][:120]))
+    print('%d of %d tests differ from %s' % (
+        count, sum(r['test'] in old for r in results), baseline))
+
+
 def write_results(args, results):
     with open(os.path.join(args.out, 'results.tsv'), 'w',
               encoding='utf-8') as f:
@@ -450,6 +491,13 @@ def main():
     p.add_argument('--expect', help='file listing tests that must pass')
     p.add_argument('--out',
                    help='directory for logs, results.tsv and trace.csv')
+    p.add_argument('--sample', type=int, metavar='N',
+                   help='run N tests chosen at random, B tests included')
+    p.add_argument('--seed', type=int, help='choose the same tests again')
+    p.add_argument('--also', action='append', default=[], metavar='DIR',
+                   help='run all tests in this directory tree as well')
+    p.add_argument('--baseline', metavar='FILE', action='append', default=[],
+                   help='results.tsv of an earlier run, to show differences')
     args = p.parse_args()
     if not args.suite or not os.path.isdir(args.suite):
         p.error('say where the ACATS is with --suite or ACATS_DIR')
@@ -464,7 +512,8 @@ def main():
     wanted_tests = {w[:7] for w in wanted if len(w) >= 7}
     jobs = []
     for group, path in sorted(find_dirs(args.suite, ALL_CLASSES).items()):
-        if not wanted and not CLASSES.match(group):
+        if not wanted and not CLASSES.match(group) and not (
+                args.sample is not None and group.startswith('b')):
             continue
         group = group.upper()
         tests = collections.defaultdict(list)
@@ -479,6 +528,14 @@ def main():
                 jobs.append((runner.parse, group, files[0]))
             else:
                 jobs.append((runner.run, group, base, files))
+    if args.sample is not None:
+        seed = (args.seed if args.seed is not None
+                else random.SystemRandom().randrange(1000000))
+        jobs = random.Random(seed).sample(jobs, min(args.sample, len(jobs)))
+        print(f'--sample {args.sample} --seed {seed}', flush=True)
+    if not args.parse:
+        for top in args.also:
+            jobs += [(runner.run, *test) for test in other_tests(top)]
     if not jobs:
         p.error('no such tests')
 
@@ -489,6 +546,8 @@ def main():
     if args.out:
         write_results(args, results)
     print_table(results)
+    for baseline in args.baseline:
+        print_changes(baseline, results)
 
     if args.expect:
         with open(args.expect) as f:
