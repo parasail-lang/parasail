@@ -5256,6 +5256,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
          and then Not_Null
            (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Obj_Value));
 
+      function First_Name_Operand (T : Trees.Tree'Class) return Positive is
+      --  The first operand of T that can be the name of a discriminant:
+      --  not the key of an association
+        (if T in Reference.Tree then 2 else 1);
+
+      function Last_Name_Operand (T : Trees.Tree'Class) return Natural is
+      --  The last one: not the selector of a selected component
+        (if T in Selection.Tree then 1 else Num_Operands (T));
+
       procedure Replace_Discriminants (OT : in out Optional_Tree) is
       --  Replace the names of discriminants by the values that Agg has
          Index : Natural;
@@ -5270,13 +5279,92 @@ package body PSC.Trees.Semantics.Strict_Ada is
                OT := Unresolved_Copy (Given_Value (Index));
             end if;
          else
-            for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+            for I in First_Name_Operand (Tree_Ptr_Of (OT).all) ..
+                     Last_Name_Operand (Tree_Ptr_Of (OT).all)
+            loop
                Opnd := Nth_Operand (Tree_Ptr_Of (OT).all, I);
                Replace_Discriminants (Opnd);
                Set_Nth_Operand (Tree_Ptr_Of (OT).all, I, Opnd);
             end loop;
          end if;
       end Replace_Discriminants;
+
+      function Default_From_Init (Comp : Sym_Ptr) return Optional_Tree is
+      --  If Sym has discriminants, then the default values of the other
+      --  components are not given in their declarations, but in the function
+      --  Sym@Init, which has the discriminants as parameters.  Return the
+      --  value for Comp.  Return a null tree if there is no such function,
+      --  or a discriminant is not given.
+         Init : constant Sym_Ptr :=
+           (if Has_Discriminants (Sym) then Find (Sym, "Init") else null);
+         Discrims : Lists.List;
+         Is_Visible : Boolean := False;
+         R : Region_Ptr := From;
+         Equiv : Optional_Tree;
+      begin
+         if Init = null or else Is_Null (Init.Definition)
+           or else Tree_Ptr_Of (Init.Definition).all not in Operation.Tree
+         then
+            return Null_Optional_Tree;
+         end if;
+         declare
+            Func : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Init.Definition).all);
+         begin
+            for I in 1 .. Lists.Length (Func.Operation_Inputs) loop
+               if I > Num_Comps or else Is_Null (Given_Value (I)) then
+                  return Null_Optional_Tree;
+               end if;
+               Lists.Append (Discrims, Unresolved_Copy (Given_Value (I)));
+            end loop;
+
+            while R /= null and then not Is_Visible loop
+               Is_Visible := R = Init.Enclosing_Region;
+               R := R.Enclosing_Region;
+            end loop;
+            if not Is_Visible or else Is_Null (Func.Statements)
+              or else Tree_Ptr_Of (Func.Statements).all not in Invocation.Tree
+            then
+               --  The names in the default value might not be visible here
+               return Selection.Make
+                 (Prefix => Call
+                    (Reference_To (Init, From, Pos), Discrims, Pos),
+                  Selector => Identifier.Make (Comp.Str, Pos));
+            end if;
+
+            --  Do not evaluate the defaults of the other components
+            for I in 1 .. Lists.Length
+              (Invocation.Tree (Tree_Ptr_Of (Func.Statements).all).Operands)
+            loop
+               Equiv := Lists.Nth_Element
+                 (Invocation.Tree
+                    (Tree_Ptr_Of (Func.Statements).all).Operands, I);
+               if Not_Null (Equiv)
+                 and then Tree_Ptr_Of (Equiv).all in Reference.Tree
+                 and then Subtree_Image
+                   (Reference.Tree (Tree_Ptr_Of (Equiv).all).Key) =
+                     Sym_Name (Comp)
+               then
+                  Equiv := Reference.Tree (Tree_Ptr_Of (Equiv).all).Referent;
+                  if Tree_Ptr_Of (Equiv).all in Conditional.Tree
+                    and then Not_Null (Presence (Comp))
+                    and then
+                      (for some J in 1 .. Num_Comps =>
+                         Nth_Component (Sym, J) = Comp
+                         and then Present (J) = Yes)
+                  then
+                     --  In a variant that is known to exist
+                     Equiv :=
+                       Conditional.Tree (Tree_Ptr_Of (Equiv).all).Then_Part;
+                  end if;
+                  Equiv := Unresolved_Copy (Equiv);
+                  Replace_Discriminants (Equiv);
+                  return Equiv;
+               end if;
+            end loop;
+         end;
+         return Null_Optional_Tree;
+      end Default_From_Init;
 
       function Component_Value
         (Comp : Sym_Ptr; Value : Optional_Tree; Copy : Boolean)
@@ -5291,6 +5379,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
             return Value;
          elsif Is_Box (Value) then
             Changed := True;
+            Equiv := Default_From_Init (Comp);
+            if Not_Null (Equiv) then
+               return Equiv;
+            end if;
             if Has_Default (Comp) then
                return Null_Optional_Tree;
             end if;
@@ -5439,7 +5531,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
                         Changed := True;
                         for J in 1 .. Num_Comps loop
                            if not Mentioned (J)
-                             and then not Has_Default (Nth_Component (Sym, J))
+                             and then
+                               (not Has_Default (Nth_Component (Sym, J))
+                                or else
+                                  (Has_Discriminants (Sym)
+                                   and then Present (J) = Yes))
                            then
                               Lists.Append (Operands, Reference.Make
                                 (Key => Identifier.Make

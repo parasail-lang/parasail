@@ -5,6 +5,13 @@
 TRUE
 null dereference
 Exit status 0
+*** default_values.adb
+ 3 2 4 7 2 4 0
+ 2 5 7 1 1
+ 12 4
+ 12TRUE
+A 5S 6
+Exit status 0
 *** record_basics.adb
  6 2 9 6 abc 0
 TRUE FALSE
