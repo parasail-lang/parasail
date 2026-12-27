@@ -1,7 +1,7 @@
 # Big numbers in strict Ada (RM A.5.5 to A.5.7)
 
 Plan of 2026-12-27, for `Ada.Numerics.Big_Numbers`, `.Big_Integers` and `.Big_Reals`.
-**To be reviewed before anything is implemented.** The tests are in `Tests_RM_A_5` of
+Reviewed on 2026-12-27; the decisions are in section 8. The tests are in `Tests_RM_A_5` of
 the ACATS_2Y repository: BXA5001 and CXA5017 to CXA5021, with objectives A.5.5-1,
 A.5.6-1 to -26 and A.5.7-1 to -24, and problems N1 to N7.
 
@@ -168,17 +168,25 @@ the limit at first, and raise `Storage_Error` in `Big_Integers` when it is reach
 
 ## 5. Big_Reals and Rational
 
-`Big_Real` is a numerator and a positive denominator in lowest terms, of type
-`Big_Integer`, and is written in Ada. `PSL::Core::Rational` has the same idea, but cannot
-be called from Ada: it is part of the ParaSail library, which an Ada program does
-not load. Its sources are not large (about 250 lines), and there is nothing in it but
-calls to `Univ_Integer`. The formulas have to be written twice; the algorithms are
-not.
+A new package of the engine, `PSC.Rationals` (`semantics/psc-rationals.ad[sb]`), defines a
+type `Rational` with a numerator and a denominator of type `Univ_Integer`, in lowest
+terms. It is used by
 
-What differs: `Rational` allows a denominator of zero for infinity, where `Big_Real` raises
-`Constraint_Error`; and it prints a float. The output of `Big_Real` (`Fore`, `Aft`, `Exp`, with
-exact rounding) should be written so that it can be copied to `Rational`, whose
-`To_String` says "TBD".
+* `Ada.Numerics.Big_Numbers.Big_Reals`,
+* `PSL::Core::Rational` in `lib/aaa.psi`, which has the formulas in ParaSail today, and
+* named numbers of type universal_real, for user-defined literals.
+
+A denominator of zero stands for plus or minus infinity, as in `PSL::Core::Rational` today,
+and is no error. `Big_Reals` tests for a zero divisor before it calls `PSC.Rationals`, and
+raises `Constraint_Error`. The conversion to and from a string is exact, with
+`Fore`, `Aft` and `Exp`; `PSL::Core::Rational`, which goes through a float today, gets it too.
+
+The value 0/0, such as infinity minus infinity, is not a number. Today the division
+by zero in `Reduce` raises an exception, and this stays so.
+
+The interpreter and compiled code call the package through builtins. A fraction needs
+two words, so each builtin has the numerators and denominators as parameters, and
+two `out` parameters for the result.
 
 `Float_Conversions` and `Fixed_Conversions` have to be exact: a float is a
 mantissa times a power of two, so it goes through `Machine_Radix`, `Exponent` and
@@ -196,11 +204,11 @@ mantissa times a power of two, so it goes through `Machine_Radix`, `Exponent` an
 
 ## 7. Steps
 
-1. The table (section 3, step 1), with a test in `semantics/test_univ_integers.adb`; all six
+1. `PSC.Rationals`, as far as named numbers need it, and user-defined literals.
+2. The table (section 3, step 1), with a test in `semantics/test_univ_integers.adb`; all six
    suites. This is useful by itself.
-2. User-defined literals.
 3. `Big_Integers`: CXA5017, CXA5018, BXA5001.
-4. `Big_Reals`: CXA5019, CXA5020.
+4. The rest of `PSC.Rationals`; `Big_Reals`: CXA5019, CXA5020; `PSL::Core::Rational`.
 5. Tasks, quantity and size: CXA5021.
 6. Tests in `testsuite/Ada2Y/big_numbers`. GNAT's output cannot be trusted where it has
    the errors N1 to N7; there, Python's integers and fractions give the expected
@@ -209,16 +217,14 @@ mantissa times a power of two, so it goes through `Machine_Radix`, `Exponent` an
    confirm that there is only one copy.
 8. The ACATS and the notes.
 
-## 8. Questions for the review
+## 8. Decisions of the review, 2026-12-27
 
-1. Is A the right direction?
-2. Is it acceptable that large values are never freed at first (2a), with 2b as a
-   later step?
-3. Should the limit of about 4,670 digits be raised now? That means work in
-   `Large_Integers`, which would benefit ParaSail as well.
-4. Should `PSL::Core::Rational` get the exact output and the check for a zero
-   denominator of `Big_Real` later, so that the two agree?
-5. Should predicates be implemented first (they are a gap of Ada 2012), or are the parts of
-   the tests that need them left as failures?
-6. Order: user-defined literals first, as proposed, or `Big_Integers` with calls of
-   `From_String` and `To_Big_Integer` first?
+1. Alternative A: `Big_Integer` is built on `Univ_Integer`.
+2. Large values are not freed at first (2a). Counting references (2b) may come later.
+3. The largest value stays as it is, about 4,670 digits. `Storage_Error` is raised at
+   the limit, not `Constraint_Error`.
+4. The arithmetic of fractions is written once, in the new package `PSC.Rationals`; see
+   section 5.
+5. Predicates get a plan of their own, `rm_3_2_4_predicates_plan.md`. Big numbers are
+   implemented without them, and the parts of the tests that need them may fail.
+6. User-defined literals are implemented first.

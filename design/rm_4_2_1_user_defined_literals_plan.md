@@ -1,8 +1,8 @@
 # User-defined literals in strict Ada (RM 4.2.1)
 
 Plan of 2026-12-27, for the aspects `Integer_Literal`, `Real_Literal` and
-`String_Literal`. **To be reviewed before it is implemented.** The tests are in
-`Tests_RM_4_2_1` of the ACATS_2Y repository: B421001 and C421001 to C421003, with
+`String_Literal`. Its implementation was approved on 2026-12-27, before that of big
+numbers. The tests are in `Tests_RM_4_2_1` of the ACATS_2Y repository: B421001 and C421001 to C421003, with
 objectives 4.2.1-1 to -25 and problems L1 to L3. `Big_Integer` and `Big_Real` depend
 on this feature; see `rm_a_5_big_numbers_plan.md`.
 
@@ -65,9 +65,9 @@ the static expression `Tenth + 0.2 = 0.3` is False with a2xi, and has to be True
 | A small evaluator for the initial value of a named number, with a numerator and denominator of type `Univ_Integer` | Literals, `+ - * / **`, `abs`, other named numbers. Used for user-defined literals only. About 150 lines |
 | The same for all static expressions of type universal_real | Also corrects the error above. More places to change |
 
-The second is recommended as a first step, written so that the third can use it. The
-arithmetic of fractions exists in three places then (here, `PSL::Core::Rational`, and
-`Big_Reals`); see section 5 of the plan for big numbers.
+The second is chosen as a first step, written so that the third can use it. The
+arithmetic is that of the new package `PSC.Rationals`, which big numbers and
+`PSL::Core::Rational` use too; see `rm_a_5_big_numbers_plan.md`, section 5.
 
 ## 5. Risks and questions for the review
 

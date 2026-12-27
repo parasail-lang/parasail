@@ -74,7 +74,8 @@ even if the condition, known on entry, is False, and can raise
 
 ## Found on the way, older than Ada 2022
 
-* `Static_Predicate`, `Dynamic_Predicate` and `Type_Invariant` are never checked.
+* `Static_Predicate`, `Dynamic_Predicate` and `Type_Invariant` are never checked. There
+  is a plan for the first two, `rm_3_2_4_predicates_plan.md`.
 * Synchronized interfaces, and quantified expressions over containers.
 * `pragma Import` is rejected, but the *aspect* `Import` is accepted, and the call
   then overflows the stack.
