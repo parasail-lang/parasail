@@ -69,6 +69,10 @@ link, and no strict Ada program could be compiled.
 - `testsuite/Ada2Y/descriptors.py`: checks that all files have the same
   descriptor for a type, so that the linker can keep one.
 
+- A generic unit declared inside a library package could not be compiled: its
+  sample has no source file, and the compiler compared a null string. `File` in
+  `reflection.psi` now returns an empty string for a null position.
+
 ## 5. Tests
 
 - The 33 strict Ada tests pass.  The five suites fail on the same tests as
@@ -83,6 +87,10 @@ link, and no strict Ada program could be compiled.
 ## 6. Seen but not fixed
 
 - Finalization in compiled code (step 1 of the plan).
+  `Ada.Containers.Multiway_Trees` cannot be used without it, since a tree is made
+  by `Initialize`.
+- Arrays in a protected object, in compiled code: an element gets a wrong value,
+  or its index fails the check.
 - Arrays of more than 65,533 elements in strict Ada.
 - `lib/parascope.psl` does not compile.
 - `pragma Import` in strict Ada is reported as not supported.

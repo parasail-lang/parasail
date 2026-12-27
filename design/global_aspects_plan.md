@@ -160,5 +160,10 @@ What was learned:
   (`package P with Global => in out synchronized`). None of the ten tests has one
   together with overriding or a formal subprogram; `global_aspects/kinds.ads` has.
 
+Results on 2026-12-26: ACATS 4.2 has 1608 passes of 2600, which was 1591 (nine of
+them only when the computer is not busy with something else), and 432 B tests,
+which was 431. Most new ones are the tests of child units (CA11*, CA13*).
+All programs in `global_aspects` print the same when compiled.
+
 Bugs found on the way, not specific to these aspects, are listed in
 `ada_rts_notes.md` ("Bugs found and fixed").

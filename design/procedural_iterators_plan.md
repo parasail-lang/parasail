@@ -199,3 +199,8 @@ in `testsuite/Ada2Y/procedural_iterator_errors`.
   The tests in `testsuite/Ada2Y/library` print the same as with GNAT.
 * `"<>last"` can be the same parameter as a named one of a candidate that isn't
   the right one, as for the function `Iterate_Children`. That is no error.
+
+**Step 6 is done**: compiled with `a2xc.csh -O2`, `basics` and `parallel_loop`
+print the same as interpreted. The two others differ only because of what
+compiled code does not have yet: finalization (`leaving`), and arrays in protected
+objects (the lines of `Store` in `kinds`).

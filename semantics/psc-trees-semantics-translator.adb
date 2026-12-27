@@ -4280,11 +4280,16 @@ package body PSC.Trees.Semantics.Translator is
       --  func File(Source_Position) -> Univ_String
       --    is import(#source_position_file);
       Target : constant Word_Type := Fetch_Word (Params, 0);
+      File : Strings.U_String_Index :=
+        Strings.U_String_Index (Fetch_Word (Params, 1) / 2**32);
+      use type Strings.U_String_Index;
    begin
-      Store_Word
-        (Params, 0, To_Univ_String_Word
-          (Strings.U_String_Index (Fetch_Word (Params, 1) / 2**32),
-           Target));
+      if File = Strings.Null_U_String_Index then
+         --  Null_Source_Position has no file.  A null string could not be
+         --  compared with the name of a file.
+         File := Strings.Index (Strings.String_Lookup (""));
+      end if;
+      Store_Word (Params, 0, To_Univ_String_Word (File, Target));
    end Source_Position_File;
 
    procedure Source_Position_Line
