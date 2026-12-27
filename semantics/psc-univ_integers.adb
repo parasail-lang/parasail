@@ -26,7 +26,6 @@
 
 with Ada.IO_Exceptions;
 with Ada.Text_IO; use Ada.Text_IO;
-with Ada.Unchecked_Deallocation;
 
 with PSC.Large_Integers;
 pragma Elaborate (PSC.Large_Integers);
@@ -92,17 +91,24 @@ package body PSC.Univ_Integers is
 
    type Univ_Large_Ptr is access Univ_Large;
    --  This is used for actually allocating space for copies of large ints
-   procedure Free is
-     new Ada.Unchecked_Deallocation (Univ_Large, Univ_Large_Ptr);
 
-   type Large_Key is range 0 .. 2**15 - 1;
+   type Large_Key is range 0 .. 2**31 - 1;
    --  This type is used as an index into a table of large (positive) values.
-   --  This could be enlarged if we decide it is appropriate.
-   --  For now we preallocate this table, so we will want to
-   --  be sure this is adequate, but not ridiculous.
+   --  The table is divided into blocks, which are allocated when they are
+   --  needed and never moved, so an element can be read without a lock.
 
-   Large_Integer_Table : array (Large_Key range 1 .. Large_Key'Last) of
-     Univ_Large_CPtr;
+   Block_Size : constant := 2**16;
+
+   type Large_Block is
+     array (Large_Key range 0 .. Block_Size - 1) of Univ_Large_CPtr;
+   type Large_Block_Ptr is access Large_Block;
+
+   Large_Integer_Blocks : array (Large_Key range 0 .. Large_Key'Last /
+     Block_Size) of Large_Block_Ptr;
+
+   function Large_Value (Key : Large_Key) return Univ_Large_CPtr is
+     (Large_Integer_Blocks (Key / Block_Size) (Key mod Block_Size));
+   pragma Inline (Large_Value);
 
    function Same_Large_Integer (Left, Right : Univ_Large_CPtr) return Boolean;
    --  Return True if Left and Right represent the same Large_Integer.
@@ -165,10 +171,10 @@ package body PSC.Univ_Integers is
    protected Key_Manager is
       --  Keeper of the Keys for Large_Integers
 
-      procedure Get_Key_Locked
-        (CPtr : Univ_Large_CPtr; Key : out Large_Key; Is_New : out Boolean);
-      --  Get a key for the given large integer.
-      --  Is_New is True if this is a new key.
+      procedure Get_Key_Locked (CPtr : Univ_Large_CPtr; Key : out Large_Key);
+      --  Get a key for the given large integer.  If it is not in the table
+      --  yet, then add a copy.  Even a search needs the lock, because the
+      --  hash table might be replaced by a larger one at any time.
 
       function Last_Assigned_Key return Large_Key;
       --  Return last assigned key (so far).
@@ -178,28 +184,34 @@ package body PSC.Univ_Integers is
 
    protected body Key_Manager is
       procedure Get_Key_Locked
-        (CPtr : Univ_Large_CPtr; Key : out Large_Key; Is_New : out Boolean) is
+        (CPtr : Univ_Large_CPtr; Key : out Large_Key) is
          use Large_Integer_Hash_Tables;
-         Existing_Elem : Element_Ref;
-         New_Key : constant Large_Key := Num_Keys + 1;
+         Existing_Elem : Element_Ref :=
+           Find_Element (Large_Integer_Hash_Table, CPtr);
+         New_Ptr : Univ_Large_Ptr;
       begin
-         --  Enter new key associated with given Large Integer,
-         --  if not already there
-         Enter_Element
-           (Large_Integer_Hash_Table, CPtr, New_Key, Existing_Elem);
-
          if Existing_Elem /= null then
-            --  It was actually already there
             Key := Existing_Elem.all;
-            Is_New := False;
-         else
-            --  We added it, so also add to array-based table
-            --  and bump the count of keys.
-            Large_Integer_Table (New_Key) := CPtr;
-            Num_Keys := New_Key;
-            Key := New_Key;
-            Is_New := True;
+            return;
          end if;
+
+         if Num_Keys = Large_Key'Last then
+            raise Storage_Error with "too many large Univ_Integer values";
+         end if;
+
+         Key := Num_Keys + 1;
+         if Large_Integer_Blocks (Key / Block_Size) = null then
+            Large_Integer_Blocks (Key / Block_Size) := new Large_Block;
+         end if;
+
+         New_Ptr := new Univ_Large'(CPtr.all);
+         Large_Integer_Blocks (Key / Block_Size) (Key mod Block_Size) :=
+           Univ_Large_CPtr (New_Ptr);
+         Enter_Element
+           (Large_Integer_Hash_Table, Univ_Large_CPtr (New_Ptr), Key,
+            Existing_Elem);
+         pragma Assert (Existing_Elem = null);
+         Num_Keys := Key;
       end Get_Key_Locked;
 
       function Last_Assigned_Key return Large_Key is
@@ -209,36 +221,14 @@ package body PSC.Univ_Integers is
    end Key_Manager;
 
    function Get_Key (CPtr : Univ_Large_CPtr) return Large_Key;
-   --  Given a pointer to a Univ_Large, look it up in the
-   --  hash table of Large_Integers.  If found, return the Key.
-   --  If not found, copy new Large_Integer on the heap,
-   --  get a lock, enter into hash table, and point to it from
-   --  the array-based table.
+   --  Given a pointer to a Univ_Large, look it up in the hash table of
+   --  Large_Integers, and add a copy if it is not there.  Return the key.
 
    function Get_Key (CPtr : Univ_Large_CPtr) return Large_Key is
-      use Large_Integer_Hash_Tables;
-      Key_Ptr : constant Element_Ref :=
-        Find_Element (Large_Integer_Hash_Table, CPtr);
-
+      Key : Large_Key;
    begin
-      if Key_Ptr /= null then
-         return Key_Ptr.all;
-      end if;
-
-      declare
-         Key : Large_Key;
-         Is_New : Boolean;
-         Alloc_Ptr : Univ_Large_Ptr := new Large_Integer'(CPtr.all);
-      begin
-         Key_Manager.Get_Key_Locked (Univ_Large_CPtr (Alloc_Ptr), Key, Is_New);
-
-         if not Is_New then
-            --  We didn't need the newly allocated copy after all
-            Free (Alloc_Ptr);
-         end if;
-
-         return Key;
-      end;
+      Key_Manager.Get_Key_Locked (CPtr, Key);
+      return Key;
    end Get_Key;
 
    function To_Large_Univ_Integer (Val : Univ_Large) return Univ_Integer;
@@ -290,9 +280,9 @@ package body PSC.Univ_Integers is
                  not Large_Integer_Indicator_Mask);
          begin
             if Word_Type (Val) < 0 then
-               return -Large_Integer_Table (Key).all;
+               return -Large_Value (Key).all;
             else
-               return Large_Integer_Table (Key).all;
+               return Large_Value (Key).all;
             end if;
          end;
       end if;
@@ -563,6 +553,30 @@ package body PSC.Univ_Integers is
 
       After_Sharp : Boolean := False;
       Only_Spaces : Boolean := False;
+
+      Chunk : Word_Type := 0;
+      Chunk_Scale : Word_Type := 1;
+      --  Digits that are not in Result yet, and Radix ** (number of digits).
+      --  A large intermediate Result stays in the table, so there should
+      --  not be one for each digit.
+
+      procedure Add_Chunk is
+      begin
+         if Chunk_Scale > 1 then
+            Result := Result * From_Word (Chunk_Scale) + From_Word (Chunk);
+            Chunk := 0;
+            Chunk_Scale := 1;
+         end if;
+      end Add_Chunk;
+
+      procedure Add_Digit (Digit : Integer) is
+      begin
+         Chunk := Chunk * Word_Type (Radix) + Word_Type (Digit);
+         Chunk_Scale := Chunk_Scale * Word_Type (Radix);
+         if Chunk_Scale > 2**56 then
+            Add_Chunk;
+         end if;
+      end Add_Digit;
    begin
       if Str = "null" or else Len = 0 then
          return Null_Univ_Integer;
@@ -611,8 +625,7 @@ package body PSC.Univ_Integers is
                      return Null_Univ_Integer;
                   end if;
 
-                  Result := Result * Univ_Integer (Radix) +
-                    Univ_Integer (Character'Pos (Chr) - Decimal_Digit_Offset);
+                  Add_Digit (Character'Pos (Chr) - Decimal_Digit_Offset);
 
                when 'A' .. 'Z' =>
                   if Character'Pos (Chr) - UC_Hex_Digit_Offset >= Radix then
@@ -620,8 +633,7 @@ package body PSC.Univ_Integers is
                      return Null_Univ_Integer;
                   end if;
 
-                  Result := Result * Univ_Integer (Radix) +
-                    Univ_Integer (Character'Pos (Chr) - UC_Hex_Digit_Offset);
+                  Add_Digit (Character'Pos (Chr) - UC_Hex_Digit_Offset);
 
                when 'a' .. 'z' =>
                   if Character'Pos (Chr) - LC_Hex_Digit_Offset >= Radix then
@@ -629,8 +641,7 @@ package body PSC.Univ_Integers is
                      return Null_Univ_Integer;
                   end if;
 
-                  Result := Result * Univ_Integer (Radix) +
-                    Univ_Integer (Character'Pos (Chr) - LC_Hex_Digit_Offset);
+                  Add_Digit (Character'Pos (Chr) - LC_Hex_Digit_Offset);
 
                when '_' =>
                   if I = Str'Last
@@ -646,6 +657,7 @@ package body PSC.Univ_Integers is
                   end if;
 
                when '#' =>
+                  Add_Chunk;
                   if After_Sharp then
                      --  End of numeral
                      After_Sharp := False;
@@ -674,6 +686,7 @@ package body PSC.Univ_Integers is
             end case;
          end;
       end loop;
+      Add_Chunk;
       return Result;
    end Value;
 
@@ -774,6 +787,10 @@ package body PSC.Univ_Integers is
       end if;
    end "abs";
 
+   Too_Large : constant String := "integer has too many digits";
+   --  Message for Storage_Error if a result needs more than
+   --  Slice_Index'Last slices
+
    generic
       with function Word_Op (Left, Right : Word_Type) return Word_Type;
       with function Large_Op (Left, Right : Univ_Large) return Univ_Large;
@@ -806,8 +823,13 @@ package body PSC.Univ_Integers is
       end if;
 
       --  Convert both to Large_Integers and do the operation
-      return To_Univ_Integer (Large_Op
-        (Univ_To_Univ_Large (Left), Univ_To_Univ_Large (Right)));
+      begin
+         return To_Univ_Integer (Large_Op
+           (Univ_To_Univ_Large (Left), Univ_To_Univ_Large (Right)));
+      exception
+         when Constraint_Error | Overflow =>
+            raise Storage_Error with Too_Large;
+      end;
    end Binary_Univ_Op;
 
    function Add_Op is new Binary_Univ_Op ("+", "+");
@@ -865,6 +887,9 @@ package body PSC.Univ_Integers is
       --  Convert to Univ_Large and do the operation
       return To_Univ_Integer
         (Univ_To_Univ_Large (Left) ** Right);
+   exception
+      when Constraint_Error | Overflow =>
+         raise Storage_Error with Too_Large;
    end "**";
 
    function "<" (Left, Right : Univ_Integer) return Boolean is
@@ -897,25 +922,52 @@ package body PSC.Univ_Integers is
 
    function GCD (Left, Right : Univ_Integer) return Univ_Integer is
    --  Greatest common divisor (absolute value)
-      function GCD_Rec (Left, Right : Univ_Integer) return Univ_Integer is
-         --  Left >= 0; Left <= Right
+   --  Do not use Univ_Integer for large remainders, because each would stay
+   --  in the table.
+
+      function Word_GCD (Left, Right : Word_Type) return Univ_Integer is
+         X : Word_Type := Left;
+         Y : Word_Type := Right;
       begin
-         if Left = 0 then
-            return Right;
-         else
-            return GCD_Rec (Right mod Left, Left);
-         end if;
-      end GCD_Rec;
-      
+         while Y /= 0 loop
+            declare
+               Remainder : constant Word_Type := X mod Y;
+            begin
+               X := Y;
+               Y := Remainder;
+            end;
+         end loop;
+         return From_Word (X);
+      end Word_GCD;
+
    begin  --  GCD
 
       if Left = Null_Univ_Integer or else Right = Null_Univ_Integer then
          return Null_Univ_Integer;
-      elsif abs (Left) > abs (Right) then
-         return GCD_Rec (abs (Right), abs (Left));
-      else
-         return GCD_Rec (abs (Left), abs (Right));
+      elsif not Is_Large_Univ_Integer (Left)
+        and then not Is_Large_Univ_Integer (Right)
+      then
+         return Word_GCD (abs Word_Type (Left), abs Word_Type (Right));
       end if;
+
+      declare
+         X : Univ_Large := abs Univ_To_Univ_Large (Left);
+         Y : Univ_Large := abs Univ_To_Univ_Large (Right);
+      begin
+         while Y > Large_Word_Max loop
+            declare
+               Remainder : constant Univ_Large := X mod Y;
+            begin
+               X := Y;
+               Y := Remainder;
+            end;
+         end loop;
+         if Is_Zero (Y) then
+            return To_Univ_Integer (X);
+         end if;
+         --  The rest fits in a word
+         return Word_GCD (From_Large (Y), From_Large (X mod Y));
+      end;
    end GCD;
 
    procedure Store_Univ_Integer

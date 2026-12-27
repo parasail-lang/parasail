@@ -156,6 +156,36 @@ begin
    pragma Assert (Out1 = In1);
    pragma Assert (Out2 = In2);
 
+   --  More large values than fit in one block of the table
+
+   declare
+      Count : constant := 150_000;
+      Base  : constant Univ_Integer := From_Word (10) ** 30;
+      Vals  : array (1 .. Count) of Univ_Integer;
+   begin
+      for I in Vals'Range loop
+         Vals (I) := Base + From_Word (Word_Type (I));
+      end loop;
+      for I in Vals'Range loop
+         pragma Assert (Vals (I) - Base = From_Word (Word_Type (I)));
+         null;
+      end loop;
+      pragma Assert (Value (Image (Vals (Count))) = Vals (Count));
+      Put_Line ("Checked" & Integer'Image (Count) & " large values");
+   end;
+
+   --  The limit on the number of digits
+
+   Out1 := From_Word (10) ** 4_600;
+   pragma Assert (Out1 / From_Word (10) ** 4_599 = From_Word (10));
+   begin
+      Out2 := Out1 * Out1;
+      Put_Line ("No exception for a number with 9_200 digits");
+   exception
+      when Storage_Error =>
+         Put_Line ("Storage_Error for a number with 9_200 digits");
+   end;
+
    PSC.Univ_Integers.Dump_Stats;
 
    PSC.Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
