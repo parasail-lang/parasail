@@ -49,6 +49,11 @@ With `--out DIR`:
 Only 4.2 is used now. 2.6 is redundant with it, and its list is as of 2026-12-26.
 Add to them as more tests pass. Do not remove a test to hide a regression.
 
+Some tests are intermittent, with any version: C93005A, C93005C, C93005E, C93005F,
+C954010, C954016, C954017, C980001, CXD2008, CE3905B, C39008C and CXD4010. Others,
+above all those of tasks, exceed the time limit if the computer is busy. Repeat
+such a test alone before you look for a cause.
+
 The runner uses the `Report` and other support units of the suite. The directory
 `support` has a simple `Report` for the tests in `testsuite/Ada202x`.
 

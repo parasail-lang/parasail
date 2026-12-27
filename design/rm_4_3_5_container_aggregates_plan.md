@@ -166,6 +166,9 @@ of section 8 were settled as recommended.
   `Append_Vector`, since older programs use it. Therefore this case is
   ignored for our own library, though by 4.3.5(7) `Append` would be ambiguous.
 
+* The full ACATS 4.2 shows no regression: 1625 executable tests and 439 B tests pass. Of
+  the 150 tests of ACATS_2Y, 43 pass; most of the others need features of Ada 202Y.
+
 *Known to be missing:*
 
 * An aggregate of a class-wide type always has the type for which the aspect was

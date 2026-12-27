@@ -9224,7 +9224,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Covered := Union (Covered, Set);
       end Check_Choice;
    begin
-      if Is_Null (T.Case_Selector) then
+      if Is_Null (T.Case_Selector)
+        or else Lists.Is_Empty (T.Case_Alt_List)
+      then
          return;
       end if;
       Sym := Subtype_Of (T.Case_Selector, From);
