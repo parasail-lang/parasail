@@ -1693,7 +1693,7 @@ package body PSC.Interpreter.Ada202x_Builtins is
            (Context, Get_Formal_Type_Or_Op_Map (Static_Link, 1),
             Fetch_Word (Params, 1), Fetch_Word (Params, 0)));
       Finalization.Perform
-        (Context, Adjust_Object, Params, Mark => 0);
+        (Context, Adjust_Object, Params);
    end Adjusted_Copy;
 
    -------- Loops with a procedural iterator --------

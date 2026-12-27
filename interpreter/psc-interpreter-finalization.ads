@@ -29,31 +29,34 @@ private package PSC.Interpreter.Finalization is
    --  (RM 7.6), as requested by a Lifetime_Op.
    --
    --  Each server has a stack of the objects that will have to be finalized.
-   --  Execute remembers the height of the stack when it starts, and finalizes
-   --  the objects above that when it is done, normally or not.  Within one
-   --  invocation of Execute, a scope is identified by the address of its first
-   --  local variable.
+   --  An object belongs to a stack frame, which is identified by the address
+   --  of its local area, and to a scope within it, which has a number.
+   --  Execute finalizes the objects of its frame when it is done, normally or
+   --  not.
 
    procedure Perform
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;
       Object  : Word_Ptr;
-      Mark    : Natural);
-   --  Perform the given action on the object held by the given word.
-   --  Mark is the height of the stack when the current Execute started.
+      Scope   : Scope_Number := 0);
+   --  Perform the given action on the object held by the given word.  Object
+   --  is ignored for Finalize_Scope.
 
    function Height (Server_Index : Thread_Server_Index) return Natural;
    pragma Inline (Height);
    --  Return the current height of the stack of the given server
 
-   procedure Finalize_Down_To
+   function Has_Objects (Context : Exec_Context) return Boolean;
+   --  Return True if there are objects to be finalized in the current frame
+
+   procedure Finalize_Scope
      (Context    : in out Exec_Context;
-      Mark       : Natural;
-      Scope      : Word_Ptr := null;
+      Scope      : Scope_Number := 0;
       Is_Failure : Boolean := False);
-   --  Finalize the objects above Mark, or only those whose address is at least
-   --  that of Scope, if it is not null.  If Is_Failure is True, an exception
-   --  is being propagated, so ignore the ones raised by a finalization.
+   --  Finalize the objects of the current frame that belong to the given scope
+   --  or to one within it; by default, all objects of the frame.  If
+   --  Is_Failure is True, an exception is being propagated, so ignore the ones
+   --  raised by a finalization.
 
    procedure Finalize_Object
      (Context : in out Exec_Context; Object : Word_Ptr);

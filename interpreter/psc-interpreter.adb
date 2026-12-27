@@ -14429,6 +14429,7 @@ package body PSC.Interpreter is
                   when Lifetime_Op =>
                      Put (", Lifetime => " &
                           Lifetime_Action'Image (Instr.Lifetime));
+                     Put (", Scope =>" & Scope_Number'Image (Instr.Scope));
 
                   when Declare_Obj_Op =>
                         Put
@@ -17895,7 +17896,8 @@ package body PSC.Interpreter is
 
       Finalization_Mark : constant Natural :=
         Finalization.Height (Server_Index);
-      --  Objects registered after this are finalized at the end
+      --  Only used to check that the objects registered after this have been
+      --  finalized at the end
 
       Prev_State : aliased Server_State := Cur_State;
 
@@ -17957,7 +17959,7 @@ package body PSC.Interpreter is
 
       procedure Finalize_After_Failure is
       begin
-         if Finalization.Height (Server_Index) > Finalization_Mark then
+         if Finalization.Has_Objects (Context) then
             declare
                Info  : Server_Info renames Server_Info_Array (Server_Index);
                Excep : constant Word_Type := Info.Cur_Excep;
@@ -17970,8 +17972,7 @@ package body PSC.Interpreter is
                   Is_Aborting (Server_Index) := False;
                   Abort_Pending (Server_Index) := False;
                end if;
-               Finalization.Finalize_Down_To
-                 (Context, Finalization_Mark, Is_Failure => True);
+               Finalization.Finalize_Scope (Context, Is_Failure => True);
                Info.Cur_Excep := Excep;
                if Was_Aborting then
                   Is_Aborting (Server_Index) := True;
@@ -17979,6 +17980,8 @@ package body PSC.Interpreter is
                end if;
             end;
          end if;
+         pragma Assert
+           (Finalization.Height (Server_Index) = Finalization_Mark);
       end Finalize_After_Failure;
 
       procedure Report_Failure (E : Ada.Exceptions.Exception_Occurrence);
@@ -18399,7 +18402,7 @@ package body PSC.Interpreter is
                Finalization.Perform
                  (Context, Instr.Lifetime,
                   Locator_To_Physical_Address (Context, Instr.Destination),
-                  Mark => Finalization_Mark);
+                  Scope => Instr.Scope);
 
             when Declare_Obj_Op =>
                --  This is a no-op at the moment in the interpreter
@@ -18732,9 +18735,10 @@ package body PSC.Interpreter is
          --  TBD: Should we be checking the master "outcome" here?
       end if;
 
-      if Finalization.Height (Server_Index) > Finalization_Mark then
-         Finalization.Finalize_Down_To (Context, Finalization_Mark);
+      if Finalization.Has_Objects (Context) then
+         Finalization.Finalize_Scope (Context);
       end if;
+      pragma Assert (Finalization.Height (Server_Index) = Finalization_Mark);
 
       if Debug_Calls then
          declare

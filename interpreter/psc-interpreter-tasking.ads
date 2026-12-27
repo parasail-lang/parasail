@@ -45,18 +45,23 @@ package PSC.Interpreter.Tasking is
    --  True once a task has been created
 
    procedure Bind
-     (Server_Index : Thread_Server_Index; Address : Word_Type);
-   --  The object at Address has just been initialized.  It is the one that
-   --  the tasks created by the server since the last call belong to.  Address
-   --  is 0 for a library-level object.
+     (Server_Index : Thread_Server_Index;
+      Frame        : Word_Type;
+      Scope        : Scope_Number);
+   --  An object of the given scope has just been initialized.  The tasks
+   --  created by the server since the last call belong to it.  Frame is the
+   --  address of the local area of the scope, or 0 for a library-level object.
 
    procedure Activate_New (Context : in out Exec_Context);
    --  Activate the tasks that were created since the last call of Bind.
    --  This is used for allocators.
 
-   procedure Await (Context : in out Exec_Context; Address : Word_Type);
-   --  Wait for the tasks that belong to objects of the current server at
-   --  Address or above it
+   procedure Await
+     (Context : in out Exec_Context;
+      Frame   : Word_Type;
+      Scope   : Scope_Number);
+   --  Wait for the tasks that belong to objects of the given scope, or of a
+   --  scope within it in the same frame
 
    procedure Start_Main (Context : in out Exec_Context);
    --  Activate the tasks declared in library packages
