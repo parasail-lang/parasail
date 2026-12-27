@@ -104,6 +104,22 @@ output of these tests has to be written by hand.
 One more mistake, found during step 1 and older than it: the temporary in the
 bound of a loop, `for I in 1 .. Make (1).N loop`, is never finalized.
 
+Three others, also older, have been fixed (2026-12-27; tests `branches.adb` and
+`case_initial.adb` in `testsuite/Ada2Y/declare_expressions`):
+
+- `X : Rec := (case N is when 0 => B, when others => New_Rec);` failed with
+  "erroneous memory access", also without controlled types. The selector was
+  stored in the slot of `X`, whose null value gives the region. It is now stored
+  in the next slot, as for `if`.
+- An object declared in a branch of a case expression was finalized before the
+  value of the case expression was used, since the pre-codegen pass did not add
+  up `Num_Finalizable_Temps` for `case`.
+- `Val ((if B then V else Make (7)))`: the result of `Make` was never finalized.
+  Whether the value is a new object depends on the branch, so now the branch
+  registers it, as a temporary of the scope of the call (`New_Results`,
+  `Start_Branch`, `Finish_Branch`). The same holds for case and declare
+  expressions.
+
 ### What it gets right: a composite object is one entry
 
 A complete object has one entry on the stack, whatever its parts are. `Walk` is a
@@ -371,6 +387,9 @@ Today this is done where the front end or the run-time computes its value.
 
 Each step ends with the checks named, an update of this note, and a commit. The
 first three leave compiled code as it is.
+
+Where a step says ACATS, that means a random part of it and the ACATS_2Y tests. The
+whole of ACATS is run when a major task is complete, so after steps 2 and 8.
 
 1. **Frame and scope number in the interpreter. Done.** The stack,
    `Finalize_Scope`, and the owners of tasks in `psc-interpreter-tasking.adb`.

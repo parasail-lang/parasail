@@ -1,3 +1,36 @@
+*** branches.adb
+if 5 live 3
+case 5 live 3
+nested 3 live 3
+objects 555 live 5
+assignment 5 live 5
+array if 67 live 3
+array case 67 live 3
+subtype 67 live 3
+if 1 live 3
+case 1 live 3
+nested 4 live 3
+condition 1 live 3
+objects 129 live 5
+assignment 3 live 5
+array if 12 live 5
+array case 12 live 5
+subtype 34 live 5
+if 2 live 3
+case 2 live 3
+nested 8 live 3
+condition 2 live 3
+objects 429 live 5
+assignment 3 live 5
+array if 12 live 5
+array case 12 live 5
+subtype 34 live 5
+end 0 live 3
+Exit status 0
+*** case_initial.adb
+assign 7
+if 7 case 8
+Exit status 0
 *** in_conditional.adb
 finalize 60
 then 60

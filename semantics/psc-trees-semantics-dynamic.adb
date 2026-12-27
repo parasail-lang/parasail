@@ -2621,6 +2621,11 @@ package body PSC.Trees.Semantics.Dynamic is
       Case_Sem.Uses_Queuing := Uses_Queuing (T.Case_Selector)
                               or else Uses_Queuing (T.End_With_Values);
 
+      if T.Is_Case_Expr then
+         Case_Sem.Num_Finalizable_Temps :=
+           Num_Finalizable_Temps (T.Case_Selector);
+      end if;
+
       for I in 1 .. Lists.Length (T.Case_Alt_List) loop
          declare
             Case_Alt : Reference.Tree renames Reference.Tree (Tree_Ptr_Of
@@ -2664,6 +2669,16 @@ package body PSC.Trees.Semantics.Dynamic is
             Case_Sem.Uses_Queuing := Case_Sem.Uses_Queuing
                                     or else Uses_Queuing (Case_Alt_Key)
                                     or else Uses_Queuing (Case_Alt.Referent);
+
+            if T.Is_Case_Expr then
+               --  The finalizable temps of all alternatives are allocated by
+               --  the enclosing statement, since the result might refer to
+               --  one of them
+               Case_Sem.Num_Finalizable_Temps :=
+                 Case_Sem.Num_Finalizable_Temps +
+                   Num_Finalizable_Temps (Case_Alt_Key) +
+                   Num_Finalizable_Temps (Case_Alt.Referent);
+            end if;
          end;
       end loop;
 
@@ -3307,6 +3322,15 @@ package body PSC.Trees.Semantics.Dynamic is
 
    type Block_Info_Array_Ptr is access all Block_Info_Array_Wrapper;
 
+   type New_Result_Info is record
+      Are_Registered : Boolean := False;
+      Scope          : Interpreter.Scope_Number := 0;
+   end record;
+   --  If the operand of a call is a conditional, case or declare expression,
+   --  its value can be a new object or an existing one.  If Are_Registered is
+   --  True, then the branch that makes a new object registers it as a
+   --  temporary of the given scope.
+
    type Code_Gen_Visitor is new Visitor.RW_Tree_Visitor with record
       Decl_Region : Symbols.Region_Ptr;
       Num_Instrs : Interpreter.Code_Length_Type := 0;
@@ -3380,6 +3404,9 @@ package body PSC.Trees.Semantics.Dynamic is
       --  in one of these slots exists until the end of that scope.
       Finalizable_Temp_Level : Static_Level := 0;
       Finalizable_Temp_Offset : Interpreter.Offset_Within_Area := 0;
+
+      New_Results : New_Result_Info;
+      --  Only set just before evaluating an expression with branches
 
       Declare_As_Temp : Boolean := False;
       --  True if the next object to be declared belongs to an expression,
@@ -3605,6 +3632,23 @@ package body PSC.Trees.Semantics.Dynamic is
    function Is_New_Object (OT : Optional_Tree) return Boolean;
    --  Return True if the value of the expression is a new object, rather than
    --  an existing one that might have to be copied
+
+   function Has_Branches (OT : Optional_Tree) return Boolean;
+   --  Return True for a conditional, case or declare expression
+
+   procedure Start_Branch
+     (Visitor : in out Code_Gen_Visitor;
+      Branch : Optional_Tree;
+      New_Results : New_Result_Info);
+   --  Prepare for evaluating Branch, part of an expression with branches.
+   --  New_Results is the value for the whole expression.
+
+   procedure Finish_Branch
+     (Visitor : in out Code_Gen_Visitor;
+      Branch : Optional_Tree;
+      New_Results : New_Result_Info);
+   --  Register the value of Branch, which has just been evaluated, if it is a
+   --  new object and New_Results says so
 
    function Name_Has_Suffix
      (Op_Sem : Operation_Sem_Ptr; Suffix : String) return Boolean;
@@ -9118,6 +9162,60 @@ package body PSC.Trees.Semantics.Dynamic is
       end;
    end Is_New_Object;
 
+   function Has_Branches (OT : Optional_Tree) return Boolean is
+   begin
+      if Is_Null (OT) then
+         return False;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Resolved_Tree (OT)).all;
+         use type For_Loop_Construct.For_Loop_Kind_Enum;
+      begin
+         return
+           (if T in Qualifier.Tree then
+              Has_Branches (Qualifier.Tree (T).Operand)
+            elsif T in Conditional.Tree then
+              Conditional.Tree (T).Kind in Conditional.Cond_Expr_Parts
+            elsif T in Case_Construct.Tree then
+              Case_Construct.Tree (T).Is_Case_Expr
+            else T in For_Loop_Construct.Tree
+              and then For_Loop_Construct.Tree (T).Kind =
+                For_Loop_Construct.Declare_Expr);
+      end;
+   end Has_Branches;
+
+   procedure Start_Branch
+     (Visitor : in out Code_Gen_Visitor;
+      Branch : Optional_Tree;
+      New_Results : New_Result_Info) is
+   begin
+      Visitor.New_Results :=
+        (if Has_Branches (Branch) then New_Results else (others => <>));
+   end Start_Branch;
+
+   procedure Finish_Branch
+     (Visitor : in out Code_Gen_Visitor;
+      Branch : Optional_Tree;
+      New_Results : New_Result_Info)
+   is
+      use Interpreter;
+   begin
+      Visitor.New_Results := (others => <>);
+      if New_Results.Are_Registered
+        and then not Visitor.Gen_Parallel_Invocations_Only
+        and then Is_New_Object (Branch)
+      then
+         Emit_Lifetime
+           (Visitor, Register_Temp,
+            (if Visitor.Is_Lvalue_Context
+             then Visitor.Lvalue_Location
+             else (Local_Area, Visitor.Target_Local_Offset - 1,
+                   No_VM_Obj_Id)),
+            Find_Source_Pos (Branch),
+            Scope => New_Results.Scope);
+      end if;
+   end Finish_Branch;
+
    function Is_Inside_Operation (Op : Sym_Ptr) return Boolean is
       Reg : Region_Ptr := Op.Enclosing_Region;
    begin
@@ -9652,6 +9750,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Gen_Parallel_Invocations_Only => False,
          Enclosing_For_Loop => null,
          Finalizable_Temp_Scope => 0,
+         New_Results => <>,
          Finalizable_Temp_Level => 0,
          Finalizable_Temp_Offset => 0,
          Declare_As_Temp => False,
@@ -10441,7 +10540,16 @@ package body PSC.Trees.Semantics.Dynamic is
                   end if;
 
                   --  Actually evaluate operand
+                  Start_Branch
+                    (Visitor, Actual_Operand,
+                     (Are_Registered => Has_Controlled_Part
+                        and then not Is_Moved
+                        and then
+                          (not Builds_Array (Call_Sem.Op_Sem)
+                           or else Changes_Bounds (Call_Sem.Op_Sem)),
+                      Scope => Current_Scope));
                   Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
+                  Visitor.New_Results := (others => <>);
 
                   if Has_Controlled_Part and then not Is_Moved
                     and then not Builds_Array (Call_Sem.Op_Sem)
@@ -16760,6 +16868,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Gen_Parallel_Invocations_Only => False,
                Enclosing_For_Loop => null,
                Finalizable_Temp_Scope => 0,
+               New_Results => <>,
                Finalizable_Temp_Level => 0,
                Finalizable_Temp_Offset => 0,
                Declare_As_Temp => False,
@@ -19065,8 +19174,14 @@ package body PSC.Trees.Semantics.Dynamic is
       use Interpreter;
       Orig_Target_Offset : constant Offset_Within_Area :=
         Visitor.Target_Local_Offset;
+      Orig_Target_Object : constant Object_Locator := Visitor.Target_Object;
+      Selector_Offset : constant Offset_Within_Area :=
+        (if T.Is_Case_Expr and then not Target_Obj_Is_Null (Orig_Target_Object)
+         then Orig_Target_Offset + 1 else Orig_Target_Offset);
+      --  The target object might be in the slot for the result.  It holds a
+      --  null that determines the region, so it must not be overwritten.
       Case_Selector_Loc : constant Object_Locator :=
-        (Local_Area, Orig_Target_Offset, Assign_VM_Obj_Id (Visitor));
+        (Local_Area, Selector_Offset, Assign_VM_Obj_Id (Visitor));
       Case_Sem : constant Case_Construct_Sem_Ptr :=
         Case_Construct_Sem_Ptr (T.Sem_Info);
       Num_Alts : constant Natural := Lists.Length (T.Case_Alt_List);
@@ -19076,12 +19191,13 @@ package body PSC.Trees.Semantics.Dynamic is
          --  Indicates whether every case "arm" ends with a return/exit
       Case_Alt_Region : Symbols.Region_Ptr := Case_Sem.Nested_Region;
       Enclosing_Region : constant Symbols.Region_Ptr := Visitor.Decl_Region;
-      Orig_Target_Object : constant Object_Locator := Visitor.Target_Object;
       Case_Target_VM_Info : VM_Obj_Id_Type := No_VM_Obj_Id;
       Orig_Target_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
       Default_Case_Found : Boolean := False;
+      New_Results : constant New_Result_Info := Visitor.New_Results;
 
    begin
+      Visitor.New_Results := (others => <>);
       if Is_Null (T.Case_Selector)
         and then
          Case_Sem.Case_Selector_Type = null
@@ -19103,6 +19219,7 @@ package body PSC.Trees.Semantics.Dynamic is
       --       (but selector is likely "small" so usually irrelevant).
       Visitor.Target_Object := Null_Object_Locator;
       Visitor.Target_VM_Info := Case_Selector_Loc.VM_Obj_Id;
+      Check_And_Set_Local_Offset (Visitor, Selector_Offset);
       if Not_Null (T.Case_Selector) then
          Emit_Code_For_Condition (T.Case_Selector, Visitor);
       else
@@ -19175,7 +19292,7 @@ package body PSC.Trees.Semantics.Dynamic is
          begin
             --  Generate code to compare case-selector against case-alt key.
             Visitor.Decl_Region := Case_Alt_Region;
-            Check_And_Set_Local_Offset (Visitor, Orig_Target_Offset + 1);
+            Check_And_Set_Local_Offset (Visitor, Selector_Offset + 1);
             Case_Alt_Key_Code_Gen
               (Visitor,
                Case_Sem,
@@ -19198,7 +19315,7 @@ package body PSC.Trees.Semantics.Dynamic is
             --  store a reference to it, then Target_Local_Offset will
             --  not have been reset, and we will need to move the result.
             Actual_Target_Offset := Visitor.Target_Local_Offset;
-            if Actual_Target_Offset = Orig_Target_Offset + 1 then
+            if Actual_Target_Offset = Selector_Offset + 1 then
                --  Nothing extra added to stack, cut it back even further
                Check_And_Set_Local_Offset (Visitor, Orig_Target_Offset);
                Actual_Target_Offset := Orig_Target_Offset;
@@ -19206,7 +19323,9 @@ package body PSC.Trees.Semantics.Dynamic is
 
             Visitor.Target_Object := Orig_Target_Object;  -- Set up target obj
             Visitor.Target_VM_Info := Case_Target_VM_Info;
+            Start_Branch (Visitor, Case_Alt.Referent, New_Results);
             Emit_Code_For_Resolved_Tree (Case_Alt.Referent, Visitor);
+            Finish_Branch (Visitor, Case_Alt.Referent, New_Results);
             Visitor.Target_Object := Null_Object_Locator;  -- Set back to null
 
             if not Visitor.Last_Instr_Escapes then
@@ -19231,7 +19350,7 @@ package body PSC.Trees.Semantics.Dynamic is
             end if;
 
             --  Throw away everything but case selector
-            Check_And_Set_Local_Offset (Visitor, Orig_Target_Offset + 1);
+            Check_And_Set_Local_Offset (Visitor, Selector_Offset + 1);
 
             if I /= Num_Alts then
                if not Visitor.Last_Instr_Escapes then
@@ -19306,6 +19425,7 @@ package body PSC.Trees.Semantics.Dynamic is
              Source => (Local_Area, Orig_Target_Offset,
                         Case_Target_VM_Info),
              Might_Be_Null => True));
+         Check_And_Set_Local_Offset (Visitor, Orig_Target_Offset + 1);
       end if;
 
    end Case_Construct_Action;
@@ -19707,7 +19827,9 @@ package body PSC.Trees.Semantics.Dynamic is
                                       Assign_VM_Obj_Id (Visitor);
       Cond_Targ_VM_Info  : VM_Obj_Id_Type := Orig_Targ_VM_Info;
       Cond_Needs_Temp    : Boolean := False;
+      New_Results : constant New_Result_Info := Visitor.New_Results;
    begin
+      Visitor.New_Results := (others => <>);
       Comp_Sem.Level := Visitor.Current_Level;
 
       if T.Kind in Conditional.Cond_Expr_Parts then
@@ -19785,7 +19907,9 @@ package body PSC.Trees.Semantics.Dynamic is
       Check_And_Set_Local_Offset (Visitor, Orig_Target_Offset);
 
       Visitor.Target_VM_Info := Cond_Targ_VM_Info;
+      Start_Branch (Visitor, T.Then_Part, New_Results);
       Emit_Code_And_Finalize_Resolved_Tree (T.Then_Part, Visitor);
+      Finish_Branch (Visitor, T.Then_Part, New_Results);
 
       --  Remember whether "then" part escapes
       Then_Escapes := Visitor.Last_Instr_Escapes;
@@ -19815,7 +19939,9 @@ package body PSC.Trees.Semantics.Dynamic is
          Check_And_Set_Local_Offset (Visitor, Orig_Target_Offset);
          Visitor.Target_Object := Orig_Target;
          Visitor.Target_VM_Info := Cond_Targ_VM_Info;
+         Start_Branch (Visitor, T.Else_Part, New_Results);
          Emit_Code_And_Finalize_Resolved_Tree (T.Else_Part, Visitor);
+         Finish_Branch (Visitor, T.Else_Part, New_Results);
 
          if not Then_Escapes then
             --  Fix up skip count
@@ -19880,9 +20006,11 @@ package body PSC.Trees.Semantics.Dynamic is
       Is_Lvalue : constant Boolean := Visitor.Is_Lvalue_Context;
       Make_Poly : constant Boolean := Visitor.Create_Polymorphic_Obj;
       Own_Temps : constant Boolean := Visitor.Finalizable_Temp_Offset = 0;
+      New_Results : constant New_Result_Info := Visitor.New_Results;
       Scope : Scope_State;
       Item : Optional_Tree;
    begin
+      Visitor.New_Results := (others => <>);
       if Visitor.Gen_Parallel_Invocations_Only then
          return;
       end if;
@@ -19941,7 +20069,9 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Create_Polymorphic_Obj := Make_Poly;
       if Own_Temps and then Sem.Num_Finalizable_Temps > 0 then
          Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Start_Branch (Visitor, T.Loop_Body, New_Results);
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);
+         Finish_Branch (Visitor, T.Loop_Body, New_Results);
          if not Is_Lvalue then
             Emit
               (Visitor,
@@ -19958,7 +20088,9 @@ package body PSC.Trees.Semantics.Dynamic is
       else
          Visitor.Target_Local_Offset := Orig_Offset;
          Visitor.Target_VM_Info := Orig_VM_Info;
+         Start_Branch (Visitor, T.Loop_Body, New_Results);
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);
+         Finish_Branch (Visitor, T.Loop_Body, New_Results);
          Finish_Scope (Visitor, Scope, Construct => Sem.Definition);
       end if;
 
