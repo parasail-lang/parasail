@@ -192,3 +192,9 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
 * RM 4.9: a static expression that violates a predicate (B490004) is not an error; the
   check fails at run time.
 * Types that can't be copied: `S@Enforced` returns a copy.
+* Choices of `case`, left over: the subtype of a generic formal `in out` object is not
+  static (4.9(26)), but is taken as such (B54B02D); an incomplete coverage of a nonstatic
+  integer subtype is not reported (B54B02C); and a character literal outside the subtype
+  raises `Constraint_Error` even in a null range (C54A24B).
+* `Dynamic_Predicate` of a private type that names a deferred constant can fail with "Object
+  not yet assigned a location" (BD11002), and B324003 (formal types) is mostly missed.

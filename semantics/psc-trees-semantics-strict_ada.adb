@@ -9231,7 +9231,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       if Sym = null or else not Is_Scalar (Sym) then
          return;
       end if;
-      if Is_Name then
+      if Is_Name and then not Has_Variable_Bounds (Sym) then
+         --  Otherwise the subtype is not static, though its own bounds might
+         --  be, and the values of the base range have to be covered
          Get_Subtype_Set (Sym, Expected, Is_Range_Known);
       end if;
       if not Is_Range_Known
