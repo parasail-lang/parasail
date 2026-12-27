@@ -169,6 +169,12 @@ of section 8 were settled as recommended.
 * The full ACATS 4.2 shows no regression: 1625 executable tests and 439 B tests pass. Of
   the 150 tests of ACATS_2Y, 43 pass; most of the others need features of Ada 202Y.
 
+* *Compiled code*: the programs in `container_aggregates` give the same results as with the
+  interpreter. Of all programs, 99 are the same and 19 differ, for reasons known
+  before (16 need finalization).
+* GNAT 15 rejects or crashes on a `case` expression in a branch of an `if` expression
+  (`container_aggregates/conditional.adb`), so the results there were checked by hand.
+
 *Known to be missing:*
 
 * An aggregate of a class-wide type always has the type for which the aspect was
