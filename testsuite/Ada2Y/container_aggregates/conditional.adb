@@ -1,4 +1,5 @@
---  Aggregates in the branches of conditional expressions
+--  Aggregates in the branches of conditional expressions.  GNAT 15 cannot
+--  compile this; the results were checked by hand.
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Containers.Vectors;
 procedure Conditional is
@@ -12,12 +13,12 @@ procedure Conditional is
       return T;
    end Total;
    procedure Try (N : Integer) is
-      A : constant Vector := 
+      A : constant Vector :=
         (case N is
             when 0      => [],
             when 1      => [1, 2],
             when others => [for I in 1 .. N => I]);
-      B : Vector := 
+      B : Vector :=
         (if N = 0 then Vector'([7]) else (case N is when 1 => [8, 9], when others => A));
    begin
       Put_Line (N'Image & Total (A)'Image & Total (B)'Image
