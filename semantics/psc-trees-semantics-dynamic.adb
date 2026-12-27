@@ -6320,6 +6320,32 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
       end if;
 
+      --  The enclosing type of a child package is its parent package
+      if Obj_Type.Enclosing_Type = null
+        and then Obj_Type.All_Parameters_Known
+        and then Obj_Type.Associated_Module /= null
+        and then Obj_Type.Associated_Module.Nested_Region /= null
+        and then Symbols.Is_Strict_Ada_Region
+          (Obj_Type.Associated_Module.Nested_Region)
+      then
+         declare
+            Parent : constant Module_Sem_Ptr :=
+              Static.Find_Enclosing_Module_Interface
+                (Obj_Type.Associated_Module.Nested_Region.Enclosing_Region);
+         begin
+            if Parent /= null and then Parent /= Obj_Type.Associated_Module
+              and then Parent.Cur_Inst_Sem /= null
+              and then Parent.Cur_Inst_Sem.All_Parameters_Known
+            then
+               Type_Desc.Enclosing_Type :=
+                 Known_Type_Desc
+                   (Run_Time_Type_Info (Parent.Cur_Inst_Sem),
+                    Now_Building => Type_Desc,
+                    Src_Pos => Find_Source_Pos (Obj_Type.Definition));
+            end if;
+         end;
+      end if;
+
       --  Fill in info on parent type, if any
       if Obj_Type.Parent_Type /= null then
          if Debug_Code_Gen then
@@ -17097,6 +17123,43 @@ package body PSC.Trees.Semantics.Dynamic is
       end;
    end Value_Of_Local_Constant;
 
+   function Depends_On_Nested_Object (Value : Optional_Tree) return Boolean is
+   --  Return True if the value refers to a variable of a package, or to a
+   --  constant that is computed when the package is elaborated.
+      Resolved : constant Optional_Tree := Resolved_Tree (Value);
+      Sem : Sem_Ptr;
+      use type Interpreter.Area_Base_Indicator;
+   begin
+      if Is_Null (Resolved) then
+         return False;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Resolved).all;
+      begin
+         if T in Reference.Tree'Class then
+            return Depends_On_Nested_Object (Reference.Tree (T).Referent);
+         elsif T in Property.Tree'Class or else T in Operation.Tree'Class then
+            return False;
+         elsif T in Identifier.Tree'Class
+           or else T in Qualified_Name.Tree'Class
+           or else T in Obj_Decl.Tree'Class
+         then
+            Sem := Underlying_Sem_Info (Resolved);
+            return Sem /= null and then Sem.all in Object_Semantic_Info
+              and then Sem.Associated_Symbol /= null
+              and then Sem.Associated_Symbol.Kind = Object_Sym_Kind
+              and then
+                (Static.Sym_Is_Variable (Sem.Associated_Symbol)
+                 or else Object_Sem_Ptr (Sem).Info.Obj_Location.Base =
+                   Interpreter.Type_Area);
+         else
+            return
+              (for some I in 1 .. Num_Operands (T) =>
+                 Depends_On_Nested_Object (Nth_Operand (T, I)));
+         end if;
+      end;
+   end Depends_On_Nested_Object;
+
    procedure Obj_Decl_Action
      (Visitor : in out Code_Gen_Visitor;
       T : in out Obj_Decl.Tree) is
@@ -17129,14 +17192,7 @@ package body PSC.Trees.Semantics.Dynamic is
                      --  In strict Ada, the value of a constant can depend on
                      --  the variables that are declared before it
                        (Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
-                        and then Not_Null (T.Obj_Value)
-                        and then
-                          (not Static.Is_Compile_Time_Known
-                             (Resolved_Tree (T.Obj_Value),
-                              Disallow_Concurrent_Types => True,
-                              Decl_Region => Visitor.Decl_Region)
-                           or else Static.Might_Raise
-                             (T.Obj_Value, Visitor.Decl_Region)));
+                        and then Depends_On_Nested_Object (T.Obj_Value));
                   begin
                      if Enc_Module = null
                        or else

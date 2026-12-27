@@ -132,6 +132,12 @@ Step 6, the aspects in the declarations of `lib/ada_rts`, is not done. Without
 them a call of, say, `Ada.Text_IO.Put_Line` from a subprogram with
 `Global => null` is **not reported**, since a call of a subprogram whose aspect is
 Unspecified never is.
+It is more than adding a default to each package. In the AARM, 31 operations of
+`Ada.Text_IO` have `overriding in out File`, 31 have `in out all`, and most
+operations of the containers have `null` or `in all`. With only the default of
+the package, `in out synchronized`, a correct function that has `Global => null`
+could not call `Length`. The checks should then also leave out the bodies of the
+library, and `Is_Used` should not be set by its units.
 
 What was learned:
 

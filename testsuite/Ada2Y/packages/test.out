@@ -1,3 +1,9 @@
+*** children.adb
+ 15 0
+TRUE
+ 30-15
+FALSE
+Exit status 0
 *** private_equality.adb
 TRUEFALSE
 Exit status 0

@@ -614,6 +614,9 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 
 ## Bugs found and fixed
 
+* A child package could not read or update the variables of its parent. Its type
+  descriptor did not refer to that of the parent, which is now its enclosing
+  type (`psc-trees-semantics-dynamic.adb`).
 * A constant of a package whose value depends on a variable of the package,
   `C : constant Integer := Start;`, failed with an access check, since constants
   were evaluated before all variables. Such a constant is now evaluated where it
@@ -665,8 +668,9 @@ with the `.a2x` dialect too.
 * `Check_Import_Clauses` in `psc-trees-semantics-static.adb` (about line 2617) always
   looks at clause 1, not clause `I`, so only the first missing `with` of a unit
   is reported. Found by reading.
-* \* A child package that reads a variable of its parent fails at run time with
-  an access check (`psc-interpreter.adb:12112`).
+* In the dialect, a child package that reads a variable of its parent fails at
+  run time with an access check (`psc-interpreter.adb:12112`). Fixed for strict
+  Ada.
 * \* In the dialect: `array (1 .. 3) of T` cannot be indexed by an `Integer`,
   aggregates need `[...]`, and `T'Range` of an array object is not resolved.
   Strict units handle all three.
