@@ -805,6 +805,9 @@ interface PSC::Reflection<> is
           is import(#instruction_Char_Value)
         func Real_Value(Instruction) -> Univ_Real
           is import(#instruction_Real_Value)
+        func Real_Bits(Instruction) -> Integer_64
+          is import(#instruction_Real_Value)
+          //  The representation of the same value as a 64-bit integer
         func Str_Value(Instruction) -> Univ_String
           is import(#instruction_Str_Value)
         func Existing_Str_In_Stg_Rgn(Instruction) -> Object_Locator

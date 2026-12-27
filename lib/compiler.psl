@@ -4403,14 +4403,12 @@ class PSC::Translate is
 
          [#Store_Real_Lit_Op] =>
             const DestID := "%_dest" | UI;
-            const Val    := "%_val"  | UI;
 
-            //  bitcast from double to i64
-            TLO |= Val | " = bitcast double `(Instr.Real_Value()) to i64";
-
-            //  Store the source value into the destination
+            //  Store the source value into the destination.  The bits are
+            //  exact; the image of a real value has only 15 digits.
             Store_Via_Locator
-              (Instr.Destination(), DestID, Val, UID_Extra => 1);
+              (Instr.Destination(), DestID,
+               Integer_64::To_String(Instr.Real_Bits()), UID_Extra => 1);
 
          [#Store_Char_Lit_Op] =>
             const DestID := "%_dest" | UI;
