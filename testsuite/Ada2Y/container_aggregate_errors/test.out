@@ -73,15 +73,21 @@ uses.adb:31:9: Error: does not resolve to Vector is new Ada.Finalization.Control
 uses.adb:31:9: Info:   [for I in 1 .. 3 forward {> I /= 2 <} => ... , 4 => 1]
 uses.adb:31:10: Info: A filter is not permitted in an indexed aggregate
 uses.adb:31:9: Error: Cannot resolve type:
+uses.adb:32:30: Error: "use" is not permitted in an array aggregate
 uses.adb:32:9: Error: use of A@Type'"slide_to" not resolved:
-uses.adb:32:9: Info:   A@Type'"slide_to"([for I in Standard.Integer::(1) .. 3 forward, ... ], A)
+uses.adb:32:9: Info:   A@Type'"slide_to"(A@Type::(for I in 1 .. 3 forward, ... ), A)
 uses.adb:32:9: Info: operation name "indexing" has no interpretation
 uses.adb:32:9: Error: Cannot resolve type:
+uses.adb:33:30: Error: "use" is not permitted in an array aggregate
+uses.adb:33:9: Error: use of A@Type'"slide_to" not resolved:
+uses.adb:33:9: Info:   A@Type'"slide_to"(A@Type::(for I in 1 .. 3 forward, ... ), A)
+uses.adb:33:9: Info: operation name "indexing" has no interpretation
+uses.adb:33:9: Error: Cannot resolve type:
 uses.adb:34:9: Error: does not resolve to Vector is new Ada.Finalization.Controlled with record ...:
 uses.adb:34:9: Info:   [for I in 1 .. 3 forward {> I /= 2 <} => ... ]
 uses.adb:34:10: Info: A filter is not permitted in an indexed aggregate
 uses.adb:34:9: Error: Cannot resolve type:
- 33 semantic errors found
+ 37 semantic errors found
 ---- All done ----
 
 Exit status 1

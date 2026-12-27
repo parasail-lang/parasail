@@ -102,6 +102,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Kind,
          For_Loop_Construct.Container_Comprehension));
 
+   function Is_Bracketed_Delta (Operands : Lists.List) return Boolean is
+   --  Return True for the operands of [X with delta ...]
+     (not Lists.Is_Empty (Operands)
+      and then Not_Null (Lists.Nth_Element (Operands, 1))
+      and then Tree_Ptr_Of (Lists.Nth_Element (Operands, 1)).all in
+        Reference.Tree
+      and then Subtree_Image (Reference.Tree (Tree_Ptr_Of
+        (Lists.Nth_Element (Operands, 1)).all).Key) = "@Delta");
+
+   function Has_Iterated_Component (Operands : Lists.List) return Boolean is
+     (for some I in 1 .. Lists.Length (Operands) =>
+        Not_Null (Lists.Nth_Element (Operands, I))
+        and then Is_Comprehension (Lists.Nth_Element (Operands, I)));
+
    function Is_Declare_Expr (OT : Optional_Tree) return Boolean is
      (Not_Null (OT)
       and then Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree
@@ -1108,6 +1122,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Sym : Sym_Ptr;
       Pos : constant Position := Invocation.Find_Source_Pos (T);
       Value : Optional_Tree;
+      Problem : Aggregate_Problem;
    begin
       if T.Kind /= Invocation.Class_Aggregate or else Is_Null (T.Prefix)
         or else Tree_Ptr_Of (T.Prefix).all not in Invocation.Tree
@@ -1136,7 +1151,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Is_Aggregate (Value) then
             Value := Array_Aggregate
               (Sym, Invocation.Tree (Tree_Ptr_Of (Value).all).Operands,
-               From, Pos, Constraint => Indication.Operands);
+               From, Pos, Problem, Constraint => Indication.Operands);
+            if Strings."/=" (Problem.Text, Strings.Null_U_String) then
+               Sem_Error
+                 (Strings.To_String (Problem.Text), Src_Pos => Problem.Place);
+               return Null_Optional_Tree;
+            end if;
          end if;
          return Call
            (Member (Sym, """slide""", From, Pos),
@@ -1474,6 +1494,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Array_Aggregate
      (Sym : Sym_Ptr; Operands : Lists.List;
       From : Region_Ptr; Pos : Position;
+      Problem : in out Aggregate_Problem;
       Bounds_Sym : Sym_Ptr := null; Dimension : Positive := 1;
       Constraint : Lists.List := Lists.Empty_List)
       return Optional_Tree is
@@ -1518,10 +1539,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
          and then Subtree_Image
            (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix) = """new_object""");
 
-      function Value (OT : Optional_Tree) return Optional_Tree is
+      function Value (Item : Optional_Tree) return Optional_Tree is
       --  Return the value for a component
-         Result : Optional_Tree := OT;
          Comp_Type : constant Sym_Ptr := (if Row /= null then Row else Comp);
+         OT : constant Optional_Tree :=
+           (if Comp_Type /= null and then Is_Array (Comp_Type)
+            then In_Parentheses (Item) else Item);
+         Result : Optional_Tree := OT;
       begin
          if Is_Box (OT) then
             Result :=
@@ -1541,7 +1565,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          then
             Result := Array_Aggregate
               (Comp_Type, Invocation.Tree (Tree_Ptr_Of (OT).all).Operands,
-               From, Pos,
+               From, Pos, Problem,
                Bounds_Sym => (if Row /= null then Bounds_From else null),
                Dimension => (if Row /= null then Dimension + 1 else 1),
                Constraint =>
@@ -1566,26 +1590,89 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Result;
       end Value;
 
-      function Is_Others (OT : Optional_Tree) return Boolean is
-        (Tree_Ptr_Of (OT).all in Reference.Tree
-         and then Is_Box (Reference.Tree (Tree_Ptr_Of (OT).all).Key));
-
       function Is_Iterated (OT : Optional_Tree) return Boolean is
-      --  Return True for "for I in Low .. High => Value"
-        (Not_Null (OT)
-         and then Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree
-         and then Is_Null
-           (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Filter)
-         and then Is_Interval (Iterator.Tree (Tree_Ptr_Of
-           (Lists.Nth_Element (For_Loop_Construct.Tree
-              (Tree_Ptr_Of (OT).all).Iterators, 1)).all).Obj_Value));
+      --  Return True for "for I in Choices => Value"
+        (Not_Null (OT) and then Is_Comprehension (OT));
 
-      function Iterated_Range (OT : Optional_Tree) return Optional_Tree is
-      --  Return the range Low .. High
-        (Without_Integer
-           (Iterator.Tree (Tree_Ptr_Of
-              (Lists.Nth_Element (For_Loop_Construct.Tree
-                 (Tree_Ptr_Of (OT).all).Iterators, 1)).all).Obj_Value));
+      function Iterator_Of (OT : Optional_Tree) return Optional_Tree is
+        (Lists.Nth_Element
+           (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Iterators, 1));
+
+      function Choices_Of (OT : Optional_Tree) return Optional_Tree is
+      --  Return the choices of an association, or null
+      begin
+         if Tree_Ptr_Of (OT).all in Reference.Tree then
+            return Reference.Tree (Tree_Ptr_Of (OT).all).Key;
+         elsif Is_Iterated (OT) then
+            declare
+               Iter : Iterator.Tree renames
+                 Iterator.Tree (Tree_Ptr_Of (Iterator_Of (OT)).all);
+            begin
+               return
+                 (if Is_Null (Iter.Obj_Value) then Iter.Obj_Type
+                  elsif Is_Interval (Iter.Obj_Value)
+                  then Without_Integer (Iter.Obj_Value)
+                  else Iter.Obj_Value);
+            end;
+         end if;
+         return Null_Optional_Tree;
+      end Choices_Of;
+
+      function Is_Others (OT : Optional_Tree) return Boolean is
+        (Is_Box (Choices_Of (OT)));
+
+      function Param_Name (OT : Optional_Tree) return String is
+      --  Return the name of the index parameter of an iterated component
+        (Strings.To_String (Identifier.Tree (Tree_Ptr_Of
+           (Iterator.Tree (Tree_Ptr_Of (Iterator_Of (OT)).all).Name).all)
+              .Str));
+
+      function Iterated_Value (OT : Optional_Tree) return Optional_Tree is
+      --  Return a copy of the value of an iterated component, for one choice.
+      --  Declare the index parameter, so that it is a constant of the index
+      --  subtype, RM 4.3.3 (20.1/5).
+        (For_Loop_Construct.Make_Declare
+           (Prologue => Lists.Make ((1 => Obj_Decl.Make
+              (Name => Identifier.Tree
+                 (Tree_Ptr_Of (Id (Param_Name (OT), Pos)).all),
+               Is_Var => False,
+               Is_Const => True,
+               Is_Ref => False,
+               Is_Optional => False,
+               Obj_Type => Reference_To (Index, From, Pos),
+               Obj_Value => Id ("@Index", Pos)))),
+            Value => Value (Instances.Deep_Copy
+              (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Loop_Body)),
+            Source_Pos => Pos));
+
+      function Failed return Boolean is
+        (Strings."/=" (Problem.Text, Strings.Null_U_String));
+
+      procedure Fail (Message : String; Where : Optional_Tree) is
+      --  Remember the first problem
+      begin
+         if not Failed then
+            Problem := (Strings.String_Lookup (Message),
+                        Find_Source_Pos (Where));
+         end if;
+      end Fail;
+
+      procedure Check_Iterated (Opnd : Optional_Tree) is
+      --  Check the syntax of an iterated component.  The parser does not
+      --  know whether it belongs to an array.
+         T : For_Loop_Construct.Tree renames
+           For_Loop_Construct.Tree (Tree_Ptr_Of (Opnd).all);
+      begin
+         if Not_Null (T.Loop_Body)
+           and then Tree_Ptr_Of (T.Loop_Body).all in Reference.Tree
+         then
+            Fail ("""use"" is not permitted in an array aggregate",
+                  T.Loop_Body);
+         elsif Not_Null (T.Filter) then
+            Fail ("A filter is not permitted after a list of choices",
+                  T.Filter);
+         end if;
+      end Check_Iterated;
 
       procedure Put_Range (Low, High, Comp_Value : Optional_Tree) is
          Is_Fixed : constant Boolean := Is_Evaluated_Once (Comp_Value, From);
@@ -1652,6 +1739,51 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Add_Choice;
 
+      procedure Add_Iterated (Choice, Opnd : Optional_Tree) is
+      --  Add the components for a choice of an iterated component to Result
+         Choice_Sym : Sym_Ptr;
+
+         procedure Fill_Range (Low, High : Optional_Tree) is
+         begin
+            Result := Fill
+              (Sym, Result, Low, High, Iterated_Value (Opnd), From, Pos);
+         end Fill_Range;
+      begin
+         if Tree_Ptr_Of (Choice).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+             Binary.Combine_Op
+         then
+            Add_Iterated
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand, Opnd);
+            Add_Iterated
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand, Opnd);
+         elsif Is_Interval (Choice) then
+            Fill_Range
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand,
+               Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand);
+         else
+            Choice_Sym := Type_Symbol (Choice, From);
+            if Has_Predicate (Choice_Sym) then
+               declare
+                  Values : Optional_Tree := Choice;
+               begin
+                  Expand_Choice (Values, From);
+                  if Tree_Ptr_Of (Values).all in Binary.Tree
+                    or else Type_Symbol (Values, From) = null
+                  then
+                     Add_Iterated (Values, Opnd);
+                  end if;
+               end;
+            elsif Choice_Sym /= null then
+               Fill_Range
+                 (Bound_Or_Base (Choice_Sym, "First", From, Pos),
+                  Bound_Or_Base (Choice_Sym, "Last", From, Pos));
+            else
+               Fill_Range (Choice, Unresolved_Copy (Choice));
+            end if;
+         end if;
+      end Add_Iterated;
+
       function Unless_Covered (Filler : Optional_Tree) return Optional_Tree is
       --  Return an expression that evaluates Filler only if there is no other
       --  value for the component identified by @Index
@@ -1676,11 +1808,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
             begin
                if Is_Others (Opnd) then
                   null;
-               elsif Tree_Ptr_Of (Opnd).all in Reference.Tree then
-                  Add (Copy_Tree
-                    (Reference.Tree (Tree_Ptr_Of (Opnd).all).Key));
-               elsif Is_Iterated (Opnd) then
-                  Add (Iterated_Range (Opnd));
+               elsif Not_Null (Choices_Of (Opnd)) then
+                  Add (Instances.Deep_Copy (Choices_Of (Opnd)));
                else
                   Num_Positional := Num_Positional + 1;
                end if;
@@ -1713,7 +1842,26 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Else_Part => Filler);
       end Unless_Covered;
 
+      procedure Check_Associations is
+      begin
+         for I in 1 .. Lists.Length (Operands) loop
+            declare
+               Opnd : constant Optional_Tree :=
+                 Lists.Nth_Element (Operands, I);
+            begin
+               if Is_Iterated (Opnd) then
+                  Check_Iterated (Opnd);
+               end if;
+            end;
+         end loop;
+      end Check_Associations;
+
    begin  --  Array_Aggregate
+      Check_Associations;
+      if Failed then
+         return Null_Optional_Tree;
+      end if;
+
       Result :=
         Call (Member (Sym, """[]""", From, Pos), Lists.Empty_List, Pos);
 
@@ -1724,13 +1872,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
                return Null_Optional_Tree;
             end if;
             declare
-               Filler : constant Optional_Tree := Value
-                 (Reference.Tree
-                    (Tree_Ptr_Of (Lists.Nth_Element (Operands, I)).all)
-                      .Referent);
+               Opnd : constant Optional_Tree :=
+                 Lists.Nth_Element (Operands, I);
+               Filler : constant Optional_Tree :=
+                 (if Is_Iterated (Opnd)
+                  then Iterated_Value (Opnd)
+                  else Value
+                    (Reference.Tree (Tree_Ptr_Of (Opnd).all).Referent));
             begin
                Result :=
-                 (if Is_Evaluated_Once (Filler, From)
+                 (if not Is_Iterated (Opnd)
+                    and then Is_Evaluated_Once (Filler, From)
                   then Call
                     (Member (Sym, """create""", From, Pos),
                      Lists.Make
@@ -1756,21 +1908,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                   Add_Choice (Ref.Key, Value (Ref.Referent));
                end;
             elsif Is_Iterated (Opnd) then
-               declare
-                  Loop_Tree : For_Loop_Construct.Tree renames
-                    For_Loop_Construct.Tree (Tree_Ptr_Of (Opnd).all);
-                  Bounds : constant Optional_Tree := Iterated_Range (Opnd);
-               begin
-                  Result := Fill
-                    (Sym, Result,
-                     Binary.Tree (Tree_Ptr_Of (Bounds).all).Left_Operand,
-                     Binary.Tree (Tree_Ptr_Of (Bounds).all).Right_Operand,
-                     Value (Unresolved_Copy (Loop_Tree.Loop_Body)), From, Pos,
-                     Index_Name => Strings.To_String (Identifier.Tree
-                       (Tree_Ptr_Of (Iterator.Tree (Tree_Ptr_Of
-                          (Lists.Nth_Element (Loop_Tree.Iterators, 1)).all)
-                             .Name).all).Str));
-               end;
+               Add_Iterated (Choices_Of (Opnd), Opnd);
             else
                Num_Positional := Num_Positional + 1;
                declare
@@ -1793,6 +1931,37 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
       return (if Has_Bounds then Result else Null_Optional_Tree);
    end Array_Aggregate;
+
+   function In_Parentheses (OT : Optional_Tree) return Optional_Tree is
+   begin
+      if Is_Null (OT) or else Tree_Ptr_Of (OT).all not in Invocation.Tree then
+         return OT;
+      end if;
+      declare
+         T : Invocation.Tree renames Invocation.Tree (Tree_Ptr_Of (OT).all);
+         Operands : Lists.List;
+      begin
+         if T.Kind /= Invocation.Container_Aggregate
+           or else Is_Bracketed_Delta (T.Operands)
+         then
+            return OT;
+         end if;
+         for I in 1 .. Lists.Length (T.Operands) loop
+            Lists.Append
+              (Operands, Unresolved_Copy (Lists.Nth_Element (T.Operands, I)));
+         end loop;
+         declare
+            Result : constant Optional_Tree := Invocation.Make
+              (Kind => Invocation.Class_Aggregate,
+               Prefix => T.Prefix,
+               Operands => Operands,
+               Source_Pos => T.Source_Pos);
+         begin
+            return (if Is_Aggregate (Result) then Result else OT);
+            --  (X) is not an aggregate
+         end;
+      end;
+   end In_Parentheses;
 
    function Is_Class_Wide (OT : Optional_Tree) return Boolean is
    --  Return True for T'Class
@@ -5395,6 +5564,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Equiv := Unresolved_Copy (Value);
          end if;
          if Comp_Type /= null and then Is_Array (Comp_Type)
+           and then not Is_Aggregate (Value)
+           and then Is_Aggregate (In_Parentheses (Value))
+         then
+            Changed := True;
+            return Component_Value (Comp, In_Parentheses (Value), Copy);
+         end if;
+         if Comp_Type /= null and then Is_Array (Comp_Type)
            and then Is_Aggregate (Value)
            and then Is_Null
              (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
@@ -5583,8 +5759,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Has_Others (Agg : Optional_Tree) return Boolean is
    --  Return True if there is an "others" in Agg or in the aggregates that
    --  are its components
+      function Is_Iterated_Others (Item : Optional_Tree) return Boolean is
+        (Is_Box (Iterator.Tree (Tree_Ptr_Of (Lists.Nth_Element
+           (For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all).Iterators, 1))
+              .all).Obj_Value));
    begin
-      if not Is_Aggregate (Agg) then
+      if not Is_Aggregate (Agg)
+        and then
+          (Tree_Ptr_Of (Agg).all not in Invocation.Tree
+           or else Invocation.Tree (Tree_Ptr_Of (Agg).all).Kind /=
+             Invocation.Container_Aggregate)
+      then
          return False;
       end if;
       declare
@@ -5592,7 +5777,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
            Invocation.Tree (Tree_Ptr_Of (Agg).all).Operands;
       begin
          return (for some I in 1 .. Lists.Length (Items) =>
-                   (if Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all in
+                   (if Is_Comprehension (Lists.Nth_Element (Items, I))
+                    then Is_Iterated_Others (Lists.Nth_Element (Items, I))
+                      or else Has_Others (For_Loop_Construct.Tree (Tree_Ptr_Of
+                        (Lists.Nth_Element (Items, I)).all).Loop_Body)
+                    elsif Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all in
                       Reference.Tree
                     then Is_Box (Reference.Tree (Tree_Ptr_Of
                            (Lists.Nth_Element (Items, I)).all).Key)

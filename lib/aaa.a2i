@@ -4588,6 +4588,10 @@ package body A2X.Core.Array_Types is
     function "fill_range"(A : Array_Type; First, Last : Indexed_By;
       Value : access function (Index : Indexed_By) return Component_Type) return Array_Type is
         if Last < First then
+            if |A.Data| = 0 then
+                --  The only choice of the aggregate might be a null range
+                return (Bounds => First .. Last, Data => A.Data)
+            end if
             return A
         end if
         return Result : Array_Type :=

@@ -9,5 +9,5 @@ begin
    P := (P with delta null record);         --  null record
    P := (P with delta A => <>);             --  a box
    L := (L with delta 1 => 5, others => 0); --  others
-   L := (for I in 1 | 3 => 5, others => 0); --  not yet supported
+   L := (L with delta for I in others => I);
 end Syntax;

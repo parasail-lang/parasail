@@ -364,14 +364,29 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  with a check that both have the same discriminants if those of Object
    --  can never change
 
+   function In_Parentheses (OT : Optional_Tree) return Optional_Tree;
+   --  Return (X, Y) for an aggregate [X, Y], which means the same for an
+   --  array.  Return OT if it is something else, or has only one value.
+
+   function Has_Iterated_Component (Operands : Lists.List) return Boolean;
+   --  Return True if one of the operands of an aggregate is like
+   --  "for I in S => Value"
+
+   type Aggregate_Problem is record
+      Text  : Strings.U_String := Strings.Null_U_String;
+      Place : Position := Source_Positions.Null_Source_Position;
+   end record;
+
    function Array_Aggregate
      (Sym : Symbols.Sym_Ptr; Operands : Lists.List;
       From : Symbols.Region_Ptr; Pos : Position;
+      Problem : in out Aggregate_Problem;
       Bounds_Sym : Symbols.Sym_Ptr := null; Dimension : Positive := 1;
       Constraint : Lists.List := Lists.Empty_List)
       return Optional_Tree;
    --  Return an expression that computes an array aggregate of type Sym.
-   --  Return a null tree if there is an "others" but no bounds.
+   --  Return a null tree and set Problem if a rule is violated.  Return a
+   --  null tree if there is an "others" but no bounds.
 
    function Designated_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  Return the symbol of the designated type of access type Sym, or null

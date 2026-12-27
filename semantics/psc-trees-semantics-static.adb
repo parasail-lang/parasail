@@ -16486,6 +16486,18 @@ package body PSC.Trees.Semantics.Static is
       Interp_Added : Boolean;
       Generic_Param_Map : Param_Mapping_Ptr := null;
       Ambiguity : Ambiguity_List := null;
+      Problem : Strict_Ada.Aggregate_Problem;
+
+      function Copy_Of (Operands : Lists.List) return Lists.List is
+      --  The operands are not analyzed yet, and there might be several types
+      begin
+         return Result : Lists.List do
+            for I in 1 .. Lists.Length (Operands) loop
+               Lists.Append (Result, Strict_Ada.Unresolved_Copy
+                 (Lists.Nth_Element (Operands, I)));
+            end loop;
+         end return;
+      end Copy_Of;
    begin
       --  Add an empty interp so we know we have tried this one
       Interpretations.Add_Interp
@@ -16494,11 +16506,17 @@ package body PSC.Trees.Semantics.Static is
          Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
 
       Equiv := Strict_Ada.Array_Aggregate
-        (Target_Type.Associated_Symbol, Agg_Tree.Operands,
+        (Target_Type.Associated_Symbol,
+         (if Strict_Ada.Has_Iterated_Component (Agg_Tree.Operands)
+          then Copy_Of (Agg_Tree.Operands) else Agg_Tree.Operands),
          Agg_Sem.Decl_Region, Find_Source_Pos (Agg_Sem.Definition),
-         Bounds_Sym => Bounds_Sym);
+         Problem, Bounds_Sym => Bounds_Sym);
 
-      if Is_Null (Equiv) then
+      if Strings."/=" (Problem.Text, Strings.Null_U_String) then
+         Sem_Error
+           (Strings.To_String (Problem.Text), Src_Pos => Problem.Place);
+         return;
+      elsif Is_Null (Equiv) then
          Sem_Error
            (Agg_Sem.Definition,
             """others"" is not permitted without array bounds");
@@ -17162,32 +17180,6 @@ package body PSC.Trees.Semantics.Static is
         and then Target_Type.Associated_Symbol /= null
         and then Strict_Ada.Is_Array (Target_Type.Associated_Symbol)
       then
-         for I in 1 .. Lists.Length (Invocation.Tree
-           (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands)
-         loop
-            declare
-               Item : constant Optional_Tree := Lists.Nth_Element
-                 (Invocation.Tree
-                    (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands, I);
-            begin
-               if Not_Null (Item)
-                 and then Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree
-                 and then Not_Null (For_Loop_Construct.Tree
-                   (Tree_Ptr_Of (Item).all).Loop_Body)
-                 and then Tree_Ptr_Of (For_Loop_Construct.Tree
-                   (Tree_Ptr_Of (Item).all).Loop_Body).all in Reference.Tree
-               then
-                  if Diagnose then
-                     Messages.Put_Message
-                       ("""use"" is not permitted in an array aggregate",
-                        Src_Pos => Find_Source_Pos (Item),
-                        Message_Kind => "Info");
-                  end if;
-                  return;
-               end if;
-            end;
-         end loop;
-
          --  In strict Ada, [X, Y] means the same as (X, Y) for an array
          if not Interpretations.Has_Type_Region
            (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
@@ -17797,6 +17789,7 @@ package body PSC.Trees.Semantics.Static is
             declare
                Chars : Lists.List;
                I : Positive := Literal'First + 1;
+               Problem : Strict_Ada.Aggregate_Problem;
             begin
                while I < Literal'Last loop
                   --  Skip the first of a pair of quotes
@@ -17812,7 +17805,7 @@ package body PSC.Trees.Semantics.Static is
                   I := I + (if Literal (I) = '\' then 2 else 1);
                end loop;
                Result := Strict_Ada.Array_Aggregate
-                 (Sym, Chars, Region, Pos);
+                 (Sym, Chars, Region, Pos, Problem);
                if Not_Null (Result) then
                   Second_Pass (Region, Result, Context => Operand_Context);
                   if Sem_Info (Result) = null
@@ -26088,6 +26081,18 @@ package body PSC.Trees.Semantics.Static is
          elsif Strict_Ada.Is_Declare_Expr (OT) then
             Add_Prefix
               (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Loop_Body);
+         elsif Strict_Ada.Is_Aggregate (Strict_Ada.In_Parentheses (OT))
+           and then not Strict_Ada.Is_Aggregate (OT)
+         then
+            declare
+               Agg : Invocation.Tree renames
+                 Invocation.Tree (Tree_Ptr_Of (OT).all);
+            begin
+               Agg.Operands := Invocation.Tree (Tree_Ptr_Of
+                 (Strict_Ada.In_Parentheses (OT)).all).Operands;
+               Agg.Kind := Invocation.Class_Aggregate;
+               Add_Prefix (OT);
+            end;
          elsif Tree_Ptr_Of (OT).all in Invocation.Tree
            and then Invocation.Tree (Tree_Ptr_Of (OT).all).Kind in
              Invocation.Class_Aggregate
@@ -28545,7 +28550,9 @@ package body PSC.Trees.Semantics.Static is
                Give_Bounds (For_Loop_Construct.Tree
                  (Tree_Ptr_Of (Value).all).Loop_Body);
                return;
-            elsif not Strict_Ada.Is_Aggregate (Value) then
+            end if;
+            Value := Strict_Ada.In_Parentheses (Value);
+            if not Strict_Ada.Is_Aggregate (Value) then
                return;
             end if;
             Sym := Strict_Ada.Object_Type_Symbol (T.LHS);
@@ -31086,8 +31093,13 @@ package body PSC.Trees.Semantics.Static is
          when Class_Aggregate =>
             Visitor.Context := Type_Context;
             Visit (T.Prefix, Visitor);
-            if Extension_Marker (Optional (T'Access)) /= "@Delta" then
-               --  Create_Delta_Agg_Interp analyzes copies of the operands
+            if Extension_Marker (Optional (T'Access)) /= "@Delta"
+              and then not
+                (Is_Strict (Visitor)
+                 and then Strict_Ada.Has_Iterated_Component (T.Operands))
+            then
+               --  Create_Delta_Agg_Interp and Create_Array_Agg_Interp
+               --  analyze copies of the operands
                Second_Pass_List
                  (Visitor.Decl_Region, T.Operands,
                   Context =>

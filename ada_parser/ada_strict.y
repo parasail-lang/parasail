@@ -2236,9 +2236,21 @@ assoc :
              (if Is_Null ($4.Tree) then $6.Tree
               else Reference.Make (Key => $4.Tree, Referent => $6.Tree))));
     }
+  | FOR_kw id IN_kw opt_REVERSE_kw OTHERS_kw REFERS_TO assoc_value {
+        --  Check_Delta and Expand_Container_Aggregate reject this
+        if $4.Is_Present then
+           Yyerror ("""reverse"" is not permitted here", At_Token => $3);
+        end if;
+        $$ := (One_Tree, For_Loop_Construct.Make
+          (Source_Pos => $1.Source_Pos,
+           Kind => For_Loop_Construct.Container_Comprehension,
+           Iterators => Lists.Make ((1 => Make_Iterator
+             ($2.Tree, False, Null_Optional_Tree, Full_Range ($5)))),
+           Filter => Lists.Empty_List,
+           Loop_Body => $7.Tree));
+    }
   | FOR_kw id IN_kw opt_REVERSE_kw choice_list '|' choice
       REFERS_TO assoc_value {
-        --  Only a delta aggregate can have several choices up to now
         if $4.Is_Present then
            Yyerror ("""reverse"" is not permitted here", At_Token => $3);
         end if;
@@ -6237,8 +6249,7 @@ package body Ada_Strict_Parser is
 
    procedure Check_Iterated
      (Items : Lists.List; Is_Bracketed : Boolean := False) is
-   --  Report iterated components with several choices, which can be handled
-   --  only in a delta aggregate, and those with a key in parentheses.
+   --  Report iterated components with a key in parentheses
       Item : Optional_Tree;
    begin
       for I in 1 .. Lists.Length (Items) loop
@@ -6249,12 +6260,8 @@ package body Ada_Strict_Parser is
              (Tree_Ptr_Of (Item).all).Iterators)
          then
             declare
-               Iter : constant Optional_Tree := Lists.Nth_Element
-                 (For_Loop_Construct.Tree
-                    (Tree_Ptr_Of (Item).all).Iterators, 1);
-               Value : Optional_Tree := For_Loop_Construct.Tree
+               Value : constant Optional_Tree := For_Loop_Construct.Tree
                  (Tree_Ptr_Of (Item).all).Loop_Body;
-               use type Binary.Binary_Operator_Enum;
             begin
                if not Is_Bracketed and then Not_Null (Value)
                  and then Tree_Ptr_Of (Value).all in Reference.Tree
@@ -6262,19 +6269,6 @@ package body Ada_Strict_Parser is
                   Complain ("""use"" is permitted only in a container "
                             & "aggregate, which has brackets",
                             Find_Source_Pos (Value));
-               end if;
-               if Not_Null (Iter)
-                 and then Tree_Ptr_Of (Iter).all in Iterator.Tree
-               then
-                  Value := Iterator.Tree (Tree_Ptr_Of (Iter).all).Obj_Value;
-                  if Not_Null (Value)
-                    and then Tree_Ptr_Of (Value).all in Binary.Tree
-                    and then Binary.Tree
-                      (Tree_Ptr_Of (Value).all).Operator = Binary.Combine_Op
-                  then
-                     Complain ("Not yet supported: several choices in an "
-                               & "iterated component", Find_Source_Pos (Item));
-                  end if;
                end if;
             end;
          end if;
@@ -6305,13 +6299,26 @@ package body Ada_Strict_Parser is
                end if;
             end;
          elsif Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree then
-            if Semantics.Strict_Ada.Is_Box
-              (For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all).Loop_Body)
-            then
-               Complain
-                 ("""<>"" is not permitted in a delta aggregate",
-                  Find_Source_Pos (Item));
-            end if;
+            declare
+               T : For_Loop_Construct.Tree renames
+                 For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all);
+               Iter : constant Optional_Tree :=
+                 Lists.Nth_Element (T.Iterators, 1);
+            begin
+               if Semantics.Strict_Ada.Is_Box (T.Loop_Body) then
+                  Complain
+                    ("""<>"" is not permitted in a delta aggregate",
+                     Find_Source_Pos (Item));
+               elsif Not_Null (Iter)
+                 and then Tree_Ptr_Of (Iter).all in Iterator.Tree
+                 and then Semantics.Strict_Ada.Is_Box
+                   (Iterator.Tree (Tree_Ptr_Of (Iter).all).Obj_Value)
+               then
+                  Complain
+                    ("""others"" is not permitted in a delta aggregate",
+                     Find_Source_Pos (Item));
+               end if;
+            end;
          else
             Complain ("""=>"" expected in a delta aggregate",
                       Find_Source_Pos (Item));
