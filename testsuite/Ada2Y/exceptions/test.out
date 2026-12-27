@@ -1,3 +1,7 @@
+*** assert_message.adb
+message
+m1 3
+Exit status 0
 *** cleanup.adb
 +a-a 1
 +a+b-b-a 2

@@ -104,9 +104,12 @@ Not answered one by one; the proposals below are followed.
 ## 6. Progress and notes
 
 *Done:* the hidden functions, the checks for objects, assignments, components, results,
-conversions, qualified expressions, allocators and parameters of subprograms with a
-body, and membership tests. `testsuite/Ada2Y/predicates/checks.adb` prints the same as
-with GNAT. C324003 passes.
+conversions, qualified expressions, allocators and parameters, also of arrays, null
+procedures and expression functions; default initialization; `out` and `in out`
+parameters; membership tests; `'Valid`; loops, choices of `case`, `'First_Valid` and
+`'Last_Valid` with static predicates. The programs in `testsuite/Ada2Y/predicates`
+print the same as with GNAT, with the exceptions below. C324001 to C324006, C457005,
+C540003 and C550001 pass.
 
 What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
 
@@ -117,6 +120,7 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
 | `S@Required (V)` | The same, or else an exception with the message or the exception of `Predicate_Failure` |
 | `S@Enforced (V)` | V, or an exception |
 | `S@Static_Predicate` | Says that all predicates of S are given by `Static_Predicate` |
+| `S@Unchecked` | Says that the assertion policy for the predicates of S is `Ignore` |
 
 * *Names declared later.* The check that a name is declared before its use is left out
   in these functions (`Is_In_Predicate`). In a package the bodies are analyzed after all
@@ -129,9 +133,40 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
 * GNAT goes into endless recursion if a predicate of a private *type* calls a function
   with a parameter of that type. Here the predicate is evaluated without it.
 
+* *Parameters.* The body of an operation with a parameter that has a predicate begins
+  with a constant `P@Check` for each such parameter. A null procedure or an expression
+  function gets the same, so `Is_Null_Body` has to recognize it.
+* *Results in parameters.* After the call, `With_Copy_Back` checks an `out` or `in out`
+  actual of a composite type by an `if` statement with `S@Required`. If the actual is a
+  component of an array, its indices are first saved in constants `X@Index`, so that they
+  are evaluated once.
+* *Which `"="`.* The generated comparisons must be marked `Is_Predefined`. In an instance
+  of a generic with a formal `"="`, they called that function, which had the same check.
+* *Static predicates.* `Get_Subtype_Set` in `Strict_Ada` calculates the set of values of
+  a scalar subtype, as a list of ranges. A loop keeps its iterator, which goes from the
+  first to the last of these values, and gets a filter. A subtype used as a choice of a
+  `case` is replaced by the ranges.
+* A `case` without `others` whose selector has a predicate gets another alternative that
+  raises `Constraint_Error`, RM 5.4 (13).
+* *Assertion policy.* The parser keeps the pragmas of the surrounding regions
+  (`Policies`). An ignored assertion X becomes `True or else X`, so that its errors are
+  still found. A subtype is checked according to the nearest declaration that specifies a
+  predicate; if this one is checked, so are the predicates that it inherits, even if they
+  were declared with `Ignore`. A policy given in a package specification does not apply
+  to the body; GNAT does the same.
+* The message of `pragma Assert` is now evaluated, if the check fails.
+
+*Differences from GNAT 15*, where the RM seems to support what is done here:
+
+* `for X in S range 1 .. 10` leaves out the values that do not satisfy the static
+  predicate of S; GNAT goes through all of them.
+* `Static_Predicate` and `Dynamic_Predicate` have separate policies; in GNAT, `Ignore`
+  for one also turns off the other.
+* `Swap (Arr (A))`, a view conversion of an array, is checked after the call.
+
 *Known to be missing:*
 
-* Parameters of null procedures and of expression functions have no checks at all,
-  not even of ranges (`With_Param_Checks` is called for other bodies only).
-* Arrays; qualified aggregates; default-initialized objects; `out` and `in out`.
-* `'Valid`, which is not implemented for ranges either.
+* Function and entry calls with `out` parameters are not checked after the call.
+* It is not checked that the choices of a `case` cover all values.
+* The legality rules (step 6), and the predicates of the library.
+* Types that can't be copied: `S@Enforced` returns a copy.

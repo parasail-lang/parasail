@@ -1010,6 +1010,7 @@ package_item :
       END_kw opt_designator ';' {
         Check_End ($2, $8);
         Check_No_Bodies ($1.Source_Pos);
+        End_Policies ($1.Source_Pos);
         if Has_Global ($3.List) then
            Mark (Package_Mark, $1.Source_Pos);
         end if;
@@ -1868,6 +1869,7 @@ block_statement :
            Check_Label => True));
     }
   | DECLARE_kw decl_part body_part {
+        End_Policies ($1.Source_Pos);
         Add_Activation ($2.List, $3.Tree, $1);
         $$ := (One_Tree, Block_Stmt.Make
           (Source_Pos => $1.Source_Pos,
@@ -3032,6 +3034,74 @@ package body Ada_Strict_Parser is
      (Pragma_Name in "import" | "interface" | "export");
    --  Whether ignoring the pragma would change the meaning of the program
 
+   subtype Src_Pos is PSC.Source_Positions.Source_Position;
+
+   function Raise_Expression
+     (Excep, Message : Optional_Tree; Token : YYSType) return Optional_Tree;
+
+   function Core_Name
+     (Name : String; Pos : PSC.Source_Positions.Source_Position)
+      return Optional_Tree;
+
+   type Policy_Info is record
+      Aspect     : PSC.Strings.U_String := PSC.Strings.Null_U_String;
+      --  In lower case, or null for all assertions
+      Is_Ignored : Boolean;
+      Pos        : Src_Pos;
+   end record;
+
+   package Policy_Vectors is new Ada.Containers.Vectors
+     (Positive, Policy_Info);
+   Policies : Policy_Vectors.Vector;
+   --  The pragmas Assertion_Policy of the regions that surround this place
+
+   function Is_Ignored (Aspect : String) return Boolean is
+   --  Return True if the assertions of this kind are not checked here,
+   --  RM 11.4.2 (10)
+   begin
+      for P of reverse Policies loop
+         if PSC.Strings."=" (P.Aspect, PSC.Strings.Null_U_String)
+           or else PSC.Strings.To_String (P.Aspect) = Aspect
+         then
+            return P.Is_Ignored;
+         end if;
+      end loop;
+      return False;
+   end Is_Ignored;
+
+   function Unless_Ignored
+     (Aspect : String; Value : Optional_Tree) return Optional_Tree is
+   --  Return Value, or an expression that does not evaluate it
+     (if not Is_Ignored (Aspect) then Value
+      else Binary.Make
+        (Operator => Binary.Or_Else_Op,
+         Left_Operand => Id_Tree ("#True", Find_Source_Pos (Value)),
+         Right_Operand => Value,
+         Source_Pos => Find_Source_Pos (Value)));
+
+   procedure Set_Policies (Name : YYSType; Args : Lists.List) is
+   --  Handle pragma Assertion_Policy
+      Aspect : PSC.Strings.U_String := PSC.Strings.Null_U_String;
+      Policy : Optional_Tree;
+   begin
+      for I in 1 .. Lists.Length (Args) loop
+         Policy := Lists.Nth_Element (Args, I);
+         if Tree_Ptr_Of (Policy).all in Reference.Tree then
+            Aspect := PSC.Strings.String_Lookup (Lower (Subtree_Image
+              (Reference.Tree (Tree_Ptr_Of (Policy).all).Key)));
+            Policy := Reference.Tree (Tree_Ptr_Of (Policy).all).Referent;
+         end if;
+         if Lower (Subtree_Image (Policy)) not in "check" | "ignore" then
+            Complain ("the assertion policy must be Check or Ignore",
+                      Find_Source_Pos (Policy));
+         else
+            Policies.Append
+              ((Aspect, Lower (Subtree_Image (Policy)) = "ignore",
+                Find_Source_Pos (Name.Tree)));
+         end if;
+      end loop;
+   end Set_Policies;
+
    function Make_Pragma (Name : YYSType; Args : Lists.List)
      return Lists.List is
    --  Return an annotation for pragma Assert, and ignore the others
@@ -3049,13 +3119,33 @@ package body Ada_Strict_Parser is
       end Arg;
    begin
       if Str = "assert" and then Lists.Length (Args) in 1 .. 2 then
+         if Lists.Length (Args) = 1 then
+            return Lists.Make ((1 => Annotation.Make
+              (Annotations => Lists.Make
+                 ((1 => Unless_Ignored ("assert", Arg (1)))),
+               Label => Name.Tree)));
+         end if;
+         --  The message is only evaluated if the check fails
          return Lists.Make ((1 => Annotation.Make
-           (Annotations => Lists.Make ((1 => Arg (1))),
-            Label =>
-              (if Lists.Length (Args) = 1 then Name.Tree
-               else Identifier.Make
-                 (Subtree_Image (Arg (2)),
-                  Source_Pos => Find_Source_Pos (Arg (2)))))));
+           (Annotations => Lists.Make
+              ((1 => Unless_Ignored
+                 ("assert",
+                  Binary.Make
+                    (Operator => Binary.Or_Else_Op,
+                     Left_Operand => Arg (1),
+                     Right_Operand => Raise_Expression
+                       (Qualified_Name.Make
+                          (Prefix => Core_Name
+                             ("Exceptions", Find_Source_Pos (Name.Tree)),
+                           Id => Id_Tree
+                             ("Assertion_Error", Find_Source_Pos (Name.Tree))),
+                        Arg (2),
+                        (One_Token, Source_Pos => Find_Source_Pos (Name.Tree),
+                         Str => PSC.Strings.Null_U_String)),
+                     Source_Pos => Find_Source_Pos (Arg (1)))))),
+            Label => Name.Tree)));
+      elsif Str = "assertion_policy" then
+         Set_Policies (Name, Args);
       elsif Is_Reached (Str) then
          Not_Yet ("pragma " & Id_Str (Name.Tree), Name);
       end if;
@@ -3107,7 +3197,7 @@ package body Ada_Strict_Parser is
      & "units, access-to-subprogram types and library packages";
 
    function Semantic_Aspects (Aspects : Lists.List) return Lists.List;
-   function Without_Global (Aspects : Lists.List) return Lists.List;
+   function Assertions_Of (Aspects : Lists.List) return Lists.List;
 
    function Is_Operation (OT : Optional_Tree) return Boolean is
      (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Operation.Tree);
@@ -4778,9 +4868,6 @@ package body Ada_Strict_Parser is
       end if;
    end Extension_Functions;
 
-   function Raise_Expression
-     (Excep, Message : Optional_Tree; Token : YYSType) return Optional_Tree;
-
    procedure Set_Current_Instance (OT : Optional_Tree; Type_Name : String) is
    --  Within the predicate OT, Type_Name denotes the value that is tested, so
    --  replace it by the name of the parameter
@@ -4822,6 +4909,7 @@ package body Ada_Strict_Parser is
    --    S@Required (V)       True, or the exception for a failed check
    --    S@Enforced (V)       V, or this exception
    --    S@Static_Predicate   a constant, if there is no Dynamic_Predicate
+   --    S@Unchecked          a constant, if the assertion policy is Ignore
    --  They concern only the predicates given for S itself, not those of the
    --  subtype from which it is made.
       Pos : constant PSC.Source_Positions.Source_Position :=
@@ -4831,6 +4919,7 @@ package body Ada_Strict_Parser is
       Type_Name : constant String := Lower (Id_Str (Name));
       Predicate, Failure : Optional_Tree;
       Is_Static : Boolean := True;
+      Is_Checked : Boolean := False;
 
       function Local (Id : String) return Optional_Tree is
         (Id_Tree (Id, Pos));
@@ -4876,6 +4965,7 @@ package body Ada_Strict_Parser is
          begin
             if Mark in "static_predicate" | "dynamic_predicate" then
                Is_Static := Is_Static and then Mark = "static_predicate";
+               Is_Checked := Is_Checked or else not Is_Ignored (Mark);
                Predicate :=
                  (if Is_Null (Predicate) then In_Predicate (Aspect.Referent)
                   else Binary.Make
@@ -4905,6 +4995,10 @@ package body Ada_Strict_Parser is
          Declare_Constant
            (Hidden (Name, "Static_Predicate"), Its_Boolean,
             Local ("#True"), To);
+      end if;
+      if not Is_Checked then
+         Declare_Constant
+           (Hidden (Name, "Unchecked"), Its_Boolean, Local ("#True"), To);
       end if;
       Define ("Satisfies", Its_Boolean, Predicate);
       Define
@@ -5081,7 +5175,7 @@ package body Ada_Strict_Parser is
         (Lists.Nth_Element
            (Result,
             (if Def.Def_Kind = Array_Def then Lists.Length (Result) else 1)),
-         Without_Global (Aspects));
+         Assertions_Of (Aspects));
       Append_List (Result, Aspect_Entities (Name, Aspects));
       return Result;
    end Make_Type;
@@ -5254,16 +5348,27 @@ package body Ada_Strict_Parser is
       return Result;
    end Global_Only;
 
-   function Without_Global (Aspects : Lists.List) return Lists.List is
+   function Assertions_Of (Aspects : Lists.List) return Lists.List is
+   --  Return the aspects other than Global.  Preconditions and postconditions
+   --  are not evaluated if the assertion policy is Ignore.
       Result : Lists.List;
    begin
       for I in 1 .. Lists.Length (Aspects) loop
          if not Is_Global (Lists.Nth_Element (Aspects, I)) then
+            declare
+               Aspect : Reference.Tree renames Reference.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+               Mark : constant String := Lower (Id_Str (Aspect.Key));
+            begin
+               if Mark in "pre" | "pre'class" | "post" | "post'class" then
+                  Aspect.Referent := Unless_Ignored (Mark, Aspect.Referent);
+               end if;
+            end;
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
       end loop;
       return Result;
-   end Without_Global;
+   end Assertions_Of;
 
    procedure No_Global (Aspects : Lists.List) is
    --  Report the aspect Global of an entity that can't have it
@@ -5350,7 +5455,7 @@ package body Ada_Strict_Parser is
    function Declare_Operation (Spec : YYSType; Aspects : Lists.List)
      return YYSType is
    begin
-      Annotation.Add_Annotation (Spec.Tree, Without_Global (Aspects));
+      Annotation.Add_Annotation (Spec.Tree, Assertions_Of (Aspects));
       Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Aspects :=
         Semantic_Aspects (Aspects);
       return (One_List, Lists.Make ((1 => Spec.Tree)));
@@ -6582,7 +6687,6 @@ package body Ada_Strict_Parser is
 
    ----------------- Labels and goto statements -----------------
 
-   subtype Src_Pos is PSC.Source_Positions.Source_Position;
 
    function Standard_Name (Name : String; Pos : Src_Pos)
      return Optional_Tree;
@@ -8470,9 +8574,20 @@ package body Ada_Strict_Parser is
         & "iterator, whose body is a subprogram");
    end Check_No_Accepts;
 
+   procedure End_Policies (Start : Src_Pos) is
+   --  Forget the assertion policies given in the region that begins at Start
+   begin
+      while not Policies.Is_Empty
+        and then Is_After (Policies.Last_Element.Pos, Start)
+      loop
+         Policies.Delete_Last;
+      end loop;
+   end End_Policies;
+
    procedure End_Of_Body (Start : Src_Pos; Is_Task : Boolean := False) is
    --  Check what depends on the kind of body that directly contains it
    begin
+      End_Policies (Start);
       Complain_After (Raise_Mark, Start,
         """raise"" without a name is only allowed in an exception handler");
       Complain_After (Entry_Mark, Start,
@@ -8901,6 +9016,7 @@ package body Ada_Strict_Parser is
       Extended_Returns.Clear;
       Selects.Clear;
       Marks.Clear;
+      Policies.Clear;
       Incomplete_Seen := False;
       Forbidden_Items.Clear;
       Start_New_Unit;
