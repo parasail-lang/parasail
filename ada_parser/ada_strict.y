@@ -2128,6 +2128,7 @@ primary :
 --  A parenthesized expression or aggregate
 parenthesized :
     '(' assoc_list ')' {
+        Check_Iterated ($2.List);
         $$ := (One_Tree, Class_Aggregate ($2.List, $1));
     }
   | '(' NULL_kw RECORD_kw ')' {
@@ -2137,15 +2138,29 @@ parenthesized :
         $$ := (One_Tree, Class_Aggregate
           (Extension_Items ("@Extend", $2.Tree, $4.List), $1));
     }
+  | '(' expression WITH_kw delta_part ')' {
+        $$ := (One_Tree, Class_Aggregate
+          (Extension_Items ("@Delta", $2.Tree, $4.List), $1));
+    }
   | '(' conditional ')' { $$ := $2; }
   ;
 
 extension :
     assoc_list { $$ := $1; }
   | NULL_kw RECORD_kw { $$ := (One_List, Lists.Empty_List); }
-  | DELTA_kw assoc_list {
-        Not_Yet ("delta aggregate", $1);
+  ;
+
+--  The changes in a delta aggregate
+delta_part :
+    DELTA_kw assoc_list {
+        Check_Delta ($2.List);
         $$ := $2;
+    }
+  | DELTA_kw NULL_kw RECORD_kw {
+        Yyerror
+          ("""null record"" is not permitted in a delta aggregate",
+           At_Token => $2);
+        $$ := (One_List, Lists.Empty_List);
     }
   ;
 
@@ -2158,10 +2173,18 @@ container_aggregate :
            Source_Pos => $1.Source_Pos));
     }
   | '[' assoc_list ']' {
+        Check_Iterated ($2.List);
         $$ := (One_Tree, Invocation.Make
           (Kind => Invocation.Container_Aggregate,
            Prefix => Null_Optional_Tree,
            Operands => $2.List,
+           Source_Pos => $1.Source_Pos));
+    }
+  | '[' expression WITH_kw delta_part ']' {
+        $$ := (One_Tree, Invocation.Make
+          (Kind => Invocation.Container_Aggregate,
+           Prefix => Null_Optional_Tree,
+           Operands => Extension_Items ("@Delta", $2.Tree, $4.List),
            Source_Pos => $1.Source_Pos));
     }
   ;
@@ -2195,6 +2218,22 @@ assoc :
            Iterators => Lists.Make ((1 => $2.Tree)),
            Filter => $3.List,
            Loop_Body => $5.Tree));
+    }
+  | FOR_kw id IN_kw opt_REVERSE_kw choice_list '|' choice
+      REFERS_TO assoc_value {
+        --  Only a delta aggregate can have several choices up to now
+        if $4.Is_Present then
+           Yyerror ("""reverse"" is not permitted here", At_Token => $3);
+        end if;
+        Lists.Append ($5.List, $7.Tree);
+        $$ := (One_Tree, For_Loop_Construct.Make
+          (Source_Pos => $1.Source_Pos,
+           Kind => For_Loop_Construct.Container_Comprehension,
+           Iterators => Lists.Make ((1 => Make_Iterator
+             ($2.Tree, False, Null_Optional_Tree,
+              As_Operator ((One_Tree, Join ($5.List))).Tree))),
+           Filter => Lists.Empty_List,
+           Loop_Body => $9.Tree));
     }
   ;
 
@@ -2356,6 +2395,7 @@ with PSC.Trees.Compound_Stmt;
 with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
+with PSC.Trees.Semantics.Strict_Ada;
 
 package body Ada_Strict_Parser is
 
@@ -5722,10 +5762,103 @@ package body Ada_Strict_Parser is
       end if;
    end As_Class_Aggregate;
 
+   procedure Check_Iterated (Items : Lists.List) is
+   --  Report iterated components with several choices, which can be handled
+   --  only in a delta aggregate.
+      Item : Optional_Tree;
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         Item := Lists.Nth_Element (Items, I);
+         if Not_Null (Item)
+           and then Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree
+           and then not Lists.Is_Empty (For_Loop_Construct.Tree
+             (Tree_Ptr_Of (Item).all).Iterators)
+         then
+            declare
+               Iter : constant Optional_Tree := Lists.Nth_Element
+                 (For_Loop_Construct.Tree
+                    (Tree_Ptr_Of (Item).all).Iterators, 1);
+               Value : Optional_Tree;
+               use type Binary.Binary_Operator_Enum;
+            begin
+               if Not_Null (Iter)
+                 and then Tree_Ptr_Of (Iter).all in Iterator.Tree
+               then
+                  Value := Iterator.Tree (Tree_Ptr_Of (Iter).all).Obj_Value;
+                  if Not_Null (Value)
+                    and then Tree_Ptr_Of (Value).all in Binary.Tree
+                    and then Binary.Tree
+                      (Tree_Ptr_Of (Value).all).Operator = Binary.Combine_Op
+                  then
+                     Complain ("Not yet supported: several choices in an "
+                               & "iterated component", Find_Source_Pos (Item));
+                  end if;
+               end if;
+            end;
+         end if;
+      end loop;
+   end Check_Iterated;
+
+   procedure Check_Delta (Items : Lists.List) is
+   --  Check the associations of a delta aggregate
+      Item : Optional_Tree;
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         Item := Lists.Nth_Element (Items, I);
+         if Is_Null (Item) then
+            null;
+         elsif Tree_Ptr_Of (Item).all in Reference.Tree then
+            declare
+               Ref : Reference.Tree renames
+                 Reference.Tree (Tree_Ptr_Of (Item).all);
+            begin
+               if Semantics.Strict_Ada.Is_Box (Ref.Key) then
+                  Complain
+                    ("""others"" is not permitted in a delta aggregate",
+                     Find_Source_Pos (Item));
+               elsif Semantics.Strict_Ada.Is_Box (Ref.Referent) then
+                  Complain
+                    ("""<>"" is not permitted in a delta aggregate",
+                     Find_Source_Pos (Item));
+               end if;
+            end;
+         elsif Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree then
+            if Semantics.Strict_Ada.Is_Box
+              (For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all).Loop_Body)
+            then
+               Complain
+                 ("""<>"" is not permitted in a delta aggregate",
+                  Find_Source_Pos (Item));
+            end if;
+         else
+            Complain ("""=>"" expected in a delta aggregate",
+                      Find_Source_Pos (Item));
+            return;
+         end if;
+      end loop;
+   end Check_Delta;
+
    function Qualify (Type_Name : YYSType; Aggregate : Optional_Tree)
      return Optional_Tree is
    --  Return a qualified expression
+      Items : Lists.List renames
+        Invocation.Tree (Tree_Ptr_Of (Aggregate).all).Operands;
    begin
+      if not Lists.Is_Empty (Items)
+        and then Not_Null (Lists.Nth_Element (Items, 1))
+        and then Tree_Ptr_Of (Lists.Nth_Element (Items, 1)).all in
+          Reference.Tree
+        and then Subtree_Image (Reference.Tree (Tree_Ptr_Of
+          (Lists.Nth_Element (Items, 1)).all).Key) = "@Delta"
+      then
+         --  Treat T'(X with delta ...) as T'((X with delta ...))
+         return Qualify
+           (Type_Name, Invocation.Make
+              (Kind => Invocation.Class_Aggregate,
+               Prefix => Null_Optional_Tree,
+               Operands => Lists.Make ((1 => Aggregate)),
+               Source_Pos => Find_Source_Pos (Aggregate)));
+      end if;
       Invocation.Tree (Tree_Ptr_Of (Aggregate).all).Prefix := Type_Name.Tree;
       return Aggregate;
    end Qualify;

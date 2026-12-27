@@ -16381,7 +16381,8 @@ package body PSC.Trees.Semantics.Static is
 
    function Extension_Marker (Agg : Optional_Tree) return String is
    --  Return "@Extend" or "@Copy" if Agg is an extension aggregate as created
-   --  by the strict Ada parser, else return an empty string
+   --  by the strict Ada parser, "@Delta" if it is a delta aggregate, else
+   --  return an empty string
       Operands : Lists.List renames
         Invocation.Tree (Tree_Ptr_Of (Agg).all).Operands;
       First : Optional_Tree;
@@ -16401,7 +16402,7 @@ package body PSC.Trees.Semantics.Static is
                  (Identifier.Tree (Tree_Ptr_Of (Reference.Tree
                    (Tree_Ptr_Of (First).all).Key).all).Str);
             begin
-               if Key in "@Extend" | "@Copy" then
+               if Key in "@Extend" | "@Copy" | "@Delta" then
                   return Key;
                end if;
             end;
@@ -16409,6 +16410,73 @@ package body PSC.Trees.Semantics.Static is
       end if;
       return "";
    end Extension_Marker;
+
+   procedure Create_Delta_Agg_Interp
+     (Definition : Optional_Tree; Decl_Region : Region_Ptr;
+      Interps : in out Interpretations.Interp_Tree;
+      Target_Type : Type_Sem_Ptr; Is_Bracketed : Boolean) is
+   --  Create interp for a delta aggregate in strict Ada, if the base
+   --  expression has the type Target_Type.
+      Agg_Tree : Invocation.Tree renames
+        Invocation.Tree (Tree_Ptr_Of (Definition).all);
+      Target_Region : constant Type_Region_Ptr :=
+        U_Base_Type_Region (Target_Type);
+      Base : constant Optional_Tree := Reference.Tree
+        (Tree_Ptr_Of (Lists.Nth_Element (Agg_Tree.Operands, 1)).all).Referent;
+      Trial : Optional_Tree := Strict_Ada.Unresolved_Copy (Base);
+      Items : Lists.List;
+      Equiv, Chosen : Optional_Tree;
+      Interp_Added : Boolean;
+      Generic_Param_Map : Param_Mapping_Ptr := null;
+      Ambiguity : Ambiguity_List := null;
+      Problem : Strings.U_String;
+      Place : Source_Positions.Source_Position;
+      use type Strings.U_String;
+   begin
+      Interpretations.Add_Interp
+        (Interps, Associated_Type_Region => Target_Region,
+         Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
+
+      if Is_Null (Base) or else Target_Type.Associated_Symbol = null then
+         return;
+      end if;
+
+      Second_Pass (Decl_Region, Trial, Context => Operand_Context);
+      Find_Interp_Of_Type
+        (Target_Region, Trial, Target_Type, Generic_Param_Map, Chosen,
+         Ambiguity);
+      if Is_Null (Chosen) then
+         return;
+      end if;
+
+      for I in 2 .. Lists.Length (Agg_Tree.Operands) loop
+         Lists.Append (Items, Lists.Nth_Element (Agg_Tree.Operands, I));
+      end loop;
+      Strict_Ada.Expand_Delta_Aggregate
+        (Target_Type.Associated_Symbol,
+         Is_Class_Wide => Target_Type.Is_Polymorphic,
+         Is_Bracketed => Is_Bracketed, Base => Base, Items => Items,
+         From => Decl_Region, Pos => Find_Source_Pos (Definition),
+         Result => Equiv, Problem => Problem, Place => Place);
+
+      if Not_Null (Equiv) then
+         Second_Pass (Decl_Region, Equiv, Context => Operand_Context);
+         Generic_Param_Map := null;
+         Ambiguity := null;
+         Find_Interp_Of_Type
+           (Target_Region, Equiv, Target_Type, Generic_Param_Map, Chosen,
+            Ambiguity);
+      elsif Problem /= Strings.Null_U_String then
+         --  Use the base expression, to avoid more messages
+         Sem_Error (Strings.To_String (Problem), Src_Pos => Place);
+      end if;
+
+      if Not_Null (Chosen) then
+         Interpretations.Add_Interp
+           (Interps, Associated_Type_Region => Target_Region,
+            Interp => Chosen, Interp_Added => Interp_Added);
+      end if;
+   end Create_Delta_Agg_Interp;
 
    procedure Create_Extension_Agg_Interp
      (Agg_Sem : Class_Agg_Sem_Ptr; Target_Type : Type_Sem_Ptr) is
@@ -16613,6 +16681,20 @@ package body PSC.Trees.Semantics.Static is
            ("Trying to create class agg interp of " &
             Subtree_Image (Agg_Sem.Definition) & " of type " &
             Type_Image (Target_Type));
+      end if;
+
+      if Target_Type /= null
+        and then Extension_Marker (Agg_Sem.Definition) = "@Delta"
+      then
+         --  A delta aggregate in strict Ada
+         if not Interpretations.Has_Type_Region
+           (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
+         then
+            Create_Delta_Agg_Interp
+              (Agg_Sem.Definition, Agg_Sem.Decl_Region, Agg_Sem.Interps,
+               Target_Type, Is_Bracketed => False);
+         end if;
+         return;
       end if;
 
       if Target_Type /= null and then Target_Type.Is_Polymorphic then
@@ -16854,6 +16936,17 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if Target_Type /= null
+        and then Extension_Marker (Agg_Sem.Definition) = "@Delta"
+      then
+         --  A delta aggregate in strict Ada
+         if not Interpretations.Has_Type_Region
+           (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
+         then
+            Create_Delta_Agg_Interp
+              (Agg_Sem.Definition, Agg_Sem.Decl_Region, Agg_Sem.Interps,
+               Target_Type, Is_Bracketed => True);
+         end if;
+      elsif Target_Type /= null
         and then Agg_Sem.Decl_Region /= null
         and then Target_Type.Associated_Symbol /= null
         and then Strict_Ada.Is_Array (Target_Type.Associated_Symbol)
@@ -30380,10 +30473,13 @@ package body PSC.Trees.Semantics.Static is
          when Class_Aggregate =>
             Visitor.Context := Type_Context;
             Visit (T.Prefix, Visitor);
-            Second_Pass_List
-              (Visitor.Decl_Region, T.Operands,
-               Context =>
-                 Class_Agg_Context_Map (Context = Exit_With_Values_Context));
+            if Extension_Marker (Optional (T'Access)) /= "@Delta" then
+               --  Create_Delta_Agg_Interp analyzes copies of the operands
+               Second_Pass_List
+                 (Visitor.Decl_Region, T.Operands,
+                  Context =>
+                    Class_Agg_Context_Map (Context = Exit_With_Values_Context));
+            end if;
 
             if Is_Parenthesized_Expression (T) then
                declare
@@ -30508,9 +30604,11 @@ package body PSC.Trees.Semantics.Static is
                   --  Walk the prefix and operands
                   Visitor.Context := Type_Context;
                   Visit (T.Prefix, Visitor);
-                  Second_Pass_List
-                    (Visitor.Decl_Region, T.Operands,
-                     Context => Container_Agg_Context);
+                  if Extension_Marker (Agg_Sem.Definition) /= "@Delta" then
+                     Second_Pass_List
+                       (Visitor.Decl_Region, T.Operands,
+                        Context => Container_Agg_Context);
+                  end if;
                   if Debug_Second_Pass then
                      Put_Line (" Container aggregate bottom-up pass done");
                   end if;

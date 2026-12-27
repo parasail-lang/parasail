@@ -664,6 +664,37 @@ package body PSC.Trees.Semantics.Dynamic is
       then Null_Optional_Tree
       else Item);
 
+   procedure Append_Prologue_Values
+     (Item : Optional_Tree; Values : in out Lists.List) is
+   --  Append the expressions within Item, which is part of the prologue of a
+   --  Declare_Expr, to Values
+   begin
+      if Is_Null (Item) then
+         return;
+      elsif Tree_Ptr_Of (Item).all in Assign_Stmt.Tree then
+         Lists.Append
+           (Values, Assign_Stmt.Tree (Tree_Ptr_Of (Item).all).LHS);
+         Lists.Append
+           (Values, Assign_Stmt.Tree (Tree_Ptr_Of (Item).all).RHS);
+      elsif Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree then
+         declare
+            T : For_Loop_Construct.Tree renames
+              For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all);
+         begin
+            for I in 1 .. Lists.Length (T.Iterators) loop
+               Lists.Append (Values, Iterator.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, I)).all)
+                   .Obj_Value);
+            end loop;
+            Append_Prologue_Values (T.Loop_Body, Values);
+         end;
+      elsif Tree_Ptr_Of (Item).all in Obj_Decl.Tree
+        and then Not_Null (Prologue_Value (Item))
+      then
+         Lists.Append (Values, Prologue_Value (Item));
+      end if;
+   end Append_Prologue_Values;
+
    function Prologue_Temps (T : For_Loop_Construct.Tree) return Natural is
    --  Return the number of slots needed for the objects that a Declare_Expr
    --  declares and for the temporaries of their values.  A statement
@@ -2043,13 +2074,15 @@ package body PSC.Trees.Semantics.Dynamic is
             --  as a sequential step, assign into the LHS.
 
             --  Visit LHS and save result
+            LHS_Visitor.Annotation_Mode := Visitor.Annotation_Mode;
             Visit_Resolved (T.LHS, LHS_Visitor);
             Object_Access.Save_Mapping_For_Ref (LHS_Ref,
               LHS_Visitor.Read_Write, Object_Access.Null_Object_Id,
               Find_Source_Pos (T.LHS));
 
             --  Visit RHS and combine into LHS assuming parallel execution
-            Pre_Cg (T.RHS, LHS_Visitor.Read_Write, Object_Access.Parallel);
+            Pre_Cg (T.RHS, LHS_Visitor.Read_Write, Object_Access.Parallel,
+                    Annotation_Mode => Visitor.Annotation_Mode);
 
             --  Now combine update of LHS into r/w mapping
             Object_Access.Combine
@@ -2972,11 +3005,9 @@ package body PSC.Trees.Semantics.Dynamic is
                     (For_Loop_Sem.Slow_Calls, Slow_Calls (Value));
                   For_Loop_Sem.Uses_Queuing :=
                     For_Loop_Sem.Uses_Queuing or else Uses_Queuing (Value);
-                  if Visitor.Annotation_Mode in Pre_Post_Condition_Mode
-                    and then Tree_Ptr_Of
-                      (Lists.Nth_Element (T.Prologue, I)).all in Obj_Decl.Tree
-                  then
-                     Lists.Append (Elems, Value);
+                  if Visitor.Annotation_Mode in Pre_Post_Condition_Mode then
+                     Append_Prologue_Values
+                       (Lists.Nth_Element (T.Prologue, I), Elems);
                   end if;
                end if;
             end;
@@ -3242,6 +3273,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Comp_Sem.Slow_Calls := Slow_Calls (T.Prefix);
       Comp_Sem.Num_Nested_Blocks := Num_Nested_Blocks (T.Prefix);
       Comp_Sem.Uses_Queuing := Uses_Queuing (T.Prefix);
+      Comp_Sem.Num_Finalizable_Temps := Num_Finalizable_Temps (T.Prefix);
       Comp_Sem.Entry_Exit_Info := Entry_Exit_Info (T.Prefix);
    end Selection_Action;
 
@@ -14973,10 +15005,23 @@ package body PSC.Trees.Semantics.Dynamic is
          Sem : constant Root_Sem_Ptr := Sem_Info (Resolved);
       begin
          if Not_Null (Resolved)
-           and then Tree_Ptr_Of (Resolved).all in Obj_Decl.Tree
+           and then
+             (Tree_Ptr_Of (Resolved).all in Obj_Decl.Tree | Assign_Stmt.Tree
+              or else
+                (Tree_Ptr_Of (Resolved).all in For_Loop_Construct.Tree
+                 and then For_Loop_Construct.Tree
+                   (Tree_Ptr_Of (Resolved).all).Kind in
+                     For_Loop_Construct.For_Loop_Statement))
          then
             --  In the prologue of a Declare_Expr
-            Add_Temps (Obj_Decl.Tree (Tree_Ptr_Of (Resolved).all).Obj_Value);
+            declare
+               Values : Lists.List;
+            begin
+               Append_Prologue_Values (Resolved, Values);
+               for I in 1 .. Lists.Length (Values) loop
+                  Add_Temps (Lists.Nth_Element (Values, I));
+               end loop;
+            end;
          elsif Sem /= null and then Sem.all in Operand_Semantic_Info'Class then
             --  See whether entry temp needed here or below this node
             declare
@@ -19786,6 +19831,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Orig_Target : constant Object_Locator := Visitor.Target_Object;
       Orig_Dest_Name : constant Strings.U_String_Index := Visitor.Dest_Name;
       Is_Lvalue : constant Boolean := Visitor.Is_Lvalue_Context;
+      Make_Poly : constant Boolean := Visitor.Create_Polymorphic_Obj;
       Own_Temps : constant Boolean := Visitor.Finalizable_Temp_Offset = 0;
       Prior_Registrations : constant Natural := Num_Registrations;
       Item : Optional_Tree;
@@ -19796,6 +19842,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
       Visitor.Target_Object := Null_Object_Locator;
       Visitor.Dest_Name := Strings.Null_U_String_Index;
+      Visitor.Create_Polymorphic_Obj := False;
       Visitor.Is_Lvalue_Context := False;
       if Own_Temps then
          Allocate_Finalizable_Temps (Visitor, Sem.Num_Finalizable_Temps);
@@ -19838,6 +19885,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Target_Object := Orig_Target;
       Visitor.Dest_Name := Orig_Dest_Name;
       Visitor.Is_Lvalue_Context := Is_Lvalue;
+      Visitor.Create_Polymorphic_Obj := Make_Poly;
       if Own_Temps and then Sem.Num_Finalizable_Temps > 0 then
          Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);

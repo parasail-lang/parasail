@@ -1441,6 +1441,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Tree_Ptr_Of (OT).all in Identifier.Tree
       and then Subtree_Image (OT) = "null");
 
+   function Without_Integer (Interval : Optional_Tree) return Optional_Tree;
+
    function Array_Aggregate
      (Sym : Sym_Ptr; Operands : Lists.List;
       From : Region_Ptr; Pos : Position;
@@ -1552,27 +1554,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
       function Iterated_Range (OT : Optional_Tree) return Optional_Tree is
       --  Return the range Low .. High
-         Interval : constant Optional_Tree := Unresolved_Copy
+        (Without_Integer
            (Iterator.Tree (Tree_Ptr_Of
               (Lists.Nth_Element (For_Loop_Construct.Tree
-                 (Tree_Ptr_Of (OT).all).Iterators, 1)).all).Obj_Value);
-         Low : Optional_Tree renames
-           Binary.Tree (Tree_Ptr_Of (Interval).all).Left_Operand;
-      begin
-         --  The parser adds "Standard.Integer" to a range of literals, but
-         --  the index might have another type
-         while Tree_Ptr_Of (Low).all in Invocation.Tree
-           and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Low).all).Prefix)
-           and then Subtree_Image
-             (Invocation.Tree (Tree_Ptr_Of (Low).all).Prefix) in
-               "Standard.Integer" | "Standard'Integer"
-         loop
-            --  It is added again when the iterator is visited
-            Low := Unresolved_Copy (Lists.Nth_Element
-              (Invocation.Tree (Tree_Ptr_Of (Low).all).Operands, 1));
-         end loop;
-         return Interval;
-      end Iterated_Range;
+                 (Tree_Ptr_Of (OT).all).Iterators, 1)).all).Obj_Value));
 
       procedure Put_Range (Low, High, Comp_Value : Optional_Tree) is
          Is_Fixed : constant Boolean := Is_Evaluated_Once (Comp_Value, From);
@@ -4018,6 +4003,509 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end if;
    end Get_Discrete_Value;
+
+   function Without_Integer (Interval : Optional_Tree) return Optional_Tree is
+   --  Return a copy of a range.  The parser adds "Standard.Integer" to
+   --  a range of literals, but an index might have another type.
+      Result : constant Optional_Tree := Unresolved_Copy (Interval);
+      Low : Optional_Tree renames
+        Binary.Tree (Tree_Ptr_Of (Result).all).Left_Operand;
+   begin
+      while Tree_Ptr_Of (Low).all in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Low).all).Prefix)
+        and then Subtree_Image
+          (Invocation.Tree (Tree_Ptr_Of (Low).all).Prefix) in
+            "Standard.Integer" | "Standard'Integer"
+      loop
+         --  It is added again when the iterator is visited
+         Low := Unresolved_Copy (Lists.Nth_Element
+           (Invocation.Tree (Tree_Ptr_Of (Low).all).Operands, 1));
+      end loop;
+      return Result;
+   end Without_Integer;
+
+   procedure Expand_Delta_Aggregate
+     (Sym : Sym_Ptr; Is_Class_Wide, Is_Bracketed : Boolean;
+      Base : Optional_Tree; Items : Lists.List;
+      From : Region_Ptr; Pos : Position;
+      Result : out Optional_Tree;
+      Problem : out Strings.U_String; Place : out Position)
+   is
+      Object_Name : constant String := "D@1";
+
+      function Outside (Sym : Sym_Ptr) return Sym_Ptr is
+      --  Return the symbol of the type as declared, if Sym is the one that is
+      --  used for it within its own module
+         Module_Sym : constant Sym_Ptr :=
+           (if Sym.Enclosing_Region = null then null
+            else Sym.Enclosing_Region.Associated_Symbol);
+         Next : Sym_Ptr;
+         use type Strings.U_String;
+      begin
+         if Module_Sym /= null and then Module_Sym.Kind = Module_Sym_Kind
+           and then Module_Sym.Str = Sym.Str
+           and then Module_Sym.Enclosing_Region /= null
+         then
+            Next := Lookup_In_Region (Module_Sym.Enclosing_Region, Sym.Str);
+            while Next /= null loop
+               if Next.Kind = Type_Sym_Kind then
+                  return Next;
+               end if;
+               Next := Next_Homonym_In_Region (Next);
+            end loop;
+         end if;
+         return Sym;
+      end Outside;
+
+      Its_Type : constant Sym_Ptr := Declared_Type (Sym);
+      Whole_Type : constant Sym_Ptr :=
+        Outside (if Its_Type = null then Sym else Its_Type);
+      Prologue : Lists.List;
+      Used : array (1 .. 1000) of Boolean := (others => False);
+      Failed : Boolean := False;
+
+      procedure Fail (Message : String; Where : Optional_Tree) is
+      --  Remember the first problem
+      begin
+         if not Failed then
+            Failed := True;
+            Problem := Strings.String_Lookup (Message);
+            Place := Find_Source_Pos (Where);
+         end if;
+      end Fail;
+
+      procedure Assign (Target, Value : Optional_Tree) is
+      begin
+         Lists.Append (Prologue, Assign_Stmt.Make
+           (Assign_Operator => Assign_Stmt.Assign_Op,
+            LHS => Target,
+            RHS => Unresolved_Copy (Value)));
+      end Assign;
+
+      ------------- Records -------------
+
+      function Presence (Comp : Sym_Ptr) return Optional_Tree is
+        (if Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
+         then Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Presence
+         else Null_Optional_Tree);
+
+      function In_Different_Variants
+        (Left, Right : Optional_Tree) return Boolean is
+      --  Left and Right are conditions for the presence of components.  Those
+      --  for nested variants are joined by "and then", the outer one first.
+         function Is_Nested (Cond : Optional_Tree) return Boolean is
+           (Tree_Ptr_Of (Cond).all in Binary.Tree
+            and then Binary.Tree (Tree_Ptr_Of (Cond).all).Operator =
+              Binary.And_Then_Op);
+         function Outer (Cond : Optional_Tree) return Optional_Tree is
+           (if Is_Nested (Cond)
+            then Binary.Tree (Tree_Ptr_Of (Cond).all).Left_Operand
+            else Cond);
+         function Inner (Cond : Optional_Tree) return Optional_Tree is
+           (if Is_Nested (Cond)
+            then Binary.Tree (Tree_Ptr_Of (Cond).all).Right_Operand
+            else Null_Optional_Tree);
+      begin
+         return Not_Null (Left) and then Not_Null (Right)
+           and then
+             (Subtree_Image (Outer (Left)) /= Subtree_Image (Outer (Right))
+              or else In_Different_Variants (Inner (Left), Inner (Right)));
+      end In_Different_Variants;
+
+      function From_Outside
+        (Choice : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
+      --  Return a copy of a choice of a variant.  Its names are visible in
+      --  Region, but perhaps not in From.
+         Its_Pos : constant Position := Find_Source_Pos (Choice);
+         Named : Sym_Ptr;
+      begin
+         if Is_Null (Choice) then
+            return Choice;
+         elsif Tree_Ptr_Of (Choice).all in Binary.Tree then
+            declare
+               T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Choice).all);
+            begin
+               return Binary.Make
+                 (Operator => T.Operator,
+                  Left_Operand => From_Outside (T.Left_Operand, Region),
+                  Right_Operand => From_Outside (T.Right_Operand, Region),
+                  Source_Pos => Its_Pos);
+            end;
+         elsif Tree_Ptr_Of (Choice).all in Identifier.Tree | Selection.Tree
+         then
+            Named := Name_Symbol (Choice, Region);
+            if Named /= null
+              and then Named.Kind in Type_Sym_Kind | Object_Sym_Kind
+            then
+               return Reference_To (Named, From, Its_Pos);
+            end if;
+         end if;
+         return Unresolved_Copy (Choice);
+      end From_Outside;
+
+      function For_Object
+        (Cond : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
+      --  Return a copy of the condition for the presence of a component in
+      --  which the discriminants are those of the object
+      begin
+         if Tree_Ptr_Of (Cond).all in Unary.Tree then
+            return Unary.Make
+              (Operator => Unary.Tree (Tree_Ptr_Of (Cond).all).Operator,
+               Operand => For_Object
+                 (Unary.Tree (Tree_Ptr_Of (Cond).all).Operand, Region));
+         elsif Tree_Ptr_Of (Cond).all in Binary.Tree then
+            declare
+               T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Cond).all);
+            begin
+               return Binary.Make
+                 (Operator => T.Operator,
+                  Left_Operand => For_Object (T.Left_Operand, Region),
+                  Right_Operand =>
+                    (if T.Operator = Binary.In_Op
+                     then From_Outside (T.Right_Operand, Region)
+                     else For_Object (T.Right_Operand, Region)),
+                  Source_Pos => Pos);
+            end;
+         else
+            return Selection.Make
+              (Prefix => Id (Object_Name, Pos),
+               Selector => Unresolved_Copy (Cond));
+         end if;
+      end For_Object;
+
+      Num_Checks : Natural := 0;
+
+      function Image (N : Natural) return String is
+         Img : constant String := N'Image;
+      begin
+         return Img (Img'First + 1 .. Img'Last);
+      end Image;
+
+      procedure Check_Presence (Comp : Sym_Ptr; Where : Optional_Tree) is
+      --  Append a declaration whose value raises Constraint_Error unless the
+      --  object has the component
+         Its_Pos : constant Position := Find_Source_Pos (Where);
+
+         function Its_Type return Optional_Tree is
+           (Selection.Make
+              (Prefix => Id ("Standard", Its_Pos),
+               Selector => Id ("Boolean", Its_Pos)));
+
+         function Its_True return Optional_Tree is
+           (Qualified (Its_Type, Id ("#True", Its_Pos), Its_Pos));
+      begin
+         Num_Checks := Num_Checks + 1;
+         Lists.Append (Prologue, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of
+              (Id ("Check@" & Image (Num_Checks), Its_Pos)).all),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Its_Type,
+            Obj_Value => Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Its_Type, Id => Id ("""check_range""", Its_Pos)),
+               Operands => Lists.Make
+                 ((For_Object (Presence (Comp), Comp.Enclosing_Region),
+                    Its_True, Its_True)),
+               Source_Pos => Its_Pos)));
+      end Check_Presence;
+
+      function Is_Discriminant (Name : String) return Boolean is
+         Constrain : constant Sym_Ptr := Find (Whole_Type, "Constrain");
+      begin
+         if Constrain = null or else Is_Null (Constrain.Definition)
+           or else Tree_Ptr_Of (Constrain.Definition).all
+             not in Operation.Tree
+         then
+            return False;
+         end if;
+         declare
+            Params : Lists.List renames Operation.Tree
+              (Tree_Ptr_Of (Constrain.Definition).all).Operation_Inputs;
+         begin
+            return
+              (for some I in 1 .. Lists.Length (Params) =>
+                 Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all
+                   in Param_Decl.Tree
+                 and then To_Lower (Subtree_Image (Param_Decl.Tree
+                   (Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all).Name)) =
+                      To_Lower (Name));
+         end;
+      end Is_Discriminant;
+
+      function Component_Index (Comp : Sym_Ptr) return Natural is
+      begin
+         for I in Used'Range loop
+            declare
+               Next : constant Sym_Ptr := Nth_Component (Whole_Type, I);
+            begin
+               exit when Next = null;
+               if Next = Comp then
+                  return I;
+               end if;
+            end;
+         end loop;
+         return 0;
+      end Component_Index;
+
+      procedure Update_Components
+        (Choice, Value : Optional_Tree; First : in out Sym_Ptr) is
+      --  Assign Value to the components that Choice names.  First is the
+      --  first one of the association.
+      begin
+         if Tree_Ptr_Of (Choice).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+             Binary.Combine_Op
+         then
+            Update_Components
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand, Value,
+               First);
+            Update_Components
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand, Value,
+               First);
+            return;
+         elsif Tree_Ptr_Of (Choice).all not in Identifier.Tree then
+            Fail ("Name of a component expected in a delta aggregate for "
+                  & "a record", Choice);
+            return;
+         end if;
+         declare
+            Name : constant String :=
+              Sym_Name (Identifier.Tree (Tree_Ptr_Of (Choice).all));
+            Comp : constant Sym_Ptr := Component (Whole_Type, Choice);
+            Index : constant Natural :=
+              (if Comp = null then 0 else Component_Index (Comp));
+         begin
+            if Index = 0 then
+               Fail ("""" & Name & """ is not a component of type "
+                     & Sym_Name (Whole_Type), Choice);
+            elsif Is_Discriminant (Name) then
+               Fail ("Discriminant """ & Name
+                     & """ is not permitted in a delta aggregate", Choice);
+            elsif Used (Index) then
+               Fail ("Component """ & Name & """ is given twice", Choice);
+            else
+               for I in Used'Range loop
+                  if Used (I) and then In_Different_Variants
+                    (Presence (Nth_Component (Whole_Type, I)),
+                     Presence (Comp))
+                  then
+                     Fail ("Components """
+                           & Sym_Name (Nth_Component (Whole_Type, I))
+                           & """ and """ & Name
+                           & """ belong to different variants", Choice);
+                  end if;
+               end loop;
+               Used (Index) := True;
+               if First = null then
+                  First := Comp;
+               elsif Symbol_Type (First) /= null
+                 and then Symbol_Type (Comp) /= null
+                 and then Declared_Type (Symbol_Type (First)) /=
+                   Declared_Type (Symbol_Type (Comp))
+               then
+                  Fail ("Components """ & Sym_Name (First) & """ and """
+                        & Name & """ must have the same type", Choice);
+               end if;
+               if Not_Null (Presence (Comp)) then
+                  Check_Presence (Comp, Choice);
+               end if;
+               Assign
+                 (Selection.Make
+                    (Prefix => Id (Object_Name, Pos),
+                     Selector => Id (Name, Find_Source_Pos (Choice))),
+                  Value);
+            end if;
+         end;
+      end Update_Components;
+
+      ------------- Arrays -------------
+
+      Index : constant Sym_Ptr := Find (Whole_Type, "Index_1");
+      Index_Base : constant Sym_Ptr :=
+        (if Index = null then null else Base_Subtype (Index));
+      Loop_Type : constant Sym_Ptr :=
+        (if Index_Base = null then Index else Index_Base);
+
+      procedure Update_Range
+        (Low, High : Optional_Tree; Param : String; Value : Optional_Tree) is
+      --  Append a loop that assigns Value to the components Low .. High.
+      --  Value can use the loop parameter Param.
+         Iter : constant Optional_Tree := Iterator.Make
+           (Kind => Iterator.Set_Iterator,
+            Name => Id (Param, Pos),
+            Is_Ref => False,
+            Obj_Type => Reference_To (Loop_Type, From, Pos),
+            Obj_Value => Interval
+              (Qualified
+                 (Reference_To (Loop_Type, From, Pos), Low,
+                  Find_Source_Pos (Low)),
+               High, Find_Source_Pos (Low)));
+      begin
+         Iterator.Add_Direction (Iter, For_Loop_Construct.Forward_Str);
+         Lists.Append (Prologue, For_Loop_Construct.Make
+           (Source_Pos => Pos,
+            Kind => For_Loop_Construct.For_Loop_Statement,
+            Iterators => Lists.Make ((1 => Iter)),
+            Filter => Lists.Empty_List,
+            Loop_Body => Assign_Stmt.Make
+              (Assign_Operator => Assign_Stmt.Assign_Op,
+               LHS => Invocation.Make
+                 (Kind => Invocation.General_Invocation,
+                  Prefix => Id (Object_Name, Pos),
+                  Operands => Lists.Make ((1 => Id (Param, Pos))),
+                  Source_Pos => Find_Source_Pos (Low)),
+               RHS => Unresolved_Copy (Value)),
+            Direction => Strings.Null_U_String,
+            End_With_Values => Null_Optional_Tree,
+            Check_Label => False,
+            Label => Null_Optional_Tree));
+      end Update_Range;
+
+      procedure Update_Elements
+        (Choice, Value : Optional_Tree; Param : String := "") is
+      --  Assign Value to the components with an index in Choice.  Value
+      --  can use Param for the index, unless that is empty.
+         Choice_Sym : Sym_Ptr;
+         Name : constant String := (if Param = "" then "K@" else Param);
+      begin
+         if Tree_Ptr_Of (Choice).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+             Binary.Combine_Op
+         then
+            Update_Elements
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand, Value,
+               Param);
+            Update_Elements
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand, Value,
+               Param);
+         elsif Is_Interval (Choice) then
+            declare
+               Bounds : constant Optional_Tree := Without_Integer (Choice);
+            begin
+               Update_Range
+                 (Binary.Tree (Tree_Ptr_Of (Bounds).all).Left_Operand,
+                  Binary.Tree (Tree_Ptr_Of (Bounds).all).Right_Operand,
+                  Name, Value);
+            end;
+         else
+            Choice_Sym := Type_Symbol (Choice, From);
+            if Choice_Sym /= null then
+               Update_Range
+                 (Bound_Or_Base (Choice_Sym, "First", From, Pos),
+                  Bound_Or_Base (Choice_Sym, "Last", From, Pos),
+                  Name, Value);
+            elsif Param /= "" then
+               Update_Range
+                 (Unresolved_Copy (Choice), Unresolved_Copy (Choice),
+                  Name, Value);
+            else
+               Assign
+                 (Invocation.Make
+                    (Kind => Invocation.General_Invocation,
+                     Prefix => Id (Object_Name, Pos),
+                     Operands => Lists.Make
+                       ((1 => Qualified
+                           (Reference_To (Loop_Type, From, Pos), Choice,
+                            Find_Source_Pos (Choice)))),
+                     Source_Pos => Find_Source_Pos (Choice)),
+                  Value);
+            end if;
+         end if;
+      end Update_Elements;
+
+      Is_An_Array : constant Boolean := Is_Array (Whole_Type);
+   begin  --  Expand_Delta_Aggregate
+      Result := Null_Optional_Tree;
+      Problem := Strings.Null_U_String;
+      Place := Pos;
+
+      if Is_An_Array then
+         if Find (Whole_Type, "Row") /= null then
+            Fail ("A delta aggregate must have a type with one dimension",
+                  Base);
+         end if;
+      elsif not Is_Record (Whole_Type) then
+         Fail ("The type of a delta aggregate must be a record or an array",
+               Base);
+      elsif Is_Bracketed then
+         Fail ("A delta aggregate for a record must have parentheses", Base);
+      end if;
+
+      if not Failed then
+         Lists.Append (Prologue, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (Id (Object_Name, Pos)).all),
+            Is_Var => True,
+            Is_Const => False,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type =>
+              (if Is_Class_Wide
+               then Qualifier.Qualify
+                 (Qualifiers =>
+                    (Qualifier.Is_Polymorphic => True, others => False),
+                  Operand => Reference_To (Whole_Type, From, Pos))
+               else Reference_To (Whole_Type, From, Pos)),
+            Obj_Value => Unresolved_Copy (Base)));
+
+         for I in 1 .. Lists.Length (Items) loop
+            declare
+               Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
+               First : Sym_Ptr := null;
+            begin
+               if Is_Null (Item) then
+                  Failed := True;   --  A syntax error
+               elsif Tree_Ptr_Of (Item).all in Reference.Tree then
+                  declare
+                     Ref : Reference.Tree renames
+                       Reference.Tree (Tree_Ptr_Of (Item).all);
+                  begin
+                     if Is_Null (Ref.Key) or else Is_Null (Ref.Referent) then
+                        Failed := True;
+                     elsif Is_An_Array then
+                        Update_Elements (Ref.Key, Ref.Referent);
+                     else
+                        Update_Components (Ref.Key, Ref.Referent, First);
+                     end if;
+                  end;
+               elsif Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree
+                 and then Is_An_Array
+               then
+                  declare
+                     T : For_Loop_Construct.Tree renames
+                       For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all);
+                     Iter : Iterator.Tree renames Iterator.Tree
+                       (Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, 1)).all);
+                     use type Iterator.Iterator_Kind_Enum;
+                  begin
+                     if Iter.Kind = Iterator.Each_Value
+                       or else Not_Null (T.Filter)
+                     then
+                        Fail ("Not yet supported: an iterator in a delta "
+                              & "aggregate", Item);
+                     else
+                        Update_Elements
+                          (Iter.Obj_Value, T.Loop_Body,
+                           Param => Subtree_Image (Iter.Name));
+                     end if;
+                  end;
+               else
+                  Fail ("""=>"" expected in a delta aggregate", Item);
+               end if;
+            end;
+         end loop;
+      end if;
+
+      if not Failed then
+         Result := For_Loop_Construct.Make_Declare
+           (Prologue => Prologue,
+            Value => Id (Object_Name, Pos),
+            Source_Pos => Pos);
+      end if;
+   end Expand_Delta_Aggregate;
 
    procedure Expand_Record_Aggregate
      (Sym : Sym_Ptr; Agg : Invocation.Tree;

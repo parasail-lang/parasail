@@ -87,3 +87,29 @@ That is left so; B434001 has two such cases.
   constant record, is no problem, as the copy is a variable.
 * Two copies of a large array, if the value cannot be moved. To be measured.
 * The error messages must not mention `D@1`, but speak of the aggregate.
+
+## Progress
+
+2026-12-27: steps 1 to 5 are done. `Strict_Ada.Expand_Delta_Aggregate` makes the
+declare expression, and `Static.Create_Delta_Agg_Interp` calls it for each type that
+is possible and that the base expression can have.
+
+* C434001 to C434003 and B431011 pass. B434001 misses 4 of its 15 errors: the two
+  cases of D5, the components of a private type (visible everywhere in this
+  implementation) and a limited component. B431010 misses the limited one.
+* *Variants.* The engine has no check that a component exists, so
+  the expansion declares a constant `Check@N` whose value raises `Constraint_Error`
+  if the condition for the presence of the component is not True for `D@1`. The
+  names in that condition are looked up where the type is declared.
+* *Several choices in an iterated component*, `for I in 1 | 3 => ...`, are accepted
+  by the grammar for all array aggregates now, but reported as "Not yet supported"
+  outside a delta aggregate (see `rm_4_3_3_iterated_components_plan.md`).
+* `X'Old` can be used in any part of a delta aggregate. So the statements in the
+  prologue of a declare expression are searched for entry temporaries too.
+* The base is finalized at the end of the statement. GNAT keeps some of these
+  objects until the end of the block, which `delta_aggregates/tagged_types.adb`
+  shows in its counts of live objects; the rest of the output is the same.
+* Found in declare expressions and corrected: the object in
+  `T'(declare ... begin Q).C` was finalized before the component was read, and a
+  constant declared in a class-wide actual parameter kept the tag of its value.
+* Our own tests: `testsuite/Ada2Y/delta_aggregates` and `delta_aggregate_errors`.

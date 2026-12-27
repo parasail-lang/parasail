@@ -1,0 +1,56 @@
+*** names.adb
+names.adb:19:10: Error: A delta aggregate for a record must have parentheses
+names.adb:20:23: Error: "D" is not a component of type Pair
+names.adb:21:31: Error: Component "A" is given twice
+names.adb:22:27: Error: Components "A" and "C" must have the same type
+names.adb:23:28: Error: not resolved:
+names.adb:23:28: Info:   'x'
+names.adb:23:28: Info: operand's type (Univ_Character<>.)Univ_Character<> does not match param type ((Core<>.)Integers<>.)Integer<>
+names.adb:24:23: Error: Discriminant "K" is not permitted in a delta aggregate
+names.adb:25:31: Error: Components "S" and "M" belong to different variants
+names.adb:27:10: Error: A delta aggregate must have a type with one dimension
+names.adb:28:23: Error: not resolved:
+names.adb:28:23: Info:   'a'
+names.adb:28:23: Info: operand's type (Univ_Character<>.)Univ_Character<> does not match param type ((Core<>.)Integers<>.)Integer<>
+names.adb:28:23: Error: use of D@1 not resolved:
+names.adb:28:23: Info:   D@1(!!1::('a'))
+names.adb:29:28: Error: not resolved:
+names.adb:29:28: Info:   'x'
+names.adb:29:28: Info: operand's type (Univ_Character<>.)Univ_Character<> does not match param type ((Core<>.)Integers<>.)Integer<>
+names.adb:30:9: Error: use of List'"slide_to" not resolved:
+names.adb:30:9: Info:   List'"slide_to"(List::(@Delta => P, 1 => 2), L)
+names.adb:30:9: Info: operation name "indexing" has no interpretation
+names.adb:30:9: Error: Cannot resolve type:
+names.adb:31:10: Error: The type of a delta aggregate must be a record or an array
+ 14 semantic errors found
+---- All done ----
+
+Exit status 1
+*** syntax.adb
+syntax.adb:8:23: Error: "=>" expected in a delta aggregate
+syntax.adb:9:23: Error: "null record" is not permitted in a delta aggregate
+syntax.adb:10:23: Error: "<>" is not permitted in a delta aggregate
+syntax.adb:11:31: Error: "others" is not permitted in a delta aggregate
+syntax.adb:12:10: Error: Not yet supported: several choices in an iterated component
+ 1 syntax errors found in syntax.adb
+
+ 1 total syntax errors found
+syntax.adb:10:28: Error: use of op ".." not resolved:
+syntax.adb:10:28: Info:    .. 
+syntax.adb:10:28: Error: Cannot resolve type:
+syntax.adb:11:31: Error: use of op ".." not resolved:
+syntax.adb:11:31: Info:    .. 
+syntax.adb:11:31: Error: use of D@1 not resolved:
+syntax.adb:11:31: Info:   D@1(!!1::( .. ))
+syntax.adb:12:23: Error: use of op "|" not resolved:
+syntax.adb:12:23: Info:   1 | 3
+syntax.adb:12:14: Error: Unable to resolve type of loop variable:
+syntax.adb:12:14: Info:   I in 1 | 3 forward
+syntax.adb:12:9: Error: use of List'"slide_to" not resolved:
+syntax.adb:12:9: Info:   List'"slide_to"(List::(for I in 1 | 3 forward => ... ,  ..  => 0), L)
+syntax.adb:12:9: Info: operation name "indexing" has no interpretation
+syntax.adb:12:9: Error: Cannot resolve type:
+ 19 semantic errors found
+---- All done ----
+
+Exit status 1

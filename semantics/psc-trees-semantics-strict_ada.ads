@@ -472,6 +472,18 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  of a package, whose region is From.  Null procedures that are
    --  overridden, or inherited from the parent type, are left out.
 
+   procedure Expand_Delta_Aggregate
+     (Sym : Symbols.Sym_Ptr; Is_Class_Wide, Is_Bracketed : Boolean;
+      Base : Optional_Tree; Items : Lists.List;
+      From : Symbols.Region_Ptr; Pos : Position;
+      Result : out Optional_Tree;
+      Problem : out Strings.U_String; Place : out Position);
+   --  Set Result to a declare expression that has the value of the delta
+   --  aggregate (Base with delta Items) of type Sym or Sym'Class.  It makes a
+   --  copy of Base and then updates it.  If this is not possible, then set
+   --  Result to a null tree and set Problem and Place.
+   --  See design/rm_4_3_4_delta_aggregates_plan.md.
+
    function Symbol_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  Return the symbol of the declared subtype of the object Sym
 

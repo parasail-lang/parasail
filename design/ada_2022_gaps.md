@@ -28,9 +28,8 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 
 | Area | What fails |
 |---|---|
-| Delta aggregates | Record and array forms: "Not yet supported" |
 | Container aggregates | `[1, 2, 3]`, `[]`, `[K => V]`, iterated and `use` key forms for vectors, sets and maps; the aspect `Aggregate` |
-| Iterated array components | `[for E of X => ...]`, and nested `for` components of a 2-D array |
+| Iterated array components | `[for E of X => ...]`, several choices (`for I in 1 \| 3 =>`; delta aggregates have them), and nested `for` components of a 2-D array |
 | User-defined literals | `Integer_Literal`, `Real_Literal`, `String_Literal` |
 | `'Image` | Of records, arrays, access and private types; `Put_Image` (its `Text_Buffers` unit is missing too) |
 | Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
@@ -80,6 +79,11 @@ even if the condition, known on entry, is False, and can raise
 * `pragma Import` is rejected, but the *aspect* `Import` is accepted, and the call
   then overflows the stack.
 * `for E of` a multidimensional array.
+* An assignment to a component of a variant that does not exist does not raise
+  `Constraint_Error`. In a delta aggregate it does.
+* The components of a private type are visible outside its package.
+* `F (X).C`, where F returns an object with controlled parts: the result is
+  never finalized.
 * `pragma Assertion_Policy (Ignore)` has no effect.
 * Missing units: the bounded containers, `Indefinite_Holders`, `Ada.Command_Line`,
   `Ada.Wide_Text_IO`, `Ada.Calendar.Formatting`, `Ada.Strings.UTF_Encoding`,
@@ -97,3 +101,4 @@ parameters; `Discrete_Random.Random` with bounds.
 
 * Declare expressions (4.5.9), 2026-12-27, and with them the renaming of a
   function result, a conversion and a slice of a constant (8.5.1).
+* Delta aggregates (4.3.4), 2026-12-27, for records and arrays.
