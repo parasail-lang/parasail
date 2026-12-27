@@ -396,20 +396,32 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Is_Array (Sym : Sym_Ptr) return Boolean is
      (Find (Sym, "Index_1") /= null);
 
+   function Literals_Of (Sym : Sym_Ptr) return Lists.List;
+   --  Return the literals of an enumeration type declared in strict Ada,
+   --  each with a "#" in front, or an empty list for other types
+
    function Is_Scalar (Sym : Sym_Ptr) return Boolean is
-      Its_Type : constant Sym_Ptr := Declared_Type (Sym);
+      Next : Sym_Ptr := Sym;
    begin
-      return Find (Sym, "First") /= null
-        or else
-          (Its_Type /= null
-           and then Its_Type.Enclosing_Region /= null
-           and then not Is_Strict_Ada_Region (Its_Type.Enclosing_Region)
-           and then Sym_Name (Its_Type) in
+      if Find (Sym, "First") /= null
+        or else not Lists.Is_Empty (Literals_Of (Sym))
+      then
+         return True;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if not Is_Strict_Ada_Region (Next.Enclosing_Region)
+           and then Sym_Name (Next) in
              "Integer" | "Natural" | "Positive" | "Long_Integer"
                | "Short_Integer" | "Long_Long_Integer" | "Float"
                | "Long_Float" | "Short_Float" | "Boolean" | "Character"
-               | "Wide_Character" | "Wide_Wide_Character" | "Duration");
-      --  Package Standard is not in strict Ada
+               | "Wide_Character" | "Wide_Wide_Character" | "Duration"
+         then
+            return True;  --  Package Standard is not in strict Ada
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return False;
    end Is_Scalar;
 
    function Row_Type
@@ -1610,7 +1622,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Comp_Value);
          else
             Choice_Sym := Type_Symbol (Choice, From);
-            if Choice_Sym /= null then
+            if Has_Predicate (Choice_Sym) then
+               declare
+                  Values : Optional_Tree := Choice;
+               begin
+                  Expand_Choice (Values, From);
+                  if Tree_Ptr_Of (Values).all in Binary.Tree
+                    or else Type_Symbol (Values, From) = null
+                  then
+                     Add_Choice (Values, Comp_Value);
+                  end if;
+               end;
+            elsif Choice_Sym /= null then
                Put_Range
                  (Bound_Or_Base (Choice_Sym, "First", From, Pos),
                   Bound_Or_Base (Choice_Sym, "Last", From, Pos),
@@ -6860,6 +6883,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
    Everything : constant Value_Set := Value_Ranges.To_Vector
      ((Low => Static_Integer'First / 2, High => Static_Integer'Last / 2), 1);
 
+   function Inside_Parentheses (Expr : Optional_Tree) return Optional_Tree is
+   --  Return Expr without its parentheses.  In contrast to
+   --  Invocation.Remove_Parentheses, return T'(X) as it is.
+     (if Not_Null (Expr)
+        and then Invocation.Is_Parenthesized_Expression (Expr)
+        and then Is_Null (Invocation.Tree (Tree_Ptr_Of (Expr).all).Prefix)
+      then Inside_Parentheses (Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Expr).all).Operands, 1))
+      else Expr);
+
    function Union (Left, Right : Value_Set) return Value_Set is
       Result : Value_Set;
       L, R : Positive := 1;
@@ -6916,8 +6949,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Intersection (Left, Complement (Right)));
 
    function Literals_Of (Sym : Sym_Ptr) return Lists.List is
-   --  Return the literals of an enumeration type declared in strict Ada,
-   --  each with a "#" in front, or an empty list for other types
       Next : Sym_Ptr := Sym;
    begin
       for I in 1 .. Max_Chain loop
@@ -6976,6 +7007,31 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return "";
    end Standard_Name;
 
+   function Modulus_Of (Sym : Sym_Ptr) return Optional_Tree is
+   --  Return M if Sym is declared by "type T is mod M", else null
+      Def : Optional_Tree;
+   begin
+      if Sym = null or else Is_Null (Sym.Definition)
+        or else Tree_Ptr_Of (Sym.Definition).all not in Type_Decl.Tree
+      then
+         return Null_Optional_Tree;
+      end if;
+      Def := Type_Decl.Tree
+        (Tree_Ptr_Of (Sym.Definition).all).Type_Definition;
+      if Not_Null (Def)
+        and then Tree_Ptr_Of (Def).all in Qualified_Name.Tree
+        and then Subtree_Image
+          (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Id) = "Modular"
+        and then Tree_Ptr_Of (Qualified_Name.Tree
+          (Tree_Ptr_Of (Def).all).Prefix).all in Invocation.Tree
+      then
+         return Lists.Nth_Element
+           (Invocation.Tree (Tree_Ptr_Of (Qualified_Name.Tree
+              (Tree_Ptr_Of (Def).all).Prefix).all).Operands, 1);
+      end if;
+      return Null_Optional_Tree;
+   end Modulus_Of;
+
    procedure Get_Position
      (OT : Optional_Tree; Its_Type : Sym_Ptr; From : Region_Ptr;
       Value : out Static_Integer; Known : out Boolean);
@@ -6991,7 +7047,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Set : out Value_Set; Known : out Boolean) is
       Other : Value_Set;
       Low, High : Static_Integer;
-      Name : constant Optional_Tree := Invocation.Remove_Parentheses (OT);
+      Name : constant Optional_Tree := Inside_Parentheses (OT);
       Sym : Sym_Ptr;
    begin
       Set.Clear;
@@ -7030,7 +7086,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       then
          Sym := Type_Symbol (Name, From);
          if Sym /= null then
-            Get_Subtype_Set (Sym, Set, Known);
+            if not Has_Variable_Bounds (Sym) then
+               Get_Subtype_Set (Sym, Set, Known);
+            end if;
             return;
          end if;
       end if;
@@ -7046,12 +7104,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
    is
    --  Set Known if OT is predicate-static, RM 3.2.4 (15/3 to 22/5).  Set
    --  contains the values of @V for which it is True.
-      Expr : constant Optional_Tree := Invocation.Remove_Parentheses (OT);
+      Expr : constant Optional_Tree := Inside_Parentheses (OT);
       Value : Static_Integer;
 
       function Is_Current (Name : Optional_Tree) return Boolean is
          Inner : constant Optional_Tree :=
-           Invocation.Remove_Parentheses (Name);
+           Inside_Parentheses (Name);
       begin
          return Not_Null (Inner)
            and then Tree_Ptr_Of (Inner).all in Identifier.Tree
@@ -7218,7 +7276,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Is_Known then
             Get_Position
               (Obj_Decl.Tree (Tree_Ptr_Of (Its_Sym.Definition).all).Obj_Value,
-               Its_Sym, Its_Sym.Enclosing_Region, Value, Is_Known);
+               Sym, Its_Sym.Enclosing_Region, Value, Is_Known);
          end if;
       end Get_Bound;
 
@@ -7308,6 +7366,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
          then
             Known := False;
             return;
+         elsif Not_Null (Modulus_Of (Next)) then
+            declare
+               Modulus : Static_Integer;
+            begin
+               Get_Position
+                 (Modulus_Of (Next), null, Next.Enclosing_Region, Modulus,
+                  Known);
+               if Known then
+                  Intersect (0, Modulus - 1);
+               end if;
+               return;
+            end;
          elsif Type_Decl.Tree (Tree_Ptr_Of (Next.Definition).all).Is_New_Type
            and then Has_Numeric_Range (Next)
            and then Tree_Ptr_Of (Type_Decl.Tree
@@ -7353,7 +7423,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (OT : Optional_Tree; Its_Type : Sym_Ptr; From : Region_Ptr;
       Value : out Static_Integer; Known : out Boolean)
    is
-      Expr : constant Optional_Tree := Invocation.Remove_Parentheses (OT);
+      Expr : constant Optional_Tree := Inside_Parentheses (OT);
 
       procedure Get_Literal (Name : String) is
       --  Name is that of an enumeration literal, perhaps a character
@@ -7581,8 +7651,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  and then Type_Symbol (Prefix, From) /= null
                then
                   --  A conversion or a qualified expression
-                  Get_Position
-                    (First, Type_Symbol (Prefix, From), From, Value, Known);
+                  if not Has_Variable_Bounds (Type_Symbol (Prefix, From)) then
+                     Get_Position
+                       (First, Type_Symbol (Prefix, From), From, Value, Known);
+                  end if;
                end if;
             end;
          end if;
@@ -7592,6 +7664,131 @@ package body PSC.Trees.Semantics.Strict_Ada is
          --  Division by zero, or a value that is too large
          Known := False;
    end Get_Position;
+
+   function Depends_On_Variable
+     (OT : Optional_Tree; From : Region_Ptr; Depth : Natural := 0)
+      return Boolean is
+   --  Return True if the value of OT certainly depends on a variable or
+   --  parameter, so that it is not static
+      Sym : Sym_Ptr;
+   begin
+      if Is_Null (OT) or else Depth > Max_Chain then
+         return False;
+      elsif Tree_Ptr_Of (OT).all in Identifier.Tree | Selection.Tree
+        | Qualified_Name.Tree
+      then
+         Sym := Name_Symbol (OT, From);
+         if Sym = null or else Sym.Enclosing_Region = null then
+            return False;
+         elsif Sym.Kind = Param_Sym_Kind then
+            return True;
+         elsif Sym.Kind = Object_Sym_Kind
+           and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+         then
+            declare
+               Decl : Obj_Decl.Tree renames
+                 Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all);
+            begin
+               return Decl.Is_Var
+                 or else
+                   (Decl.Is_Const
+                    and then Depends_On_Variable
+                      (Decl.Obj_Value, Sym.Enclosing_Region, Depth + 1));
+            end;
+         end if;
+         Sym := Type_Symbol (OT, From);
+         return Sym /= null and then Has_Variable_Bounds (Sym, Depth + 1);
+      end if;
+      return
+        (for some I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) =>
+           Depends_On_Variable
+             (Nth_Operand (Tree_Ptr_Of (OT).all, I), From, Depth + 1));
+   end Depends_On_Variable;
+
+   function Has_Variable_Bounds
+     (Sym : Sym_Ptr; Depth : Natural := 0) return Boolean is
+      Next : Sym_Ptr := Sym;
+
+      function Is_Variable (Bound : Sym_Ptr) return Boolean is
+        (Bound /= null
+         and then Not_Null (Bound.Definition)
+         and then Tree_Ptr_Of (Bound.Definition).all in Obj_Decl.Tree
+         and then Depends_On_Variable
+           (Obj_Decl.Tree (Tree_Ptr_Of (Bound.Definition).all).Obj_Value,
+            Bound.Enclosing_Region, Depth + 1));
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Is_Variable (Hidden (Next, "First"))
+           or else Is_Variable (Hidden (Next, "Last"))
+         then
+            return True;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Has_Variable_Bounds;
+
+   procedure Check_Predicate (Func : Operation.Tree; Region : Region_Ptr) is
+      Name : constant String := Subtree_Image (Func.Name);
+      Suffix : constant String := "@Satisfies";
+      Sym : Sym_Ptr;
+
+      procedure Check_Names (OT : Optional_Tree) is
+      --  RM 3.2.4 (24)
+         Other : Sym_Ptr;
+      begin
+         if Is_Null (OT) then
+            return;
+         elsif Tree_Ptr_Of (OT).all in Identifier.Tree | Selection.Tree
+           | Qualified_Name.Tree
+         then
+            Other := Type_Symbol (OT, Region);
+            if Other /= null and then Other /= Sym
+              and then
+                (for some S of Predicate_Owners (Other) => S = Sym)
+            then
+               Sem_Error
+                 (OT, "the predicate of " & Sym_Name (Sym) &
+                    " also applies to this subtype, so it cannot mention it");
+            end if;
+            return;
+         end if;
+         for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+            Check_Names (Nth_Operand (Tree_Ptr_Of (OT).all, I));
+         end loop;
+      end Check_Names;
+
+      Set, Its_Range : Value_Set;
+      Known : Boolean;
+   begin
+      if Name'Length <= Suffix'Length
+        or else Ada.Strings.Fixed.Tail (Name, Suffix'Length) /= Suffix
+      then
+         return;
+      end if;
+      Sym := Type_Symbol
+        (Identifier.Make
+           (Name (Name'First .. Name'Last - Suffix'Length)), Region);
+      if Sym = null then
+         return;
+      end if;
+      Check_Names (Func.Statements);
+      if Hidden (Sym, "Static_Predicate") /= null and then Is_Scalar (Sym) then
+         Get_Subtype_Set
+           (Declared_Type (Sym), Its_Range, Known, Ignore_Predicates => True);
+         if not Known then
+            return;  --  Not a discrete type, or a formal type
+         end if;
+         Get_Predicate_Set (Func.Statements, Sym, Region, Set, Known);
+         if not Known then
+            Sem_Error
+              (Func.Statements, "the predicate of " & Sym_Name (Sym) &
+                 " is not static; use Dynamic_Predicate");
+         end if;
+      end if;
+   end Check_Predicate;
 
    function Static_Values (Sym : Sym_Ptr) return Static_Subtype is
    begin
@@ -7664,12 +7861,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return;
       end if;
       Sym := Type_Symbol (Choice, From);
-      if not Has_Predicate (Sym) then
-         return;
+      if Sym = null or else not Is_Scalar (Sym) then
+         return;  --  An exception is a type, too
       end if;
       Pos := Find_Source_Pos (Choice);
       Its_Values := Static_Values (Sym);
-      if not Its_Values.Is_Known then
+      if not Has_Predicate (Sym) then
+         --  An empty range is no problem here
+         Next := Bound_Or_Base (Sym, "First", From, Pos);
+         if Not_Null (Next) then
+            Choice := Interval
+              (Next, Bound_Or_Base (Sym, "Last", From, Pos), Pos);
+         end if;
+         return;
+      elsif not Its_Values.Is_Known then
          Sem_Error
            (Choice, "the predicate of " & Sym_Name (Sym) &
               " is not static, so it cannot be a choice");
@@ -7689,6 +7894,118 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Choice := Result;
    end Expand_Choice;
 
+   function Without_Prefix (Value : Optional_Tree) return Optional_Tree is
+   --  Return X for T'(X)
+     (if Tree_Ptr_Of (Value).all in Invocation.Tree
+      then Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands, 1)
+      else Value);
+
+   procedure Check_Choices
+     (T : Case_Construct.Tree; From : Region_Ptr) is
+   --  Check that the choices are static and different, that they cover all
+   --  values of the selector, and no others, RM 5.4 (5-10).  This is not
+   --  complete: nothing is reported that is not known for certain.
+      Sym : constant Sym_Ptr := Subtype_Of (T.Case_Selector, From);
+      Selector : Trees.Tree'Class renames Tree_Ptr_Of (T.Case_Selector).all;
+      Is_Name : constant Boolean :=
+        Selector in Identifier.Tree | Selection.Tree | Qualified_Name.Tree
+        or else
+          (Selector in Invocation.Tree
+           and then Not_Null (Invocation.Tree (Selector).Prefix));
+      Expected, Covered, Missing : Value_Set;
+      Is_Range_Known, Has_Others : Boolean := False;
+      All_Known : Boolean := True;
+
+      function Image (Position : Static_Integer) return String is
+         Literals : constant Lists.List := Literals_Of (Sym);
+         Result : constant String :=
+           (if not Lists.Is_Empty (Literals)
+            then Sym_Name (Identifier.Tree (Tree_Ptr_Of (Lists.Nth_Element
+              (Literals, Natural (Position) + 1)).all))
+            else Subtree_Image (Without_Prefix
+              (Static_Literal
+                 (Position, Sym, From, Find_Source_Pos (T.Case_Selector)))));
+      begin
+         return
+           (if Result (Result'First) = '#'
+            then Result (Result'First + 1 .. Result'Last) else Result);
+      end Image;
+
+      procedure Check_Choice (Choice : Optional_Tree) is
+         Set : Value_Set;
+         Known : Boolean;
+      begin
+         if Is_Null (Choice) then
+            return;
+         elsif Is_Box (Choice) then
+            Has_Others := True;
+            return;
+         elsif Tree_Ptr_Of (Choice).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+             Binary.Combine_Op
+         then
+            Check_Choice
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand);
+            Check_Choice
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand);
+            return;
+         end if;
+         Get_Choice_Set (Choice, Sym, From, Set, Known);
+         if not Known then
+            All_Known := False;
+            if Depends_On_Variable (Choice, From) then
+               Sem_Error (Choice, "a choice must be static");
+            end if;
+            return;
+         end if;
+         if not Intersection (Set, Covered).Is_Empty then
+            Sem_Error
+              (Choice, "there is already a choice for " &
+                 Image (Intersection (Set, Covered).First_Element.Low));
+         elsif Is_Range_Known and then not Difference (Set, Expected).Is_Empty
+         then
+            Sem_Error
+              (Choice, "this choice is never used, since it covers values "
+                 & "that " & Sym_Name (Sym) & " does not have");
+         end if;
+         Covered := Union (Covered, Set);
+      end Check_Choice;
+   begin
+      if Sym = null or else not Is_Scalar (Sym) then
+         return;
+      end if;
+      if Is_Name then
+         Get_Subtype_Set (Sym, Expected, Is_Range_Known);
+      end if;
+      if not Is_Range_Known
+        and then (not Is_Name or else Has_Variable_Bounds (Sym))
+        and then
+          (not Lists.Is_Empty (Literals_Of (Sym))
+           or else Not_Null (Modulus_Of (Declared_Type (Sym)))
+           or else Standard_Name (Sym) in "boolean" | "character")
+      then
+         Get_Subtype_Set
+           (Declared_Type (Sym), Expected, Is_Range_Known,
+            Ignore_Predicates => True);
+      end if;
+      for I in 1 .. Lists.Length (T.Case_Alt_List) loop
+         Check_Choice
+           (Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Reference.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (T.Case_Alt_List, I)).all).Key).all)
+                   .Operands, 1));
+      end loop;
+      if Is_Range_Known and then All_Known and then not Has_Others then
+         Missing := Difference (Expected, Covered);
+         if not Missing.Is_Empty then
+            Sem_Error
+              ("there is no choice for " & Image (Missing.First_Element.Low),
+               Find_Source_Pos (T.Case_Selector));
+         end if;
+      end if;
+   end Check_Choices;
+
    procedure Expand_Case
      (T : in out Case_Construct.Tree; From : Region_Ptr) is
       Pos : Position;
@@ -7698,6 +8015,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Invocation.Tree (Tree_Ptr_Of (Reference.Tree
               (Tree_Ptr_Of (Alternative).all).Key).all).Operands, 1)));
    begin
+      if Not_Null (T.Case_Selector) then
+         Check_Choices (T, From);
+      end if;
       if Is_Null (T.Case_Selector)
         or else not Has_Predicate (Subtype_Of (T.Case_Selector, From))
         or else Lists.Is_Empty (T.Case_Alt_List)
@@ -7735,6 +8055,44 @@ package body PSC.Trees.Semantics.Strict_Ada is
                   else Null_Optional_Tree))));
    end Expand_Case;
 
+   function Can_Be_Iterated (Sym : Sym_Ptr) return Boolean is
+     ((for all S of Predicate_Owners (Sym) =>
+         Hidden (S, "Static_Predicate") /= null)
+      and then
+        (not Has_Predicate (Sym) or else not Has_Variable_Bounds (Sym)));
+   --  Return True if Sym can be used in a loop, RM 3.2.4 (27)
+
+   procedure Check_Loop_Subtype
+     (T : For_Loop_Construct.Tree; From : Region_Ptr) is
+      Name : Optional_Tree;
+      Sym : Sym_Ptr;
+   begin
+      for I in 1 .. Lists.Length (T.Iterators) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, I)).all in
+           Iterator.Tree
+         then
+            declare
+               Iter : Iterator.Tree renames Iterator.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, I)).all);
+            begin
+               Name := (if Not_Null (Iter.Obj_Type) then Iter.Obj_Type
+                        else Iter.Obj_Value);
+               Sym := (if Is_Null (Name)
+                         or else Iterator."=" (Iter.Kind, Iterator.Each_Value)
+                       then null else Type_Symbol (Name, From));
+               if Sym /= null and then not Can_Be_Iterated (Sym) then
+                  Sem_Error
+                    ("a loop cannot go through " & Sym_Name (Sym) &
+                       (if Has_Variable_Bounds (Sym)
+                        then ", which has a predicate and is not static"
+                        else ", which has a dynamic predicate"),
+                     Find_Source_Pos (Name));
+               end if;
+            end;
+         end if;
+      end loop;
+   end Check_Loop_Subtype;
+
    procedure Add_Predicate_Filter
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
    --  In a loop over a subtype with a static predicate, skip the values that
@@ -7760,6 +8118,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
              else Iter.Obj_Value), From);
          if not Has_Predicate (Sym) then
             return;
+         end if;
+         if not Can_Be_Iterated (Sym) then
+            return;  --  Check_Loop_Subtype complains
          end if;
          Test := Satisfies_Predicates
            (Copy_Tree (Iter.Name), Sym, From, Find_Source_Pos (Iter.Name));

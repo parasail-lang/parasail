@@ -1,0 +1,47 @@
+*** choices.adb
+choices.adb:15:9: Error: there is no choice for blue
+choices.adb:21:12: Error: there is already a choice for red:
+choices.adb:21:12: Info:   RGB
+choices.adb:29:12: Error: this choice is never used, since it covers values that RGB does not have:
+choices.adb:29:12: Info:   Orange
+choices.adb:35:9: Error: there is no choice for -9223372036854775807
+choices.adb:40:12: Error: a choice must be static:
+choices.adb:40:12: Info:   Dyn
+choices.adb:41:12: Error: a choice must be static:
+choices.adb:41:12: Info:   N
+choices.adb:51:15: Error: there is no choice for Orange
+ 7 semantic errors found
+---- All done ----
+
+Exit status 1
+*** rules.adb
+rules.adb:15:26: Error: only a type or subtype can have a predicate
+rules.adb:16:35: Error: only a type or subtype can have a predicate
+rules.adb:18:51: Error: Predicate_Failure needs a predicate of the same subtype
+rules.adb:8:60: Error: the predicate of N1 is not static; use Dynamic_Predicate:
+rules.adb:8:60: Info:   (@V mod 2 = 0)
+rules.adb:9:54: Error: the predicate of N2 is not static; use Dynamic_Predicate:
+rules.adb:9:54: Info:   (@V in Dyn)
+rules.adb:10:54: Error: the predicate of N3 is not static; use Dynamic_Predicate:
+rules.adb:10:54: Info:   (@V > Dyn::(8))
+rules.adb:11:58: Error: the predicate of N4 is not static; use Dynamic_Predicate:
+rules.adb:11:58: Info:   (@V = 1 or Is_OK(@V))
+rules.adb:12:60: Error: the predicate of N5 is not static; use Dynamic_Predicate:
+rules.adb:12:60: Info:   (10 / @V > 2)
+rules.adb:23:66: Error: the predicate of E also applies to this subtype, so it cannot mention it:
+rules.adb:23:66: Info:   Loop_E
+rules.adb:26:9: Error: an index subtype cannot have a predicate
+rules.adb:27:22: Error: D has a predicate, so its bounds cannot be used
+rules.adb:27:9: Error: an index subtype cannot have a predicate
+rules.adb:29:21: Error: S has a predicate, so its bounds cannot be used
+rules.adb:30:23: Error: SUB has a predicate, so its bounds cannot be used
+rules.adb:31:23: Error: D has a predicate, so its bounds cannot be used
+rules.adb:33:25: Error: the predicate of D is not static, so it cannot be a choice:
+rules.adb:33:25: Info:   D
+rules.adb:36:13: Error: a loop cannot go through D, which has a dynamic predicate
+rules.adb:37:13: Error: a loop cannot go through SUB, which has a dynamic predicate
+rules.adb:38:21: Error: a loop cannot go through SUB, which has a dynamic predicate
+ 32 semantic errors found
+---- All done ----
+
+Exit status 1

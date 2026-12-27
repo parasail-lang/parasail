@@ -25091,6 +25091,12 @@ package body PSC.Trees.Semantics.Static is
       use type Operation.Operation_Kind_Enum;
 
    begin
+      if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Not_Null (T.Name) and then T.Is_Def
+      then
+         Strict_Ada.Check_Predicate (T, Op_Region);
+      end if;
+
       if Is_Resolved_Lambda then
          return;
       end if;
@@ -26469,6 +26475,17 @@ package body PSC.Trees.Semantics.Static is
 
       Type_Sem.Decl_Visited := True;
 
+      if Is_Strict (Visitor) and then T.Is_New_Type
+        and then Strict_Ada.Is_Array (New_Type)
+        and then Strict_Ada.Has_Predicate
+          (Strict_Ada.Index_Subtype (New_Type, 1))
+      then
+         Sem_Error
+           ("an index subtype cannot have a predicate",
+            Find_Source_Pos (T.Name));
+         --  TBD: Check the other dimensions, RM 3.2.4 (25)
+      end if;
+
       if Debug_Second_Pass then
          Put_Line
            ("Second pass for Type decl " & Sym_Name (New_Type) &
@@ -27741,6 +27758,14 @@ package body PSC.Trees.Semantics.Static is
         (if Is_Array then Natural'Max (Dimension, 1) else 0);
       Result : Optional_Tree;
    begin
+      if Attribute in "@First" | "@Last" and then not Is_Array
+        and then Strict_Ada.Has_Predicate (Sym)
+      then
+         Sem_Error
+           (Sym_Name (Sym) & " has a predicate, so its bounds cannot be used",
+            Pos);
+         --  RM 3.2.4 (25-26)
+      end if;
       if Attribute = "@First" then
          return Strict_Ada.Bound (Sym, "First", Dim, Region, Pos);
       elsif Attribute = "@Last" then
@@ -31716,6 +31741,10 @@ package body PSC.Trees.Semantics.Static is
         For_Loop_Sem.Loop_Param_Region;
       use type For_Loop_Construct.For_Loop_Kind_Enum;
    begin
+      if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region) then
+         Strict_Ada.Check_Loop_Subtype (T, Visitor.Decl_Region);
+      end if;
+
       if Debug_Second_Pass then
          Put_Line
            ("Second pass for for-loop construct; num loop params:" &

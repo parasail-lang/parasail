@@ -156,6 +156,18 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
   to the body; GNAT does the same.
 * The message of `pragma Assert` is now evaluated, if the check fails.
 
+* *Rules.* `Check_Predicate` looks at the body of `S@Satisfies` before it is analyzed. A
+  predicate of a discrete type is static if `Get_Predicate_Set` can calculate its values;
+  so an expression that it does not know is rejected. `Depends_On_Variable` is careful in
+  the other direction: it says True only for what is certainly not static.
+* *Choices of `case`* are now checked (`Check_Choices`): static, different, no values that
+  the selector cannot have, and none missing. Nothing is reported for a numeric selector
+  that is not a name, because the base range is not known.
+* A subtype *without* a predicate was never accepted as a choice of a `case`, only
+  `S range L .. H`. It is replaced by its bounds now.
+* An error in the first pass hides those of the second pass, so rules should be checked
+  in the second one (`Check_Loop_Subtype`).
+
 *Differences from GNAT 15*, where the RM seems to support what is done here:
 
 * `for X in S range 1 .. 10` leaves out the values that do not satisfy the static
@@ -167,6 +179,11 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
 *Known to be missing:*
 
 * Function and entry calls with `out` parameters are not checked after the call.
-* It is not checked that the choices of a `case` cover all values.
-* The legality rules (step 6), and the predicates of the library.
+* The predicates of the library.
+* Rule 25 for index constraints, slices with `S range L .. H`, entry families and the
+  second and later indexes of an array type: the parser drops the subtype mark, or there
+  is no place yet that looks at it. This is most of what B324002 still misses.
+* Predicates of types that are not discrete are not checked to be static.
+* RM 4.9: a static expression that violates a predicate (B490004) is not an error; the
+  check fails at run time.
 * Types that can't be copied: `S@Enforced` returns a copy.

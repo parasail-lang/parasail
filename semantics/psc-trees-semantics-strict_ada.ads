@@ -186,6 +186,20 @@ package PSC.Trees.Semantics.Strict_Ada is
       return Optional_Tree;
    --  Return an expression for the value of subtype Sym with this position
 
+   function Has_Variable_Bounds
+     (Sym : Symbols.Sym_Ptr; Depth : Natural := 0) return Boolean;
+   --  Return True if a bound of subtype Sym certainly depends on a variable,
+   --  so that the subtype is not static
+
+   procedure Check_Predicate
+     (Func : Operation.Tree; Region : Symbols.Region_Ptr);
+   --  If Func is the hidden function T@Satisfies, check the rules for the
+   --  predicate, RM 3.2.4 (15-24).  Region is that of the parameters.
+
+   procedure Check_Loop_Subtype
+     (T : For_Loop_Construct.Tree; From : Symbols.Region_Ptr);
+   --  Complain about a loop over a subtype with a dynamic predicate
+
    procedure Expand_Case
      (T : in out Case_Construct.Tree; From : Symbols.Region_Ptr);
    --  Raise Constraint_Error if the subtype of the selector has a predicate,

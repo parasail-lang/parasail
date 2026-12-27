@@ -328,6 +328,7 @@ object_declaration :
     id_list ':' object_qualifier object_type opt_init opt_aspects ';' {
         Check_Object_Type ($4, Has_Value => Not_Null ($5.Tree));
         No_Global ($6.List);
+        No_Predicate ($6.List);
         $$ := (One_List, Make_Objects
                  ($1.List, $3.Flag, Null_Optional_Tree, $5.Tree, $6.List));
         $$.List := With_Object_Type ($1.List, $4, $$.List);
@@ -355,6 +356,7 @@ object_declaration :
     }
   | id_list ':' EXCEPTION_kw opt_aspects ';' {
         No_Global ($4.List);
+        No_Predicate ($4.List);
         $$ := (One_List, Make_Exceptions ($1.List));
     }
   | id_list ':' EXCEPTION_kw RENAMES_kw name opt_aspects ';' {
@@ -771,6 +773,7 @@ component_list :
 component_item :
     id_list ':' opt_ALIASED_kw component_type opt_init opt_aspects ';' {
         No_Global ($6.List);
+        No_Predicate ($6.List);
         Mark (Component_Mark, $2.Source_Pos);
         $$ := (One_List, Declare_Components
                  ($1.List, $4.Tree, $5.Tree, $6.List));
@@ -895,6 +898,7 @@ parameter_list :
 parameter :
     id_list ':' parameter_mode component_type opt_init opt_aspects {
         No_Global ($6.List);
+        No_Predicate ($6.List);
         Check_No_Constraint ($4.Tree);
         if Not_Null ($5.Tree)
           and then $3.Param_Kind in
@@ -5010,7 +5014,10 @@ package body Ada_Strict_Parser is
               (Qualified_Name.Make
                  (Prefix => Core_Name ("Exceptions", Pos),
                   Id => Local ("Assertion_Error")),
-               Failure, Token),
+               Failure,
+               (if Is_Null (Failure) then Token
+                else (One_Token, Source_Pos => Find_Source_Pos (Failure),
+                      Str => PSC.Strings.Null_U_String))),
             Source_Pos => Pos));
       Define
         ("Enforced", Hidden (Name, "Plain"),
@@ -5382,6 +5389,24 @@ package body Ada_Strict_Parser is
       end loop;
    end No_Global;
 
+   procedure No_Predicate (Aspects : Lists.List) is
+   --  Report the predicates of an entity that is not a subtype
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Key : Optional_Tree renames Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key;
+         begin
+            if Lower (Id_Str (Key)) in
+              "static_predicate" | "dynamic_predicate" | "predicate_failure"
+            then
+               Complain ("only a type or subtype can have a predicate",
+                         Find_Source_Pos (Key));
+            end if;
+         end;
+      end loop;
+   end No_Predicate;
+
    procedure Note_Global (Aspect : YYSType) is
    begin
       if Is_Global (Aspect.Tree)
@@ -5430,6 +5455,7 @@ package body Ada_Strict_Parser is
         (Lists.Nth_Element (Units, Lists.Length (Units))).all);
       Pure : Boolean := Is_Pure;
    begin
+      No_Predicate (Aspects);
       Unit.Aspects := Global_Only (Aspects);
       for I in 1 .. Lists.Length (Aspects) loop
          declare
@@ -5455,6 +5481,7 @@ package body Ada_Strict_Parser is
    function Declare_Operation (Spec : YYSType; Aspects : Lists.List)
      return YYSType is
    begin
+      No_Predicate (Aspects);
       Annotation.Add_Annotation (Spec.Tree, Assertions_Of (Aspects));
       Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Aspects :=
         Semantic_Aspects (Aspects);

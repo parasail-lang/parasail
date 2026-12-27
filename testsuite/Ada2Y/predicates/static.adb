@@ -8,7 +8,7 @@ procedure Static is
    subtype Small is Prime range 3 .. 12;
    N : Natural := 0;
    function Kind (C : Color) return String is
-     (case C is when RGB => "rgb", when Orange .. Yellow => "warm", when Other => "other");
+     (case C is when RGB => "rgb", when Orange .. Yellow => "warm", when others => "other");
 begin
    for X in RGB loop Put (X'Image & " "); end loop; New_Line;
    for X in reverse Other loop Put (X'Image & " "); end loop; New_Line;
