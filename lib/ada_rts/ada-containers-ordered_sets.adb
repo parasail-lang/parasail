@@ -57,6 +57,11 @@ package body Ada.Containers.Ordered_Sets is
       return Result : Set;
    end Empty_Set;
 
+   function Empty return Set is
+   begin
+      return Result : Set;
+   end Empty;
+
    procedure Assign (Target : in out Set; Source : Set) is
    begin
       if Target.Data /= Source.Data then

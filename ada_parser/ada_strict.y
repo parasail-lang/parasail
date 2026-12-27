@@ -6341,7 +6341,11 @@ package body Ada_Strict_Parser is
                Operands => Lists.Make ((1 => Aggregate)),
                Source_Pos => Find_Source_Pos (Aggregate)));
       end if;
-      Invocation.Tree (Tree_Ptr_Of (Aggregate).all).Prefix := Type_Name.Tree;
+      Invocation.Tree (Tree_Ptr_Of (Aggregate).all).Prefix :=
+        (if Tree_Ptr_Of (Type_Name.Tree).all in Property.Tree
+           and then Lower (Id_Str (Property.Tree
+             (Tree_Ptr_Of (Type_Name.Tree).all).Property_Id)) = "@class"
+         then Subtype_Mark (Type_Name) else Type_Name.Tree);
       return Aggregate;
    end Qualify;
 

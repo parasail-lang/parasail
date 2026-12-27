@@ -193,6 +193,15 @@ package body Ada.Containers.Vectors is
       return Result : Vector;
    end Empty_Vector;
 
+   function Empty (Capacity : Count_Type := 0) return Vector is
+   begin
+      return Result : Vector do
+         if Capacity > 0 then
+            Reserve_Capacity (Result, Capacity);
+         end if;
+      end return;
+   end Empty;
+
    function "=" (Left, Right : Vector) return Boolean is
    begin
       if Size_Of (Left) /= Size_Of (Right) then
@@ -220,6 +229,12 @@ package body Ada.Containers.Vectors is
          Insert_At (Result, 1, New_Item, Length);
       end return;
    end To_Vector;
+
+   function New_Vector (First, Last : Index_Type) return Vector is
+     (To_Vector
+        (Count_Type
+           (Integer'Max
+              (0, Index_Type'Pos (Last) - Index_Type'Pos (First) + 1))));
 
    function "&" (Left, Right : Vector) return Vector is
    begin
@@ -496,9 +511,14 @@ package body Ada.Containers.Vectors is
       Insert_At (Container, Size_Of (Container) + 1, New_Item);
    end Append;
 
+   procedure Append (Container : in out Vector; New_Item : Element_Type) is
+   begin
+      Append (Container, New_Item, 1);
+   end Append;
+
    procedure Append
      (Container : in out Vector; New_Item : Element_Type;
-      Count : Count_Type := 1) is
+      Count : Count_Type) is
    begin
       Insert_At (Container, Size_Of (Container) + 1, New_Item, Count);
    end Append;

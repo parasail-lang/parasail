@@ -1,3 +1,20 @@
+*** library.adb
+ 1 2 3
+ 1 2 3
+ 2 3
+xc
+ 4 16TRUE
+ 5 5 7
+must begin at the first index
+ 4TRUE
+ 2TRUE
+ 18
+ 5
+<a><bcd><>
+ 3 4
+ 6
+a key is there twice
+Exit status 0
 *** user_types.adb
 Add_Unnamed:
 ( 0)

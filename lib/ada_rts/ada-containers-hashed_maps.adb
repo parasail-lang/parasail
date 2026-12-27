@@ -57,6 +57,15 @@ package body Ada.Containers.Hashed_Maps is
       return Result : Map;
    end Empty_Map;
 
+   function Empty (Capacity : Count_Type := 0) return Map is
+   begin
+      return Result : Map do
+         if Capacity > 0 then
+            Reserve_Capacity (Result, Capacity);
+         end if;
+      end return;
+   end Empty;
+
    procedure Assign (Target : in out Map; Source : Map) is
    begin
       if Target.Data /= Source.Data then

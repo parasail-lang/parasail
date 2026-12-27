@@ -101,6 +101,11 @@ package body Ada.Containers.Doubly_Linked_Lists is
       return Result;
    end Empty_List;
 
+   function Empty return List is
+   begin
+      return Result : List;
+   end Empty;
+
    function Length (Container : List) return Count_Type is
      (if Container.Data = null then 0 else Container.Data.Length);
 
@@ -254,9 +259,14 @@ package body Ada.Containers.Doubly_Linked_Lists is
       Insert (Container, First (Container), New_Item, Count);
    end Prepend;
 
+   procedure Append (Container : in out List; New_Item : Element_Type) is
+   begin
+      Append (Container, New_Item, 1);
+   end Append;
+
    procedure Append
      (Container : in out List; New_Item : Element_Type;
-      Count : Count_Type := 1) is
+      Count : Count_Type) is
    begin
       Insert (Container, No_Element, New_Item, Count);
    end Append;

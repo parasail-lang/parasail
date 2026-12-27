@@ -27,7 +27,9 @@ is
      with Constant_Indexing => Constant_Reference,
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
-          Iterator_Element  => Element_Type;
+          Iterator_Element  => Element_Type,
+          Aggregate         => (Empty     => Empty,
+                                Add_Named => Insert);
 
    type Cursor is private;
    No_Element : constant Cursor;
@@ -43,6 +45,8 @@ is
    function Empty_Map return Map
      with Global => null;
    --  This is a constant in the RM
+   function Empty (Capacity : Count_Type := 0) return Map
+     with Global => null;
 
    function Capacity (Container : Map) return Count_Type
      with Global => null, Use_Formal => null;

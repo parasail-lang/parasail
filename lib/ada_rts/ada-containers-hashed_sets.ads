@@ -27,7 +27,9 @@ is
    type Set is tagged private
      with Constant_Indexing => Constant_Reference,
           Default_Iterator  => Iterate,
-          Iterator_Element  => Element_Type;
+          Iterator_Element  => Element_Type,
+          Aggregate         => (Empty       => Empty,
+                                Add_Unnamed => Include);
 
    type Cursor is private;
    No_Element : constant Cursor;
@@ -44,6 +46,8 @@ is
    function Empty_Set return Set
      with Global => null;
    --  This is a constant in the RM
+   function Empty (Capacity : Count_Type := 0) return Set
+     with Global => null;
    function To_Set (New_Item : Element_Type) return Set;
 
    function Capacity (Container : Set) return Count_Type

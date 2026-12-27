@@ -57,6 +57,15 @@ package body Ada.Containers.Hashed_Sets is
       return Result : Set;
    end Empty_Set;
 
+   function Empty (Capacity : Count_Type := 0) return Set is
+   begin
+      return Result : Set do
+         if Capacity > 0 then
+            Reserve_Capacity (Result, Capacity);
+         end if;
+      end return;
+   end Empty;
+
    procedure Assign (Target : in out Set; Source : Set) is
    begin
       if Target.Data /= Source.Data then

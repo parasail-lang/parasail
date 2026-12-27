@@ -20,7 +20,9 @@ is
      with Constant_Indexing => Constant_Reference,
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
-          Iterator_Element  => Element_Type;
+          Iterator_Element  => Element_Type,
+          Aggregate         => (Empty       => Empty,
+                                Add_Unnamed => Append);
 
    type Cursor is private;
    No_Element : constant Cursor;
@@ -36,6 +38,8 @@ is
    function Empty_List return List
      with Global => null;
    --  This is a constant in the RM
+   function Empty return List
+     with Global => null;
 
    function Length (Container : List) return Count_Type
      with Global => null, Use_Formal => null;
@@ -87,7 +91,8 @@ is
       Count : Count_Type := 1);
    procedure Append
      (Container : in out List; New_Item : Element_Type;
-      Count : Count_Type := 1);
+      Count : Count_Type);
+   procedure Append (Container : in out List; New_Item : Element_Type);
 
    procedure Delete
      (Container : in out List; Position : in out Cursor;

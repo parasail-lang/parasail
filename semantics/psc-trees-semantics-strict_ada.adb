@@ -3863,8 +3863,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end if;
             Iterate_Type := Result_Type (Operation_Of
               (Container, Aspect_Name (Container, "Default_Iterator")));
-            if Is_Function_Call (Iter.Obj_Value, From) then
-               --  Call the function only once
+            if Is_Function_Call (Iter.Obj_Value, From)
+              or else
+                (Tree_Ptr_Of (Iter.Obj_Value).all in Invocation.Tree
+                 and then Invocation.Tree
+                   (Tree_Ptr_Of (Iter.Obj_Value).all).Kind in
+                     Invocation.Class_Aggregate
+                       | Invocation.Container_Aggregate)
+            then
+               --  Call the function, or evaluate the qualified expression,
+               --  only once
                Object := Id ("@Container", Pos);
                Lists.Append
                  (Decls, Declare_Object
@@ -7917,6 +7925,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else 3);
       Is_Function : constant Boolean := Aspect in "Empty" | "New_Indexed";
 
+      function Is_Key (Its_Type : Sym_Ptr) return Boolean is
+        (Is_Signed_Integer (Its_Type)
+         or else (Its_Type /= null and then Is_Scalar (Its_Type)));
+
       function Has_Right_Profile (Func : Sym_Ptr) return Boolean is
          T : Operation.Tree renames
            Operation.Tree (Tree_Ptr_Of (Func.Definition).all);
@@ -7928,6 +7940,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
               or else
                 (Aspect = "Empty" and then Num = 1
                  and then Is_Signed_Integer (Param_Subtype (Func, 1))))
+           and then
+             (if Aspect in "New_Indexed" | "Assign_Indexed"
+              then Is_Key (Param_Subtype (Func, 2)))
            and then
              (if Is_Function
               then Are_Same_Type
@@ -8760,7 +8775,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Is_Const => False,
          Is_Ref => False,
          Is_Optional => False,
-         Obj_Type => Class_Mark (Whole_Type, Is_Class_Wide),
+         Obj_Type => Mark (Whole_Type),
          Obj_Value => Initial_Value
            ((if Is_Indexed then Create_Op else Empty_Op), Args)));
 
@@ -8770,8 +8785,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
       Result := For_Loop_Construct.Make_Declare
         (Prologue => Prologue,
-         Value => Id (Object_Name, Pos),
+         Value =>
+           (if Is_Class_Wide
+            then Call
+              (Class_Mark (Whole_Type, True),
+               Lists.Make ((1 => Id (Object_Name, Pos))), Pos)
+            else Id (Object_Name, Pos)),
          Source_Pos => Pos);
+      --  RM 4.3.5 (54/6) wants a class-wide aggregate to get its tag from the
+      --  context, as for the call of a function.  That is not supported for
+      --  functions either, so it always has the tag of the specific type.
    end Expand_Container_Aggregate;
 
    procedure Expand_Choice

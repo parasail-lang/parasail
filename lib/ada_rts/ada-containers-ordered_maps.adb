@@ -57,6 +57,11 @@ package body Ada.Containers.Ordered_Maps is
       return Result : Map;
    end Empty_Map;
 
+   function Empty return Map is
+   begin
+      return Result : Map;
+   end Empty;
+
    procedure Assign (Target : in out Map; Source : Map) is
    begin
       if Target.Data /= Source.Data then

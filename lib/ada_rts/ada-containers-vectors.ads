@@ -25,7 +25,11 @@ is
      with Constant_Indexing => Constant_Reference,
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
-          Iterator_Element  => Element_Type;
+          Iterator_Element  => Element_Type,
+          Aggregate         => (Empty          => Empty,
+                                Add_Unnamed    => Append,
+                                New_Indexed    => New_Vector,
+                                Assign_Indexed => Replace_Element);
 
    type Cursor is private;
    No_Element : constant Cursor;
@@ -41,10 +45,14 @@ is
    function Empty_Vector return Vector
      with Global => null;
    --  This is a constant in the RM
+   function Empty (Capacity : Count_Type := 0) return Vector
+     with Global => null;
 
    function To_Vector (Length : Count_Type) return Vector;
    function To_Vector
      (New_Item : Element_Type; Length : Count_Type) return Vector;
+   function New_Vector (First, Last : Index_Type) return Vector
+     with Pre => First = Index_Type'First or else raise Constraint_Error;
 
    function "&" (Left, Right : Vector) return Vector;
    function "&" (Left : Vector; Right : Element_Type) return Vector;
@@ -143,7 +151,8 @@ is
    procedure Append (Container : in out Vector; New_Item : Vector);
    procedure Append
      (Container : in out Vector; New_Item : Element_Type;
-      Count : Count_Type := 1);
+      Count : Count_Type);
+   procedure Append (Container : in out Vector; New_Item : Element_Type);
 
    procedure Delete
      (Container : in out Vector; Index : Extended_Index;
