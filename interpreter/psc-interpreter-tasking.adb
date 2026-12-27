@@ -201,9 +201,11 @@ package body PSC.Interpreter.Tasking is
             Activator      : Server_Or_None := 0;
             Is_Bound       : Boolean := False;
             Master_Server  : Server_Or_None := 0;
-            Level          : Word_Type := 0;
-            --  Address of the object that the task belongs to, which is in
-            --  the stack of Master_Server, or 0 for library level
+            Frame          : Word_Type := 0;
+            Scope          : Scope_Number := 0;
+            --  The scope of the object that the task belongs to, and the
+            --  address of the local area it is in, which is part of the stack
+            --  of Master_Server.  Frame is 0 for library level.
             Failed         : Boolean := False;
             --  True if the activation failed
             Is_Aborted     : Boolean := False with Atomic;
@@ -231,8 +233,9 @@ package body PSC.Interpreter.Tasking is
    --  The tasks that are not terminated
 
    type Master_Info is record
-      Address : Word_Type;
-      Server  : Thread_Server_Index;
+      Server : Thread_Server_Index;
+      Frame  : Word_Type;
+      Scope  : Scope_Number;
    end record;
    package Master_Vectors is new Ada.Containers.Vectors
      (Positive, Master_Info);
@@ -446,41 +449,61 @@ package body PSC.Interpreter.Tasking is
    ---------- Termination ----------
 
    function Belongs_To
-     (T : Object_Ptr; Server : Server_Or_None; Level : Word_Type)
+     (T      : Object_Ptr;
+      Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0)
       return Boolean is
-   --  Return True if T belongs to an object of the server, at address Level
-   --  or above, or to library level if Server is 0
+   --  Return True if T belongs to an object of the server that is in the given
+   --  scope or within it, or in any frame if Frame is 0.  If Server is 0,
+   --  return True if T belongs to library level.
      (T.State not in Created | Terminated
       and then
-        (if Server = 0 then T.Level = 0
-         else T.Level /= 0 and then T.Master_Server = Server
-           and then T.Level >= Level));
+        (if Server = 0 then T.Frame = 0
+         else T.Frame /= 0 and then T.Master_Server = Server
+           and then
+             (Frame = 0
+              or else (T.Frame = Frame and then T.Scope >= Scope))));
 
    function All_Quiet
-     (Server : Server_Or_None; Level : Word_Type) return Boolean;
+     (Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0)
+      return Boolean;
    --  Return True if all tasks that belong there could terminate
 
    function All_Quiet
-     (Server : Server_Or_None; Level : Word_Type) return Boolean is
+     (Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0)
+      return Boolean is
    begin
       return
         (for all T of Tasks =>
-           not Belongs_To (T, Server, Level)
+           not Belongs_To (T, Server, Frame, Scope)
            or else
              ((T.State = Completed
                or else (T.Is_Selecting and then T.Choices.Terminates
                         and then T.Chosen = null))
-              and then All_Quiet (T.Server, 0)));
+              and then All_Quiet (T.Server)));
    end All_Quiet;
 
-   procedure Terminate_All (Server : Server_Or_None; Level : Word_Type);
+   procedure Terminate_All
+     (Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0);
 
-   procedure Terminate_All (Server : Server_Or_None; Level : Word_Type) is
+   procedure Terminate_All
+     (Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0) is
    begin
       for T of Tasks loop
-         if Belongs_To (T, Server, Level) and then not T.Must_Terminate then
+         if Belongs_To (T, Server, Frame, Scope)
+           and then not T.Must_Terminate
+         then
             T.Must_Terminate := True;
-            Terminate_All (T.Server, 0);
+            Terminate_All (T.Server);
             Signal (T.Accept_Server);
          end if;
       end loop;
@@ -499,10 +522,16 @@ package body PSC.Interpreter.Tasking is
    end Wake_Masters;
 
    procedure Await_Tasks
-     (Me : Thread_Server_Index; Server : Server_Or_None; Level : Word_Type);
+     (Me     : Thread_Server_Index;
+      Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0);
 
    procedure Await_Tasks
-     (Me : Thread_Server_Index; Server : Server_Or_None; Level : Word_Type)
+     (Me     : Thread_Server_Index;
+      Server : Server_Or_None;
+      Frame  : Word_Type := 0;
+      Scope  : Scope_Number := 0)
    is
       Outer : constant Boolean := Info (Me).Is_Awaiting;
       I : Natural := Tasks.First_Index;
@@ -515,7 +544,10 @@ package body PSC.Interpreter.Tasking is
          begin
             if T.State = Created and then Server /= 0
               and then T.Creator_Server = Server
-              and then T.Is_Bound and then T.Level >= Level
+              and then T.Is_Bound
+              and then
+                (Frame = 0
+                 or else (T.Frame = Frame and then T.Scope >= Scope))
             then
                T.State := Terminated;
                Fail_Calls (T);
@@ -527,9 +559,9 @@ package body PSC.Interpreter.Tasking is
       end loop;
 
       Info (Me).Is_Awaiting := True;
-      while (for some T of Tasks => Belongs_To (T, Server, Level)) loop
-         if All_Quiet (Server, Level) then
-            Terminate_All (Server, Level);
+      while (for some T of Tasks => Belongs_To (T, Server, Frame, Scope)) loop
+         if All_Quiet (Server, Frame, Scope) then
+            Terminate_All (Server, Frame, Scope);
          end if;
          Wait_For_Signal (Me);
       end loop;
@@ -537,16 +569,21 @@ package body PSC.Interpreter.Tasking is
       Monitor.Release;
    end Await_Tasks;
 
-   procedure Await (Context : in out Exec_Context; Address : Word_Type) is
+   procedure Await
+     (Context : in out Exec_Context;
+      Frame   : Word_Type;
+      Scope   : Scope_Number)
+   is
       Me : constant Thread_Server_Index := Context.Server_Index;
       I : Natural;
    begin
       if Is_In_Use then
-         Await_Tasks (Me, Me, Address);
+         Await_Tasks (Me, Me, Frame, Scope);
          Monitor.Seize;
          I := Masters.Last_Index;
          while I > 0 loop
-            if Masters (I).Server = Me and then Masters (I).Address >= Address
+            if Masters (I).Server = Me and then Masters (I).Frame = Frame
+              and then Masters (I).Scope >= Scope
             then
                Masters.Delete (I);
             end if;
@@ -559,7 +596,7 @@ package body PSC.Interpreter.Tasking is
    procedure Finish_Main (Context : in out Exec_Context) is
    begin
       if Is_In_Use then
-         Await_Tasks (Context.Server_Index, 0, 0);
+         Await_Tasks (Context.Server_Index, 0);
       end if;
    end Finish_Main;
 
@@ -662,7 +699,7 @@ package body PSC.Interpreter.Tasking is
          Fail_Calls (My_Task);
          Wake_Masters;
          Monitor.Release;
-         Await_Tasks (My_Index, My_Index, 0);
+         Await_Tasks (My_Index, My_Index);
          Finish_Task (My_Task, Failed);
 
          Monitor.Seize;
@@ -726,7 +763,9 @@ package body PSC.Interpreter.Tasking is
    end Activate;
 
    procedure Bind
-     (Server_Index : Thread_Server_Index; Address : Word_Type) is
+     (Server_Index : Thread_Server_Index;
+      Frame        : Word_Type;
+      Scope        : Scope_Number) is
    begin
       if Info (Server_Index).Has_New then
          Monitor.Seize;
@@ -735,7 +774,8 @@ package body PSC.Interpreter.Tasking is
               and then T.Creator_Server = Server_Index
             then
                T.Is_Bound := True;
-               T.Level := Address;
+               T.Frame := Frame;
+               T.Scope := Scope;
                T.Master_Server := Server_Index;
             end if;
          end loop;
@@ -743,9 +783,9 @@ package body PSC.Interpreter.Tasking is
          Monitor.Release;
       end if;
       if Info (Server_Index).Has_Master then
-         if Address /= 0 then
+         if Frame /= 0 then
             Monitor.Seize;
-            Masters.Append ((Address, Server_Index));
+            Masters.Append ((Server_Index, Frame, Scope));
             Monitor.Release;
          end if;
          Info (Server_Index).Has_Master := False;
@@ -772,14 +812,15 @@ package body PSC.Interpreter.Tasking is
                   Large_Obj_Header_Size + 2);
             begin
                T.Is_Bound := True;
-               T.Level := 0;
+               T.Frame := 0;
+               T.Scope := 0;
                T.Master_Server := 0;
                for M of Masters loop
-                  if M.Address >= Link
-                    and then M.Address - Link < 1_000_000
-                    and then (T.Level = 0 or else M.Address < T.Level)
+                  if M.Frame = Link
+                    and then (T.Frame = 0 or else M.Scope < T.Scope)
                   then
-                     T.Level := M.Address;
+                     T.Frame := M.Frame;
+                     T.Scope := M.Scope;
                      T.Master_Server := M.Server;
                   end if;
                end loop;

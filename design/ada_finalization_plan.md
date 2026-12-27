@@ -1,6 +1,10 @@
 # Plan: finalization in compiled code
 
-Status, 2026-12-26: **a plan for review. Nothing in it is implemented.**
+Status, 2026-12-27: approved. **Step 1 is implemented**; the rest is not.
+
+Revised 2026-12-27: objects that are only partly initialized (new in sections 1
+and 3, and a new step 2), the slots for finalizable temporaries, and scope
+numbers instead of offsets.
 
 This replaces the outline in step 1 of `ada_compiler_plan.md`. Section 1 says
 how the interpreter does it, section 2 what is missing in compiled code,
@@ -54,6 +58,8 @@ go in reverse order. If a `Finalize` fails the others are still called, and
 
 - `Execute` runs one subprogram or one nested block. It notes the height of the
   stack when it starts (`Finalization_Mark`), and finalizes down to it at the end.
+(The next two points describe the state before step 1.)
+
 - Inside one `Execute`, the start of a scope is the **address** of its first
   local variable. `Finalize_Scope` pops entries whose address is not lower. This
   works because locals are at increasing addresses in one local area.
@@ -76,6 +82,35 @@ go in reverse order. If a `Finalize` fails the others are still called, and
   loop with a procedural iterator is an exception that no handler applies to.
 - After the main program, `Finalize_Library_Objects` waits for the library-level
   tasks and finalizes `Permanent`, the last one first.
+
+### What the interpreter gets wrong: partial initialization
+
+An object is registered only when it is complete. If an exception stops the
+initialization, the parts that were done are **never finalized**. Tried on
+2026-12-27, with `T` controlled and `Rec` a record with three components of `T`:
+
+| What fails | Must be finalized | Interpreter | GNAT 15.1 |
+|---|---|---|---|
+| `Initialize` of the third component of a record | 2, 1 | nothing | 2, 1 |
+| The same in an array | 2, 1 | nothing | 2, 1, then 0, 2, 1 |
+| `Initialize` of a controlled record, components done | the components, not the record | nothing | right |
+| Third component of a record aggregate | 2, 1 | nothing | nothing |
+| Second `Adjust` in the copy of a record | the first copy; `Program_Error` is raised (RM 7.6.1(16)) | nothing; the original exception | all three copies; `Program_Error` |
+| `Initialize` of the third component, `new Rec` | 2, 1 (I am not sure that it has to be at once) | nothing | not reached |
+
+So here neither the interpreter nor GNAT can be the reference; the expected
+output of these tests has to be written by hand.
+
+One more mistake, found during step 1 and older than it: the temporary in the
+bound of a loop, `for I in 1 .. Make (1).N loop`, is never finalized.
+
+### What it gets right: a composite object is one entry
+
+A complete object has one entry on the stack, whatever its parts are. `Walk` is a
+deep finalization: the object itself, then its components in reverse order. It
+looks at the *current* value: components of absent variants are null, and are
+skipped. After `V := S`, where `V` had three controlled components and `S` has
+one, just that one is finalized at the end, and no entry had to change.
 
 ## 2. Where compiled code stands
 
@@ -118,24 +153,114 @@ What stands in the way:
 
 ## 3. Proposed design
 
-### Scopes: a frame and an offset, not an address
+### Scopes: a frame and a scope number, not an address
 
 An entry of the stack, and the owner of a task, is identified by
 
-- **Frame**: the address of the local area of the subprogram or block, which
-  compiled code has too (`%_Local_Area`), and
-- **Offset**: the offset that the front end assigned to the object. It is only a
-  number that grows with each declaration, so it does not matter whether
-  the object is really there.
+- **Frame**: the address of the local area of the subprogram or block that owns
+  it, which compiled code has too (`%_Local_Area`), and
+- **Scope**: a number that the front end gives to each construct that can
+  finalize something (a block, a statement, an initial value), counting up in
+  each routine in the order in which they start. An entry has the number of the
+  construct that will finalize it. That is not always the innermost one: the
+  object of a declare expression has a slot that was reserved by the enclosing
+  statement, and exists until the end of that, since its value can be the result
+  of the expression, as in `F ((if B then (declare X : T := G; begin X) else V))`.
+  So the scope is recorded when the slots are reserved
+  (`Finalizable_Temp_Scope`).
 
-`Finalize_Scope (Frame, Offset)` pops entries while they have the same frame and
-an offset not lower. `Finalize_Frame (Frame)` pops all entries of the frame.
-Neither needs a mark to be saved at the start of a scope.
+`Finalize_Scope (Frame, Scope)` pops entries while they have the same frame and a
+number not lower. `Finalize_Frame (Frame)` pops all entries of the frame.
+Neither needs a mark to be saved at run time.
+
+A new entry goes **below** the entries of inner scopes. That matters for
+`X : T := F (G)`: `X` belongs to the block and the result of `G` to the initial
+value. `X` can be registered before that temporary is finalized, so it is not
+lost if that finalization fails.
+
+An earlier version of this plan used the offset of the object. That is wrong for
+temporaries: a call gets its slot before its operands do, but its result is
+registered after theirs, so offsets do not grow.
 
 The interpreter should use the same rule, so that there is only one, and most of
 the change can be tested without the compiler. The tasks in the scope are then
 found exactly, without the limit of 1,000,000 words: the owner of an allocated
 task is the one whose frame *is* that of the access type.
+
+### Composite objects: parts first, then one entry
+
+The rule:
+
+1. While a composite object is being initialized, each controlled part that is
+   done is an object to be finalized, belonging to a temporary master.
+2. When the object is complete, that master is dissolved **without** finalizing
+   anything, and one entry for the whole object takes its place.
+3. If an exception comes first, the parts that are done are finalized in reverse
+   order. The object itself is not, since its own `Initialize` did not finish.
+
+A component that is itself composite follows the same rule, and is then one part
+of the outer object. A later assignment changes no entry, even if the new value
+has other components, since the cleanup looks at the value it finds.
+
+**Records.** `Emit_Class_Agg` creates the object first, with all components null,
+and then fills in one after the other; `T@Init` does the same, being an
+aggregate. So the temporary master can be a single entry for the object, marked
+*incomplete*. Cleaning up an incomplete object finalizes the components that are
+not null and leaves out its own `Finalize`. This has the effect of one entry for
+each part, but nothing is pushed for a component, and dissolving the master is
+just setting the mark to *complete*.
+
+| New action | Emitted | Effect |
+|---|---|---|
+| `Start_Object` | after `Create_Obj_Op` for a type with controlled parts | pushes an incomplete entry |
+| `Complete_Object` | after the components, and after `Initialize` if the type has one | marks the entry as complete |
+| `Release_Object` | when the object becomes part of another, or the result of a function | removes the entry; the new owner has it |
+
+Between the release and the registration by the new owner there may only be
+copies of words, which cannot fail.
+
+**Arrays.** An aggregate is a chain of calls of operations such as `Put_Nth`,
+which take over their operands (`Builds_Array`), so there is no object to mark at
+the start. Here the operands are registered one by one, as real parts, and
+released by the call that takes them over. Where a run-time routine fills the
+array by calling back into the program, the routine itself needs a handler that
+finalizes the elements already there. Which operations do that has to be
+checked in step 2.
+
+**Types with one component** may be *wrappers*, without an object of their own.
+Their only component is registered as a part.
+
+**Copies.** The deep `Adjust` is one call of the run-time, so it takes care of
+itself. If one `Adjust` fails in an initialization, those already done are
+finalized; in an assignment statement the remaining ones are still done. Both
+then raise `Program_Error`.
+
+**Allocators.** The new object belongs to the statement until `New_Object` has
+put it into `Permanent`.
+
+### The cleanup routine of a type
+
+Each type with controlled parts has a deep cleanup, top-down: its own `Finalize`,
+then its parts, last one first. We have one routine for all types, `Walk`, which
+reads the type descriptor, rather than generated code for each type. The entry
+points to the word that holds the object, and the header of the object names its
+type, so a class-wide object gets the cleanup of its actual type.
+
+I propose to keep that. A generated routine would be faster, and could be added
+later as one more operation in the descriptor, without a change to the stack.
+
+An assignment needs nothing special for components that appear or disappear. The
+whole target is finalized, with all the components it has at that time; it is
+overwritten with a copy of the source; and the result is adjusted, with all the
+components it has then. A component that was only in the old value has been
+finalized with the others, and takes no part in the adjustment.
+
+`Walk` has to know which components a value has. It does not evaluate the
+discriminants, but relies on how values are represented: **in every value, a
+component that does not exist is null**. This concerns whatever builds a value
+(aggregates, `T@Init`, stream input); a copy has it from its source. It is not an
+extra action when an object changes its shape. If a later representation does
+not have this property, `Walk` must use the discriminants instead.
 
 ### Objects: memory for what can change
 
@@ -144,10 +269,11 @@ The front end keeps the VM register in the location. Then:
 | Action | In compiled code |
 |---|---|
 | `Register_Object` | The variable must have an `alloca`; pass its address, since an assignment replaces the word in it. A constant that is only a value gets a slot of its own |
-| `Register_Temp` | Pass the value |
+| `Register_Temp` | Pass the address of the slot of the temporary (see below) |
 | `Initialize_Object`, `Adjust_Object` | Pass an address, and read the word again afterwards, since `Initialize` can assign to the whole object |
 | `Finalize_Object` | Pass the address of the target |
-| `Finalize_Scope` | Pass frame and offset |
+| `Start_Object`, `Complete_Object`, `Release_Object` | Pass the address of the word for the object |
+| `Finalize_Scope` | Pass frame and scope number |
 
 An LLVM value cannot be set twice, so the results that are initialized or
 adjusted must be variables (`Declare_Obj_Op`) from the start. The front end can
@@ -155,7 +281,26 @@ decide this when it assigns the register, by `Has_Controlled_Part` of the type.
 Subprograms with a `Lifetime_Op` are not expanded inline.
 
 All actions become calls of one exported routine,
-`_psc_lifetime_op (Context, Action, Frame, Offset, Address)`.
+`_psc_lifetime_op (Context, Action, Frame, Scope, Address)`.
+
+**Slots for temporaries.** `psc-trees-semantics-dynamic.adb` already has
+*finalizable temps*, made for ref objects with an `"end"` operation. The
+pre-codegen pass counts them (`Num_Finalizable_Temps`), a statement reserves
+their slots, and each gets a VM register that is a variable, with a
+`Declare_Obj_Op`, which the compiler turns into an `alloca`. Controlled
+temporaries should use them:
+
+- Count one more for a call that returns a new object, or an aggregate, if
+  `Has_Controlled_Part`. The slot is now made only on the path for calls.
+- The slot is not reused within the statement, so an entry no longer has to hold
+  the value as well.
+- Register a temporary only when its slot has been filled, so that conditional
+  expressions need no test.
+
+The part that *finalizes* these temps (`Finalize_Result_And_Ref_Operands`) is not
+used for this. It emits calls in line, which an exception skips, it does so right
+after the call rather than at the end of the statement, and it goes through the
+operands first to last.
 
 ### Leaving a frame normally
 
@@ -203,6 +348,11 @@ In the compiler, all instructions pass through `Add_Instr` in
 The generated code has no `phi` instructions, so splitting a block is safe.
 Functions known not to raise can remain calls.
 
+One landing pad for each frame is enough, also with many components: the stack
+knows which parts are done. But more frames need one than before. Every `T@Init`
+and every aggregate with controlled parts registers something now, even if the
+result is only passed on.
+
 **Which frames get a landing pad:** those that register an object, start threads,
 or have a region. The last kind is by far the most common. It could be left to
 the boundary instead: note region and open master when a thread or handler
@@ -220,35 +370,51 @@ Today this is done where the front end or the run-time computes its value.
 ## 4. Steps
 
 Each step ends with the checks named, an update of this note, and a commit. The
-first two leave compiled code as it is.
+first three leave compiled code as it is.
 
-1. **Frame and offset in the interpreter.** The stack, `Finalize_Scope`, and the
-   owners of tasks in `psc-interpreter-tasking.adb`. Needs an offset in
-   `Lifetime_Op`, which is streamed, so the compiler has to be rebuilt with the
-   interpreter (`a2xc.csh -i -O2 -b3`).
-   *Checks:* all five language suites, `testsuite/Ada2Y`, ACATS (C7*, C9* and the
-   whole run). Nothing may change.
-2. **Registers in the front end.** Keep the VM register in `Lifetime_Op`, and make
-   variables of results that are initialized or adjusted.
-   *Checks:* the same, and `compiled.py` with no new difference.
-3. **Regions and masters after an exception.** The thread boundary restores them.
+1. **Frame and scope number in the interpreter. Done.** The stack,
+   `Finalize_Scope`, and the owners of tasks in `psc-interpreter-tasking.adb`.
+   `Start_Scope` and `Finish_Scope` in the front end replace
+   `Emit_Scope_Finalization`. The new actions are declared, but not emitted.
+   *Checked:* all language suites pass the same tests as before. In ACATS 4.2 only
+   tests that depend on timing differ (C93005E, C954010, C954016, C954017,
+   C980001, CXAIB07), and the first five also vary with the old version. For
+   155 programs and the ACATS tests of C3, C7 and C9, a special build compared
+   the old rule with the new one at each `Finalize_Scope`. This showed one
+   difference, for declare expressions within conditional expressions, which is
+   now a test (`declare_expressions/in_conditional.adb`). The compiler was
+   rebuilt; `compiled.py` finds 86 programs the same and 20 different. 16 of
+   these need finalization, and the other four (`handlers`, `old_values`,
+   `kinds`, `aspects`) give the same results with the old version.
+2. **Partial initialization in the interpreter.** Records, then arrays, copies
+   and allocators.
+   *Checks:* new tests with the six cases of section 1, and with nested
+   composites, class-wide components, extension aggregates, variants that change
+   by assignment, and a `Finalize` that fails while parts are cleaned up. The
+   expected output is written from the RM. Then the checks of step 1; ACATS may
+   only improve.
+3. **Registers and slots in the front end.** Keep the VM register in
+   `Lifetime_Op`, use the slots of finalizable temps, and make variables of
+   results that are initialized or adjusted.
+   *Checks:* those of step 1, and `compiled.py` with no new difference.
+4. **Regions and masters after an exception.** The thread boundary restores them.
    Useful by itself, and a separate commit.
    *Checks:* a program that raises thousands of exceptions through frames with
    strings and arrays; the ParaSail tests of the compiler.
-4. **Normal exits.** The run-time routine, `Lifetime_Op` in the compiler,
+5. **Normal exits.** The run-time routine, `Lifetime_Op` in the compiler,
    `Finalize_Frame` at the four places, and the main program.
    *Checks:* `collections`, `controlled_components`, `lower_case`, `tree_sort`,
    and the programs with tasks but without exceptions.
-5. **Landing pads.**
-   *Checks:* `cleanup`, `leaving`, new tests: a `Finalize` that raises, an
-   exception raised in `Initialize` with part of the objects made, recursion, a
-   handler in a `Finalize`, abort of a task that has controlled objects.
-6. **Tasks.** Task bodies, accept statements and protected operations in compiled
+6. **Landing pads.**
+   *Checks:* `cleanup`, `leaving`, the tests of step 2, and new ones: a `Finalize`
+   that raises, recursion, a handler in a `Finalize`, abort of a task that has
+   controlled objects.
+7. **Tasks.** Task bodies, accept statements and protected operations in compiled
    code, with exceptions and abort.
    *Checks:* `dining_philosophers`, `map_reduce`, `parallel_qsort`, `pipeline`,
    `prime_sieve`, `divide_and_conquer`, `rendezvous`, each 20 times. If some of
    them still fail, that is a different problem, and gets its own note.
-7. **Finish.** Remove the warning from `a2xc.csh`, measure size and speed of the
+8. **Finish.** Remove the warning from `a2xc.csh`, measure size and speed of the
    code with and without landing pads, compile the ACATS tests of chapter 7
    (C7*) and compare with the interpreter, update `CLAUDE.md` and the notes. Try
    Linux, if there is a machine for it.
@@ -264,8 +430,12 @@ Done when all programs of `compiled.py` print the same as with the interpreter, 
   server from start to end, and a server that waits runs others on top of it, so
   the order is right, in the interpreter as in compiled code. A
   change in scheduling would break this.
+- **Parts made by other threads.** If components are evaluated in parallel, a part
+  could be registered on the stack of another server than its object. For types
+  with controlled parts the evaluation has to be sequential. To be checked in
+  step 2, also for the loops that fill arrays.
 - **The race "Large object has null region chunk"** is older than this and not
-  explained. Step 3 might show whether part of it comes from regions that were not
+  explained. Step 4 might show whether part of it comes from regions that were not
   released; I would not count on it.
 - **Differences from Ada that remain**, listed in `ada_rts_notes.md`, such as one
   `Adjust` and `Finalize` fewer for `A := Make (7)`. Compiled code will do what the
@@ -277,7 +447,12 @@ Done when all programs of `compiled.py` print the same as with the interpreter, 
    and ties the compiler to the exception mechanism of the platform.
 2. **Changing the interpreter as well** (step 1), rather than having one rule for
    each. It touches code that all five languages use. I recommend it.
-3. **Regions after an exception** (step 3) at the thread boundary, rather than a
+3. **Regions after an exception** (step 4) at the thread boundary, rather than a
    landing pad in every frame with a region. I recommend the boundary.
 4. **Linux**: is it needed soon? Then the small experiment should be repeated
-   there before step 5.
+   there before step 6.
+5. **One incomplete entry** for a record under construction, rather than one entry
+   for each part. The effect is the same, since missing components are null. I
+   recommend it.
+6. **One cleanup routine for all types** (`Walk`), rather than a generated one for
+   each. I recommend it for now.

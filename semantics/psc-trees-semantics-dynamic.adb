@@ -3375,6 +3375,9 @@ package body PSC.Trees.Semantics.Dynamic is
 
       --  These identify a place where to allocate next finalizable temp.
       --  The offset is bumped each time a finalizable temp is allocated.
+      Finalizable_Temp_Scope : Interpreter.Scope_Number := 0;
+      --  The scope that reserved the slots for finalizable temps.  An object
+      --  in one of these slots exists until the end of that scope.
       Finalizable_Temp_Level : Static_Level := 0;
       Finalizable_Temp_Offset : Interpreter.Offset_Within_Area := 0;
 
@@ -3550,6 +3553,31 @@ package body PSC.Trees.Semantics.Dynamic is
    Num_Registrations : Natural := 0;
    --  Number of instructions emitted to register an object for finalization
 
+   Current_Scope : Interpreter.Scope_Number := 0;
+   --  The innermost construct that finalizes the objects registered in it
+
+   Last_Scope : Interpreter.Scope_Number := 0;
+   --  The last number used for a scope in the current routine
+
+   type Scope_State is record
+      Outer_Scope         : Interpreter.Scope_Number;
+      Prior_Registrations : Natural;
+      Is_Own_Scope        : Boolean;
+   end record;
+   --  What Finish_Scope has to know
+
+   procedure Start_Scope
+     (State : out Scope_State; Is_Own_Scope : Boolean := True);
+   --  Start a construct that finalizes the objects registered in it.  If
+   --  Is_Own_Scope is False, they are left to the enclosing construct.
+
+   procedure Finish_Scope
+     (Visitor : in out Code_Gen_Visitor;
+      State : Scope_State;
+      Construct : Optional_Tree);
+   --  Finalize the local objects of the construct, if objects have been
+   --  registered since the call of Start_Scope
+
    Suppress_Adjust : Boolean := False;
    --  True while evaluating the right-hand side of an assignment that names an
    --  existing object.  It is adjusted after the assignment.
@@ -3568,17 +3596,11 @@ package body PSC.Trees.Semantics.Dynamic is
      (Visitor : in out Code_Gen_Visitor;
       Action : Interpreter.Lifetime_Action;
       Location : Interpreter.Object_Locator;
-      Source_Pos : Source_Positions.Source_Position);
+      Source_Pos : Source_Positions.Source_Position;
+      Scope : Interpreter.Scope_Number := Current_Scope);
    --  Emit an instruction to initialize or finalize a controlled object, etc.
-
-   procedure Emit_Scope_Finalization
-     (Visitor : in out Code_Gen_Visitor;
-      Prior_Registrations : Natural;
-      Scope_Start : Interpreter.Offset_Within_Area;
-      Construct : Optional_Tree);
-   --  Finalize the local objects at or after Scope_Start, if objects have been
-   --  registered since the value of Num_Registrations was
-   --  Prior_Registrations.
+   --  Scope only matters for the actions that register an object or finalize
+   --  a scope.
 
    function Is_New_Object (OT : Optional_Tree) return Boolean;
    --  Return True if the value of the expression is a new object, rather than
@@ -3927,6 +3949,7 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
 
          Visitor.Finalizable_Temp_Level := Visitor.Current_Level;
+         Visitor.Finalizable_Temp_Scope := Current_Scope;
          --  Skip over slot for declared object, if any.
          Visitor.Finalizable_Temp_Offset :=
            Visitor.Target_Local_Offset + 1;
@@ -4792,22 +4815,21 @@ package body PSC.Trees.Semantics.Dynamic is
    --  In strict Ada, finalize these temps as soon as the value is known, since
    --  their space is used for other objects after that.
       use Interpreter;
-      Prior_Registrations : constant Natural := Num_Registrations;
+      Scope : Scope_State;
       Orig_Offset : constant Offset_Within_Area :=
         Visitor.Target_Local_Offset;
       Orig_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
    begin
+      Start_Scope
+        (Scope,
+         Is_Own_Scope => Visitor.Finalizable_Temp_Offset = 0
+           and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region));
       if Visitor.Finalizable_Temp_Offset /= 0
         or else Num_Finalizable_Temps (OT) = 0
         or else Visitor.Gen_Parallel_Invocations_Only
       then
          Emit_Code_For_Resolved_Tree (OT, Visitor);
-         if Visitor.Finalizable_Temp_Offset = 0
-           and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
-         then
-            Emit_Scope_Finalization
-              (Visitor, Prior_Registrations, Orig_Offset, Construct => OT);
-         end if;
+         Finish_Scope (Visitor, Scope, Construct => OT);
       else
          Allocate_Finalizable_Temps (Visitor, Num_Finalizable_Temps (OT));
          Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
@@ -4824,11 +4846,7 @@ package body PSC.Trees.Semantics.Dynamic is
                         Visitor.Target_VM_Info),
              Might_Be_Null => False));
          Visitor.Target_VM_Info := Orig_VM_Info;
-         if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region) then
-            Emit_Scope_Finalization
-              (Visitor, Prior_Registrations, Orig_Offset + 1,
-               Construct => OT);
-         end if;
+         Finish_Scope (Visitor, Scope, Construct => OT);
          --  Protect the result, as Emit_Code_For_Resolved_Tree does
          Visitor.Target_Local_Offset := Orig_Offset + 1;
          Visitor.Finalizable_Temp_Offset := 0;
@@ -4840,13 +4858,11 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor : in out Code_Gen_Visitor) is
       --  Call Emit_Code_For_Resolved_Tree and then
       --  call Finalize_Result_And_Ref_Operands.
-      Prior_Registrations : constant Natural := Num_Registrations;
-      Scope_Start : constant Interpreter.Offset_Within_Area :=
-        Visitor.Target_Local_Offset;
+      Scope : Scope_State;
    begin
+      Start_Scope (Scope);
       Emit_Code_For_Resolved_Tree (T, Visitor);
-      Emit_Scope_Finalization
-        (Visitor, Prior_Registrations, Scope_Start, Construct => T);
+      Finish_Scope (Visitor, Scope, Construct => T);
       Finalize_Result_And_Ref_Operands (Visitor, T);
    end Emit_Code_And_Finalize_Resolved_Tree;
 
@@ -8967,7 +8983,8 @@ package body PSC.Trees.Semantics.Dynamic is
      (Visitor : in out Code_Gen_Visitor;
       Action : Interpreter.Lifetime_Action;
       Location : Interpreter.Object_Locator;
-      Source_Pos : Source_Positions.Source_Position)
+      Source_Pos : Source_Positions.Source_Position;
+      Scope : Interpreter.Scope_Number := Current_Scope)
    is
       use Interpreter;
    begin
@@ -8977,27 +8994,43 @@ package body PSC.Trees.Semantics.Dynamic is
           Source_Pos => Source_Pos,
           Destination => (Location.Base, Location.Offset, No_VM_Obj_Id),
           Dest_Name => Strings.Null_U_String_Index,
-          Lifetime => Action));
+          Lifetime => Action,
+          Scope =>
+            (if Action in Register_Object | Register_Temp | Finalize_Scope
+             then Scope else 0)));
       if Action in Register_Object | Register_Temp then
          Num_Registrations := Num_Registrations + 1;
       end if;
    end Emit_Lifetime;
 
-   procedure Emit_Scope_Finalization
+   procedure Start_Scope
+     (State : out Scope_State; Is_Own_Scope : Boolean := True)
+   is
+      use type Interpreter.Scope_Number;
+   begin
+      State := (Current_Scope, Num_Registrations, Is_Own_Scope);
+      if Is_Own_Scope then
+         Last_Scope := Last_Scope + 1;
+         Current_Scope := Last_Scope;
+      end if;
+   end Start_Scope;
+
+   procedure Finish_Scope
      (Visitor : in out Code_Gen_Visitor;
-      Prior_Registrations : Natural;
-      Scope_Start : Interpreter.Offset_Within_Area;
+      State : Scope_State;
       Construct : Optional_Tree) is
    begin
-      if Num_Registrations > Prior_Registrations
+      if State.Is_Own_Scope
+        and then Num_Registrations > State.Prior_Registrations
         and then not Visitor.Gen_Parallel_Invocations_Only
       then
          Emit_Lifetime
            (Visitor, Interpreter.Finalize_Scope,
-            (Interpreter.Local_Area, Scope_Start, Interpreter.No_VM_Obj_Id),
+            (Interpreter.Local_Area, 0, Interpreter.No_VM_Obj_Id),
             Find_Source_Pos (Construct));
       end if;
-   end Emit_Scope_Finalization;
+      Current_Scope := State.Outer_Scope;
+   end Finish_Scope;
 
    function Is_Tagged_Type (T : Type_Sem_Ptr) return Boolean is
      (T /= null and then T.Associated_Module /= null
@@ -9618,6 +9651,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Is_Leftmost => False,
          Gen_Parallel_Invocations_Only => False,
          Enclosing_For_Loop => null,
+         Finalizable_Temp_Scope => 0,
          Finalizable_Temp_Level => 0,
          Finalizable_Temp_Offset => 0,
          Declare_As_Temp => False,
@@ -16690,6 +16724,9 @@ package body PSC.Trees.Semantics.Dynamic is
             use Interpreter;
             use type Strings.U_String_Index;
 
+            Outer_Scope : constant Scope_Number := Current_Scope;
+            Outer_Last_Scope : constant Scope_Number := Last_Scope;
+
             New_Routine : constant Interpreter.Routine_RW_Ptr :=
               Op_Sem.Routine;
             Routine_Params : constant Routine_Param_Info_Array_Ptr :=
@@ -16722,6 +16759,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Is_Leftmost => False,
                Gen_Parallel_Invocations_Only => False,
                Enclosing_For_Loop => null,
+               Finalizable_Temp_Scope => 0,
                Finalizable_Temp_Level => 0,
                Finalizable_Temp_Offset => 0,
                Declare_As_Temp => False,
@@ -16732,6 +16770,10 @@ package body PSC.Trees.Semantics.Dynamic is
                Annotation_Mode => Normal_Mode);
          --  TBD: Is this always right?
          begin
+            --  Number the scopes of each routine from 1
+            Current_Scope := 0;
+            Last_Scope := 0;
+
             New_Routine.Parameters := Routine_Params;
             New_Routine.Nesting_Level :=
               Code_Nesting_Level'(Visitor.Current_Level);
@@ -17154,6 +17196,8 @@ package body PSC.Trees.Semantics.Dynamic is
                end;
             end if;
 
+            Current_Scope := Outer_Scope;
+            Last_Scope := Outer_Last_Scope;
          end;
       end if;
 
@@ -17292,7 +17336,7 @@ package body PSC.Trees.Semantics.Dynamic is
       T : in out Obj_Decl.Tree) is
       Enc_Module : constant Module_Sem_Ptr :=
         Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region);
-      Prior_Registrations : constant Natural := Num_Registrations;
+      Value_Scope : Scope_State;
       As_Temp : constant Boolean := Visitor.Declare_As_Temp;
       Orig_Local_Offset : constant Interpreter.Offset_Within_Area :=
         Visitor.Target_Local_Offset;
@@ -17515,6 +17559,13 @@ package body PSC.Trees.Semantics.Dynamic is
                 Declare_Type_Info => Run_Time_Type_Info
                                     (Obj_Type,
                                      Referring_Module => Enc_Module)));
+
+            --  The object itself belongs to the enclosing scope, and so do
+            --  the temporaries, if it is a "ref"
+            Start_Scope
+              (Value_Scope,
+               Is_Own_Scope => not As_Temp
+                 and then not Static.Sym_Is_By_Ref (New_Obj));
 
             if Static.Known_To_Be_Small (Obj_Type) then
                --  Initialize to null if no initial value specified.
@@ -17739,14 +17790,11 @@ package body PSC.Trees.Semantics.Dynamic is
                   "Concurrent object must be initialized on declaration");
             end if;
 
+            --  Finalize the temporaries used to compute the initial value
+            Finish_Scope
+              (Visitor, Value_Scope, Construct => Optional (T'Access));
+
             if not Static.Sym_Is_By_Ref (New_Obj) then
-               --  Finalize the temporaries used to compute the initial value
-               if not As_Temp then
-                  Emit_Scope_Finalization
-                    (Visitor, Prior_Registrations,
-                     Obj_Sem.Info.Obj_Location.Offset,
-                     Construct => Optional (T'Access));
-               end if;
                if Static.Has_Controlled_Part (Obj_Type)
                  and then Ada.Strings.Fixed.Index
                    (Sym_Name (New_Obj), "@Constraint") = 0
@@ -17754,7 +17802,10 @@ package body PSC.Trees.Semantics.Dynamic is
                   --  T@Constraint only holds the discriminants of T
                   Emit_Lifetime
                     (Visitor, Register_Object, Obj_Sem.Info.Obj_Location,
-                     Obj_Decl.Find_Source_Pos (T));
+                     Obj_Decl.Find_Source_Pos (T),
+                     Scope =>
+                       (if As_Temp then Visitor.Finalizable_Temp_Scope
+                        else Current_Scope));
                end if;
             end if;
 
@@ -18066,34 +18117,30 @@ package body PSC.Trees.Semantics.Dynamic is
    procedure Emit_Code_For_Statement
      (OT : Optional_Tree; Visitor : in out Code_Gen_Visitor)
    is
-      Prior_Registrations : constant Natural := Num_Registrations;
-      Scope_Start : constant Interpreter.Offset_Within_Area :=
-        Visitor.Target_Local_Offset;
+      function Is_Statement (T : Trees.Tree'Class) return Boolean is
+        (T not in Obj_Decl.Tree
+         and then
+           (T not in Binary.Tree
+            or else Binary."="
+              (Binary.Tree (T).Operator, Binary.Handled_Stmt_Op))
+         and then
+           (T not in Block_Stmt.Tree
+            or else T.Sem_Info = null
+            or else not Composite_Stmt_Sem_Ptr (T.Sem_Info).Is_Package));
+      --  Return True if T is neither a declaration nor a sequence, whose
+      --  objects belong to the enclosing scope
+
+      Scope : Scope_State;
    begin
       --  The temps of the previous statement no longer exist
       Visitor.Finalizable_Temp_Offset := 0;
 
+      Start_Scope
+        (Scope,
+         Is_Own_Scope => Not_Null (OT)
+           and then Is_Statement (Tree_Ptr_Of (Resolved_Tree (OT)).all));
       Emit_Code_For_Resolved_Tree (OT, Visitor);
-      if Num_Registrations > Prior_Registrations then
-         declare
-            T : Trees.Tree'Class renames
-              Tree_Ptr_Of (Resolved_Tree (OT)).all;
-         begin
-            if T not in Obj_Decl.Tree
-              and then
-                (T not in Binary.Tree
-                 or else Binary."="
-                   (Binary.Tree (T).Operator, Binary.Handled_Stmt_Op))
-              and then
-                (T not in Block_Stmt.Tree
-                 or else not Composite_Stmt_Sem_Ptr (T.Sem_Info).Is_Package)
-            then
-               Emit_Scope_Finalization
-                 (Visitor, Prior_Registrations, Scope_Start,
-                  Construct => OT);
-            end if;
-         end;
-      end if;
+      Finish_Scope (Visitor, Scope, Construct => OT);
    end Emit_Code_For_Statement;
 
    procedure Binary_Action
@@ -19833,7 +19880,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Is_Lvalue : constant Boolean := Visitor.Is_Lvalue_Context;
       Make_Poly : constant Boolean := Visitor.Create_Polymorphic_Obj;
       Own_Temps : constant Boolean := Visitor.Finalizable_Temp_Offset = 0;
-      Prior_Registrations : constant Natural := Num_Registrations;
+      Scope : Scope_State;
       Item : Optional_Tree;
    begin
       if Visitor.Gen_Parallel_Invocations_Only then
@@ -19844,6 +19891,9 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Dest_Name := Strings.Null_U_String_Index;
       Visitor.Create_Polymorphic_Obj := False;
       Visitor.Is_Lvalue_Context := False;
+      Start_Scope
+        (Scope,
+         Is_Own_Scope => Own_Temps and then Sem.Num_Finalizable_Temps > 0);
       if Own_Temps then
          Allocate_Finalizable_Temps (Visitor, Sem.Num_Finalizable_Temps);
       else
@@ -19866,6 +19916,8 @@ package body PSC.Trees.Semantics.Dynamic is
                     Visitor.Finalizable_Temp_Offset;
                   Temp_Level : constant Static_Level :=
                     Visitor.Finalizable_Temp_Level;
+                  Temp_Scope : constant Scope_Number :=
+                    Visitor.Finalizable_Temp_Scope;
                   Local_Offset : constant Offset_Within_Area :=
                     Visitor.Target_Local_Offset;
                begin
@@ -19875,6 +19927,7 @@ package body PSC.Trees.Semantics.Dynamic is
                   Check_And_Set_Local_Offset (Visitor, Local_Offset);
                   Visitor.Finalizable_Temp_Offset := Temp_Offset;
                   Visitor.Finalizable_Temp_Level := Temp_Level;
+                  Visitor.Finalizable_Temp_Scope := Temp_Scope;
                end;
             end if;
          end if;
@@ -19900,14 +19953,13 @@ package body PSC.Trees.Semantics.Dynamic is
                            Visitor.Target_VM_Info),
                 Might_Be_Null => True));
          end if;
-         Emit_Scope_Finalization
-           (Visitor, Prior_Registrations, Orig_Offset + 1,
-            Construct => Sem.Definition);
+         Finish_Scope (Visitor, Scope, Construct => Sem.Definition);
          Visitor.Finalizable_Temp_Offset := 0;
       else
          Visitor.Target_Local_Offset := Orig_Offset;
          Visitor.Target_VM_Info := Orig_VM_Info;
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);
+         Finish_Scope (Visitor, Scope, Construct => Sem.Definition);
       end if;
 
       Visitor.Decl_Region := Orig_Region;
@@ -20581,11 +20633,14 @@ package body PSC.Trees.Semantics.Dynamic is
                        Loop_Visitor.Finalizable_Temp_Offset;
                      Temp_Level : constant Static_Level :=
                        Loop_Visitor.Finalizable_Temp_Level;
+                     Temp_Scope : constant Scope_Number :=
+                       Loop_Visitor.Finalizable_Temp_Scope;
                   begin
                      Loop_Visitor.Finalizable_Temp_Offset := 0;
                      Emit_Code_For_Condition (T.Loop_Body, Loop_Visitor);
                      Loop_Visitor.Finalizable_Temp_Offset := Temp_Offset;
                      Loop_Visitor.Finalizable_Temp_Level := Temp_Level;
+                     Loop_Visitor.Finalizable_Temp_Scope := Temp_Scope;
                   end;
                   Finalize_Result_And_Ref_Operands
                     (Loop_Visitor, T.Loop_Body);

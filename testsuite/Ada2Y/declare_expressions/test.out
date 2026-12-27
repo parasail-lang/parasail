@@ -1,3 +1,9 @@
+*** in_conditional.adb
+finalize 60
+then 60
+finalize 70
+else 70
+Exit status 0
 *** lifetimes.adb
 operand 4321 live 0
 operands 10421 live 0

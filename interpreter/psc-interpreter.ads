@@ -247,7 +247,8 @@ package PSC.Interpreter is
 
    type Lifetime_Action is
      (Initialize_Object, Adjust_Object, Finalize_Object,
-      Register_Object, Register_Temp, Register_Global, Finalize_Scope);
+      Register_Object, Register_Temp, Register_Global, Finalize_Scope,
+      Start_Object, Complete_Object, Release_Object);
    --  What a Lifetime_Op does with a controlled object in strict Ada:
    --  Initialize_Object calls Initialize; its components have been done.
    --  Adjust_Object and Finalize_Object include the components.
@@ -255,8 +256,17 @@ package PSC.Interpreter is
    --    its scope.  Register_Temp is the same for a function result that is
    --    not the initial value of an object, and Register_Global for an object
    --    that exists until the end of the program.
-   --  Finalize_Scope finalizes the registered local objects whose address is
-   --    not less than the one given.
+   --  Finalize_Scope finalizes the registered local objects of the current
+   --    stack frame whose scope number is not less than the one given.
+   --  Start_Object, Complete_Object and Release_Object are for objects that
+   --    are being built.  They are not used yet; see
+   --    design/ada_finalization_plan.md.
+
+   type Scope_Number is range 0 .. 2**31 - 1;
+   --  Identifies a construct that finalizes local objects when it is left,
+   --  among those of the same routine.  A construct has a higher number than
+   --  the ones that enclose it.  0 stands for the routine or nested block as
+   --  a whole.
 
    type Area_Base_Indicator is
      range 0 .. 2**15 - 1;
@@ -1542,6 +1552,10 @@ package PSC.Interpreter is
                   Declare_Type_Info : Object_Locator;
                when Lifetime_Op =>
                   Lifetime : Lifetime_Action;
+                  Scope    : Scope_Number := 0;
+                  --  For Register_Object and Register_Temp, the scope that
+                  --  will finalize the object.  For Finalize_Scope, the one
+                  --  that is left.
 
                when Store_Operation_Desc_Op             |
                     Copy_Word_Op                        |

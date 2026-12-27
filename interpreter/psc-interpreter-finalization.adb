@@ -38,6 +38,10 @@ package body PSC.Interpreter.Finalization is
       Value   : Word_Type;
       --  The object itself, if it is a temporary, else Null_Value.  The word
       --  for a temporary can be reused before the temporary is finalized.
+      Frame   : Word_Type;
+      --  Address of the local area that the object belongs to
+      Scope   : Scope_Number;
+      --  Never less than that of an entry of the same frame below this one
    end record;
 
    package Entry_Vectors is new Ada.Containers.Vectors (Positive, Stack_Entry);
@@ -305,49 +309,57 @@ package body PSC.Interpreter.Finalization is
    function Height (Server_Index : Thread_Server_Index) return Natural is
      (Stacks (Server_Index).Height);
 
+   function Frame_Of (Context : Exec_Context) return Word_Type is
+     (To_Address (Context.Local_Area));
+
+   function Has_Objects (Context : Exec_Context) return Boolean is
+      Stack : Server_Stack renames Stacks (Context.Server_Index);
+   begin
+      return Stack.Height > 0
+        and then Stack.Entries (Stack.Height).Frame = Frame_Of (Context);
+   end Has_Objects;
+
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry);
+   --  Add an entry, but below those of the scopes within its scope
 
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry) is
       Stack : Server_Stack renames Stacks (Server_Index);
+      Pos   : Natural := Stack.Height;
    begin
-      Stack.Entries.Append (Item);
+      while Pos > 0 and then Stack.Entries (Pos).Frame = Item.Frame
+        and then Stack.Entries (Pos).Scope > Item.Scope
+      loop
+         Pos := Pos - 1;
+      end loop;
+      Stack.Entries.Insert (Before => Pos + 1, New_Item => Item);
       Stack.Height := Stack.Height + 1;
    end Push;
 
-   procedure Finalize_Down_To
+   procedure Finalize_Scope
      (Context    : in out Exec_Context;
-      Mark       : Natural;
-      Scope      : Word_Ptr := null;
+      Scope      : Scope_Number := 0;
       Is_Failure : Boolean := False)
    is
       Stack  : Server_Stack renames Stacks (Context.Server_Index);
+      Frame  : constant Word_Type := Frame_Of (Context);
       Failed : Boolean := False;
-      Lowest : Word_Type := 0;
+
+      function Is_Left return Boolean is
+        (Stack.Height > 0
+         and then Stack.Entries (Stack.Height).Frame = Frame
+         and then Stack.Entries (Stack.Height).Scope >= Scope);
+      --  Return True if the last entry belongs to the scope
    begin
-      if Tasking.In_Use then
+      if Tasking.In_Use and then Is_Left then
          --  First wait for the tasks that belong to the scope
-         for I in reverse Mark + 1 .. Stack.Height loop
-            declare
-               Address : constant Word_Type := Stack.Entries (I).Address;
-            begin
-               exit when Scope /= null and then Address < To_Address (Scope);
-               if Lowest = 0 or else Address < Lowest then
-                  Lowest := Address;
-               end if;
-            end;
-         end loop;
-         if Lowest /= 0 then
-            Tasking.Await (Context, Lowest);
-         end if;
+         Tasking.Await (Context, Frame, Scope);
       end if;
 
-      while Stack.Height > Mark loop
+      while Is_Left loop
          declare
             Item : constant Stack_Entry := Stack.Entries.Last_Element;
             Temp : aliased Word_Type := Item.Value;
          begin
-            exit when Scope /= null
-              and then Item.Address < To_Address (Scope);
             Stack.Entries.Delete_Last;
             Stack.Height := Stack.Height - 1;
             if Item.Value = Null_Value then
@@ -363,13 +375,13 @@ package body PSC.Interpreter.Finalization is
       if Failed and then not Is_Failure then
          raise Program_Error with "Finalize raised an exception";
       end if;
-   end Finalize_Down_To;
+   end Finalize_Scope;
 
    procedure Perform
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;
       Object  : Word_Ptr;
-      Mark    : Natural)
+      Scope   : Scope_Number := 0)
    is
       Failed : Boolean := False;
    begin
@@ -388,17 +400,25 @@ package body PSC.Interpreter.Finalization is
          when Finalize_Object =>
             Finalize_Object (Context, Object);
          when Register_Object =>
-            Push (Context.Server_Index, (To_Address (Object), Null_Value));
-            Tasking.Bind (Context.Server_Index, To_Address (Object));
+            Push
+              (Context.Server_Index,
+               (To_Address (Object), Null_Value, Frame_Of (Context), Scope));
+            Tasking.Bind (Context.Server_Index, Frame_Of (Context), Scope);
          when Register_Temp =>
             if not Is_Large_Null (Object.all) then
-               Push (Context.Server_Index, (To_Address (Object), Object.all));
+               Push
+                 (Context.Server_Index,
+                  (To_Address (Object), Object.all, Frame_Of (Context),
+                   Scope));
             end if;
          when Register_Global =>
             Register_Permanent (Object);
-            Tasking.Bind (Context.Server_Index, 0);
+            Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
-            Finalize_Down_To (Context, Mark, Scope => Object);
+            Finalize_Scope (Context, Scope);
+         when Start_Object | Complete_Object | Release_Object =>
+            --  The front end does not emit these yet
+            raise Program_Error with "unexpected Lifetime_Op";
       end case;
    end Perform;
 
