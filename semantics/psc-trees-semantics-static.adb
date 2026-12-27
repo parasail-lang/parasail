@@ -6114,6 +6114,15 @@ package body PSC.Trees.Semantics.Static is
          --  Add label to region
          Add_To_Region (Visitor.Decl_Region, Loop_Sym);
          Check_For_Dups (Loop_Sym);
+      elsif T.Kind = For_Loop_Construct.Declare_Expr then
+         --  The LLVM-generating compiler finds nested operations, such as
+         --  the function for an iterated component, by way of the symbols of
+         --  the enclosing region.  They can be in either of the two regions.
+         Loop_Sym.Str :=
+           Symbols.Generate_Unique_Label (Loop_Sym.Source_Pos, "declare_");
+         Loop_Sym.Nested_Region := Loop_Param_Region;
+         Loop_Param_Region.Next_Sibling_Region := Loop_Body_Region;
+         Add_To_Region (Visitor.Decl_Region, Loop_Sym);
       end if;
 
       --  Determine direction of iteration

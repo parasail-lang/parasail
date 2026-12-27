@@ -113,3 +113,5 @@ is possible and that the base expression can have.
   `T'(declare ... begin Q).C` was finalized before the component was read, and a
   constant declared in a class-wide actual parameter kept the tag of its value.
 * Our own tests: `testsuite/Ada2Y/delta_aggregates` and `delta_aggregate_errors`.
+* Compiled code (`a2xc.csh`), 2026-12-27: C434001 and C434002 pass. C434003 fails for the
+  controlled components, as finalization is not supported in compiled code yet.

@@ -725,7 +725,10 @@ package body PSC.Trees.Semantics is
       while R /= null and then R.Kind /= Library_Region_Kind loop
          for I in 1 .. Num_Symbols_In_Region (R) loop
             Sym := Nth_Symbol_In_Region (R, I);
-            if Line_Of (Sym.Source_Pos) = Line_Of (Pos) then
+            if Sym.Kind /= Statement_Sym_Kind
+              --  The label of a statement or a declare expression
+              and then Line_Of (Sym.Source_Pos) = Line_Of (Pos)
+            then
                Suppress (Sym.Str);
             end if;
          end loop;
