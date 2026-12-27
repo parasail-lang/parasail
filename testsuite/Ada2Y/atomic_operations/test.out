@@ -1,0 +1,17 @@
+*** operations.adb
+-5-5 2
+ 2 1
+FALSE 1 1
+TRUE 1 50
+ 1 * 42
+ 250 5 255
+RED BLUE
+FALSE BLUE
+ 11 22
+Constraint_Error 90
+TRUE TRUE
+Exit status 0
+*** spin_lock.adb
+FALSE TRUE
+ 4000 4000
+Exit status 0

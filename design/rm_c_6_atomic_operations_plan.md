@@ -66,3 +66,22 @@ fast.
   the operation would destroy its neighbors: test D of CXC6004 finds that.
 * The value of an access type may be a pointer into a storage region. Exchanging the
   word is only right if assigning it does not move or copy the designated object.
+
+## Progress
+
+2026-12-27: steps 1, 2 and 4 are done; step 3 is not, see below. CXC6004 to CXC6007
+pass.
+
+* The new value is computed as `Atomic_Type'(Old + Value)` before it is
+  exchanged, since the parameters of an imported function are not checked against their
+  range.
+* CXC6008 fails test B: arithmetic is done in 64 bits, and going beyond a base range of
+  32 bits is not detected. This is true of all signed arithmetic, not only here.
+* BXC6004 misses 16 of its 17 errors. The kind of a formal type (`range <>` or
+  `mod <>`) and its aspect `Atomic` are not compared with the actual type, and `aliased`
+  is not required of an actual parameter. These gaps are general.
+* Found on the way and corrected: `T'Base`, written directly as an actual of an
+  instantiation, kept the constraint of T.
+* Our own tests: `testsuite/Ada2Y/atomic_operations`; the output is the same as with
+  GNAT.
+* The six suites and the ACATS show no regression.

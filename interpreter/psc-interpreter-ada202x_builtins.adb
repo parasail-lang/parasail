@@ -153,6 +153,20 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Static_Link : Non_Op_Map_Type_Ptr);
    pragma Export (Ada, Atomic_Fetch_And_Add, "_psc_atomic_fetch_and_add");
 
+   procedure Atomic_Object_Exchange
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Atomic_Object_Exchange,
+     "_psc_atomic_object_exchange");
+
+   procedure Atomic_Object_Compare_And_Exchange
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Atomic_Object_Compare_And_Exchange,
+     "_psc_atomic_object_compare_and_exchange");
+
    ------------------------
 
    True_Index : Strings.U_String_Index :=
@@ -1230,6 +1244,51 @@ package body PSC.Interpreter.Ada202x_Builtins is
       Store_Word (Params, 0, Old_Value);
    end Atomic_Fetch_And_Add;
 
+   procedure Atomic_Object_Exchange
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  function Atomic_Exchange
+      --    (Item : aliased in out Atomic_Type; Value : Atomic_Type)
+      --    return Atomic_Type
+      --    with Import, External_Name => "#atomic_object_exchange";
+      --  --  Assign Value to Item, and return the previous value of Item,
+      --  --  which is an object of an elementary type in strict Ada
+      Item : constant Word_Ptr := Fetch_Word_Ptr (Params, 1);
+      New_Val : constant Word_Type := Fetch_Word (Params, 2);
+   begin
+      Store_Word
+        (Params, 0,
+         Builtin_Atomic_Exchange
+           (Item_Address => Item.all'Address, Value => New_Val));
+   end Atomic_Object_Exchange;
+
+   procedure Atomic_Object_Compare_And_Exchange
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  function Atomic_Compare_And_Exchange
+      --    (Item, Prior : aliased in out Atomic_Type;
+      --     Desired : Atomic_Type) return Boolean
+      --    with Import,
+      --      External_Name => "#atomic_object_compare_and_exchange";
+      --  --  If Item = Prior, then assign Desired to Item and return True,
+      --  --  else assign Item to Prior and return False
+      Item : constant Word_Ptr := Fetch_Word_Ptr (Params, 1);
+      Prior : constant Word_Ptr := Fetch_Word_Ptr (Params, 2);
+      Desired : constant Word_Type := Fetch_Word (Params, 3);
+   begin
+      Store_Word
+        (Params, 0,
+         Boolean'Pos
+           (Builtin_Atomic_Compare_Exchange
+              (Item_Address => Item.all'Address,
+               Prior_Address => Prior.all'Address,
+               Desired => Desired)));
+   end Atomic_Object_Compare_And_Exchange;
+
    use Type_Descriptor_Ops;
 
    function Component (Obj : Word_Type; Index : Positive)
@@ -1824,6 +1883,12 @@ begin
    Register_Builtin
      (Strings.String_Lookup ("#atomic_fetch_and_add"),
         Atomic_Fetch_And_Add'Access);
+   Register_Builtin
+     (Strings.String_Lookup ("#atomic_object_exchange"),
+        Atomic_Object_Exchange'Access);
+   Register_Builtin
+     (Strings.String_Lookup ("#atomic_object_compare_and_exchange"),
+        Atomic_Object_Compare_And_Exchange'Access);
 
    Register_Builtin
      (String_Lookup ("#adjusted_copy"), Adjusted_Copy'Access);

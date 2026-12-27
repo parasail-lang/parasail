@@ -64,7 +64,7 @@ even if the condition, known on entry, is False, and can raise
 
 ## Missing in the library
 
-* `Ada.Numerics.Big_Numbers.*`, `System.Atomic_Operations.*`,
+* `Ada.Numerics.Big_Numbers.*`,
   `Ada.Strings.Text_Buffers.*`, `Ada.Containers.Bounded_Indefinite_Holders`,
   `Ada.Directories.Hierarchical_File_Names`.
 * In the containers: `Empty`, `Append_Vector`, the nested package `Stable`,
@@ -85,6 +85,15 @@ even if the condition, known on entry, is False, and can raise
 * `F (X).C`, where F returns an object with controlled parts: the result is
   never finalized.
 * `pragma Assertion_Policy (Ignore)` has no effect.
+* The actual type of a generic is not compared with the kind of the formal type
+  (`range <>`, `mod <>`) nor with its aspect `Atomic`; `aliased` is not required of an
+  actual parameter for an `aliased` formal parameter.
+* Parameters of an imported function are not checked against their range.
+* Signed arithmetic is done in 64 bits: exceeding a smaller base range is not detected.
+* `T'Base'Last'Image` is rejected ("there is no attribute Base"), though `T'Base'Last` is
+  accepted; and for a formal type T, `T'Base'Last` is the same as `T'Last`.
+* Named numbers and static expressions of type universal_real are 64-bit floats, not
+  exact: with `Tenth : constant := 0.1;`, `Tenth + 0.2 = 0.3` is False.
 * Missing units: the bounded containers, `Indefinite_Holders`, `Ada.Command_Line`,
   `Ada.Wide_Text_IO`, `Ada.Calendar.Formatting`, `Ada.Strings.UTF_Encoding`,
   `Ada.Directories`, `System.Multiprocessors`, `System.Storage_Pools.Subpools`.
@@ -102,3 +111,4 @@ parameters; `Discrete_Random.Random` with bounds.
 * Declare expressions (4.5.9), 2026-12-27, and with them the renaming of a
   function result, a conversion and a slice of a constant (8.5.1).
 * Delta aggregates (4.3.4), 2026-12-27, for records and arrays.
+* `System.Atomic_Operations.*` (C.6.1 to C.6.5), 2026-12-27.

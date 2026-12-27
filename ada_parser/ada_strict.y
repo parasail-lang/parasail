@@ -5598,6 +5598,40 @@ package body Ada_Strict_Parser is
          Exports => Lists.Empty_List, Implements => As_List (Statements));
    end Define_Package;
 
+   procedure Mark_Base_Actuals (Unit : Optional_Tree) is
+   --  Replace an actual T'Base by the name of the unconstrained subtype
+      T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Unit).all;
+
+      function Is_Base (Actual : Optional_Tree) return Boolean is
+        (Not_Null (Actual)
+         and then Tree_Ptr_Of (Actual).all in Property.Tree
+         and then Lower (Id_Str (Property.Tree
+           (Tree_Ptr_Of (Actual).all).Property_Id)) = "@base");
+   begin
+      if T not in Invocation.Tree then
+         return;
+      end if;
+      for I in 1 .. Num_Operands (T) loop
+         declare
+            Actual : constant Optional_Tree := Nth_Operand (T, I);
+         begin
+            if Is_Base (Actual) then
+               Set_Nth_Operand
+                 (T, I, Base_Mark
+                    (Property.Tree (Tree_Ptr_Of (Actual).all).Operand));
+            elsif Not_Null (Actual)
+              and then Tree_Ptr_Of (Actual).all in Reference.Tree
+              and then Is_Base (Reference.Tree
+                (Tree_Ptr_Of (Actual).all).Referent)
+            then
+               Reference.Tree (Tree_Ptr_Of (Actual).all).Referent :=
+                 Base_Mark (Property.Tree (Tree_Ptr_Of (Reference.Tree
+                   (Tree_Ptr_Of (Actual).all).Referent).all).Operand);
+            end if;
+         end;
+      end loop;
+   end Mark_Base_Actuals;
+
    function Instantiate (Name, Unit, Subprogram : Optional_Tree)
      return YYSType is
    --  Return the spec and body of an instance, which are filled in later by
@@ -5607,6 +5641,7 @@ package body Ada_Strict_Parser is
         (Name, True, Null_Optional_Tree, Lists.Empty_List, Lists.Empty_List,
          Lists.Empty_List);
    begin
+      Mark_Base_Actuals (Unit);
       Append_List
         (Result.List,
          Make_Package
