@@ -1,7 +1,7 @@
 # Big numbers in strict Ada (RM A.5.5 to A.5.7)
 
 Plan of 2026-12-27, for `Ada.Numerics.Big_Numbers`, `.Big_Integers` and `.Big_Reals`.
-Reviewed on 2026-12-27; the decisions are in section 8. The tests are in `Tests_RM_A_5` of
+Reviewed on 2026-12-27; the decisions are in section 8, and what was done in section 9. The tests are in `Tests_RM_A_5` of
 the ACATS_2Y repository: BXA5001 and CXA5017 to CXA5021, with objectives A.5.5-1,
 A.5.6-1 to -26 and A.5.7-1 to -24, and problems N1 to N7.
 
@@ -228,3 +228,47 @@ mantissa times a power of two, so it goes through `Machine_Radix`, `Exponent` an
 5. Predicates get a plan of their own, `rm_3_2_4_predicates_plan.md`. Big numbers are
    implemented without them, and the parts of the tests that need them may fail.
 6. User-defined literals are implemented first.
+
+## 9. Progress
+
+Implemented on 2026-12-27: all steps of section 7.
+
+* **The table** (`semantics/psc-univ_integers.adb`) holds 2\*\*31 values, in blocks of 2\*\*16
+  that are allocated when needed. A value is looked up and added under one lock; before, the
+  lookup had no lock, although another thread could be adding a value. This costs about
+  30 ns for each large result. `GCD` and `Value` no longer leave their intermediate values
+  in the table. A result beyond the limit raises `Storage_Error`.
+* **`PSC.Rationals`** has the arithmetic, `Value`, `Image` with `Fore`, `Aft` and `Exp`, and the
+  conversions to and from floating point, correctly rounded. The builtins are in
+  `interpreter/psc-interpreter-rational_builtins.adb`. A result has two words, so it is
+  returned in two `in out` parameters (`var` in ParaSail).
+* **`PSL::Core::Rational`** calls the same builtins. What changed for its users: infinities
+  can be compared; `"**"` accepts a negative exponent; `From_String` is exact;
+  `Round_To_Int` rounds negative values to the nearest integer (it returned 0 for -3/5).
+  `To_String` still goes through a float, so that `X | ""` prints what it did.
+* **`Big_Integers` and `Big_Reals`** are in `lib/ada_rts`. A fixed point type is a multiple
+  of its `'Small`, which the engine knows as a float only. `Rationals.Simplest` finds
+  the fraction it stands for: a power of two, a decimal number with at most 12 digits,
+  or the simplest fraction that rounds to it, such as 1/60.
+* **`'Image`** uses the aspect `Image_Function`, which is specific to this implementation,
+  until there is `Put_Image`.
+* **Resolution.** `-2 .. 2` and `2 ** 100` became ambiguous where the operators of `Big_Integer`
+  are visible, since the literals might be of that type. By 8.6(29) the operators of
+  the universal types are preferred.
+
+| Test | Result |
+|---|---|
+| CXA5017, CXA5020, CXA5021 | pass |
+| CXA5018 | rejected, because `'Wide_Image` is missing for all types. Without that line, only the parts that need predicates fail (A.5.6-3, -4 and -24) |
+| CXA5019 | only the part that needs predicates fails (A.5.7-21) |
+| BXA5001 | 19 of 25 errors found. The others are missed for any private type: a range constraint, a number declaration, the actual for `type T is range <>`, a conversion to or from an integer, and a membership test with a range |
+
+Random operations were compared with Python: 800 pairs of operands, and 17,430 conversions
+and images of `PSC.Rationals`, without a difference.
+
+**Compiled code** (step 7) gives the same results, and a program contains one copy of the
+arithmetic, that of `PSC.Univ_Integers`. The compiler wrote real constants with 15 digits,
+so `Long_Float'Last` was infinite and `From_Big_Real` failed; now it writes their bits.
+
+Images and `From_String` of large numbers are slow in the interpreter, about 40 ms for 600
+digits, because each character is copied by several instructions; the arithmetic is not.

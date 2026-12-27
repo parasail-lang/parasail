@@ -26,6 +26,7 @@ with PSC.Trees.Semantics;
 pragma Warnings (Off);
 with PSC.Interpreter.IO;  --  Pull in I/O builtins
 with PSC.Interpreter.Math;  --  Pull in Math builtins
+with PSC.Interpreter.Rational_Builtins;
 with PSC.Trees.Semantics.Translator;  --  So will have translator primitives
 with RL_C_Interface;  --  Pull in readline/add_history interface
 pragma Warnings (On);

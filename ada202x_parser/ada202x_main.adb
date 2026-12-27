@@ -42,6 +42,7 @@ with PSC.Interpreter.Streams;           --  Stream attributes
 with PSC.Interpreter.Element_IO;        --  and Ada.Direct_IO
 with PSC.Interpreter.C_Builtins;        --  Pull in builtins based on C library
 with PSC.Interpreter.Math;
+with PSC.Interpreter.Rational_Builtins;
 with PSC.Interpreter.IO;  --  Pull in I/O builtins
 with PSC.Trees.Semantics.Translator;  --  So will have translator primitives
 

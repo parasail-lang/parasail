@@ -38,6 +38,7 @@ with PSC.Interpreter;
 with PSC.Interpreter.Builtins;
 with PSC.Interpreter.IO;
 with PSC.Interpreter.Math;
+with PSC.Interpreter.Rational_Builtins;
 
 with PSC.Link_Names;
 

@@ -45,6 +45,7 @@ with PSC.Interpreter.Element_IO;
 with PSC.Interpreter.Streams;
 with PSC.Interpreter.IO;
 with PSC.Interpreter.Math;
+with PSC.Interpreter.Rational_Builtins;
 
 with PSC.Link_Names;
 

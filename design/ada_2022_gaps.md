@@ -30,8 +30,7 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 |---|---|
 | Container aggregates | `[1, 2, 3]`, `[]`, `[K => V]`, iterated and `use` key forms for vectors, sets and maps; the aspect `Aggregate` |
 | Iterated array components | `[for E of X => ...]`, several choices (`for I in 1 \| 3 =>`; delta aggregates have them), and nested `for` components of a 2-D array |
-| User-defined literals | `Integer_Literal`, `Real_Literal`, `String_Literal` |
-| `'Image` | Of records, arrays, access and private types; `Put_Image` (its `Text_Buffers` unit is missing too) |
+| `'Image` | Of records, arrays, access and private types; `Put_Image` (its `Text_Buffers` unit is missing too). `Big_Integer` and `Big_Real` have it by the aspect `Image_Function`, which is our own |
 | Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
 | Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body |
 | Iterator filters | `for E of Vector when ...`: `E` is not visible. Arrays and ranges work |
@@ -64,8 +63,7 @@ even if the condition, known on entry, is False, and can raise
 
 ## Missing in the library
 
-* `Ada.Numerics.Big_Numbers.*`,
-  `Ada.Strings.Text_Buffers.*`, `Ada.Containers.Bounded_Indefinite_Holders`,
+* `Ada.Strings.Text_Buffers.*`, `Ada.Containers.Bounded_Indefinite_Holders`,
   `Ada.Directories.Hierarchical_File_Names`.
 * In the containers: `Empty`, `Append_Vector`, the nested package `Stable`,
   `Tampering_With_Cursors_Prohibited`, and the operations with both a container
@@ -76,6 +74,10 @@ even if the condition, known on entry, is False, and can raise
 
 * `Static_Predicate`, `Dynamic_Predicate` and `Type_Invariant` are never checked. There
   is a plan for the first two, `rm_3_2_4_predicates_plan.md`.
+* `'Wide_Image` and `'Wide_Wide_Image` are missing for all types.
+* For a private type or a record type, no error is reported for a range constraint, the
+  value of a number declaration, a conversion to or from an integer, or a membership test
+  with a range.
 * Synchronized interfaces, and quantified expressions over containers.
 * `pragma Import` is rejected, but the *aspect* `Import` is accepted, and the call
   then overflows the stack.
@@ -113,3 +115,6 @@ parameters; `Discrete_Random.Random` with bounds.
   function result, a conversion and a slice of a constant (8.5.1).
 * Delta aggregates (4.3.4), 2026-12-27, for records and arrays.
 * `System.Atomic_Operations.*` (C.6.1 to C.6.5), 2026-12-27.
+* User-defined literals (4.2.1), 2026-12-27.
+* `Ada.Numerics.Big_Numbers.*` (A.5.5 to A.5.7), 2026-12-27, except for the predicates
+  and `Put_Image`.

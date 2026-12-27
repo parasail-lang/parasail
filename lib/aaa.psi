@@ -6343,7 +6343,9 @@ func PSL::Test::Test_Real() is
 end func PSL::Test::Test_Real
 
 interface PSL::Core::Rational<> is
-    //  Infinite precision rational numbers
+    //  Infinite precision rational numbers, implemented by PSC.Rationals
+    //  (in semantics/psc-rationals.ads).  Dividing by zero gives plus or
+    //  minus infinity.
     func Create (Num, Den : Univ_Integer) -> Rational;
 
     const Zero : Rational := Create (Num => 0, Den => 1);
@@ -6407,8 +6409,8 @@ interface PSL::Core::Rational<> is
 
     func From_String(Str : Univ_String) -> optional Rational
 
-    op "from_univ" (Val : Univ_Real) -> Rational is import(#float_to_rat)
-    op "to_univ" (Val : Rational) -> Univ_Real is import(#rat_to_float)
+    op "from_univ" (Val : Univ_Real) -> Rational
+    op "to_univ" (Val : Rational) -> Univ_Real
 
     func Print(X : Rational)
     func Println(X : Rational) is (Println(To_String(X)))
@@ -6430,59 +6432,87 @@ class PSL::Core::Rational is
     const Num : Univ_Integer;
     const Den : Univ_Integer;
 
-    func Reduce (Num, Den : Univ_Integer) -> Rational is
-       //  Reduce by GCD
-       case Den =? 0 of
-         [#less] =>
-          return Reduce (-Num, -Den);
-         [#equal] =>
-          return (Num => Num / abs(Num), Den => 0);
-         [#greater] =>
-          const Div := GCD (Num, Den);
+    //  The arithmetic is done by PSC.Rationals.  A denominator of zero
+    //  stands for plus or minus infinity.
 
-          return (Num => Num / Div, Den => Den / Div);
-       end case;
-    end func Reduce;
+    func Rational_Operation
+      (Op, Left_Num, Left_Den, Right_Num, Right_Den : Univ_Integer;
+       var Num, Den : Univ_Integer) is import(#rational_operation)
+
+    func Rational_Compare
+      (Left_Num, Left_Den, Right_Num, Right_Den : Univ_Integer)
+      -> Univ_Integer is import(#rational_compare)
+
+    func Rational_To_Integer(Rounding, Num, Den : Univ_Integer)
+      -> Univ_Integer is import(#rational_to_integer)
+
+    func Real_To_Rational
+      (Real : Univ_Real; Is_Simplest : Univ_Integer;
+       var Num, Den : Univ_Integer) is import(#real_to_rational)
+
+    func Rational_To_Real(Num, Den : Univ_Integer) -> Univ_Real
+      is import(#rational_to_real)
+
+    func Rational_Value
+      (Str : Univ_String; var Num, Den : optional Univ_Integer)
+      is import(#rational_value)
+
+    //  These must match interpreter/psc-interpreter-rational_builtins.adb
+    const Op_Make : Univ_Integer := 0
+    const Op_Add : Univ_Integer := 1
+    const Op_Subtract : Univ_Integer := 2
+    const Op_Multiply : Univ_Integer := 3
+    const Op_Divide : Univ_Integer := 4
+    const Op_Power : Univ_Integer := 5
+
+    func Operation
+      (Op, Left_Num, Left_Den, Right_Num, Right_Den : Univ_Integer)
+      -> Rational is
+        var New_Num : Univ_Integer := 0
+        var New_Den : Univ_Integer := 1
+        Rational_Operation
+          (Op, Left_Num, Left_Den, Right_Num, Right_Den,
+           New_Num, New_Den)
+        return (Num => New_Num, Den => New_Den)
+    end func Operation
 
   exports
 
     func Create (Num, Den : Univ_Integer) -> Rational is
-      (Reduce (Num => Num, Den => Den));
+      (Operation (Op_Make, Num, Den, 0, 1));
 
     func Num (Rational) -> Univ_Integer is (Rational.Num);
     func Den (Rational) -> Univ_Integer is (Rational.Den);
 
     op "-"(Right : Rational) -> Rational is
-      (Reduce (-Right.Num, Right.Den));
+      ((Num => -Right.Num, Den => Right.Den));
 
     op "abs"(Right : Rational) -> Rational is
       ((Num => abs(Right.Num), Den => Right.Den));
 
     op "+"(Left, Right : Rational) -> Result : Rational is
-      (Reduce (Left.Num * Right.Den + Left.Den * Right.Num,
-               Left.Den * Right.Den));
+      (Operation (Op_Add, Left.Num, Left.Den, Right.Num, Right.Den));
 
     op "-"(Left, Right : Rational) -> Result : Rational is
-      (Reduce (Left.Num * Right.Den - Left.Den * Right.Num,
-               Left.Den * Right.Den));
+      (Operation (Op_Subtract, Left.Num, Left.Den, Right.Num, Right.Den));
 
     op "*"(Left, Right : Rational) -> Result : Rational is
-      (Reduce (Left.Num * Right.Num, Left.Den * Right.Den));
+      (Operation (Op_Multiply, Left.Num, Left.Den, Right.Num, Right.Den));
 
     op "*"(Left : Rational; Right : Univ_Integer) -> Rational is
-      (Reduce (Left.Num * Right, Left.Den));
+      (Operation (Op_Multiply, Left.Num, Left.Den, Right, 1));
 
     op "*"(Left : Univ_Integer; Right : Rational) -> Rational is
-      (Reduce (Left * Right.Num, Right.Den));
+      (Operation (Op_Multiply, Left, 1, Right.Num, Right.Den));
 
     op "/"(Left, Right : Rational) -> Result : Rational is
-      (Reduce (Left.Num * Right.Den, Left.Den * Right.Num));
+      (Operation (Op_Divide, Left.Num, Left.Den, Right.Num, Right.Den));
 
     op "/"(Left : Rational; Right : Univ_Integer) -> Rational is
-      (Reduce (Left.Num, Left.Den * Right));
+      (Operation (Op_Divide, Left.Num, Left.Den, Right, 1));
 
     op "**"(Left : Rational; Right : Univ_Integer) -> Rational is
-      (Reduce (Left.Num ** Right, Left.Den ** Right));
+      (Operation (Op_Power, Left.Num, Left.Den, Right, 1));
 
     op "+="(var Left : Rational; Right : Rational) is
        Left := Left + Right;
@@ -6506,9 +6536,8 @@ class PSL::Core::Rational is
 
 
     func Strict_Compare(Left, Right : Rational) -> Ordering is
-       const Diff := Left - Right;
-
-       return Diff.Num =? 0;
+       return Rational_Compare
+         (Left.Num, Left.Den, Right.Num, Right.Den) =? 0;
     end func Strict_Compare;
 
     func Min(Left, Right : optional Rational) -> optional Rational is
@@ -6551,6 +6580,16 @@ class PSL::Core::Rational is
     end func Sqrt
 
 
+    op "from_univ" (Val : Univ_Real) -> Rational is
+        var New_Num : Univ_Integer := 0
+        var New_Den : Univ_Integer := 1
+        Real_To_Rational (Val, 0, New_Num, New_Den)
+        return (Num => New_Num, Den => New_Den)
+    end op "from_univ"
+
+    op "to_univ" (Val : Rational) -> Univ_Real is
+      (Rational_To_Real (Val.Num, Val.Den));
+
     func Hash(Val : Rational) -> Unsigned_64 is
        return Univ_Integer::Hash (Val.Num) + Univ_Integer::Hash (Val.Den);
     end func Hash;
@@ -6560,7 +6599,13 @@ class PSL::Core::Rational is
     end func To_String;
 
     func From_String(Str : Univ_String) -> optional Rational is
-       return Univ_Real::From_String (Str); // TBD
+       var New_Num : optional Univ_Integer := null
+       var New_Den : optional Univ_Integer := null
+       Rational_Value (Str, New_Num, New_Den)
+       if New_Num is null or else New_Den is null then
+          return null;
+       end if
+       return (Num => New_Num, Den => New_Den);
     end func From_String;
 
     func Print(X : Rational) is
@@ -6568,19 +6613,15 @@ class PSL::Core::Rational is
     end func Print;
 
     func Round_To_Int(Rational : Rational) -> Univ_Integer is
-       return (Rational.Num * 2 + Rational.Den) / (2 * Rational.Den);
+       return Rational_To_Integer (0, Rational.Num, Rational.Den);
     end func Round_To_Int;
 
     func Trunc_To_Int(Rational : Rational) -> Univ_Integer is
-       return Rational.Num / Rational.Den;
+       return Rational_To_Integer (1, Rational.Num, Rational.Den);
     end func Trunc_To_Int;
 
     func Floor_To_Int(Rational : Rational) -> Univ_Integer is
-       if Rational.Num < 0 then
-          return (Rational.Num - Rational.Den + 1) / Rational.Den;
-       else
-          return Rational.Num / Rational.Den;
-       end if;
+       return Rational_To_Integer (2, Rational.Num, Rational.Den);
     end func Floor_To_Int;
 
     func Int_To_Rational(Int : Univ_Integer) -> Rational is
