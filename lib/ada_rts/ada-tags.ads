@@ -2,7 +2,9 @@
 --
 --  TBD: An External_Tag clause has no effect
 
-package Ada.Tags is
+package Ada.Tags
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    subtype Tag is A2X.Core.Tags.Tag;

@@ -2,7 +2,9 @@
 --  Ada.Strings.Wide_Fixed (RM A.4.3)
 
 with Ada.Strings.Wide_Maps;
-package Ada.Strings.Wide_Fixed is
+package Ada.Strings.Wide_Fixed
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    procedure Move

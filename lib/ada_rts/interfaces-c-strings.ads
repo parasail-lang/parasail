@@ -1,6 +1,8 @@
 --  Interfaces.C.Strings (RM B.3.1)
 
-package Interfaces.C.Strings is
+package Interfaces.C.Strings
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type char_array_access is access all char_array;

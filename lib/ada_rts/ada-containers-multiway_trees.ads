@@ -13,7 +13,9 @@ with Ada.Iterator_Interfaces;
 generic
    type Element_Type (<>) is private;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
-package Ada.Containers.Multiway_Trees is
+package Ada.Containers.Multiway_Trees
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type Tree is tagged private
@@ -25,7 +27,8 @@ package Ada.Containers.Multiway_Trees is
    type Cursor is private;
    No_Element : constant Cursor;
 
-   function Has_Element (Position : Cursor) return Boolean;
+   function Has_Element (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
 
    package Tree_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
@@ -34,24 +37,34 @@ package Ada.Containers.Multiway_Trees is
      (Left_Position : Cursor; Right_Position : Cursor) return Boolean;
    overriding function "=" (Left, Right : Tree) return Boolean;
 
-   function Empty_Tree return Tree;
+   function Empty_Tree return Tree
+     with Global => null;
    --  This is a constant in the RM
 
-   function Is_Empty (Container : Tree) return Boolean;
-   function Node_Count (Container : Tree) return Count_Type;
-   function Subtree_Node_Count (Position : Cursor) return Count_Type;
-   function Depth (Position : Cursor) return Count_Type;
-   function Is_Root (Position : Cursor) return Boolean;
-   function Is_Leaf (Position : Cursor) return Boolean;
-   function Root (Container : Tree) return Cursor;
+   function Is_Empty (Container : Tree) return Boolean
+     with Global => null, Use_Formal => null;
+   function Node_Count (Container : Tree) return Count_Type
+     with Global => null, Use_Formal => null;
+   function Subtree_Node_Count (Position : Cursor) return Count_Type
+     with Global => in all, Use_Formal => null;
+   function Depth (Position : Cursor) return Count_Type
+     with Global => in all, Use_Formal => null;
+   function Is_Root (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
+   function Is_Leaf (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
+   function Root (Container : Tree) return Cursor
+     with Global => null, Use_Formal => null;
    procedure Clear (Container : in out Tree);
 
-   function Element (Position : Cursor) return Element_Type;
+   function Element (Position : Cursor) return Element_Type
+     with Global => in all, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Tree; Position : Cursor; New_Item : Element_Type);
    procedure Query_Element
      (Position : Cursor;
-      Process : not null access procedure (Element : Element_Type));
+      Process : not null access procedure (Element : Element_Type))
+     with Global => in all;
    procedure Update_Element
      (Container : in out Tree; Position : Cursor;
       Process : not null access procedure (Element : in out Element_Type));
@@ -66,9 +79,11 @@ package Ada.Containers.Multiway_Trees is
    end record with Implicit_Dereference => Element;
 
    function Constant_Reference
-     (Container : Tree; Position : Cursor) return Constant_Reference_Type;
+     (Container : Tree; Position : Cursor) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
    function Reference
-     (Container : in out Tree; Position : Cursor) return Reference_Type;
+     (Container : in out Tree; Position : Cursor) return Reference_Type
+     with Global => null, Use_Formal => null;
 
    procedure Assign (Target : in out Tree; Source : Tree);
    function Copy (Source : Tree) return Tree;
@@ -81,9 +96,11 @@ package Ada.Containers.Multiway_Trees is
 
    function Find (Container : Tree; Item : Element_Type) return Cursor;
    function Find_In_Subtree
-     (Position : Cursor; Item : Element_Type) return Cursor;
+     (Position : Cursor; Item : Element_Type) return Cursor
+     with Global => in all;
    function Ancestor_Find
-     (Position : Cursor; Item : Element_Type) return Cursor;
+     (Position : Cursor; Item : Element_Type) return Cursor
+     with Global => in all;
    function Contains (Container : Tree; Item : Element_Type) return Boolean;
 
    procedure Iterate
@@ -93,15 +110,18 @@ package Ada.Containers.Multiway_Trees is
    procedure Iterate_Subtree
      (Position : Cursor;
       Process : not null access procedure (Position : Cursor))
-     with Allows_Exit;
+     with Allows_Exit,
+          Global => in all;
 
    function Iterate (Container : Tree)
      return Tree_Iterator_Interfaces.Forward_Iterator'Class;
    function Iterate_Subtree (Position : Cursor)
      return Tree_Iterator_Interfaces.Forward_Iterator'Class;
 
-   function Child_Count (Parent : Cursor) return Count_Type;
-   function Child_Depth (Parent, Child : Cursor) return Count_Type;
+   function Child_Count (Parent : Cursor) return Count_Type
+     with Global => in all, Use_Formal => null;
+   function Child_Depth (Parent, Child : Cursor) return Count_Type
+     with Global => in all, Use_Formal => null;
 
    procedure Insert_Child
      (Container : in out Tree; Parent : Cursor; Before : Cursor;
@@ -120,7 +140,8 @@ package Ada.Containers.Multiway_Trees is
 
    procedure Copy_Subtree
      (Target : in out Tree; Parent : Cursor; Before : Cursor;
-      Source : Cursor);
+      Source : Cursor)
+     with Global => in all;
    procedure Splice_Subtree
      (Target : in out Tree; Parent : Cursor; Before : Cursor;
       Source : in out Tree; Position : in out Cursor);
@@ -134,24 +155,35 @@ package Ada.Containers.Multiway_Trees is
      (Container : in out Tree; Target_Parent : Cursor; Before : Cursor;
       Source_Parent : Cursor);
 
-   function Parent (Position : Cursor) return Cursor;
-   function First_Child (Parent : Cursor) return Cursor;
-   function First_Child_Element (Parent : Cursor) return Element_Type;
-   function Last_Child (Parent : Cursor) return Cursor;
-   function Last_Child_Element (Parent : Cursor) return Element_Type;
-   function Next_Sibling (Position : Cursor) return Cursor;
-   function Previous_Sibling (Position : Cursor) return Cursor;
-   procedure Next_Sibling (Position : in out Cursor);
-   procedure Previous_Sibling (Position : in out Cursor);
+   function Parent (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   function First_Child (Parent : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   function First_Child_Element (Parent : Cursor) return Element_Type
+     with Global => in all, Use_Formal => Element_Type;
+   function Last_Child (Parent : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   function Last_Child_Element (Parent : Cursor) return Element_Type
+     with Global => in all, Use_Formal => Element_Type;
+   function Next_Sibling (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   function Previous_Sibling (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Next_Sibling (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
+   procedure Previous_Sibling (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
 
    procedure Iterate_Children
      (Parent : Cursor;
       Process : not null access procedure (Position : Cursor))
-     with Allows_Exit;
+     with Allows_Exit,
+          Global => in all, Use_Formal => null;
    procedure Reverse_Iterate_Children
      (Parent : Cursor;
       Process : not null access procedure (Position : Cursor))
-     with Allows_Exit;
+     with Allows_Exit,
+          Global => in all, Use_Formal => null;
 
    function Iterate_Children (Container : Tree; Parent : Cursor)
      return Tree_Iterator_Interfaces.Reversible_Iterator'Class;

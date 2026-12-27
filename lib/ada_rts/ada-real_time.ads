@@ -1,6 +1,8 @@
 --  Ada.Real_Time (RM D.8)
 
-package Ada.Real_Time is
+package Ada.Real_Time
+  with Global => in out synchronized
+is
 
    type Time is private;
    Time_First : constant Time;
@@ -45,7 +47,8 @@ package Ada.Real_Time is
    function Time_Of (SC : Seconds_Count; TS : Time_Span) return Time;
 
    --  Used for "delay until" (see Until_Call in the semantic phase):
-   function Until_Time (Date : Time) return Duration;
+   function Until_Time (Date : Time) return Duration
+     with Global => null;
 
 private
 

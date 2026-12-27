@@ -1,7 +1,9 @@
 --  Ada.Strings.Fixed (RM A.4.3)
 
 with Ada.Strings.Maps;
-package Ada.Strings.Fixed is
+package Ada.Strings.Fixed
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    procedure Move

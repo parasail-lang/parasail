@@ -574,7 +574,8 @@ were missing. Both were added on 2026-12-26:
 * **Procedural iterators** (5.5.3), `for (X) of Iterate (1, 4) loop`. See
   `procedural_iterators_plan.md`.
 * **`Global` and `Global'Class`** (6.1.2). See `global_aspects_plan.md`. The
-  aspects are not given yet for the run-time library.
+  units of `lib/ada_rts` have the aspects of the RM. When adding a unit or an
+  operation to the library, copy its `Global` and `Use_Formal` from the RM too.
 
 ## Known gaps after phase 6
 

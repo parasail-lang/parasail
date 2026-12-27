@@ -1,3 +1,39 @@
+*** default_values.adb
+default_values.adb:13:9: Error: D is read here, but the Global aspect of R does not identify it:
+default_values.adb:13:9: Info:   Q("from_univ"(1), D)
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** library_calls.adb
+library_calls.adb:19:19: Error: This call of Ada.Text_IO.Put_Line might update all variables, which the Global aspect of Nothing does not allow:
+library_calls.adb:19:19: Info:   Ada.Text_IO.Put_Line("from_univ"("Hello"))
+library_calls.adb:20:12: Error: This call of Put might update all variables, which the Global aspect of Nothing does not allow:
+library_calls.adb:20:12: Info:   Put("from_univ"(5), Default_Width, Default_Base)
+library_calls.adb:27:12: Error: Default_Width is read here, but the Global aspect of Put_Log does not identify it:
+library_calls.adb:27:12: Info:   Put(Log, "from_univ"(5), Default_Width, Default_Base)
+library_calls.adb:32:39: Error: Only a formal parameter can have an overriding mode:
+library_calls.adb:32:39: Info:   Log
+library_calls.adb:39:19: Error: This call of Ada.Text_IO.Set_Col might update all variables, which the Global aspect of Read_All does not allow:
+library_calls.adb:39:19: Info:   Ada.Text_IO.Set_Col("+"(Col, "from_univ"(1)))
+library_calls.adb:44:19: Error: This call of Ada.Text_IO'Col might read all variables, which the Global aspect of Column does not allow:
+library_calls.adb:44:19: Info:   Ada.Text_IO'Col()
+library_calls.adb:50:32: Error: Log is updated here, but the Global aspect of Read_Log identifies it with mode "in":
+library_calls.adb:50:32: Info:   Log
+library_calls.adb:56:41: Error: Gen is updated here, but the Global aspect of Toss does not identify it:
+library_calls.adb:56:41: Info:   Gen
+library_calls.adb:60:20: Error: This call of Ada.Calendar.Year might update synchronized variables, which the Global aspect of Year does not allow:
+library_calls.adb:60:20: Info:   Ada.Calendar.Year(Ada.Calendar'Clock())
+library_calls.adb:60:39: Error: This call of Ada.Calendar'Clock might update synchronized variables, which the Global aspect of Year does not allow:
+library_calls.adb:60:39: Info:   Ada.Calendar'Clock()
+library_calls.adb:64:16: Error: V is read here, but the Global aspect of Count does not identify it:
+library_calls.adb:64:16: Info:   V
+library_calls.adb:68:15: Error: This call of Element might read all variables, which the Global aspect of First does not allow:
+library_calls.adb:68:15: Info:   Element(C)
+ 12 semantic errors found
+---- All done ----
+
+Exit status 1
 *** names.adb
 names.adb:17:14: Error: The aspect Global is only for subprograms, entries, tasks, protected units, access-to-subprogram types and library packages
 names.adb:9:42: Error: A name in a Global aspect must statically denote an object or a package:

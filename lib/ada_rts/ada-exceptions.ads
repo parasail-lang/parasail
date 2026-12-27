@@ -3,7 +3,9 @@
 --  An exception is a type and an occurrence is an object of it, so an
 --  occurrence also serves as the identity of its exception.
 
-package Ada.Exceptions is
+package Ada.Exceptions
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    subtype Exception_Occurrence is

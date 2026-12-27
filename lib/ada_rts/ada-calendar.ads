@@ -1,6 +1,8 @@
 --  Ada.Calendar (RM 9.6)
 
-package Ada.Calendar is
+package Ada.Calendar
+  with Global => in out synchronized
+is
 
    type Time is private;
 
@@ -39,7 +41,8 @@ package Ada.Calendar is
    Time_Error : exception;
 
    --  Used for "delay until" (see Until_Call in the semantic phase):
-   function Until_Time (Date : Time) return Duration;
+   function Until_Time (Date : Time) return Duration
+     with Global => null;
 
 private
 

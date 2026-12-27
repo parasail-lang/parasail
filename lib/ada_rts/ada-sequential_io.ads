@@ -3,7 +3,9 @@
 with Ada.IO_Exceptions;
 generic
    type Element_Type (<>) is private;
-package Ada.Sequential_IO is
+package Ada.Sequential_IO
+  with Global => in out synchronized
+is
 
    type File_Type is limited private;
 
@@ -34,12 +36,15 @@ package Ada.Sequential_IO is
 
    function Is_Open (File : in File_Type) return Boolean;
 
-   procedure Flush (File : in File_Type);
+   procedure Flush (File : in File_Type)
+     with Global => overriding in out File;
 
    --  Input and output operations
 
-   procedure Read  (File : in File_Type; Item : out Element_Type);
-   procedure Write (File : in File_Type; Item : in Element_Type);
+   procedure Read  (File : in File_Type; Item : out Element_Type)
+     with Global => overriding in out File;
+   procedure Write (File : in File_Type; Item : in Element_Type)
+     with Global => overriding in out File;
 
    function End_Of_File (File : in File_Type) return Boolean;
 

@@ -2,7 +2,9 @@
 
 private with Ada.Numerics.Random_Numbers;
 
-package Ada.Numerics.Float_Random is
+package Ada.Numerics.Float_Random
+  with Global => in out synchronized
+is
 
    --  Basic facilities
 
@@ -10,17 +12,21 @@ package Ada.Numerics.Float_Random is
 
    subtype Uniformly_Distributed is Float range 0.0 .. 1.0;
 
-   function Random (Gen : Generator) return Uniformly_Distributed;
+   function Random (Gen : Generator) return Uniformly_Distributed
+     with Global => overriding in out Gen;
 
-   procedure Reset (Gen : in Generator; Initiator : in Integer);
-   procedure Reset (Gen : in Generator);
+   procedure Reset (Gen : in Generator; Initiator : in Integer)
+     with Global => overriding in out Gen;
+   procedure Reset (Gen : in Generator)
+     with Global => overriding in out Gen;
 
    --  Advanced facilities
 
    type State is private;
 
    procedure Save (Gen : in Generator; To_State : out State);
-   procedure Reset (Gen : in Generator; From_State : in State);
+   procedure Reset (Gen : in Generator; From_State : in State)
+     with Global => overriding in out Gen;
 
    Max_Image_Width : constant := 20;
 

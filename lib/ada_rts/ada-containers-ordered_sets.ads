@@ -13,7 +13,9 @@ generic
    type Element_Type (<>) is private;
    with function "<" (Left, Right : Element_Type) return Boolean is <>;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
-package Ada.Containers.Ordered_Sets is
+package Ada.Containers.Ordered_Sets
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    package Implementation is new
@@ -30,7 +32,8 @@ package Ada.Containers.Ordered_Sets is
    type Cursor is private;
    No_Element : constant Cursor;
 
-   function Has_Element (Position : Cursor) return Boolean;
+   function Has_Element (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
 
    package Set_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
@@ -38,26 +41,32 @@ package Ada.Containers.Ordered_Sets is
    overriding function "=" (Left, Right : Set) return Boolean;
    function Equivalent_Sets (Left, Right : Set) return Boolean;
 
-   function Empty_Set return Set;
+   function Empty_Set return Set
+     with Global => null;
    --  This is a constant in the RM
    function To_Set (New_Item : Element_Type) return Set;
 
-   function Length (Container : Set) return Count_Type;
-   function Is_Empty (Container : Set) return Boolean;
+   function Length (Container : Set) return Count_Type
+     with Global => null, Use_Formal => null;
+   function Is_Empty (Container : Set) return Boolean
+     with Global => null, Use_Formal => null;
    procedure Clear (Container : in out Set);
 
-   function Element (Position : Cursor) return Element_Type;
+   function Element (Position : Cursor) return Element_Type
+     with Global => in all, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Set; Position : Cursor; New_Item : Element_Type);
    procedure Query_Element
      (Position : Cursor;
-      Process : not null access procedure (Element : Element_Type));
+      Process : not null access procedure (Element : Element_Type))
+     with Global => in all;
 
    type Constant_Reference_Type is record
       Element : Implementation.Key_Access;
    end record with Implicit_Dereference => Element;
    function Constant_Reference
-     (Container : Set; Position : Cursor) return Constant_Reference_Type;
+     (Container : Set; Position : Cursor) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
 
    procedure Assign (Target : in out Set; Source : Set);
    function Copy (Source : Set) return Set;
@@ -91,22 +100,30 @@ package Ada.Containers.Ordered_Sets is
    function Overlap (Left, Right : Set) return Boolean;
    function Is_Subset (Subset : Set; Of_Set : Set) return Boolean;
 
-   function First (Container : Set) return Cursor;
+   function First (Container : Set) return Cursor
+     with Global => null, Use_Formal => null;
    function First_Element (Container : Set) return Element_Type;
-   function Last (Container : Set) return Cursor;
+   function Last (Container : Set) return Cursor
+     with Global => null, Use_Formal => null;
    function Last_Element (Container : Set) return Element_Type;
-   function Next (Position : Cursor) return Cursor;
-   procedure Next (Position : in out Cursor);
-   function Previous (Position : Cursor) return Cursor;
-   procedure Previous (Position : in out Cursor);
+   function Next (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Next (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
+   function Previous (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Previous (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
 
    function Find (Container : Set; Item : Element_Type) return Cursor;
    function Floor (Container : Set; Item : Element_Type) return Cursor;
    function Ceiling (Container : Set; Item : Element_Type) return Cursor;
    function Contains (Container : Set; Item : Element_Type) return Boolean;
 
-   function "<" (Left, Right : Cursor) return Boolean;
-   function ">" (Left, Right : Cursor) return Boolean;
+   function "<" (Left, Right : Cursor) return Boolean
+     with Global => in all;
+   function ">" (Left, Right : Cursor) return Boolean
+     with Global => in all;
 
    procedure Iterate
      (Container : Set;

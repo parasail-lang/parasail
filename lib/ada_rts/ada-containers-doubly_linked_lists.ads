@@ -11,7 +11,9 @@ with Ada.Iterator_Interfaces;
 generic
    type Element_Type (<>) is private;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
-package Ada.Containers.Doubly_Linked_Lists is
+package Ada.Containers.Doubly_Linked_Lists
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type List is tagged private
@@ -23,26 +25,32 @@ package Ada.Containers.Doubly_Linked_Lists is
    type Cursor is private;
    No_Element : constant Cursor;
 
-   function Has_Element (Position : Cursor) return Boolean;
+   function Has_Element (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
 
    package List_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
 
    overriding function "=" (Left, Right : List) return Boolean;
 
-   function Empty_List return List;
+   function Empty_List return List
+     with Global => null;
    --  This is a constant in the RM
 
-   function Length (Container : List) return Count_Type;
-   function Is_Empty (Container : List) return Boolean;
+   function Length (Container : List) return Count_Type
+     with Global => null, Use_Formal => null;
+   function Is_Empty (Container : List) return Boolean
+     with Global => null, Use_Formal => null;
    procedure Clear (Container : in out List);
 
-   function Element (Position : Cursor) return Element_Type;
+   function Element (Position : Cursor) return Element_Type
+     with Global => in all, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out List; Position : Cursor; New_Item : Element_Type);
    procedure Query_Element
      (Position : Cursor;
-      Process : not null access procedure (Element : Element_Type));
+      Process : not null access procedure (Element : Element_Type))
+     with Global => in all;
    procedure Update_Element
      (Container : in out List; Position : Cursor;
       Process : not null access procedure (Element : in out Element_Type));
@@ -57,9 +65,11 @@ package Ada.Containers.Doubly_Linked_Lists is
    end record with Implicit_Dereference => Element;
 
    function Constant_Reference
-     (Container : List; Position : Cursor) return Constant_Reference_Type;
+     (Container : List; Position : Cursor) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
    function Reference
-     (Container : in out List; Position : Cursor) return Reference_Type;
+     (Container : in out List; Position : Cursor) return Reference_Type
+     with Global => null, Use_Formal => null;
 
    procedure Assign (Target : in out List; Source : List);
    function Copy (Source : List) return List;
@@ -99,14 +109,20 @@ package Ada.Containers.Doubly_Linked_Lists is
    procedure Splice
      (Container : in out List; Before : Cursor; Position : Cursor);
 
-   function First (Container : List) return Cursor;
+   function First (Container : List) return Cursor
+     with Global => null, Use_Formal => null;
    function First_Element (Container : List) return Element_Type;
-   function Last (Container : List) return Cursor;
+   function Last (Container : List) return Cursor
+     with Global => null, Use_Formal => null;
    function Last_Element (Container : List) return Element_Type;
-   function Next (Position : Cursor) return Cursor;
-   function Previous (Position : Cursor) return Cursor;
-   procedure Next (Position : in out Cursor);
-   procedure Previous (Position : in out Cursor);
+   function Next (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   function Previous (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Next (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
+   procedure Previous (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
 
    function Find
      (Container : List; Item : Element_Type; Position : Cursor := No_Element)

@@ -4,28 +4,35 @@ private with Ada.Numerics.Random_Numbers;
 
 generic
    type Result_Subtype is (<>);
-package Ada.Numerics.Discrete_Random is
+package Ada.Numerics.Discrete_Random
+  with Global => in out synchronized
+is
 
    --  Basic facilities.
 
    type Generator is limited private;
 
-   function Random (Gen : Generator) return Result_Subtype;
+   function Random (Gen : Generator) return Result_Subtype
+     with Global => overriding in out Gen;
 
    function Random
      (Gen   : Generator;
       First : Result_Subtype;
-      Last  : Result_Subtype) return Result_Subtype;
+      Last  : Result_Subtype) return Result_Subtype
+     with Global => overriding in out Gen;
 
-   procedure Reset (Gen : in Generator; Initiator : in Integer);
-   procedure Reset (Gen : in Generator);
+   procedure Reset (Gen : in Generator; Initiator : in Integer)
+     with Global => overriding in out Gen;
+   procedure Reset (Gen : in Generator)
+     with Global => overriding in out Gen;
 
    --  Advanced facilities.
 
    type State is private;
 
    procedure Save (Gen : in Generator; To_State : out State);
-   procedure Reset (Gen : in Generator; From_State : in State);
+   procedure Reset (Gen : in Generator; From_State : in State)
+     with Global => overriding in out Gen;
 
    Max_Image_Width : constant := 20;
 

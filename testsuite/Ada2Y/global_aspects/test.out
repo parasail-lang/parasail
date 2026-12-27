@@ -26,3 +26,14 @@ Assertion_Error for-1
  7
 Assertion_Error for Next
 Exit status 0
+*** library_use
+Hello
+   5
+AGAIN
+   5
+ 34
+ 7
+ 0
+42
+ 0 4
+Exit status 0

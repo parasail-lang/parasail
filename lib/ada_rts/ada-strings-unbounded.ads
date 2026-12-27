@@ -3,7 +3,9 @@
 with Ada.Finalization;
 with Ada.Streams;
 with Ada.Strings.Maps;
-package Ada.Strings.Unbounded is
+package Ada.Strings.Unbounded
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type Unbounded_String is private;

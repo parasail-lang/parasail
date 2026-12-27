@@ -1391,6 +1391,15 @@ aspect :
 	  (Key => $1.Tree, Referent => $3.Tree));
         Note_Global ($$);
     }
+  | aspect_mark REFERS_TO ALL_kw {
+        --  Use_Formal => all (RM H.7.1), which is the default
+        if Lower (Id_Str ($1.Tree)) /= "use_formal" then
+           Complain ("Only the aspect Use_Formal can have the value ""all""",
+                     $3.Source_Pos);
+        end if;
+	$$ := (One_Tree, Reference.Make
+	  (Key => $1.Tree, Referent => Id_Tree ("all@", $3.Source_Pos)));
+    }
   | aspect_mark REFERS_TO global_mode global_item {
 	$$ := Make_Global ($1, Lists.Make
           ((1 => Global_Element ($3.Tree, $4.List))));
@@ -1434,6 +1443,16 @@ global_mode :
     IN_kw { $$ := (One_Tree, Id_Tree ("in", $1.Source_Pos)); }
   | OUT_kw { $$ := (One_Tree, Id_Tree ("out", $1.Source_Pos)); }
   | IN_kw OUT_kw { $$ := (One_Tree, Id_Tree ("in out", $1.Source_Pos)); }
+--  extended_global_mode (RM H.7)
+  | OVERRIDING_kw IN_kw {
+        $$ := (One_Tree, Id_Tree ("overriding in", $1.Source_Pos));
+    }
+  | OVERRIDING_kw OUT_kw {
+        $$ := (One_Tree, Id_Tree ("overriding out", $1.Source_Pos));
+    }
+  | OVERRIDING_kw IN_kw OUT_kw {
+        $$ := (One_Tree, Id_Tree ("overriding in out", $1.Source_Pos));
+    }
   ;
 
 global_set :
@@ -4885,7 +4904,7 @@ package body Ada_Strict_Parser is
          if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
-               | "global" | "global'class"
+               | "global" | "global'class" | "use_formal"
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -4938,7 +4957,10 @@ package body Ada_Strict_Parser is
 
    procedure Note_Global (Aspect : YYSType) is
    begin
-      if Is_Global (Aspect.Tree) then
+      if Is_Global (Aspect.Tree)
+        and then not Semantics.Globals.Is_In_Library
+          (Find_Source_Pos (Aspect.Tree))
+      then
          Semantics.Globals.Is_Used := True;
       end if;
    end Note_Global;
@@ -4963,7 +4985,9 @@ package body Ada_Strict_Parser is
          Complain ("Only the aspect Global can have a value with a mode",
                    Pos);
       end if;
-      Semantics.Globals.Is_Used := True;
+      if not Semantics.Globals.Is_In_Library (Pos) then
+         Semantics.Globals.Is_Used := True;
+      end if;
       return (One_Tree, Reference.Make
         (Key => Key.Tree, Referent => Invocation.Make
            (Kind => Invocation.Operation_Call,

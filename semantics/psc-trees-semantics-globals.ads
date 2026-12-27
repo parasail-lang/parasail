@@ -15,6 +15,7 @@
 -- of the license.                                                          --
 ------------------------------------------------------------------------------
 
+with PSC.Source_Positions;
 with PSC.Symbols;
 with PSC.Trees.Obj_Decl;
 with PSC.Trees.Semantics.Info;
@@ -30,6 +31,13 @@ package PSC.Trees.Semantics.Globals is
    Is_Used : Boolean := False;
    --  Set by the parser when it finds one of the aspects.  There is nothing
    --  to check without them.
+
+   function Is_In_Library
+     (Pos : Source_Positions.Source_Position) return Boolean;
+   --  Return True if Pos is in the run-time library for strict Ada, or in the
+   --  instance of a generic unit of it.  Its aspects are used to check the
+   --  callers, but the library itself is not checked, unless the environment
+   --  variable A2XI_CHECK_LIBRARY exists.
 
    procedure Check_Aspects
      (Op_Sem : Info.Operation_Sem_Ptr; From : Symbols.Region_Ptr);

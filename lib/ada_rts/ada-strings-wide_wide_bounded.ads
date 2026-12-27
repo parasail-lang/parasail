@@ -2,7 +2,9 @@
 --  Ada.Strings.Wide_Wide_Bounded (RM A.4.4)
 
 with Ada.Strings.Wide_Wide_Maps;
-package Ada.Strings.Wide_Wide_Bounded is
+package Ada.Strings.Wide_Wide_Bounded
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    generic

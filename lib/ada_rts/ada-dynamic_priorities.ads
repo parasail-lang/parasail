@@ -4,7 +4,9 @@
 with System;
 with Ada.Task_Identification;
 
-package Ada.Dynamic_Priorities is
+package Ada.Dynamic_Priorities
+  with Global => in out synchronized
+is
 
    procedure Set_Priority
      (Priority : in System.Any_Priority;

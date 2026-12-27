@@ -1,7 +1,9 @@
 --  Ada.Strings.Bounded (RM A.4.4)
 
 with Ada.Strings.Maps;
-package Ada.Strings.Bounded is
+package Ada.Strings.Bounded
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    generic

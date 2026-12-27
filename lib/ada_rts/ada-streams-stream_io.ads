@@ -1,7 +1,9 @@
 --  Ada.Streams.Stream_IO (RM A.12.1)
 
 with Ada.IO_Exceptions;
-package Ada.Streams.Stream_IO is
+package Ada.Streams.Stream_IO
+  with Global => in out synchronized
+is
 
    type Stream_Access is access all Root_Stream_Type'Class;
 
@@ -45,21 +47,26 @@ package Ada.Streams.Stream_IO is
      (File : in File_Type;
       Item : out Stream_Element_Array;
       Last : out Stream_Element_Offset;
-      From : in Positive_Count);
+      From : in Positive_Count)
+     with Global => overriding in out File;
    procedure Read
      (File : in File_Type;
       Item : out Stream_Element_Array;
-      Last : out Stream_Element_Offset);
+      Last : out Stream_Element_Offset)
+     with Global => overriding in out File;
 
    --  Write array of stream elements into file
    procedure Write
      (File : in File_Type;
       Item : in Stream_Element_Array;
-      To   : in Positive_Count);
-   procedure Write (File : in File_Type; Item : in Stream_Element_Array);
+      To   : in Positive_Count)
+     with Global => overriding in out File;
+   procedure Write (File : in File_Type; Item : in Stream_Element_Array)
+     with Global => overriding in out File;
 
    --  Operations on position within file
-   procedure Set_Index (File : in File_Type; To : in Positive_Count);
+   procedure Set_Index (File : in File_Type; To : in Positive_Count)
+     with Global => overriding in out File;
    function Index (File : in File_Type) return Positive_Count;
    function Size  (File : in File_Type) return Count;
 

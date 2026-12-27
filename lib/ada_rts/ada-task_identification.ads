@@ -2,7 +2,9 @@
 --  T'Identity and E'Caller are the numbers used by
 --  interpreter/psc-interpreter-tasking.adb.
 
-package Ada.Task_Identification is
+package Ada.Task_Identification
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type Task_Id is private;

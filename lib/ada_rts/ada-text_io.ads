@@ -1,7 +1,9 @@
 --  Ada.Text_IO (RM A.10.1)
 
 with Ada.IO_Exceptions;
-package Ada.Text_IO is
+package Ada.Text_IO
+  with Global => in out synchronized
+is
 
    type File_Type is limited private;
 
@@ -59,99 +61,144 @@ package Ada.Text_IO is
 
    --  Buffer control
 
-   procedure Flush (File : in File_Type);
-   procedure Flush;
+   procedure Flush (File : in File_Type)
+     with Global => overriding in out File;
+   procedure Flush
+     with Global => in out all;
 
    --  Specification of line and page lengths
 
-   procedure Set_Line_Length (File : in File_Type; To : in Count);
-   procedure Set_Line_Length (To : in Count);
+   procedure Set_Line_Length (File : in File_Type; To : in Count)
+     with Global => overriding in out File;
+   procedure Set_Line_Length (To : in Count)
+     with Global => in out all;
 
-   procedure Set_Page_Length (File : in File_Type; To : in Count);
-   procedure Set_Page_Length (To : in Count);
+   procedure Set_Page_Length (File : in File_Type; To : in Count)
+     with Global => overriding in out File;
+   procedure Set_Page_Length (To : in Count)
+     with Global => in out all;
 
    function Line_Length (File : in File_Type) return Count;
-   function Line_Length return Count;
+   function Line_Length return Count
+     with Global => in all;
 
    function Page_Length (File : in File_Type) return Count;
-   function Page_Length return Count;
+   function Page_Length return Count
+     with Global => in all;
 
    --  Column, Line, and Page Control
 
    procedure New_Line
-     (File : in File_Type; Spacing : in Positive_Count := 1);
-   procedure New_Line (Spacing : in Positive_Count := 1);
+     (File : in File_Type; Spacing : in Positive_Count := 1)
+     with Global => overriding in out File;
+   procedure New_Line (Spacing : in Positive_Count := 1)
+     with Global => in out all;
 
    procedure Skip_Line
-     (File : in File_Type; Spacing : in Positive_Count := 1);
-   procedure Skip_Line (Spacing : in Positive_Count := 1);
+     (File : in File_Type; Spacing : in Positive_Count := 1)
+     with Global => overriding in out File;
+   procedure Skip_Line (Spacing : in Positive_Count := 1)
+     with Global => in out all;
 
    function End_Of_Line (File : in File_Type) return Boolean;
    function End_Of_Line return Boolean;
 
-   procedure New_Page (File : in File_Type);
-   procedure New_Page;
+   procedure New_Page (File : in File_Type)
+     with Global => overriding in out File;
+   procedure New_Page
+     with Global => in out all;
 
-   procedure Skip_Page (File : in File_Type);
-   procedure Skip_Page;
+   procedure Skip_Page (File : in File_Type)
+     with Global => overriding in out File;
+   procedure Skip_Page
+     with Global => in out all;
 
    function End_Of_Page (File : in File_Type) return Boolean;
-   function End_Of_Page return Boolean;
+   function End_Of_Page return Boolean
+     with Global => in all;
 
    function End_Of_File (File : in File_Type) return Boolean;
-   function End_Of_File return Boolean;
+   function End_Of_File return Boolean
+     with Global => in all;
 
-   procedure Set_Col (File : in File_Type; To : in Positive_Count);
-   procedure Set_Col (To : in Positive_Count);
+   procedure Set_Col (File : in File_Type; To : in Positive_Count)
+     with Global => overriding in out File;
+   procedure Set_Col (To : in Positive_Count)
+     with Global => in out all;
 
-   procedure Set_Line (File : in File_Type; To : in Positive_Count);
-   procedure Set_Line (To : in Positive_Count);
+   procedure Set_Line (File : in File_Type; To : in Positive_Count)
+     with Global => overriding in out File;
+   procedure Set_Line (To : in Positive_Count)
+     with Global => in out all;
 
    function Col (File : in File_Type) return Positive_Count;
-   function Col return Positive_Count;
+   function Col return Positive_Count
+     with Global => in all;
 
    function Line (File : in File_Type) return Positive_Count;
-   function Line return Positive_Count;
+   function Line return Positive_Count
+     with Global => in all;
 
    function Page (File : in File_Type) return Positive_Count;
-   function Page return Positive_Count;
+   function Page return Positive_Count
+     with Global => in all;
 
    --  Character Input-Output
 
-   procedure Get (File : in File_Type; Item : out Character);
-   procedure Get (Item : out Character);
+   procedure Get (File : in File_Type; Item : out Character)
+     with Global => overriding in out File;
+   procedure Get (Item : out Character)
+     with Global => in out all;
 
-   procedure Put (File : in File_Type; Item : in Character);
-   procedure Put (Item : in Character);
+   procedure Put (File : in File_Type; Item : in Character)
+     with Global => overriding in out File;
+   procedure Put (Item : in Character)
+     with Global => in out all;
 
    procedure Look_Ahead
-     (File : in File_Type; Item : out Character; End_Of_Line : out Boolean);
-   procedure Look_Ahead (Item : out Character; End_Of_Line : out Boolean);
+     (File : in File_Type; Item : out Character; End_Of_Line : out Boolean)
+     with Global => overriding in out File;
+   procedure Look_Ahead (Item : out Character; End_Of_Line : out Boolean)
+     with Global => in out all;
 
-   procedure Get_Immediate (File : in File_Type; Item : out Character);
-   procedure Get_Immediate (Item : out Character);
+   procedure Get_Immediate (File : in File_Type; Item : out Character)
+     with Global => overriding in out File;
+   procedure Get_Immediate (Item : out Character)
+     with Global => in out all;
 
    procedure Get_Immediate
-     (File : in File_Type; Item : out Character; Available : out Boolean);
-   procedure Get_Immediate (Item : out Character; Available : out Boolean);
+     (File : in File_Type; Item : out Character; Available : out Boolean)
+     with Global => overriding in out File;
+   procedure Get_Immediate (Item : out Character; Available : out Boolean)
+     with Global => in out all;
 
    --  String Input-Output
 
-   procedure Get (File : in File_Type; Item : out String);
-   procedure Get (Item : out String);
+   procedure Get (File : in File_Type; Item : out String)
+     with Global => overriding in out File;
+   procedure Get (Item : out String)
+     with Global => in out all;
 
-   procedure Put (File : in File_Type; Item : in String);
-   procedure Put (Item : in String);
+   procedure Put (File : in File_Type; Item : in String)
+     with Global => overriding in out File;
+   procedure Put (Item : in String)
+     with Global => in out all;
 
    procedure Get_Line
-     (File : in File_Type; Item : out String; Last : out Natural);
-   procedure Get_Line (Item : out String; Last : out Natural);
+     (File : in File_Type; Item : out String; Last : out Natural)
+     with Global => overriding in out File;
+   procedure Get_Line (Item : out String; Last : out Natural)
+     with Global => in out all;
 
-   function Get_Line (File : in File_Type) return String;
-   function Get_Line return String;
+   function Get_Line (File : in File_Type) return String
+     with Global => overriding in out File;
+   function Get_Line return String
+     with Global => in out all;
 
-   procedure Put_Line (File : in File_Type; Item : in String);
-   procedure Put_Line (Item : in String);
+   procedure Put_Line (File : in File_Type; Item : in String)
+     with Global => overriding in out File;
+   procedure Put_Line (Item : in String)
+     with Global => in out all;
 
    --  Generic packages for Input-Output of Integer Types
 
@@ -163,15 +210,19 @@ package Ada.Text_IO is
       Default_Base  : Number_Base := 10;
 
       procedure Get
-        (File : in File_Type; Item : out Num; Width : in Field := 0);
-      procedure Get (Item : out Num; Width : in Field := 0);
+        (File : in File_Type; Item : out Num; Width : in Field := 0)
+     with Global => overriding in out File;
+      procedure Get (Item : out Num; Width : in Field := 0)
+     with Global => in out all;
 
       procedure Put
         (File : in File_Type; Item : in Num; Width : in Field := Default_Width;
-         Base : in Number_Base := Default_Base);
+         Base : in Number_Base := Default_Base)
+     with Global => overriding in out File;
       procedure Put
         (Item : in Num; Width : in Field := Default_Width;
-         Base : in Number_Base := Default_Base);
+         Base : in Number_Base := Default_Base)
+     with Global => in out all;
 
       procedure Get
         (From : in String; Item : out Num; Last : out Positive);
@@ -189,15 +240,19 @@ package Ada.Text_IO is
       Default_Base  : Number_Base := 10;
 
       procedure Get
-        (File : in File_Type; Item : out Num; Width : in Field := 0);
-      procedure Get (Item : out Num; Width : in Field := 0);
+        (File : in File_Type; Item : out Num; Width : in Field := 0)
+     with Global => overriding in out File;
+      procedure Get (Item : out Num; Width : in Field := 0)
+     with Global => in out all;
 
       procedure Put
         (File : in File_Type; Item : in Num; Width : in Field := Default_Width;
-         Base : in Number_Base := Default_Base);
+         Base : in Number_Base := Default_Base)
+     with Global => overriding in out File;
       procedure Put
         (Item : in Num; Width : in Field := Default_Width;
-         Base : in Number_Base := Default_Base);
+         Base : in Number_Base := Default_Base)
+     with Global => in out all;
 
       procedure Get
         (From : in String; Item : out Num; Last : out Positive);
@@ -218,15 +273,19 @@ package Ada.Text_IO is
       Default_Exp  : Field := 3;
 
       procedure Get
-        (File : in File_Type; Item : out Num; Width : in Field := 0);
-      procedure Get (Item : out Num; Width : in Field := 0);
+        (File : in File_Type; Item : out Num; Width : in Field := 0)
+     with Global => overriding in out File;
+      procedure Get (Item : out Num; Width : in Field := 0)
+     with Global => in out all;
 
       procedure Put
         (File : in File_Type; Item : in Num; Fore : in Field := Default_Fore;
-         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp)
+     with Global => overriding in out File;
       procedure Put
         (Item : in Num; Fore : in Field := Default_Fore;
-         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp)
+     with Global => in out all;
 
       procedure Get
         (From : in String; Item : out Num; Last : out Positive);
@@ -245,15 +304,19 @@ package Ada.Text_IO is
       Default_Exp  : Field := 0;
 
       procedure Get
-        (File : in File_Type; Item : out Num; Width : in Field := 0);
-      procedure Get (Item : out Num; Width : in Field := 0);
+        (File : in File_Type; Item : out Num; Width : in Field := 0)
+     with Global => overriding in out File;
+      procedure Get (Item : out Num; Width : in Field := 0)
+     with Global => in out all;
 
       procedure Put
         (File : in File_Type; Item : in Num; Fore : in Field := Default_Fore;
-         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp)
+     with Global => overriding in out File;
       procedure Put
         (Item : in Num; Fore : in Field := Default_Fore;
-         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp)
+     with Global => in out all;
 
       procedure Get
         (From : in String; Item : out Num; Last : out Positive);
@@ -272,15 +335,19 @@ package Ada.Text_IO is
       Default_Exp  : Field := 0;
 
       procedure Get
-        (File : in File_Type; Item : out Num; Width : in Field := 0);
-      procedure Get (Item : out Num; Width : in Field := 0);
+        (File : in File_Type; Item : out Num; Width : in Field := 0)
+     with Global => overriding in out File;
+      procedure Get (Item : out Num; Width : in Field := 0)
+     with Global => in out all;
 
       procedure Put
         (File : in File_Type; Item : in Num; Fore : in Field := Default_Fore;
-         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp)
+     with Global => overriding in out File;
       procedure Put
         (Item : in Num; Fore : in Field := Default_Fore;
-         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp);
+         Aft : in Field := Default_Aft; Exp : in Field := Default_Exp)
+     with Global => in out all;
 
       procedure Get
         (From : in String; Item : out Num; Last : out Positive);
@@ -299,16 +366,20 @@ package Ada.Text_IO is
       Default_Width   : Field := 0;
       Default_Setting : Type_Set := Upper_Case;
 
-      procedure Get (File : in File_Type; Item : out Enum);
-      procedure Get (Item : out Enum);
+      procedure Get (File : in File_Type; Item : out Enum)
+     with Global => overriding in out File;
+      procedure Get (Item : out Enum)
+     with Global => in out all;
 
       procedure Put
         (File : in File_Type; Item : in Enum;
          Width : in Field := Default_Width;
-         Set : in Type_Set := Default_Setting);
+         Set : in Type_Set := Default_Setting)
+     with Global => overriding in out File;
       procedure Put
         (Item : in Enum; Width : in Field := Default_Width;
-         Set : in Type_Set := Default_Setting);
+         Set : in Type_Set := Default_Setting)
+     with Global => in out all;
 
       procedure Get
         (From : in String; Item : out Enum; Last : out Positive);

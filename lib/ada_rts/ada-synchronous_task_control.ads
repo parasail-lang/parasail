@@ -1,6 +1,8 @@
 --  Ada.Synchronous_Task_Control (RM D.10)
 
-package Ada.Synchronous_Task_Control is
+package Ada.Synchronous_Task_Control
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type Suspension_Object is limited private;

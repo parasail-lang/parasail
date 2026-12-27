@@ -1,7 +1,9 @@
 --  Ada.Text_IO.Text_Streams (RM A.12.2)
 
 with Ada.Streams;
-package Ada.Text_IO.Text_Streams is
+package Ada.Text_IO.Text_Streams
+  with Global => in out synchronized
+is
 
    type Stream_Access is access all Streams.Root_Stream_Type'Class;
 

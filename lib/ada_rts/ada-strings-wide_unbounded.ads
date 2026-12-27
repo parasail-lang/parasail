@@ -4,7 +4,9 @@
 with Ada.Finalization;
 with Ada.Streams;
 with Ada.Strings.Wide_Maps;
-package Ada.Strings.Wide_Unbounded is
+package Ada.Strings.Wide_Unbounded
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type Unbounded_Wide_String is private;

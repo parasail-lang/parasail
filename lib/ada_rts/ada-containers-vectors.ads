@@ -12,7 +12,9 @@ generic
    type Index_Type is range <>;
    type Element_Type (<>) is private;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
-package Ada.Containers.Vectors is
+package Ada.Containers.Vectors
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    subtype Extended_Index is Index_Type'Base
@@ -28,14 +30,16 @@ package Ada.Containers.Vectors is
    type Cursor is private;
    No_Element : constant Cursor;
 
-   function Has_Element (Position : Cursor) return Boolean;
+   function Has_Element (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
 
    package Vector_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
 
    overriding function "=" (Left, Right : Vector) return Boolean;
 
-   function Empty_Vector return Vector;
+   function Empty_Vector return Vector
+     with Global => null;
    --  This is a constant in the RM
 
    function To_Vector (Length : Count_Type) return Vector;
@@ -47,21 +51,28 @@ package Ada.Containers.Vectors is
    function "&" (Left : Element_Type; Right : Vector) return Vector;
    function "&" (Left, Right : Element_Type) return Vector;
 
-   function Capacity (Container : Vector) return Count_Type;
+   function Capacity (Container : Vector) return Count_Type
+     with Global => null, Use_Formal => null;
    procedure Reserve_Capacity
      (Container : in out Vector; Capacity : Count_Type);
-   function Length (Container : Vector) return Count_Type;
+   function Length (Container : Vector) return Count_Type
+     with Global => null, Use_Formal => null;
    procedure Set_Length (Container : in out Vector; Length : Count_Type);
-   function Is_Empty (Container : Vector) return Boolean;
+   function Is_Empty (Container : Vector) return Boolean
+     with Global => null, Use_Formal => null;
    procedure Clear (Container : in out Vector);
 
    function To_Cursor
-     (Container : Vector; Index : Extended_Index) return Cursor;
-   function To_Index (Position : Cursor) return Extended_Index;
+     (Container : Vector; Index : Extended_Index) return Cursor
+     with Global => null, Use_Formal => null;
+   function To_Index (Position : Cursor) return Extended_Index
+     with Global => in all;
 
    function Element
-     (Container : Vector; Index : Index_Type) return Element_Type;
-   function Element (Position : Cursor) return Element_Type;
+     (Container : Vector; Index : Index_Type) return Element_Type
+     with Global => null, Use_Formal => Element_Type;
+   function Element (Position : Cursor) return Element_Type
+     with Global => in all, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Vector; Index : Index_Type; New_Item : Element_Type);
    procedure Replace_Element
@@ -72,7 +83,8 @@ package Ada.Containers.Vectors is
       Process : not null access procedure (Element : Element_Type));
    procedure Query_Element
      (Position : Cursor;
-      Process : not null access procedure (Element : Element_Type));
+      Process : not null access procedure (Element : Element_Type))
+     with Global => in all;
    procedure Update_Element
      (Container : in out Vector; Index : Index_Type;
       Process : not null access procedure (Element : in out Element_Type));
@@ -90,13 +102,17 @@ package Ada.Containers.Vectors is
    end record with Implicit_Dereference => Element;
 
    function Constant_Reference
-     (Container : Vector; Index : Index_Type) return Constant_Reference_Type;
+     (Container : Vector; Index : Index_Type) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
    function Reference
-     (Container : in out Vector; Index : Index_Type) return Reference_Type;
+     (Container : in out Vector; Index : Index_Type) return Reference_Type
+     with Global => null, Use_Formal => null;
    function Constant_Reference
-     (Container : Vector; Position : Cursor) return Constant_Reference_Type;
+     (Container : Vector; Position : Cursor) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
    function Reference
-     (Container : in out Vector; Position : Cursor) return Reference_Type;
+     (Container : in out Vector; Position : Cursor) return Reference_Type
+     with Global => null, Use_Formal => null;
 
    procedure Assign (Target : in out Vector; Source : Vector);
    function Copy
@@ -144,17 +160,25 @@ package Ada.Containers.Vectors is
    procedure Swap (Container : in out Vector; I, J : Index_Type);
    procedure Swap (Container : in out Vector; I, J : Cursor);
 
-   function First_Index (Container : Vector) return Index_Type;
-   function First (Container : Vector) return Cursor;
+   function First_Index (Container : Vector) return Index_Type
+     with Global => null, Use_Formal => null;
+   function First (Container : Vector) return Cursor
+     with Global => null, Use_Formal => null;
    function First_Element (Container : Vector) return Element_Type;
-   function Last_Index (Container : Vector) return Extended_Index;
-   function Last (Container : Vector) return Cursor;
+   function Last_Index (Container : Vector) return Extended_Index
+     with Global => null, Use_Formal => null;
+   function Last (Container : Vector) return Cursor
+     with Global => null, Use_Formal => null;
    function Last_Element (Container : Vector) return Element_Type;
 
-   function Next (Position : Cursor) return Cursor;
-   procedure Next (Position : in out Cursor);
-   function Previous (Position : Cursor) return Cursor;
-   procedure Previous (Position : in out Cursor);
+   function Next (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Next (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
+   function Previous (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Previous (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
 
    function Find_Index
      (Container : Vector; Item : Element_Type;

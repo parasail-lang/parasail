@@ -13,7 +13,9 @@ generic
    type Element_Type (<>) is private;
    with function "<" (Left, Right : Key_Type) return Boolean is <>;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
-package Ada.Containers.Ordered_Maps is
+package Ada.Containers.Ordered_Maps
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    package Implementation is new
@@ -31,29 +33,36 @@ package Ada.Containers.Ordered_Maps is
    type Cursor is private;
    No_Element : constant Cursor;
 
-   function Has_Element (Position : Cursor) return Boolean;
+   function Has_Element (Position : Cursor) return Boolean
+     with Global => in all, Use_Formal => null;
 
    package Map_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
 
    overriding function "=" (Left, Right : Map) return Boolean;
 
-   function Empty_Map return Map;
+   function Empty_Map return Map
+     with Global => null;
    --  This is a constant in the RM
 
-   function Length (Container : Map) return Count_Type;
-   function Is_Empty (Container : Map) return Boolean;
+   function Length (Container : Map) return Count_Type
+     with Global => null, Use_Formal => null;
+   function Is_Empty (Container : Map) return Boolean
+     with Global => null, Use_Formal => null;
    procedure Clear (Container : in out Map);
 
-   function Key (Position : Cursor) return Key_Type;
-   function Element (Position : Cursor) return Element_Type;
+   function Key (Position : Cursor) return Key_Type
+     with Global => in all, Use_Formal => Key_Type;
+   function Element (Position : Cursor) return Element_Type
+     with Global => null, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Map; Position : Cursor; New_Item : Element_Type);
 
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure
-        (Key : Key_Type; Element : Element_Type));
+        (Key : Key_Type; Element : Element_Type))
+     with Global => in all;
    procedure Update_Element
      (Container : in out Map; Position : Cursor;
       Process : not null access procedure
@@ -67,13 +76,17 @@ package Ada.Containers.Ordered_Maps is
    end record with Implicit_Dereference => Element;
 
    function Constant_Reference
-     (Container : Map; Position : Cursor) return Constant_Reference_Type;
+     (Container : Map; Position : Cursor) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
    function Reference
-     (Container : in out Map; Position : Cursor) return Reference_Type;
+     (Container : in out Map; Position : Cursor) return Reference_Type
+     with Global => null, Use_Formal => null;
    function Constant_Reference
-     (Container : Map; Key : Key_Type) return Constant_Reference_Type;
+     (Container : Map; Key : Key_Type) return Constant_Reference_Type
+     with Global => null, Use_Formal => null;
    function Reference
-     (Container : in out Map; Key : Key_Type) return Reference_Type;
+     (Container : in out Map; Key : Key_Type) return Reference_Type
+     with Global => null, Use_Formal => null;
 
    procedure Assign (Target : in out Map; Source : Map);
    function Copy (Source : Map) return Map;
@@ -94,16 +107,22 @@ package Ada.Containers.Ordered_Maps is
    procedure Delete_First (Container : in out Map);
    procedure Delete_Last (Container : in out Map);
 
-   function First (Container : Map) return Cursor;
+   function First (Container : Map) return Cursor
+     with Global => null, Use_Formal => null;
    function First_Key (Container : Map) return Key_Type;
    function First_Element (Container : Map) return Element_Type;
-   function Last (Container : Map) return Cursor;
+   function Last (Container : Map) return Cursor
+     with Global => null, Use_Formal => null;
    function Last_Key (Container : Map) return Key_Type;
    function Last_Element (Container : Map) return Element_Type;
-   function Next (Position : Cursor) return Cursor;
-   procedure Next (Position : in out Cursor);
-   function Previous (Position : Cursor) return Cursor;
-   procedure Previous (Position : in out Cursor);
+   function Next (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Next (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
+   function Previous (Position : Cursor) return Cursor
+     with Global => in all, Use_Formal => null;
+   procedure Previous (Position : in out Cursor)
+     with Global => in all, Use_Formal => null;
 
    function Find (Container : Map; Key : Key_Type) return Cursor;
    function Element (Container : Map; Key : Key_Type) return Element_Type;
@@ -111,8 +130,10 @@ package Ada.Containers.Ordered_Maps is
    function Ceiling (Container : Map; Key : Key_Type) return Cursor;
    function Contains (Container : Map; Key : Key_Type) return Boolean;
 
-   function "<" (Left, Right : Cursor) return Boolean;
-   function ">" (Left, Right : Cursor) return Boolean;
+   function "<" (Left, Right : Cursor) return Boolean
+     with Global => in all;
+   function ">" (Left, Right : Cursor) return Boolean
+     with Global => in all;
 
    procedure Iterate
      (Container : Map;

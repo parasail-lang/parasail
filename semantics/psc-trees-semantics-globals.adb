@@ -18,6 +18,7 @@
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Containers.Vectors;
+with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 
@@ -678,6 +679,10 @@ package body PSC.Trees.Semantics.Globals is
             or else Image (Invocation.Tree
               (Tree_Ptr_Of (Value).all).Prefix) /= "Global@")));
 
+   function Is_Overriding (Mode : String) return Boolean is
+   --  Return True for the mode of a formal parameter (RM H.7)
+     (Mode in "overriding in" | "overriding out" | "overriding in out");
+
    function Set_Of
      (Value : Optional_Tree; From : Region_Ptr; Diagnose : Boolean := False)
       return Global_Set
@@ -745,9 +750,11 @@ package body PSC.Trees.Semantics.Globals is
                  (Element.Key, "The mode """ & Mode
                   & """ is given twice in the Global aspect");
             end if;
-            for J in 1 .. Lists.Length (Names) loop
-               Add_Name (Lists.Nth_Element (Names, J), Mode /= "in");
-            end loop;
+            if not Is_Overriding (Mode) then
+               for J in 1 .. Lists.Length (Names) loop
+                  Add_Name (Lists.Nth_Element (Names, J), Mode /= "in");
+               end loop;
+            end if;
          end;
       end loop;
       return Result;
@@ -855,6 +862,36 @@ package body PSC.Trees.Semantics.Globals is
                and then Is_Strict_Ada_Region (Op_Sem.Body_Region))
       or else (Op_Sem.Nested_Region /= null
                and then Is_Strict_Ada_Region (Op_Sem.Nested_Region)));
+
+   function Unquoted (Name : String) return String is
+     (Lower (if Name'Length > 2 and then Name (Name'First) = '"'
+             then Name (Name'First + 1 .. Name'Last - 1) else Name));
+
+   function Overrides_Mode (Value : Optional_Tree; Name : String)
+     return Boolean is
+   --  Return True if Value, a list of modes and names, has the parameter
+   --  Name with an overriding mode that is not "in"
+      Elements : constant Lists.List :=
+        Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
+   begin
+      for I in 1 .. Lists.Length (Elements) loop
+         declare
+            Element : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Elements, I)).all);
+            Names : constant Lists.List := Invocation.Tree
+              (Tree_Ptr_Of (Element.Referent).all).Operands;
+         begin
+            if Image (Element.Key) in "overriding out" | "overriding in out"
+              and then
+                (for some J in 1 .. Lists.Length (Names) =>
+                   Lower (Image (Lists.Nth_Element (Names, J))) = Name)
+            then
+               return True;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Overrides_Mode;
 
    function Set_For
      (Op_Sem : Operation_Sem_Ptr; Class_Wide : Boolean := False;
@@ -1401,6 +1438,56 @@ package body PSC.Trees.Semantics.Globals is
       end if;
    end Check_Effects;
 
+   function Is_Updated_Through
+     (Callee : Operation_Sem_Ptr; Param : Optional_Tree) return Boolean
+   is
+   --  Return True if the Global aspect of Callee, or of what it renames, says
+   --  that the state associated with the parameter is updated: "overriding in
+   --  out File"
+      Next : Operation_Sem_Ptr := Callee;
+      Value : Optional_Tree;
+   begin
+      if Is_Null (Param) or else Tree_Ptr_Of (Param).all not in Param_Decl.Tree
+      then
+         return False;
+      end if;
+      for I in 1 .. 20 loop
+         exit when Next = null;
+         Next := Declaration (Next);
+         Value := Own_Aspect (Next);
+         if Not_Null (Value) then
+            return not Is_Unspecified (Value) and then Image (Value) /= "null"
+              and then Overrides_Mode
+                (Value, Lower (Image
+                   (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Name)));
+         end if;
+         Next := Next_Equivalent (Next);
+      end loop;
+      return False;
+   end Is_Updated_Through;
+
+   function Uses_Formal (Callee : Operation_Sem_Ptr; Name : String)
+     return Boolean is
+   --  Return True if Callee can use the generic formal subprogram with the
+   --  given name.  See Use_Formal in RM H.7.1.
+      Value : constant Optional_Tree := Aspect_Value
+        (Aspects_Of (Declaration (Callee)), "use_formal");
+   begin
+      if Is_Null (Value) or else Image (Value) = "all@" then
+         return True;
+      elsif Tree_Ptr_Of (Value).all in Invocation.Tree then
+         declare
+            Names : constant Lists.List :=
+              Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
+         begin
+            return (for some I in 1 .. Lists.Length (Names) =>
+              Unquoted (Image (Lists.Nth_Element (Names, I))) = Name);
+         end;
+      else
+         return Unquoted (Image (Value)) = Name;
+      end if;
+   end Uses_Formal;
+
    procedure Check_Actuals
      (Callee : Operation_Sem_Ptr; C : Context; Where, Name : Optional_Tree)
    is
@@ -1424,6 +1511,9 @@ package body PSC.Trees.Semantics.Globals is
                     and then Op_Tree (Formal).all in Operation.Tree
                     and then Operation.Tree (Op_Tree (Formal).all).Is_Formal
                     and then Formal.Equiv_To /= null
+                    and then Uses_Formal
+                      (Callee,
+                       Unquoted (Sym_Name (Formal.Associated_Symbol)))
                   then
                      Check_Effects
                        (Set_For (Formal.Equiv_To), C, Where, Name);
@@ -1460,6 +1550,41 @@ package body PSC.Trees.Semantics.Globals is
            and then Tree_Ptr_Of (Mark).all in Operation.Tree;
       end;
    end Is_Subprogram_Param;
+
+   function Is_Default
+     (Actual, Call : Optional_Tree; Callee : Operation_Sem_Ptr) return Boolean
+   is
+   --  Return True if Actual is the default value of a parameter of Callee.
+   --  Its position is that in the declaration or the body, perhaps in another
+   --  file.
+      use type Source_Positions.Source_Position;
+      use type Strings.U_String_Index;
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Actual);
+
+      function Has_Default (Op_Sem : Operation_Sem_Ptr) return Boolean is
+         Inputs : Lists.List;
+      begin
+         if Op_Sem = null or else Is_Null (Op_Sem.Definition)
+           or else Op_Tree (Op_Sem).all not in Operation.Tree
+         then
+            return False;
+         end if;
+         Inputs := Operation.Tree (Op_Tree (Op_Sem).all).Operation_Inputs;
+         return (for some I in 1 .. Lists.Length (Inputs) =>
+           Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all in Param_Decl.Tree
+             and then Not_Null (Param_Decl.Tree (Tree_Ptr_Of
+               (Lists.Nth_Element (Inputs, I)).all).Param_Default)
+             and then Pos = Find_Source_Pos (Param_Decl.Tree (Tree_Ptr_Of
+               (Lists.Nth_Element (Inputs, I)).all).Param_Default));
+      end Has_Default;
+   begin
+      return Not_Null (Actual)
+        and then (Pos.File /= Find_Source_Pos (Call).File
+                  or else Has_Default (Callee)
+                  or else (Callee /= null
+                           and then Has_Default (Declaration (Callee))));
+   end Is_Default;
 
    procedure Walk_Call
      (Call : Optional_Tree; T : Invocation.Tree; Callee : Operation_Sem_Ptr;
@@ -1541,11 +1666,16 @@ package body PSC.Trees.Semantics.Globals is
                  (Actual, Formal_Type (Callee, Formal), C.From);
             end if;
             Walk
-              (Actual, C,
+              (Actual,
+               (if Is_Null (C.Where) and then Is_Default (Actual, Call, Callee)
+                then (C.Op_Sem, C.Set, C.From, Where => Call) else C),
                Updates => Not_Null (Formal)
                  and then Tree_Ptr_Of (Formal).all in Param_Decl.Tree
-                 and then Param_Decl.Param_Is_Var
-                   (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind));
+                 and then
+                   (Param_Decl.Param_Is_Var
+                      (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind)
+                    or else (Callee /= null
+                             and then Is_Updated_Through (Callee, Formal))));
          end;
       end loop;
    end Walk_Call;
@@ -1839,6 +1969,61 @@ package body PSC.Trees.Semantics.Globals is
 
    ------------------ Operations for other packages ------------------
 
+   Check_Library : constant Boolean :=
+     Ada.Environment_Variables.Exists ("A2XI_CHECK_LIBRARY");
+
+   function Is_In_Library
+     (Pos : Source_Positions.Source_Position) return Boolean is
+     (not Check_Library
+      and then Ada.Strings.Fixed.Index
+        (Strings.To_String (Strings.To_U_String (Pos.File)),
+         "/ada_rts/") > 0);
+
+   function Is_In_Library (Op_Sem : Operation_Sem_Ptr) return Boolean is
+     (Is_In_Library (Find_Source_Pos (Op_Sem.Definition)));
+
+   procedure Check_Overriding_Modes (Op_Sem : Operation_Sem_Ptr) is
+   --  Check that each name with an overriding mode is a parameter of Op_Sem
+   --  or a formal object
+      Value : constant Optional_Tree :=
+        Aspect_Value (Aspects_Of (Op_Sem), "global");
+      Inputs : constant Lists.List :=
+        Operation.Tree (Op_Tree (Op_Sem).all).Operation_Inputs;
+      Elements : Lists.List;
+
+      function Is_Param (Name : Optional_Tree) return Boolean is
+        (for some I in 1 .. Lists.Length (Inputs) =>
+           Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all in Param_Decl.Tree
+             and then Lower (Image (Param_Decl.Tree (Tree_Ptr_Of
+               (Lists.Nth_Element (Inputs, I)).all).Name)) =
+                 Lower (Image (Name)));
+   begin
+      if Is_Null (Value) or else Is_Unspecified (Value)
+        or else Image (Value) = "null"
+      then
+         return;
+      end if;
+      Elements := Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
+      for I in 1 .. Lists.Length (Elements) loop
+         declare
+            Element : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Elements, I)).all);
+            Names : constant Lists.List := Invocation.Tree
+              (Tree_Ptr_Of (Element.Referent).all).Operands;
+         begin
+            if Is_Overriding (Image (Element.Key)) then
+               for J in 1 .. Lists.Length (Names) loop
+                  if not Is_Param (Lists.Nth_Element (Names, J)) then
+                     Report
+                       (Lists.Nth_Element (Names, J),
+                        "Only a formal parameter can have an overriding mode");
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Check_Overriding_Modes;
+
    procedure Check_Aspects
      (Op_Sem : Operation_Sem_Ptr; From : Region_Ptr)
    is
@@ -1873,7 +2058,11 @@ package body PSC.Trees.Semantics.Globals is
          end if;
       end Check_Overridden;
    begin
+      if Is_In_Library (Op_Sem) then
+         return;
+      end if;
       if Not_Null (Mine) then
+         Check_Overriding_Modes (Op_Sem);
          Set := Set_Of (Mine, Region, Diagnose => True);
          Check_Assertions (Op_Sem, Set);
       end if;
@@ -1900,7 +2089,8 @@ package body PSC.Trees.Semantics.Globals is
       Value : constant Optional_Tree := Aspect_Value (Aspects, "global");
       Ignored : Global_Set;
    begin
-      if Not_Null (Value) then
+      if Not_Null (Value) and then not Is_In_Library (Find_Source_Pos (Value))
+      then
          Ignored := Set_Of (Value, From, Diagnose => True);
       end if;
    end Check_Aspects;
@@ -1909,6 +2099,7 @@ package body PSC.Trees.Semantics.Globals is
       Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
    begin
       if Is_Null (Op.Statements) or else Op_Sem.Associated_Symbol = null
+        or else Is_In_Library (Op_Sem)
         or else Is_Part (Op, Op_Sem.Associated_Symbol)
         --  Made for the value of a constant, or of a component
         or else Sym_Name (Op_Sem.Associated_Symbol) (1) = '$'
@@ -1928,7 +2119,7 @@ package body PSC.Trees.Semantics.Globals is
       C : constant Context :=
         (Op_Sem => null, From => From, others => <>);
    begin
-      if not Obj.Is_Ref then
+      if not Obj.Is_Ref and then not Is_In_Library (Obj.Source_Pos) then
          Check_Access_Value
            (Obj.Obj_Value, Strict_Ada.Type_Symbol (Obj.Obj_Type, From), From);
          Walk (Obj.Obj_Value, C);

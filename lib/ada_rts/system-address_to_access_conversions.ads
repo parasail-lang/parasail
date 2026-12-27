@@ -2,7 +2,9 @@
 
 generic
    type Object (<>) is limited private;
-package System.Address_To_Access_Conversions is
+package System.Address_To_Access_Conversions
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    type Object_Pointer is access all Object;

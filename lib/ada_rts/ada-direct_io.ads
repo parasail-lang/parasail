@@ -3,7 +3,9 @@
 with Ada.IO_Exceptions;
 generic
    type Element_Type is private;
-package Ada.Direct_IO is
+package Ada.Direct_IO
+  with Global => in out synchronized
+is
 
    type File_Type is limited private;
 
@@ -37,19 +39,25 @@ package Ada.Direct_IO is
 
    function Is_Open (File : in File_Type) return Boolean;
 
-   procedure Flush (File : in File_Type);
+   procedure Flush (File : in File_Type)
+     with Global => overriding in out File;
 
    --  Input and output operations
 
    procedure Read
-     (File : in File_Type; Item : out Element_Type; From : in Positive_Count);
-   procedure Read (File : in File_Type; Item : out Element_Type);
+     (File : in File_Type; Item : out Element_Type; From : in Positive_Count)
+     with Global => overriding in out File;
+   procedure Read (File : in File_Type; Item : out Element_Type)
+     with Global => overriding in out File;
 
    procedure Write
-     (File : in File_Type; Item : in Element_Type; To : in Positive_Count);
-   procedure Write (File : in File_Type; Item : in Element_Type);
+     (File : in File_Type; Item : in Element_Type; To : in Positive_Count)
+     with Global => overriding in out File;
+   procedure Write (File : in File_Type; Item : in Element_Type)
+     with Global => overriding in out File;
 
-   procedure Set_Index (File : in File_Type; To : in Positive_Count);
+   procedure Set_Index (File : in File_Type; To : in Positive_Count)
+     with Global => overriding in out File;
 
    function Index (File : in File_Type) return Positive_Count;
    function Size  (File : in File_Type) return Count;

@@ -1,6 +1,8 @@
 --  Ada.Environment_Variables (RM A.17)
 
-package Ada.Environment_Variables is
+package Ada.Environment_Variables
+  with Global => in out synchronized
+is
    pragma Preelaborate;
 
    function Value (Name : String) return String;

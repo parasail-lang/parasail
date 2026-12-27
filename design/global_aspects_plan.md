@@ -128,16 +128,41 @@ tests in `Tests_RM_6_1_2` pass: for B612001 to B612006 every line marked as an
 error is reported and no other, and C612001 to C612004 print "PASSED". Tests of
 our own are in `testsuite/Ada2Y/global_aspects` and `global_errors`.
 
-Step 6, the aspects in the declarations of `lib/ada_rts`, is not done. Without
-them a call of, say, `Ada.Text_IO.Put_Line` from a subprogram with
-`Global => null` is **not reported**, since a call of a subprogram whose aspect is
-Unspecified never is.
-It is more than adding a default to each package. In the AARM, 31 operations of
-`Ada.Text_IO` have `overriding in out File`, 31 have `in out all`, and most
-operations of the containers have `null` or `in all`. With only the default of
-the package, `in out synchronized`, a correct function that has `Global => null`
-could not call `Length`. The checks should then also leave out the bodies of the
-library, and `Is_Used` should not be set by its units.
+**Step 6 is done too**: the units of `lib/ada_rts` have the aspects of the AARM.
+38 library units have `Global => in out synchronized` (or `null`) as their
+default, and 213 operations have their own: 69 in `Ada.Text_IO`, 14 in the other
+input-output packages, 9 in the random number packages, and 121 in the
+containers. For example, a call of `Put_Line` or of `Ada.Calendar.Clock` from a
+subprogram with `Global => null` is reported, and a call of `Length`,
+`Element (Container, Index)` or `Ada.Strings.Fixed.Trim` is judged by what the RM
+says of it. The rules added for this:
+
+* `overriding in out File` (H.7): a call is an update of the actual parameter,
+  although the mode of the parameter is `in`. In a declaration of the user,
+  only a parameter can have such a mode.
+* `Use_Formal` (H.7.1): only the formal subprograms that it names are charged to
+  the caller. That the body uses no others is not checked. The aspect
+  `Dispatching` is still ignored.
+* The library itself is not checked (`Is_In_Library`), nor do its aspects turn
+  the checks on. With `A2XI_CHECK_LIBRARY` in the environment it is; many bodies
+  are then reported, since they call `Host_IO` or other operations with a larger
+  set than the RM gives them.
+* The default value of a parameter is evaluated by the caller, so what it
+  refers to is reported at the call and not in the file of the declaration.
+
+These follow from the RM, but can surprise:
+
+* `Ints.Put (File, X)`, for an instance `Ints` of `Integer_IO`, reads the
+  variables `Ints.Default_Width` and `Default_Base`. A caller whose aspect does
+  not allow that has to pass `Width` and `Base`.
+* The default `in out synchronized` applies to every operation without an aspect
+  of its own. `Ada.Strings.Fixed.Trim` and `Ada.Calendar.Year` are therefore not
+  allowed in a subprogram with `Global => null`.
+* `Vectors.Element (C)`, with only a cursor, has `in all`.
+
+Operations of ours that the RM does not have, such as `Empty_List` as a
+function, have `null`. Units for wide strings get theirs from
+`build/make_wide_strings.py`.
 
 What was learned:
 
@@ -164,6 +189,10 @@ Results on 2026-12-26: ACATS 4.2 has 1608 passes of 2600, which was 1591 (nine o
 them only when the computer is not busy with something else), and 432 B tests,
 which was 431. Most new ones are the tests of child units (CA11*, CA13*).
 All programs in `global_aspects` print the same when compiled.
+
+After step 6 these numbers are the same. No correct program in `testsuite/Ada2Y`,
+`testsuite/Ada202x` or `ada_examples` gets a new error, also when a unit with
+the aspect is added so that the checks are on.
 
 Bugs found on the way, not specific to these aspects, are listed in
 `ada_rts_notes.md` ("Bugs found and fixed").
