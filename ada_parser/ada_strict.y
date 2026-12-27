@@ -938,7 +938,15 @@ plain_subprogram_item :
         $$ := Declare_Operation ($1, $5.List);
     }
   | subprogram_spec opt_aspects IS_kw NULL_kw opt_aspects ';' {
-        $$ := Define_Operation ($1, Null_Statement ($4), $5.List);
+        declare
+           Checks : constant Lists.List :=
+             With_Param_Checks ($1.Tree, Lists.Empty_List);
+        begin
+           $$ := Define_Operation
+             ($1, (if Lists.Is_Empty (Checks) then Null_Statement ($4)
+                   else Then_Statement (Checks, Null_Statement ($4), $4)),
+              $5.List);
+        end;
     }
   | subprogram_spec opt_aspects IS_kw SEPARATE_kw opt_aspects ';' {
         Mark (Body_Mark, $4.Source_Pos);
@@ -2116,7 +2124,7 @@ primary :
                 (Invocation.Tree (Tree_Ptr_Of ($2.Tree).all).Kind,
                  Invocation.Class_Aggregate)
             then $2.Tree
-            else Make_Attribute ($2.Tree, "Default")),
+            else Make_Attribute ($2.Tree, "Default_Object")),
            $1.Source_Pos));
     }
   | NEW_kw parenthesized name {

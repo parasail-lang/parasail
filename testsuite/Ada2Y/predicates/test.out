@@ -36,3 +36,71 @@ Memberships
  4 TRUE FALSE FALSE FALSE
  5 FALSE FALSE TRUE FALSE
  6 TRUE TRUE FALSE TRUE
+*** composite.adb
+ 1 Assertion_Error
+ 2 ok 1
+ 2 ok, comp
+ 2 Assertion_Error
+ 3 ok
+ 3 Assertion_Error
+ 4 ok
+ 4 Assertion_Error
+ 5 ok
+ 5 Assertion_Error
+ 6 Assertion_Error
+ 7 ok
+ 7 Assertion_Error
+ 8 Assertion_Error
+ 9 Assertion_Error
+ 10 Assertion_Error
+ 11 ok 1
+ 12 Assertion_Error
+ 13 ok 1
+ 14 bad 0
+ 15 bad 0
+ 16 ok
+ 16 ok
+ 16 Assertion_Error
+ 17 FALSETRUETRUETRUE
+*** implicit_bodies.adb
+ 3 4 4x 3
+CE
+CE
+CE
+CE
+*** out_parameters.adb
+ 1 ok 3
+ 1 Assertion_Error
+ 2 ok 3
+ 2 Assertion_Error
+ 3 ok 8
+ 3 Assertion_Error
+ 4 Assertion_Error
+ 5 ok 4 4 2
+ 5 Assertion_Error
+ 6 Assertion_Error
+ 7 ok 9
+ 7 Assertion_Error
+ 8 Assertion_Error
+ 9 ok 7
+ 9 Constraint_Error
+*** static.adb
+RED GREEN BLUE 
+VIOLET INDIGO YELLOW ORANGE 
+ 2 3 5 7 11 13 17 19
+ 3 5 7 11
+ 7 11 13 17 19
+ 52
+TRUEFALSE
+rgb warm warm rgb rgb other other 
+1221122
+REDBLUEORANGE 19 3 11 6
+*** static_modular.adb
+ 3 6 9 60
+ 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 25 50 60
+ 25
+ 25 20 19 18 17 16 15 14 13 12 11 10
+*** valid.adb
+TRUETRUETRUETRUETRUETRUETRUE
+TRUETRUETRUETRUE
+ok

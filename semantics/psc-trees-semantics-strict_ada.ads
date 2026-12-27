@@ -16,9 +16,11 @@
 --                                                                          --
 -- The ParaSail language and implementation were originally developed by    --
 
+with Ada.Containers.Vectors;
 with PSC.Source_Positions;
 with PSC.Symbols;
 with PSC.Trees.Lists;
+with PSC.Trees.Case_Construct;
 with PSC.Trees.For_Loop_Construct;
 with PSC.Trees.Invocation;
 with PSC.Trees.Operation;
@@ -145,6 +147,73 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Assertion_Error if it does not satisfy the predicates.  Return just
    --  Value if there is nothing to check.  Sym may be null.
 
+   function Enforced
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return Value with a check of the predicates of Sym
+
+   function Default_Object
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Value is that of an object of subtype Sym without an explicit
+   --  initialization.  Return it with a check of the predicates, if some part
+   --  has a default value, RM 3.2.4 (31/5).  Value may be null.
+
+   type Static_Integer is new Long_Long_Long_Integer;
+   --  The value or the position number of a static expression
+
+   type Value_Range is record
+      Low, High : Static_Integer;
+   end record;
+
+   package Value_Ranges is new Ada.Containers.Vectors (Positive, Value_Range);
+   subtype Value_Set is Value_Ranges.Vector;
+   --  Ranges in ascending order, which are not empty and do not touch
+
+   type Static_Subtype is record
+      Is_Known : Boolean := False;
+      Values   : Value_Set;
+   end record;
+
+   function Static_Values (Sym : Symbols.Sym_Ptr) return Static_Subtype;
+   --  Return the values of a discrete subtype that satisfy its constraint
+   --  and its predicates.  Is_Known is False if that is not static, or not
+   --  understood.
+
+   function Static_Literal
+     (Position : Static_Integer; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr; Pos : Source_Positions.Source_Position)
+      return Optional_Tree;
+   --  Return an expression for the value of subtype Sym with this position
+
+   procedure Expand_Case
+     (T : in out Case_Construct.Tree; From : Symbols.Region_Ptr);
+   --  Raise Constraint_Error if the subtype of the selector has a predicate,
+   --  its value does not satisfy it, and there is no choice "others",
+   --  RM 5.4 (13)
+
+   procedure Expand_Choice
+     (Choice : in out Optional_Tree; From : Symbols.Region_Ptr);
+   --  Choice is that of a "case".  Replace the names of subtypes that have a
+   --  static predicate by ranges.
+
+   function Validity
+     (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return an expression for Name'Valid: whether the object has a value,
+   --  which satisfies the constraint and the predicates of its subtype
+
+   function Have_Same_Bounds
+     (Left, Right : Symbols.Sym_Ptr; From : Symbols.Region_Ptr)
+      return Boolean;
+   --  Return True if the two scalar subtypes are known to have the same
+   --  constraint, or none
+
+   function Needs_Param_Check
+     (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Boolean;
+   --  Return True if there is something for Param_Check to check
+
    function Param_Check
      (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
       return Optional_Tree;
@@ -152,7 +221,8 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  with the given name does not satisfy the constraint and the predicates
    --  of its subtype
 
-   function Has_Predicate (Sym : Symbols.Sym_Ptr) return Boolean;
+   function Has_Predicate
+     (Sym : Symbols.Sym_Ptr; For_Check : Boolean := False) return Boolean;
    --  Return True if a predicate applies to the subtype Sym, which may be
    --  null
 
