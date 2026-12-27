@@ -32,6 +32,14 @@ with PSC.Interpreter.Tasking;
 
 package body PSC.Interpreter.Finalization is
 
+   type Entry_Kind is
+     (Complete,
+      Part,
+      --  It is being initialized or will be part of another object.  This
+      --  entry will be removed by Release_Object.
+      Result);
+      --  To be finalized only if an exception leaves the function
+
    type Stack_Entry is record
       Address : Word_Type;
       --  Address of the word that holds the object
@@ -42,6 +50,11 @@ package body PSC.Interpreter.Finalization is
       --  Address of the local area that the object belongs to
       Scope   : Scope_Number;
       --  Never less than that of an entry of the same frame below this one
+      Skip    : Natural := 0;
+      --  The number of controlled objects within the object, including itself,
+      --  that are not to be finalized, since their initialization was not
+      --  completed.  They are the first ones that Walk would finalize.
+      Kind    : Entry_Kind := Complete;
    end record;
 
    package Entry_Vectors is new Ada.Containers.Vectors (Positive, Stack_Entry);
@@ -184,6 +197,17 @@ package body PSC.Interpreter.Finalization is
       end if;
    end Value_Has_Finalization;
 
+   type Walk_State is record
+      Failed  : Boolean := False;
+      --  True if a call raised an exception
+      Keep_On : Boolean := True;
+      --  Go on after a failure
+      Skip    : Natural := 0;
+      --  Leave out this number of controlled objects
+      Count   : Natural := 0;
+      --  The number of controlled objects that are done or were left out
+   end record;
+
    procedure Call
      (Context   : in out Exec_Context;
       Type_Desc : Non_Op_Map_Type_Ptr;
@@ -213,16 +237,39 @@ package body PSC.Interpreter.Finalization is
      (Context : in out Exec_Context;
       Object  : Word_Ptr;
       Op      : Controlled_Op;
-      Failed  : in out Boolean);
+      State   : in out Walk_State);
    --  Call Op for the object and its components.  For Finalize, the object
-   --  comes first, and its components are finalized in reverse order.  Set
-   --  Failed to True, rather than propagate the exception, if Finalize fails.
+   --  comes first, and its components are finalized in reverse order.  This is
+   --  exactly the opposite of the order for Adjust.  If a call fails, set
+   --  State.Failed to True, rather than propagate the exception.
+
+   procedure Walk
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Op      : Controlled_Op;
+      Failed  : in out Boolean);
+   --  The same, without a special state
+
+   function Is_Controlled (Type_Desc : Non_Op_Map_Type_Ptr) return Boolean is
+     (for some Op of Type_Desc.Controlled_Ops => Op /= 0);
 
    procedure Walk
      (Context : in out Exec_Context;
       Object  : Word_Ptr;
       Op      : Controlled_Op;
       Failed  : in out Boolean)
+   is
+      State : Walk_State := (Failed => Failed, others => <>);
+   begin
+      Walk (Context, Object, Op, State);
+      Failed := State.Failed;
+   end Walk;
+
+   procedure Walk
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Op      : Controlled_Op;
+      State   : in out Walk_State)
    is
       Value     : constant Word_Type := Object.all;
       Type_Desc : Non_Op_Map_Type_Ptr;
@@ -231,15 +278,16 @@ package body PSC.Interpreter.Finalization is
 
       procedure Call_For_Self is
       begin
-         if Op = Finalize_Op then
-            begin
-               Call (Context, Type_Desc, Op, Object);
-            exception
-               when others => Failed := True;
-            end;
+         if not Is_Controlled (Type_Desc) then
+            return;
+         elsif State.Skip > 0 then
+            State.Skip := State.Skip - 1;
          else
             Call (Context, Type_Desc, Op, Object);
          end if;
+         State.Count := State.Count + 1;
+      exception
+         when others => State.Failed := True;
       end Call_For_Self;
 
       Num_Parts  : Natural := 0;
@@ -285,7 +333,10 @@ package body PSC.Interpreter.Finalization is
                   Virtual_To_Physical_Address
                     (Object.all
                      + (First_Part + Offset_Within_Area (Part) - 1)),
-                  Op, Failed);
+                  Op, State);
+               if State.Failed and then not State.Keep_On then
+                  return;
+               end if;
             end if;
          end;
       end loop;
@@ -306,6 +357,34 @@ package body PSC.Interpreter.Finalization is
       end if;
    end Finalize_Object;
 
+   procedure Clean_Up
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr := null;
+      Skip    : Natural := 0)
+   is
+      Me           : constant Thread_Server_Index := Context.Server_Index;
+      Excep        : constant Word_Type := Current_Exception (Me);
+      Was_Aborting : constant Boolean := Is_Aborting (Me);
+      Was_Pending  : constant Boolean := Abort_Pending (Me);
+      State        : Walk_State := (Skip => Skip, others => <>);
+   begin
+      --  Finalization is not aborted, and can use handlers
+      if Was_Aborting then
+         Is_Aborting (Me) := False;
+         Abort_Pending (Me) := False;
+      end if;
+      if Object = null then
+         Finalize_Scope (Context, Is_Failure => True);
+      else
+         Walk (Context, Object, Finalize_Op, State);
+      end if;
+      Set_Current_Exception (Me, Excep);
+      if Was_Aborting then
+         Is_Aborting (Me) := True;
+         Abort_Pending (Me) := Was_Pending;
+      end if;
+   end Clean_Up;
+
    function Height (Server_Index : Thread_Server_Index) return Natural is
      (Stacks (Server_Index).Height);
 
@@ -322,6 +401,14 @@ package body PSC.Interpreter.Finalization is
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry);
    --  Add an entry, but below those of the scopes within its scope
 
+   procedure Adjust_New
+     (Context : in out Exec_Context; Object : Word_Ptr);
+   --  Adjust the object and its components.  If this fails, finalize those
+   --  that were adjusted, and raise Program_Error.
+
+   procedure Release (Context : Exec_Context; Object : Word_Ptr);
+   --  Remove the entry of kind Part for the object, if there is one
+
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry) is
       Stack : Server_Stack renames Stacks (Server_Index);
       Pos   : Natural := Stack.Height;
@@ -335,6 +422,41 @@ package body PSC.Interpreter.Finalization is
       Stack.Height := Stack.Height + 1;
    end Push;
 
+   procedure Adjust_New
+     (Context : in out Exec_Context; Object : Word_Ptr)
+   is
+      State : Walk_State := (Keep_On => False, others => <>);
+      All_Objects : Walk_State := (Skip => Natural'Last, others => <>);
+   begin
+      Walk (Context, Object, Adjust_Op, State);
+      if State.Failed then
+         --  See how many have not been adjusted
+         Walk (Context, Object, Finalize_Op, All_Objects);
+         Clean_Up (Context, Object, All_Objects.Count - State.Count);
+         if Is_Aborting (Context.Server_Index) then
+            raise Raised_In_Program;
+         end if;
+         raise Program_Error with "Adjust raised an exception";
+      end if;
+   end Adjust_New;
+
+   procedure Release (Context : Exec_Context; Object : Word_Ptr) is
+      Stack : Server_Stack renames Stacks (Context.Server_Index);
+      Frame : constant Word_Type := Frame_Of (Context);
+      Pos   : Natural := Stack.Height;
+   begin
+      while Pos > 0 and then Stack.Entries (Pos).Frame = Frame loop
+         if Stack.Entries (Pos).Kind = Part
+           and then Stack.Entries (Pos).Address = To_Address (Object)
+         then
+            Stack.Entries.Delete (Pos);
+            Stack.Height := Stack.Height - 1;
+            return;
+         end if;
+         Pos := Pos - 1;
+      end loop;
+   end Release;
+
    procedure Finalize_Scope
      (Context    : in out Exec_Context;
       Scope      : Scope_Number := 0;
@@ -343,6 +465,8 @@ package body PSC.Interpreter.Finalization is
       Stack  : Server_Stack renames Stacks (Context.Server_Index);
       Frame  : constant Word_Type := Frame_Of (Context);
       Failed : Boolean := False;
+      Result_Address : Word_Type := 0;
+      --  Address of the result of the function, if it is not finalized yet
 
       function Is_Left return Boolean is
         (Stack.Height > 0
@@ -359,20 +483,30 @@ package body PSC.Interpreter.Finalization is
          declare
             Item : constant Stack_Entry := Stack.Entries.Last_Element;
             Temp : aliased Word_Type := Item.Value;
+            State : Walk_State := (Skip => Item.Skip, others => <>);
          begin
             Stack.Entries.Delete_Last;
             Stack.Height := Stack.Height - 1;
-            if Item.Value = Null_Value then
+            if Item.Kind = Result and then not Is_Failure then
+               --  Finalize it only if something else fails
+               Result_Address := Item.Address;
+            elsif Item.Value = Null_Value then
                Walk
                  (Context, Virtual_To_Physical_Address (Item.Address),
-                  Finalize_Op, Failed);
+                  Finalize_Op, State);
             else
                Walk
-                 (Context, Temp'Unchecked_Access, Finalize_Op, Failed);
+                 (Context, Temp'Unchecked_Access, Finalize_Op, State);
             end if;
+            Failed := Failed or else State.Failed;
          end;
       end loop;
       if Failed and then not Is_Failure then
+         if Result_Address /= 0 then
+            Walk
+              (Context, Virtual_To_Physical_Address (Result_Address),
+               Finalize_Op, Failed);
+         end if;
          raise Program_Error with "Finalize raised an exception";
       end if;
    end Finalize_Scope;
@@ -389,36 +523,71 @@ package body PSC.Interpreter.Finalization is
          when Initialize_Object =>
             --  Its components have been initialized already
             if not Is_Large_Null (Object.all) then
-               Call
-                 (Context,
-                  Type_Descriptor_Ops.Skip_Over_Op_Map
-                    (Large_Obj_Type_Desc (Object.all)),
-                  Initialize_Op, Object);
+               begin
+                  Call
+                    (Context,
+                     Type_Descriptor_Ops.Skip_Over_Op_Map
+                       (Large_Obj_Type_Desc (Object.all)),
+                     Initialize_Op, Object);
+               exception
+                  when others =>
+                     Clean_Up (Context, Object, Skip => 1);
+                     raise;
+               end;
             end if;
          when Adjust_Object =>
+            Adjust_New (Context, Object);
+         when Adjust_Target =>
             Walk (Context, Object, Adjust_Op, Failed);
+            if Failed then
+               raise Program_Error with "Adjust raised an exception";
+            end if;
          when Finalize_Object =>
             Finalize_Object (Context, Object);
          when Register_Object =>
             Push
               (Context.Server_Index,
-               (To_Address (Object), Null_Value, Frame_Of (Context), Scope));
+               (To_Address (Object), Null_Value, Frame_Of (Context), Scope,
+                others => <>));
             Tasking.Bind (Context.Server_Index, Frame_Of (Context), Scope);
-         when Register_Temp =>
+         when Register_Temp | Register_Part =>
             if not Is_Large_Null (Object.all) then
                Push
                  (Context.Server_Index,
                   (To_Address (Object), Object.all, Frame_Of (Context),
-                   Scope));
+                   Scope, Skip => 0,
+                   Kind =>
+                     (if Action = Register_Part then Part else Complete)));
             end if;
+         when Start_Object =>
+            if Object.all /= 0
+              and then not Is_Special_Large_Value (Object.all)
+              and then not Is_Large_Null (Object.all)
+              and then Value_Has_Finalization (Object.all)
+            then
+               Push
+                 (Context.Server_Index,
+                  (To_Address (Object), Null_Value, Frame_Of (Context),
+                   Scope,
+                   Skip => Boolean'Pos
+                     (Is_Controlled (Type_Descriptor_Ops.Skip_Over_Op_Map
+                        (Large_Obj_Type_Desc (Object.all)))),
+                   Kind => Part));
+            end if;
+         when Register_Result =>
+            if not Is_Large_Null (Object.all) then
+               Push
+                 (Context.Server_Index,
+                  (To_Address (Object), Null_Value, Frame_Of (Context),
+                   Scope, Skip => 0, Kind => Result));
+            end if;
+         when Release_Object =>
+            Release (Context, Object);
          when Register_Global =>
             Register_Permanent (Object);
             Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
             Finalize_Scope (Context, Scope);
-         when Start_Object | Complete_Object | Release_Object =>
-            --  The front end does not emit these yet
-            raise Program_Error with "unexpected Lifetime_Op";
       end case;
    end Perform;
 

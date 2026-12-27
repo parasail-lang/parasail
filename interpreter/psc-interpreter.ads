@@ -248,7 +248,8 @@ package PSC.Interpreter is
    type Lifetime_Action is
      (Initialize_Object, Adjust_Object, Finalize_Object,
       Register_Object, Register_Temp, Register_Global, Finalize_Scope,
-      Start_Object, Complete_Object, Release_Object);
+      Start_Object, Register_Part, Release_Object, Register_Result,
+      Adjust_Target);
    --  What a Lifetime_Op does with a controlled object in strict Ada:
    --  Initialize_Object calls Initialize; its components have been done.
    --  Adjust_Object and Finalize_Object include the components.
@@ -258,9 +259,17 @@ package PSC.Interpreter is
    --    that exists until the end of the program.
    --  Finalize_Scope finalizes the registered local objects of the current
    --    stack frame whose scope number is not less than the one given.
-   --  Start_Object, Complete_Object and Release_Object are for objects that
-   --    are being built.  They are not used yet; see
-   --    design/ada_finalization_plan.md.
+   --  Start_Object says that a new object exists, but that its components are
+   --    still null, or that its Initialize has not been called.  If there is
+   --    an exception now, only its components are finalized.
+   --  Register_Part says that the object will become part of another one.
+   --  Release_Object cancels one of these two, because the object is complete,
+   --    or has become part of the other one.
+   --  Register_Result says that the object is the result of the function.  It is
+   --    finalized only if an exception prevents the function from returning it.
+   --  Adjust_Target is Adjust_Object for the target of an assignment.  If one
+   --    Adjust fails, the others are still called, and nothing is finalized.
+   --    If one fails for Adjust_Object, the parts already done are finalized.
 
    type Scope_Number is range 0 .. 2**31 - 1;
    --  Identifies a construct that finalizes local objects when it is left,

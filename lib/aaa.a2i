@@ -4596,6 +4596,10 @@ package body A2X.Core.Array_Types is
         end return
     end Put_Range
 
+    procedure Fill_Array(Arr : in out Array_Type; Fill : access procedure ())
+      with Import, External_Name => #fill_array;
+      --  Call Fill.  If it raises an exception, finalize the components of Arr.
+
     function "fill_range"(A : Array_Type; First, Last : Indexed_By;
       Value : access function (Index : Indexed_By) return Component_Type) return Array_Type is
         if Last < First then
@@ -4605,10 +4609,23 @@ package body A2X.Core.Array_Types is
             end if
             return A
         end if
+        Filled : Array_Type := (Data => Create(Last - First + 1, null),
+          Bounds => First .. Last)
+          --  Only has new components, since the caller will finalize those
+          --  of A if Value raises an exception
+        procedure Fill_All is
+            for I in First .. Last loop
+                Filled[I] := Value(I)
+            end loop
+        end Fill_All
+        Fill_Array(Filled, Fill_All)
+        if |A.Data| = 0 then
+            return Filled
+        end if
         return Result : Array_Type :=
           Extend_To(Extend_To(A, First, null), Last, null) do
             for I in First .. Last loop
-                Result[I] := Value(I)
+                Result[I] := Filled[I]
             end loop
         end return
     end "fill_range"
@@ -4692,6 +4709,9 @@ package body A2X.Core.Array_Types is
         end if
         for I in Index_Set loop
             Finalize_Component(A[I])
+        end loop
+        --  If there was no exception, the components of Value go to A
+        for I in Index_Set loop
             A[I] := Slid[I]
         end loop
     end Set_Slice

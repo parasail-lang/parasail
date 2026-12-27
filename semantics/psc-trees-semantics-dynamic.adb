@@ -17,6 +17,7 @@
 ------------------------------------------------------------------------------
 
 with Ada.Containers.Hashed_Maps;
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Directories;
 with Ada.Exceptions;
@@ -3618,6 +3619,13 @@ package body PSC.Trees.Semantics.Dynamic is
    Default_Ancestor : Call_Sem_Ptr := null;
    --  A call that computes the default value of the ancestor part of an
    --  extension, for which Initialize is not called
+
+   package Offset_Vectors is new Ada.Containers.Vectors
+     (Positive, Interpreter.Offset_Within_Area, Interpreter."=");
+
+   Owned_Operands : Offset_Vectors.Vector;
+   --  Offsets of the operands of the calls being evaluated that will be parts
+   --  of the result of the call, and are finalized if it is not reached
 
    procedure Emit_Lifetime
      (Visitor : in out Code_Gen_Visitor;
@@ -9041,6 +9049,7 @@ package body PSC.Trees.Semantics.Dynamic is
           Lifetime => Action,
           Scope =>
             (if Action in Register_Object | Register_Temp | Finalize_Scope
+               | Start_Object | Register_Part | Register_Result
              then Scope else 0)));
       if Action in Register_Object | Register_Temp then
          Num_Registrations := Num_Registrations + 1;
@@ -9075,6 +9084,38 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
       Current_Scope := State.Outer_Scope;
    end Finish_Scope;
+
+   procedure Release_Operands
+     (Visitor : in out Code_Gen_Visitor;
+      Num_Before : Natural;
+      Call : Optional_Tree) is
+   --  Emit instructions that release the operands added to Owned_Operands
+   --  since it had Num_Before elements, and remove them from it
+      use type Ada.Containers.Count_Type;
+   begin
+      while Natural (Owned_Operands.Length) > Num_Before loop
+         Emit_Lifetime
+           (Visitor, Interpreter.Release_Object,
+            (Interpreter.Local_Area, Owned_Operands.Last_Element,
+             Interpreter.No_VM_Obj_Id),
+            Find_Source_Pos (Call));
+         Owned_Operands.Delete_Last;
+      end loop;
+   end Release_Operands;
+
+   function Needs_Start
+     (Agg_Sem : Class_Agg_Sem_Ptr; Num_Operands : Natural) return Boolean is
+   --  Return True if the object has a controlled component that is not the
+   --  last one, so that evaluating another one could fail after it exists.
+   --  In T@Extend the components are just moved, which cannot fail.
+     (not Name_Has_Suffix
+        (Static.Find_Enclosing_Operation (Agg_Sem.Decl_Region), "@Extend")
+      and then
+        (for some I in 1 .. Num_Operands - 1 =>
+           Static.Has_Controlled_Part
+             (Operand_Sem_Ptr (Sem_Info (Static.Nth_Component
+                (Agg_Sem.Resolved_Type.Associated_Module, I)))
+                  .Resolved_Type)));
 
    function Is_Tagged_Type (T : Type_Sem_Ptr) return Boolean is
      (T /= null and then T.Associated_Module /= null
@@ -10562,6 +10603,28 @@ package body PSC.Trees.Semantics.Dynamic is
                          else (Local_Area, Visitor.Target_Local_Offset - 1,
                                No_VM_Obj_Id)),
                         Find_Source_Pos (Actual_Operand));
+                  elsif Has_Controlled_Part
+                    and then not Visitor.Is_Lvalue_Context
+                    and then
+                      (if Is_Moved
+                       then Name_Has_Suffix (Call_Sem.Op_Sem, "@Extend")
+                       else Is_New_Object (Actual_Operand))
+                  then
+                     --  It will be a part of the result.  There is no need for
+                     --  this for an allocator, which has just one operand.
+                     Owned_Operands.Append (Visitor.Target_Local_Offset - 1);
+                     Emit_Lifetime
+                       (Visitor,
+                        (if Default_Ancestor /= null
+                           and then Sem_Info
+                             (Resolved_Tree (Actual_Operand)) =
+                               Root_Sem_Ptr (Default_Ancestor)
+                           and then Name_Has_Suffix
+                             (Default_Ancestor.Op_Sem, "@Init")
+                         then Start_Object else Register_Part),
+                        (Local_Area, Visitor.Target_Local_Offset - 1,
+                         No_VM_Obj_Id),
+                        Find_Source_Pos (Actual_Operand));
                   end if;
                end;
 
@@ -10765,6 +10828,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Referring_Module => Enc_Module,
          Polymorphic_Param_Index => Call_Sem.Polymorphic_Param_Index);
       Output_Inited_Null : Boolean := False;
+      Num_Owned : constant Natural := Natural (Owned_Operands.Length);
 
       VM_Info_For_Params : constant VM_Obj_Id_Type :=
         Assign_VM_Obj_Id (New_Visitor,
@@ -10819,6 +10883,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Op_Outputs => Target_Operation.Operation_Outputs,
          Operands => Operands,
          Output_Inited_Null => Output_Inited_Null);
+      Release_Operands (New_Visitor, Num_Owned, Call_Sem.Definition);
 
       --  Restore gen-parallel-only flag
       New_Visitor.Gen_Parallel_Invocations_Only := True;
@@ -11553,6 +11618,7 @@ package body PSC.Trees.Semantics.Dynamic is
                  New_Visitor.Target_Local_Offset;
                   --  Remember where outputs are going
                Output_Inited_Null : Boolean := False;
+               Num_Owned : Natural;
                VM_Info_For_Params : constant VM_Obj_Id_Type :=
                  Assign_VM_Obj_Id (New_Visitor,
                    Needs_Var => Call_Output_VM_Info.Is_Var,
@@ -11563,6 +11629,7 @@ package body PSC.Trees.Semantics.Dynamic is
                New_Visitor.Target_VM_Info := VM_Info_For_Params;
 
                --  Leave room for outputs and evaluate inputs
+               Num_Owned := Natural (Owned_Operands.Length);
                Emit_Call_Operands
                  (New_Visitor,
                   Call_Sem,
@@ -11652,6 +11719,9 @@ package body PSC.Trees.Semantics.Dynamic is
                             Precond_Proved => False,
                             Output_Inited_Null => Output_Inited_Null));
                      end if;
+
+                     Release_Operands
+                       (New_Visitor, Num_Owned, Call_Sem.Definition);
 
                      --  Finalize non-ref operands
                      Finalize_Non_Ref_Operands (New_Visitor,
@@ -11926,6 +11996,9 @@ package body PSC.Trees.Semantics.Dynamic is
             --  verify that instantiation is legal.
             Assoc_Module : constant Module_Sem_Ptr :=
               Agg_Sem.Resolved_Type.Associated_Module;
+            Is_Started : constant Boolean :=
+              Static.Has_Controlled_Part (Agg_Sem.Resolved_Type)
+                and then Needs_Start (Agg_Sem, Lists.Length (Operands));
          begin
             if not New_Obj_VM_Info.Is_Var then
                New_Obj_VM_Info :=
@@ -12080,6 +12153,13 @@ package body PSC.Trees.Semantics.Dynamic is
                    Source => Visitor.Target_Object,
                    Might_Be_Null => False,
                    Type_Info => Type_Desc_Loc));
+
+               if Is_Started then
+                  Emit_Lifetime
+                    (New_Visitor, Start_Object,
+                     (Local_Area, New_Obj_Offset, New_Obj_VM_Info),
+                     Find_Source_Pos (Agg_Sem.Definition));
+               end if;
 
                New_Visitor.Target_Local_Offset :=
                  New_Visitor.Target_Local_Offset + 1;
@@ -12279,6 +12359,13 @@ package body PSC.Trees.Semantics.Dynamic is
 
                end loop;
 
+               if Is_Started then
+                  --  Whoever gets the object is responsible for it from now on
+                  Emit_Lifetime
+                    (New_Visitor, Release_Object,
+                     (Local_Area, New_Obj_Offset, New_Obj_VM_Info),
+                     Find_Source_Pos (Agg_Sem.Definition));
+               end if;
             end if;
 
             --  Remember the high-water mark
@@ -15719,9 +15806,23 @@ package body PSC.Trees.Semantics.Dynamic is
                pragma Assert (LHS_Location.Base /= Zero_Base);
 
                if Static.Has_Controlled_Part (LHS_Type) then
+                  if not Adjust_Later then
+                     --  The new value is complete, and has to be finalized if
+                     --  finalizing the old one fails
+                     Emit_Lifetime
+                       (Visitor, Register_Part,
+                        (Local_Area, RHS_Offset, RHS_VM_Info),
+                        Find_Source_Pos (LHS));
+                  end if;
                   Emit_Lifetime
                     (Visitor, Finalize_Object, LHS_Location,
                      Find_Source_Pos (LHS));
+                  if not Adjust_Later then
+                     Emit_Lifetime
+                       (Visitor, Release_Object,
+                        (Local_Area, RHS_Offset, RHS_VM_Info),
+                        Find_Source_Pos (LHS));
+                  end if;
                end if;
 
                --  Release and then overwrite target with new value
@@ -15740,7 +15841,7 @@ package body PSC.Trees.Semantics.Dynamic is
                                    Referring_Module => Enc_Module)));
                if Adjust_Later then
                   Emit_Lifetime
-                    (Visitor, Adjust_Object, LHS_Location,
+                    (Visitor, Adjust_Target, LHS_Location,
                      Find_Source_Pos (LHS));
                end if;
             end if;
@@ -17899,10 +18000,8 @@ package body PSC.Trees.Semantics.Dynamic is
                   "Concurrent object must be initialized on declaration");
             end if;
 
-            --  Finalize the temporaries used to compute the initial value
-            Finish_Scope
-              (Visitor, Value_Scope, Construct => Optional (T'Access));
-
+            --  Register the object before the temporaries used to compute its
+            --  initial value are finalized, since that might fail
             if not Static.Sym_Is_By_Ref (New_Obj) then
                if Static.Has_Controlled_Part (Obj_Type)
                  and then Ada.Strings.Fixed.Index
@@ -17914,9 +18013,17 @@ package body PSC.Trees.Semantics.Dynamic is
                      Obj_Decl.Find_Source_Pos (T),
                      Scope =>
                        (if As_Temp then Visitor.Finalizable_Temp_Scope
+                        elsif Value_Scope.Is_Own_Scope
+                        then Value_Scope.Outer_Scope
                         else Current_Scope));
+                  Value_Scope.Prior_Registrations :=
+                    Value_Scope.Prior_Registrations + 1;
                end if;
             end if;
+
+            --  Finalize the temporaries used to compute the initial value
+            Finish_Scope
+              (Visitor, Value_Scope, Construct => Optional (T'Access));
 
             if As_Temp then
                Check_And_Set_Local_Offset (Visitor, Orig_Local_Offset);
@@ -19592,6 +19699,15 @@ package body PSC.Trees.Semantics.Dynamic is
 
                            --  Restore target to null
                            Visitor.Target_Object := Null_Object_Locator;
+
+                           if Static.Has_Controlled_Part
+                             (Output_Sem.Resolved_Type)
+                           then
+                              --  Finalize it if the function does not return
+                              Emit_Lifetime
+                                (Visitor, Register_Result, Adjusted_Target,
+                                 Control_Stmt.Find_Source_Pos (T));
+                           end if;
                         end if;
 
                         --  Set high-water and cut back target_local_offset

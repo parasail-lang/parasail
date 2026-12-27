@@ -17960,25 +17960,7 @@ package body PSC.Interpreter is
       procedure Finalize_After_Failure is
       begin
          if Finalization.Has_Objects (Context) then
-            declare
-               Info  : Server_Info renames Server_Info_Array (Server_Index);
-               Excep : constant Word_Type := Info.Cur_Excep;
-               Was_Aborting : constant Boolean := Is_Aborting (Server_Index);
-               Was_Pending  : constant Boolean :=
-                 Abort_Pending (Server_Index);
-            begin
-               --  Finalization is not aborted, and can use handlers
-               if Was_Aborting then
-                  Is_Aborting (Server_Index) := False;
-                  Abort_Pending (Server_Index) := False;
-               end if;
-               Finalization.Finalize_Scope (Context, Is_Failure => True);
-               Info.Cur_Excep := Excep;
-               if Was_Aborting then
-                  Is_Aborting (Server_Index) := True;
-                  Abort_Pending (Server_Index) := Was_Pending;
-               end if;
-            end;
+            Finalization.Clean_Up (Context);
          end if;
          pragma Assert
            (Finalization.Height (Server_Index) = Finalization_Mark);

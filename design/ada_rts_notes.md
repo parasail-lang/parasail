@@ -347,7 +347,9 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   operations are `Initialize`, `Adjust` and `Finalize`, and whether any part is
   controlled. `Lifetime_Op` instructions register objects on a stack for each
   server; leaving a scope, normally or by an exception, finalizes down to a
-  mark. Library-level objects are finalized at the end of the program.
+  mark. Library-level objects are finalized at the end of the program. If an
+  exception stops an initialization, the parts already done are finalized; see
+  `ada_finalization_plan.md`.
 * This runs for **every** language, so it has to cope with objects no Ada unit
   could make. A class-wide object of the dialect can hold a small value, which is
   not an address; following it broke every ParaSail program at exit until

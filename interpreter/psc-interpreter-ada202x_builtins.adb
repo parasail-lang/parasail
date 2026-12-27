@@ -1798,6 +1798,35 @@ package body PSC.Interpreter.Ada202x_Builtins is
       end if;
    end Finalize_Component;
 
+   procedure Fill_Array
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  proc "fill_array" (var Arr : Array_Type; Fill : proc())
+   --  Call Fill, which sets the components of Arr, all null at the start.  If
+   --  it raises an exception, finalize the components that are done.
+   pragma Export (Ada, Fill_Array, "_psc_fill_array");
+
+   procedure Fill_Array
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Arr     : constant Word_Type := Fetch_Word (Params, 0);
+      Args    : aliased Word_Type := 0;
+      Shifted : Exec_Context := Context;
+   begin
+      --  Leave the parameters of the built-in alone
+      Shifted.Start_Callee_Locals := 100;
+      Call_Through_Operation_Desc_Exported
+        (Shifted, Fetch_Word (Params, 1), Args'Unchecked_Access);
+   exception
+      when others =>
+         Finalization.Clean_Up
+           (Shifted, Virtual_To_Physical_Address (Arr));
+         raise;
+   end Fill_Array;
+
 begin
 
    Register_Builtin (String_Lookup ("#tag_of_type"), Tag_Of_Type'Access);
@@ -1900,5 +1929,6 @@ begin
      (String_Lookup ("#leave_loop"), Leave_Loop'Access);
    Register_Builtin
      (String_Lookup ("#finalize_component"), Finalize_Component'Access);
+   Register_Builtin (String_Lookup ("#fill_array"), Fill_Array'Access);
 
 end PSC.Interpreter.Ada202x_Builtins;
