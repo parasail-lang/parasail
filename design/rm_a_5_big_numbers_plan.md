@@ -29,21 +29,20 @@ values, and no way to free them.
 
 There is no fourth one in `lib/ada_rts`. `lib/aaa.a2i` has no `Rational`.
 
-Measured with `-O2` on an Apple Silicon Mac (nanoseconds; one run of a program that is
-not in the repository, while other tests were running, so read them as rough
-numbers):
+Measured with `-O2` on an Apple Silicon Mac (nanoseconds; the median of three runs, which
+differ by less than 10%; the program is not in the repository):
 
 | Operation | Ours | GNAT |
 |---|---:|---:|
-| `+` and `*` of values that fit in a word | 2 | 163 |
-| `+`, 40 digits | 16 | 130 |
-| `*`, 40 by 20 digits | 41 | 145 |
-| `/`, 40 by 20 digits | 69 | 146 |
-| `*`, 200 by 100 digits | 373 | 347 |
-| `*`, 1000 by 500 digits | 8,153 | 6,008 |
-| `/`, 1000 by 500 digits | 7,760 | 5,950 |
-| Image, 1000 digits | 618,000 | 421,000 |
-| `X * X mod M`, 127 bits, with the table | 627 | 722 |
+| `+` and `*` of values that fit in a word | 2 | 153 |
+| `+`, 40 digits | 15 | 120 |
+| `*`, 40 by 20 digits | 37 | 132 |
+| `/`, 40 by 20 digits | 66 | 133 |
+| `*`, 200 by 100 digits | 333 | 305 |
+| `*`, 1000 by 500 digits | 7,080 | 4,788 |
+| `/`, 1000 by 500 digits | 6,455 | 4,968 |
+| Image, 1000 digits | 495,150 | 260,225 |
+| `X * X mod M`, 127 bits, with the table | 506 | 478 |
 
 The rows from 40 to 1000 digits are for `Large_Integers` alone, without the table.
 Both use the same simple algorithms (schoolbook multiplication, Knuth's division). Ours is
