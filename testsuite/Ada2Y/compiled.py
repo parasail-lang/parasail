@@ -52,6 +52,8 @@ def compare(job):
          lib + 'ada_rts', base, '-run'], work, 60)
     if status != 0:
         return label, 'skipped', 'exit status %s with the interpreter' % status
+    #  Here the warnings are in the output; those of the compiler are in "log"
+    expected = re.sub(r'.*: Warning: .*\n', '', expected)
     status, log = run([ROOT + '/bin/a2xc.csh', '-O' + optim, '-o',
                        work + '/x.exe', base], work, 600)
     if status != 0:

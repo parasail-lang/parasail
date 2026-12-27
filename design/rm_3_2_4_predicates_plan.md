@@ -198,3 +198,6 @@ What is declared for a subtype S (`Declare_Predicates` in `ada_strict.y`):
   raises `Constraint_Error` even in a null range (C54A24B).
 * `Dynamic_Predicate` of a private type that names a deferred constant can fail with "Object
   not yet assigned a location" (BD11002), and B324003 (formal types) is mostly missed.
+* *Compiled code* (`compiled.py`): the tests of predicates give the same results as with the
+  interpreter. `'First_Valid` was unknown with `-fold-case`: the names of new attributes must
+  be added to `Note_Attribute_Spellings`.
