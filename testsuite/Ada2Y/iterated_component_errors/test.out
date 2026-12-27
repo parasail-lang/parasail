@@ -1,0 +1,95 @@
+*** rules.adb
+rules.adb:13:9: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+rules.adb:13:9: Info:   (declare ... begin Color'Pos(I))
+rules.adb:13:9: Info: no interpretations for: (declare ... begin Color'Pos(I))
+rules.adb:14:37: Error: "I" is not visible
+rules.adb:15:23: Error: a choice that is not static must be the only choice
+rules.adb:16:12: Error: a choice that is not static must be the only choice
+rules.adb:16:9: Error: use of V@Type'"slide_to" not resolved:
+rules.adb:16:9: Info:   V@Type'"slide_to"(V@Type::(1 .. N => 1, 3 .. 4 => 2), V)
+rules.adb:16:9: Info: operation name "indexing" has no interpretation
+rules.adb:16:9: Error: Cannot resolve type:
+rules.adb:17:43: Error: there is already a value for index 3
+rules.adb:18:18: Error: there is already a value for index 1
+rules.adb:18:9: Error: use of V@Type'"slide_to" not resolved:
+rules.adb:18:9: Info:   V@Type'"slide_to"(V@Type::(1 | 2 | 1 => 0,  ..  => 1), V)
+rules.adb:18:9: Info: operation name "indexing" has no interpretation
+rules.adb:18:9: Error: Cannot resolve type:
+rules.adb:19:31: Error: there is no value for index 3
+rules.adb:20:25: Error: there is no value for index green
+rules.adb:20:9: Error: use of Colors'"slide_to" not resolved:
+rules.adb:20:9: Info:   Colors'"slide_to"(Colors::(for K in red | blue forward => ... ), C)
+rules.adb:20:9: Info: operation name "indexing" has no interpretation
+rules.adb:20:9: Error: Cannot resolve type:
+rules.adb:21:23: Error: a null range must be the only choice
+rules.adb:21:9: Error: use of V@Type'"slide_to" not resolved:
+rules.adb:21:9: Info:   V@Type'"slide_to"(V@Type::(1 .. 4 => 0, None => 1), V)
+rules.adb:21:9: Info: operation name "indexing" has no interpretation
+rules.adb:21:9: Error: Cannot resolve type:
+rules.adb:22:10: Error: Either all associations of an array aggregate must have an iterator, or none
+rules.adb:22:9: Error: use of V@Type'"slide_to" not resolved:
+rules.adb:22:9: Info:   V@Type'"slide_to"(V@Type::(for each X of T forward => ... , 4 => 1), V)
+rules.adb:22:9: Info: operation name "indexing" has no interpretation
+rules.adb:22:9: Error: Cannot resolve type:
+rules.adb:23:10: Error: Either all associations of an array aggregate must have an iterator, or none
+rules.adb:23:9: Error: use of V@Type'"slide_to" not resolved:
+rules.adb:23:9: Info:   V@Type'"slide_to"(V@Type::(for each X of T forward => ... ,  ..  => 0), V)
+rules.adb:23:9: Info: operation name "indexing" has no interpretation
+rules.adb:23:9: Error: Cannot resolve type:
+rules.adb:24:10: Error: An iterator is not permitted in an aggregate with several dimensions
+rules.adb:24:9: Error: Cannot be interpreted as a literal of type Mat is new # 10 Array_Type<>:
+rules.adb:24:9: Info:   "slide_to"
+rules.adb:24:9: Error: use of M@Type'"slide_to" not resolved:
+rules.adb:24:9: Info:   M@Type'"slide_to"(M@Type::(for each X of T forward => ... ), M)
+rules.adb:24:9: Info: operation name "indexing" has no interpretation
+rules.adb:24:9: Error: Cannot resolve type:
+rules.adb:25:21: Error: An iterator is not permitted in an aggregate with several dimensions
+rules.adb:25:9: Error: Cannot be interpreted as a literal of type Mat is new # 10 Array_Type<>:
+rules.adb:25:9: Info:   "slide_to"
+rules.adb:25:9: Error: use of M@Type'"slide_to" not resolved:
+rules.adb:25:9: Info:   M@Type'"slide_to"(M@Type::(1 .. 2 => (for each X of T forward => X)), M)
+rules.adb:25:9: Info: operation name "indexing" has no interpretation
+rules.adb:25:9: Error: Cannot resolve type:
+rules.adb:26:32: Error: The index parameter "I" is not permitted in a choice of a subaggregate
+rules.adb:26:9: Error: Cannot be interpreted as a literal of type Mat is new # 10 Array_Type<>:
+rules.adb:26:9: Info:   "slide_to"
+rules.adb:26:9: Error: use of M@Type'"slide_to" not resolved:
+rules.adb:26:9: Info:   M@Type'"slide_to"(M@Type::(for I in 1 .. 2 forward => ... ), M)
+rules.adb:26:9: Info: operation name "indexing" has no interpretation
+rules.adb:26:9: Error: Cannot resolve type:
+rules.adb:27:33: Error: A filter is not permitted after a list of choices
+rules.adb:28:30: Error: "use" is not permitted in an array aggregate
+rules.adb:29:23: Error: a choice that is not static must be the only choice
+ 38 semantic errors found
+---- All done ----
+
+Exit status 1
+*** syntax.adb
+syntax.adb:5:16: Error: "reverse" is not permitted here
+syntax.adb:6:16: Error: "reverse" is not permitted here
+syntax.adb:7:26: Error: "others" must be the only choice
+syntax.adb:8:30: Error: "use" is permitted only in a container aggregate, which has brackets
+ 2 syntax errors found in syntax.adb
+
+ 2 total syntax errors found
+syntax.adb:7:28: Error: there is already a value for index 1
+syntax.adb:7:9: Error: use of V@Type'"slide_to" not resolved:
+syntax.adb:7:9: Info:   V@Type'"slide_to"(V@Type::(for I in  ..  | 1 forward => ... ), V)
+syntax.adb:7:9: Info: operation name "indexing" has no interpretation
+syntax.adb:7:9: Error: Cannot resolve type:
+syntax.adb:8:30: Error: "use" is not permitted in an array aggregate
+syntax.adb:8:9: Error: use of V@Type'"slide_to" not resolved:
+syntax.adb:8:9: Info:   V@Type'"slide_to"(V@Type::(for I in 1 .. 4 forward, ... ), V)
+syntax.adb:8:9: Info: operation name "indexing" has no interpretation
+syntax.adb:8:9: Error: Cannot resolve type:
+ 8 semantic errors found
+---- All done ----
+
+Exit status 1
+*** updates.adb
+updates.adb:4:52: Error: Must be a variable because formal X is a variable:
+updates.adb:4:52: Info:   I
+ 1 codegen errors found
+---- All done ----
+
+Exit status 1

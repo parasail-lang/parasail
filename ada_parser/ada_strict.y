@@ -2254,6 +2254,9 @@ assoc :
         if $4.Is_Present then
            Yyerror ("""reverse"" is not permitted here", At_Token => $3);
         end if;
+        if Is_Others ($5.List) or else Is_Others ($7.Tree) then
+           Complain ("""others"" must be the only choice", $6.Source_Pos);
+        end if;
         Lists.Append ($5.List, $7.Tree);
         $$ := (One_Tree, For_Loop_Construct.Make
           (Source_Pos => $1.Source_Pos,

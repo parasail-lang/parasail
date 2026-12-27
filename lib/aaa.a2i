@@ -4357,6 +4357,10 @@ package A2X.Core.Array_Types is
     procedure "set_nth"(A : in out Array_Type; N : Univ_Integer;
       Value : Component_Type)
       --  Replace the Nth component, which must exist
+    procedure "copy_to_nth"(A : in out Array_Type; N : Univ_Integer;
+      Value : Component_Type)
+      --  The same for a component that is controlled, or has such a part.
+      --  Value is finalized after the call, if that is needed.
     function "nth_index"(A : Array_Type; First : Indexed_By; N : Univ_Integer)
       return Indexed_By is (First + (N - 1))
     function "slide_to"(A, Target : Array_Type) return Array_Type
@@ -4627,6 +4631,9 @@ package body A2X.Core.Array_Types is
           Bounds => First .. First + (Count - 1))
     end "allocate"
 
+    function Adjusted_Copy(Value : Component_Type) return Component_Type
+      with Import, External_Name => #adjusted_copy;
+
     procedure "set_nth"(A : in out Array_Type; N : Univ_Integer;
       Value : Component_Type) is
         if N > |A.Data| then
@@ -4634,6 +4641,12 @@ package body A2X.Core.Array_Types is
         end if
         A.Data[N] := Value
     end "set_nth"
+
+    procedure "copy_to_nth"(A : in out Array_Type; N : Univ_Integer;
+      Value : Component_Type) is
+    begin
+        "set_nth"(A, N, Adjusted_Copy(Value))
+    end "copy_to_nth"
 
     function Slide(A : Array_Type; First, Last : Indexed_By)
       return Array_Type is

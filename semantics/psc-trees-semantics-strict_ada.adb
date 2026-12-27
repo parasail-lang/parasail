@@ -1491,6 +1491,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Without_Integer (Interval : Optional_Tree) return Optional_Tree;
 
+   function Inside_Parentheses (Expr : Optional_Tree) return Optional_Tree;
+
+   procedure Check_Array_Choices
+     (Choices : Lists.List; Has_Others : Boolean; Index : Sym_Ptr;
+      From : Region_Ptr; Problem : in out Aggregate_Problem);
+   --  Check the choices of an array aggregate, except for "others",
+   --  RM 4.3.3 (17/6, 18/3)
+
    procedure Get_Iterator_Type
      (Sym : Sym_Ptr; Its_Type, Has_Element, Cursor : out Sym_Ptr);
    --  If the type Sym comes from an iterator type of an instance of
@@ -1545,8 +1553,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          and then Subtree_Image
            (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix) = """new_object""");
 
-      function Value (Item : Optional_Tree) return Optional_Tree is
-      --  Return the value for a component
+      function Value (Item : Optional_Tree; Is_Copied : Boolean := False)
+        return Optional_Tree is
+      --  Return the value for a component.  Is_Copied is True if a copy of a
+      --  controlled value is made elsewhere.
          Comp_Type : constant Sym_Ptr := (if Row /= null then Row else Comp);
          OT : constant Optional_Tree :=
            (if Comp_Type /= null and then Is_Array (Comp_Type)
@@ -1587,7 +1597,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Result := Qualified
                  (Reference_To (Comp, From, Pos), Unresolved_Copy (Result), Pos);
             end if;
-            if Comp /= null and then not Is_Aggregate (Result)
+            if Comp /= null and then not Is_Copied
+              and then not Is_Aggregate (Result)
               and then not Is_Null_Literal (Result)
             then
                Result := Controlled_Copy (Result, Comp, From, Pos);
@@ -2037,12 +2048,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
                   Instances.Sequence (Lists.Make
                     ((Add (Place, Id ("1", Pos)),
                       Call
-                        (Member (Sym, """set_nth""", From, Pos),
+                        (Member
+                           (Sym,
+                            (if Has_Controlled_Part (Comp)
+                             then """copy_to_nth""" else """set_nth"""),
+                            From, Pos),
                          Lists.Make
                            ((Id ("A@1", Pos),
                              Position_Of (Standard ("Integer"), Place),
                              Value (For_Loop_Construct.Tree
-                               (Tree_Ptr_Of (Opnd).all).Loop_Body))),
+                               (Tree_Ptr_Of (Opnd).all).Loop_Body,
+                                Is_Copied => True))),
                          Pos)))));
             end;
          end loop;
@@ -2053,9 +2069,73 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Source_Pos => Pos);
       end By_Iteration;
 
+      function Mentions
+        (OT : Optional_Tree; Name : String) return Boolean is
+      --  Return True if the expression OT uses Name
+      begin
+         if Is_Null (OT) then
+            return False;
+         elsif Tree_Ptr_Of (OT).all in Identifier.Tree then
+            return To_Lower (Sym_Name (Identifier.Tree
+              (Tree_Ptr_Of (OT).all))) = To_Lower (Name);
+         elsif Tree_Ptr_Of (OT).all in Selection.Tree then
+            return Mentions
+              (Selection.Tree (Tree_Ptr_Of (OT).all).Prefix, Name);
+         end if;
+         return
+           (for some I in 1 .. Trees.Num_Operands (Tree_Ptr_Of (OT).all) =>
+              Mentions (Nth_Operand (Tree_Ptr_Of (OT).all, I), Name));
+      end Mentions;
+
+      procedure Check_Subaggregate
+        (Item : Optional_Tree; Param : String; Rows : Sym_Ptr) is
+      --  Check that the index parameter Param is not used in a choice of the
+      --  subaggregate Item, whose type is Rows, RM 4.3.3 (19.1/6)
+         Agg : constant Optional_Tree := Inside_Parentheses (Item);
+      begin
+         if Rows = null or else Is_Null (Agg)
+           or else Tree_Ptr_Of (Agg).all not in Invocation.Tree
+           or else Invocation.Tree (Tree_Ptr_Of (Agg).all).Kind not in
+             Invocation.Class_Aggregate | Invocation.Container_Aggregate
+         then
+            return;
+         end if;
+         declare
+            Items : constant Lists.List :=
+              Invocation.Tree (Tree_Ptr_Of (Agg).all).Operands;
+            Next : Optional_Tree;
+         begin
+            for I in 1 .. Lists.Length (Items) loop
+               Next := Lists.Nth_Element (Items, I);
+               if Is_Null (Next) then
+                  null;
+               elsif Mentions (Choices_Of (Next), Param) then
+                  Fail ("The index parameter """ & Param & """ is not "
+                        & "permitted in a choice of a subaggregate",
+                        Choices_Of (Next));
+               elsif Tree_Ptr_Of (Next).all in Reference.Tree then
+                  Check_Subaggregate
+                    (Reference.Tree (Tree_Ptr_Of (Next).all).Referent, Param,
+                     Find (Rows, "Row"));
+               elsif Is_Iterated (Next) then
+                  if To_Lower (Param_Name (Next)) /= To_Lower (Param) then
+                     Check_Subaggregate
+                       (For_Loop_Construct.Tree
+                          (Tree_Ptr_Of (Next).all).Loop_Body, Param,
+                        Find (Rows, "Row"));
+                  end if;
+               else
+                  Check_Subaggregate (Next, Param, Find (Rows, "Row"));
+               end if;
+            end loop;
+         end;
+      end Check_Subaggregate;
+
       Num_Iterators : Natural := 0;
 
       procedure Check_Associations is
+         Choices : Lists.List;
+         Has_Others : Boolean := False;
       begin
          for I in 1 .. Lists.Length (Operands) loop
             declare
@@ -2071,9 +2151,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
                end if;
                if Is_Iterated (Opnd) then
                   Check_Iterated (Opnd);
+                  Check_Subaggregate
+                    (For_Loop_Construct.Tree
+                       (Tree_Ptr_Of (Opnd).all).Loop_Body,
+                     Param_Name (Opnd), Row);
+               end if;
+               if Is_Others (Opnd) then
+                  Has_Others := True;
+               elsif Not_Null (Choices_Of (Opnd))
+                 and then not Has_Iterator (Opnd)
+               then
+                  Lists.Append (Choices, Choices_Of (Opnd));
                end if;
             end;
          end loop;
+         if not Failed and then Num_Iterators = 0 then
+            Check_Array_Choices (Choices, Has_Others, Index, From, Problem);
+         end if;
          if Num_Iterators not in 0 | Lists.Length (Operands) then
             Fail ("Either all associations of an array aggregate must have "
                   & "an iterator, or none", Lists.Nth_Element (Operands, 1));
@@ -4266,6 +4360,125 @@ package body PSC.Trees.Semantics.Strict_Ada is
          function Cur return Optional_Tree is (Id ("@Cursor", Pos));
          function Of_It (Op : String) return Optional_Tree is
            (Selection.Make (Prefix => It, Selector => Id (Op, Pos)));
+
+         procedure Expand_Matrix_Loop is
+         --  Expand a loop over the components of an array with several
+         --  dimensions.  A single loop is needed for "exit".  The last
+         --  index varies fastest, RM 5.5.2 (11/3).
+            Object : Optional_Tree := Iter.Obj_Value;
+            Decls, Indexes : Lists.List;
+            Num_Dims : Natural := 0;
+
+            function Number (N : Positive) return Optional_Tree is
+              (Id (N'Image (2 .. N'Image'Last), Pos));
+
+            function Binary_Op
+              (Op : Binary.Binary_Operator_Enum; Left, Right : Optional_Tree)
+               return Optional_Tree is
+              (Binary.Make (Op, Left, Right, Source_Pos => Pos));
+
+            function Of_Object (Name : String; Dim : Positive)
+              return Optional_Tree is
+              (Call
+                 (Property.Make
+                    (Operand => Copy_Tree (Object),
+                     Property_Id => Id (Name, Pos), Source_Pos => Pos),
+                  Lists.Make ((1 => Number (Dim))), Pos));
+
+            function Length_From (Dim : Positive) return Optional_Tree is
+            --  Return the product of the lengths from dimension Dim onward
+              (if Dim > Num_Dims then Id ("1", Pos)
+               elsif Dim = Num_Dims then Of_Object ("@Length", Dim)
+               else Conditional.Make
+                 (Source_Pos => Pos,
+                  Kind => Conditional.If_Expr,
+                  Cond => Binary_Op
+                    (Binary.Equal_Op, Of_Object ("@Length", Dim),
+                     Id ("0", Pos)),
+                  Then_Part => Id ("0", Pos),
+                  Else_Part => Binary_Op
+                    (Binary.Times_Op, Of_Object ("@Length", Dim),
+                     Length_From (Dim + 1))));
+            --  An array without rows does not know their length
+
+            function Of_Index (Name : String; Dim : Positive;
+              Value : Optional_Tree) return Optional_Tree is
+              (Call
+                 (Property.Make
+                    (Operand => Reference_To
+                       (Find
+                          ((if Dim = 1 then Container
+                            else Row_Type (Container, Dim)), "Index_1"),
+                        From, Pos),
+                     Property_Id => Id (Name, Pos), Source_Pos => Pos),
+                  Lists.Make ((1 => Value)), Pos));
+
+            New_Iter : Optional_Tree;
+         begin
+            if Is_Function_Call (Iter.Obj_Value, From) then
+               Object := Id ("@Container", Pos);
+               Lists.Append
+                 (Decls, Declare_Object
+                    (Object, Null_Optional_Tree, Iter.Obj_Value,
+                     Is_Const => True));
+            end if;
+            for Dim in 1 .. Max_Chain loop
+               exit when Dim > 1 and then Row_Type (Container, Dim) =
+                 Row_Type (Container, Dim - 1);
+               Num_Dims := Dim;
+            end loop;
+            for Dim in 1 .. Num_Dims loop
+               Lists.Append
+                 (Indexes, Of_Index
+                    ("@Val", Dim, Binary_Op
+                       (Binary.Plus_Op,
+                        Of_Index ("@Pos", Dim, Of_Object ("@First", Dim)),
+                        Binary_Op
+                          (Binary.Mod_Op,
+                           Binary_Op
+                             (Binary.Divide_Op, Id ("K@", Pos),
+                              Length_From (Dim + 1)),
+                           Of_Object ("@Length", Dim)))));
+            end loop;
+            if Not_Null (T.Filter) then
+               T.Loop_Body := Conditional.Make
+                 (Source_Pos => Find_Source_Pos (T.Filter),
+                  Kind => Conditional.If_Stmt,
+                  Cond => Nth_Operand (Tree_Ptr_Of (T.Filter).all, 1),
+                  Then_Part => T.Loop_Body,
+                  Else_Part => Null_Optional_Tree);
+               T.Filter := Null_Optional_Tree;
+            end if;
+            T.Loop_Body := Block
+              (Lists.Make ((1 => Declare_Object
+                 (Iter.Name, Iter.Obj_Type,
+                  Invocation.Make
+                    (Kind => Invocation.General_Invocation,
+                     Prefix => Copy_Tree (Object),
+                     Operands => Indexes,
+                     Source_Pos => Pos),
+                  Is_Ref => True))),
+               T.Loop_Body, Pos);
+            New_Iter := Iterator.Make
+              (Kind => Iterator.Set_Iterator,
+               Name => Id ("K@", Pos),
+               Is_Ref => False,
+               Obj_Type => Selection.Make
+                 (Prefix => Id ("Standard", Pos),
+                  Selector => Id ("Integer", Pos)),
+               Obj_Value => Interval
+                 (Id ("0", Pos),
+                  Binary_Op
+                    (Binary.Minus_Op, Length_From (1), Id ("1", Pos)), Pos));
+            Iterator.Add_Direction
+              (New_Iter,
+               (if Is_Reverse then For_Loop_Construct.Reverse_Str
+                else For_Loop_Construct.Forward_Str));
+            T.Iterators := Lists.Make ((1 => New_Iter));
+            if not Lists.Is_Empty (Decls) then
+               T.Prologue := Decls;
+            end if;
+         end Expand_Matrix_Loop;
       begin
          if Is_Null (Iter.Obj_Value)
            or else (not Is_Of
@@ -4276,7 +4489,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
             return;
          end if;
          Container := Extended_Type (Iter.Obj_Value, From);
-         if Container = null or else Is_Array (Container) then
+         if Is_Of and then Container /= null and then Is_Array (Container)
+           and then Find (Container, "Row") /= null
+         then
+            Expand_Matrix_Loop;
+            return;
+         elsif Container = null or else Is_Array (Container) then
             return;
          end if;
 
@@ -9572,6 +9790,89 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands, 1)
       else Value);
 
+   function Value_Image
+     (Position : Static_Integer; Sym : Sym_Ptr; From : Region_Ptr;
+      Where : Optional_Tree) return String is
+   --  Return an image of the value of the discrete type Sym with the given
+   --  position, for a message
+      Literals : constant Lists.List := Literals_Of (Sym);
+      Result : constant String :=
+        (if not Lists.Is_Empty (Literals)
+         then Sym_Name (Identifier.Tree (Tree_Ptr_Of (Lists.Nth_Element
+           (Literals, Natural (Position) + 1)).all))
+         else Subtree_Image (Without_Prefix
+           (Static_Literal
+              (Position, Sym, From, Find_Source_Pos (Where)))));
+   begin
+      return
+        (if Result (Result'First) = '#'
+         then Result (Result'First + 1 .. Result'Last) else Result);
+   end Value_Image;
+
+   procedure Check_Array_Choices
+     (Choices : Lists.List; Has_Others : Boolean; Index : Sym_Ptr;
+      From : Region_Ptr; Problem : in out Aggregate_Problem)
+   is
+      Covered : Value_Set;
+      All_Known : Boolean := True;
+
+      procedure Fail (Message : String; Where : Optional_Tree) is
+      begin
+         if Strings."=" (Problem.Text, Strings.Null_U_String) then
+            Problem := (Strings.String_Lookup (Message),
+                        Find_Source_Pos (Where));
+         end if;
+      end Fail;
+
+      procedure Check_Choice (Choice : Optional_Tree; Is_Only : Boolean) is
+         Set : Value_Set;
+         Known : Boolean;
+      begin
+         if Tree_Ptr_Of (Choice).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+             Binary.Combine_Op
+         then
+            Check_Choice
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand, False);
+            Check_Choice
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand, False);
+            return;
+         elsif Is_Only then
+            return;
+         end if;
+         Get_Choice_Set (Choice, Index, From, Set, Known);
+         if not Known then
+            All_Known := False;
+            if Depends_On_Variable (Choice, From) then
+               Fail ("a choice that is not static must be the only choice",
+                     Choice);
+            end if;
+         elsif Set.Is_Empty then
+            Fail ("a null range must be the only choice", Choice);
+         elsif not Intersection (Set, Covered).Is_Empty then
+            Fail ("there is already a value for index "
+                  & Value_Image
+                    (Intersection (Set, Covered).First_Element.Low, Index,
+                     From, Choice), Choice);
+         end if;
+         Covered := Union (Covered, Set);
+      end Check_Choice;
+   begin
+      for I in 1 .. Lists.Length (Choices) loop
+         Check_Choice
+           (Lists.Nth_Element (Choices, I),
+            Is_Only => Lists.Length (Choices) = 1);
+      end loop;
+      if All_Known and then not Has_Others and then Covered.Last_Index > 1
+      then
+         Fail ("there is no value for index "
+               & Value_Image
+                 (Covered.First_Element.High + 1, Index, From,
+                  Lists.Nth_Element (Choices, 1)),
+               Lists.Nth_Element (Choices, 1));
+      end if;
+   end Check_Array_Choices;
+
    procedure Check_Choices
      (T : Case_Construct.Tree; From : Region_Ptr) is
    --  Check that the choices are static and different, that they cover all
@@ -9592,19 +9893,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       All_Known : Boolean := True;
 
       function Image (Position : Static_Integer) return String is
-         Literals : constant Lists.List := Literals_Of (Sym);
-         Result : constant String :=
-           (if not Lists.Is_Empty (Literals)
-            then Sym_Name (Identifier.Tree (Tree_Ptr_Of (Lists.Nth_Element
-              (Literals, Natural (Position) + 1)).all))
-            else Subtree_Image (Without_Prefix
-              (Static_Literal
-                 (Position, Sym, From, Find_Source_Pos (T.Case_Selector)))));
-      begin
-         return
-           (if Result (Result'First) = '#'
-            then Result (Result'First + 1 .. Result'Last) else Result);
-      end Image;
+        (Value_Image (Position, Sym, From, T.Case_Selector));
 
       procedure Check_Choice (Choice : Optional_Tree) is
          Set : Value_Set;
