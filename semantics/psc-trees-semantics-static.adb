@@ -17162,6 +17162,32 @@ package body PSC.Trees.Semantics.Static is
         and then Target_Type.Associated_Symbol /= null
         and then Strict_Ada.Is_Array (Target_Type.Associated_Symbol)
       then
+         for I in 1 .. Lists.Length (Invocation.Tree
+           (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands)
+         loop
+            declare
+               Item : constant Optional_Tree := Lists.Nth_Element
+                 (Invocation.Tree
+                    (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands, I);
+            begin
+               if Not_Null (Item)
+                 and then Tree_Ptr_Of (Item).all in For_Loop_Construct.Tree
+                 and then Not_Null (For_Loop_Construct.Tree
+                   (Tree_Ptr_Of (Item).all).Loop_Body)
+                 and then Tree_Ptr_Of (For_Loop_Construct.Tree
+                   (Tree_Ptr_Of (Item).all).Loop_Body).all in Reference.Tree
+               then
+                  if Diagnose then
+                     Messages.Put_Message
+                       ("""use"" is not permitted in an array aggregate",
+                        Src_Pos => Find_Source_Pos (Item),
+                        Message_Kind => "Info");
+                  end if;
+                  return;
+               end if;
+            end;
+         end loop;
+
          --  In strict Ada, [X, Y] means the same as (X, Y) for an array
          if not Interpretations.Has_Type_Region
            (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
@@ -17275,7 +17301,12 @@ package body PSC.Trees.Semantics.Static is
                     (Type_Image
                        (Target_Type, Use_Short_Form => True,
                         Max_Chars => 100) &
-                     " has no ""var_indexing"" and no ""<|="" operations",
+                     (if Agg_Sem.Decl_Region /= null
+                        and then Is_Strict_Ada_Region (Agg_Sem.Decl_Region)
+                      then " is no array type and does not have the aspect "
+                        & "Aggregate, so [...] is not permitted"
+                      else
+                        " has no ""var_indexing"" and no ""<|="" operations"),
                      Src_Pos => Find_Source_Pos (Agg_Sem.Definition),
                      Message_Kind => "Info");
                end if;
@@ -26197,6 +26228,10 @@ package body PSC.Trees.Semantics.Static is
             if Visitor.Mode in Analyze_Decls then
                if Is_Strict (Visitor) then
                   Strict_Ada.Check_Literal_Aspect
+                    (Sym_Name (New_Obj), Visitor.Decl_Region,
+                     (if Is_Null (T.Obj_Value) then New_Obj.Source_Pos
+                      else Find_Source_Pos (T.Obj_Value)));
+                  Strict_Ada.Check_Aggregate_Aspect
                     (Sym_Name (New_Obj), Visitor.Decl_Region,
                      (if Is_Null (T.Obj_Value) then New_Obj.Source_Pos
                       else Find_Source_Pos (T.Obj_Value)));

@@ -523,6 +523,36 @@ package body Ada.Containers.Vectors is
       Insert_At (Container, Size_Of (Container) + 1, New_Item, Count);
    end Append;
 
+   procedure Insert_Vector
+     (Container : in out Vector; Before : Extended_Index;
+      New_Item : Vector) is
+   begin
+      Insert (Container, Before, New_Item);
+   end Insert_Vector;
+
+   procedure Insert_Vector
+     (Container : in out Vector; Before : Cursor; New_Item : Vector) is
+   begin
+      Insert (Container, Before, New_Item);
+   end Insert_Vector;
+
+   procedure Insert_Vector
+     (Container : in out Vector; Before : Cursor; New_Item : Vector;
+      Position : out Cursor) is
+   begin
+      Insert (Container, Before, New_Item, Position);
+   end Insert_Vector;
+
+   procedure Prepend_Vector (Container : in out Vector; New_Item : Vector) is
+   begin
+      Insert_At (Container, 1, New_Item);
+   end Prepend_Vector;
+
+   procedure Append_Vector (Container : in out Vector; New_Item : Vector) is
+   begin
+      Insert_At (Container, Size_Of (Container) + 1, New_Item);
+   end Append_Vector;
+
    procedure Delete
      (Container : in out Vector; Index : Extended_Index;
       Count : Count_Type := 1) is

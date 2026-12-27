@@ -1,0 +1,85 @@
+*** aspects.adb
+aspects.adb:4:31: Error: Add_Named, Add_Unnamed or Assign_Indexed is missing in the aspect Aggregate
+aspects.adb:6:14: Error: New_Indexed and Assign_Indexed must be specified together
+aspects.adb:8:14: Error: Empty is missing in the aspect Aggregate
+aspects.adb:6:37: Error: Empty must denote a function without parameters, or with one of a signed integer type, and result type T2
+aspects.adb:6:58: Error: New_Indexed must denote a function with two parameters of the same discrete type and result type T2
+aspects.adb:8:43: Error: Add_Unnamed must denote a procedure with an "in out" parameter of type T3 and one "in" parameter
+aspects.adb:10:37: Error: Empty must denote a function without parameters, or with one of a signed integer type, and result type T4
+aspects.adb:13:43: Error: Add_Unnamed must denote exactly one subprogram, but there are several called Add that fit
+aspects.adb:16:43: Error: The elements of Add_Unnamed and Add_Named must have the same type
+aspects.adb:21:46: Error: The keys of New_Indexed and Assign_Indexed must have the same type
+aspects.adb:23:37: Error: Aggregate cannot be specified for an array type
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** uses.adb
+uses.adb:25:16: Error: a positional association cannot follow a named one
+uses.adb:33:30: Error: "use" is permitted only in a container aggregate, which has brackets
+uses.adb:18:9: Error: does not resolve to Plain is record ...:
+uses.adb:18:9: Info:   []
+uses.adb:18:9: Info: Plain is record ... is no array type and does not have the aspect Aggregate, so [...] is not permitted
+uses.adb:18:9: Error: Cannot resolve type:
+uses.adb:19:9: Error: does not resolve to Set is new Ada.Finalization.Controlled with record ...:
+uses.adb:19:9: Info:   (1, 2)
+uses.adb:19:9: Info: too many actual operands; last formal is var Data : Implementation.Table_Access
+uses.adb:19:9: Error: Cannot resolve type:
+uses.adb:20:9: Error: does not resolve to Set is new Ada.Finalization.Controlled with record ...:
+uses.adb:20:9: Info:   [1 => 2]
+uses.adb:20:9: Info: Keys are not permitted, since Set has no Add_Named or Assign_Indexed
+uses.adb:20:9: Error: Cannot resolve type:
+uses.adb:21:9: Error: does not resolve to Set is new Ada.Finalization.Controlled with record ...:
+uses.adb:21:9: Info:   [for I in 1 .. 3 forward, ... ]
+uses.adb:21:9: Info: "use" is not permitted, since Set has no Add_Named
+uses.adb:21:9: Error: Cannot resolve type:
+uses.adb:22:13: Error: "Unknown" is not visible
+uses.adb:23:9: Error: does not resolve to Set is new Ada.Finalization.Controlled with record ...:
+uses.adb:23:9: Info:   [1, 2.5]
+uses.adb:23:13: Error: not resolved:
+uses.adb:23:13: Info:   2.5
+uses.adb:23:13: Info: operand's type (Univ_Real<>.)Univ_Real<> does not match param type ((Core<>.)Integers<>.)Integer<>
+uses.adb:24:9: Error: does not resolve to Map is new Ada.Finalization.Controlled with record ...:
+uses.adb:24:9: Info:   [1, 2]
+uses.adb:24:9: Info: A positional aggregate is not permitted, since Map has neither Add_Unnamed nor Assign_Indexed
+uses.adb:24:9: Error: Cannot resolve type:
+uses.adb:25:9: Error: does not resolve to Map is new Ada.Finalization.Controlled with record ...:
+uses.adb:25:9: Info:   [1 => 2, 3]
+uses.adb:25:9: Info: An aggregate cannot have both positional and named associations
+uses.adb:25:9: Error: Cannot resolve type:
+uses.adb:26:9: Error: does not resolve to Map is new Ada.Finalization.Controlled with record ...:
+uses.adb:26:9: Info:   [1 =>  .. ]
+uses.adb:26:9: Info: "<>" is permitted only after "=>" in an indexed aggregate
+uses.adb:26:9: Error: Cannot resolve type:
+uses.adb:27:9: Error: does not resolve to Map is new Ada.Finalization.Controlled with record ...:
+uses.adb:27:9: Info:   [1 => 2,  ..  => 3]
+uses.adb:27:18: Info: "others" is not permitted in an aggregate of type Map
+uses.adb:27:9: Error: Cannot resolve type:
+uses.adb:28:9: Error: does not resolve to Vector is new Ada.Finalization.Controlled with record ...:
+uses.adb:28:9: Info:   [1 => 1, 3 => 3]
+uses.adb:28:9: Info: The keys of an indexed aggregate must be a contiguous range
+uses.adb:28:9: Error: Cannot resolve type:
+uses.adb:29:9: Error: does not resolve to Vector is new Ada.Finalization.Controlled with record ...:
+uses.adb:29:9: Info:   [1 .. 3 => 1, 3 => 3]
+uses.adb:29:9: Info: A key of an indexed aggregate is given twice
+uses.adb:29:9: Error: Cannot resolve type:
+uses.adb:30:9: Error: does not resolve to Vector is new Ada.Finalization.Controlled with record ...:
+uses.adb:30:9: Info:   [for each X of S forward => ... , 4 => 1]
+uses.adb:30:10: Info: Only a loop parameter with a range is permitted in an indexed aggregate
+uses.adb:30:9: Error: Cannot resolve type:
+uses.adb:31:9: Error: does not resolve to Vector is new Ada.Finalization.Controlled with record ...:
+uses.adb:31:9: Info:   [for I in 1 .. 3 forward {> I /= 2 <} => ... , 4 => 1]
+uses.adb:31:10: Info: A filter is not permitted in an indexed aggregate
+uses.adb:31:9: Error: Cannot resolve type:
+uses.adb:32:9: Error: use of A@Type'"slide_to" not resolved:
+uses.adb:32:9: Info:   A@Type'"slide_to"([for I in Standard.Integer::(1) .. 3 forward, ... ], A)
+uses.adb:32:9: Info: operation name "indexing" has no interpretation
+uses.adb:32:9: Error: Cannot resolve type:
+uses.adb:34:9: Error: does not resolve to Vector is new Ada.Finalization.Controlled with record ...:
+uses.adb:34:9: Info:   [for I in 1 .. 3 forward {> I /= 2 <} => ... ]
+uses.adb:34:10: Info: A filter is not permitted in an indexed aggregate
+uses.adb:34:9: Error: Cannot resolve type:
+ 33 semantic errors found
+---- All done ----
+
+Exit status 1

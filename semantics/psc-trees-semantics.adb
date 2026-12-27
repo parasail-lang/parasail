@@ -717,7 +717,11 @@ package body PSC.Trees.Semantics is
       procedure Suppress (Str : Strings.U_String) is
       begin
          Suppress_Errors_For (Str);
-         if not Messages.Is_Capturing and then not Report_All_Errors then
+         if not Messages.Is_Capturing and then not Report_All_Errors
+           and then R.Kind /= Loop_Param_Region_Kind
+         then
+            --  Nothing outside depends on the parameter of a loop or what a
+            --  declare expression declares
             Is_Declaration_Wrong := True;
          end if;
       end Suppress;

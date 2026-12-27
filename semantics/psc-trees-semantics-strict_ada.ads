@@ -139,6 +139,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  then check that the type may have it, and that there is a function with
    --  the right profile
 
+   procedure Check_Aggregate_Aspect
+     (Hidden_Name : String; From : Symbols.Region_Ptr; Pos : Position);
+   --  The same for the operations in the aspect Aggregate, RM 4.3.5 (6-11)
+
    function Checked
      (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
       From : Symbols.Region_Ptr) return Optional_Tree;

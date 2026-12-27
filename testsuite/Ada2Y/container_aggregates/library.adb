@@ -47,7 +47,7 @@ begin
    Put_Line (G (1).Length'Image & Boolean'Image (G (2) = Ss.Set'[3]));
    for X of Vs.Vector'[5, 6, 7] loop Sum := Sum + X; end loop;
    Put_Line (Sum'Image);
-   V.Append (Vs.Vector'[8, 9]);
+   V.Append_Vector ([8, 9]);
    Put_Line (V.Length'Image);
    for X of Iv.Vector'["a", "bcd", ""] loop Put ("<" & X & ">"); end loop;
    New_Line;

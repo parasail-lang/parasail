@@ -127,6 +127,18 @@ is
      (Source : Vector; Capacity : Count_Type := 0) return Vector;
    procedure Move (Target : in out Vector; Source : in out Vector);
 
+   procedure Insert_Vector
+     (Container : in out Vector; Before : Extended_Index; New_Item : Vector);
+   procedure Insert_Vector
+     (Container : in out Vector; Before : Cursor; New_Item : Vector);
+   procedure Insert_Vector
+     (Container : in out Vector; Before : Cursor; New_Item : Vector;
+      Position : out Cursor);
+   procedure Prepend_Vector (Container : in out Vector; New_Item : Vector);
+   procedure Append_Vector (Container : in out Vector; New_Item : Vector);
+
+   --  Until Ada 2022 these had the same names as those for elements.  The old
+   --  names remain, as in GNAT.
    procedure Insert
      (Container : in out Vector; Before : Extended_Index; New_Item : Vector);
    procedure Insert

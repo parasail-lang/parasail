@@ -7913,44 +7913,87 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Param_Subtype (Op : Sym_Ptr; N : Positive) return Sym_Ptr is
      (Type_Symbol (Param_Type_Of (Op, N), Op.Enclosing_Region));
 
+   function Num_Aggregate_Params (Aspect : String) return Natural is
+     (if Aspect = "Empty" then 0
+      elsif Aspect in "Add_Unnamed" | "New_Indexed" then 2
+      else 3);
+
+   function Fits_Aggregate_Aspect
+     (Op, Owner : Sym_Ptr; Aspect : String) return Boolean is
+   --  Return True if the operation Op has the right profile for the given
+   --  part of the aspect Aggregate of type Owner, RM 4.3.5 (6-10)
+      T : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
+      Num : constant Natural := Lists.Length (T.Operation_Inputs);
+
+      function Is_Key (Its_Type : Sym_Ptr) return Boolean is
+        (Is_Signed_Integer (Its_Type)
+         or else (Its_Type /= null and then Is_Scalar (Its_Type)));
+
+      function Is_Updated (N : Positive) return Boolean is
+        (Param_Decl.Param_Is_Var
+           (Param_Decl.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (T.Operation_Inputs, N)).all).Kind));
+   begin
+      if (for some I in 1 .. Num =>
+            Tree_Ptr_Of (Lists.Nth_Element (T.Operation_Inputs, I)).all
+              not in Param_Decl.Tree)
+      then
+         return False;
+      elsif Aspect in "Empty" | "New_Indexed" then
+         return Lists.Length (T.Operation_Outputs) = 1
+           and then
+             (Num = Num_Aggregate_Params (Aspect)
+              or else
+                (Aspect = "Empty" and then Num = 1
+                 and then Is_Signed_Integer (Param_Subtype (Op, 1))))
+           and then (for all I in 1 .. Num => not Is_Updated (I))
+           and then Are_Same_Type
+             (Declared_Type (Result_Type (Op)), Owner)
+           and then
+             (if Aspect = "New_Indexed"
+              then Is_Key (Param_Subtype (Op, 1))
+                and then Is_Key (Param_Subtype (Op, 2)));
+      else
+         return Lists.Is_Empty (T.Operation_Outputs)
+           and then Num = Num_Aggregate_Params (Aspect)
+           and then Are_Same_Type
+             (Declared_Type (Param_Subtype (Op, 1)), Owner)
+           and then Is_Updated (1)
+           and then (for all I in 2 .. Num => not Is_Updated (I))
+           and then not Are_Same_Type
+             (Declared_Type (Param_Subtype (Op, Num)), Owner)
+           --  Append for a whole vector is still there as well
+           and then
+             (if Aspect = "Assign_Indexed"
+              then Is_Key (Param_Subtype (Op, 2)));
+      end if;
+   end Fits_Aggregate_Aspect;
+
+   function Next_Aggregate_Op
+     (From, Owner : Sym_Ptr; Aspect : String) return Sym_Ptr is
+   --  Return the first operation in the list of homonyms starting with From
+   --  that has the right profile, or null
+      Op : Sym_Ptr := From;
+   begin
+      while Op /= null
+        and then not
+          (Op.Kind = Operation_Sym_Kind
+           and then Not_Null (Op.Definition)
+           and then Tree_Ptr_Of (Op.Definition).all in Operation.Tree
+           and then Fits_Aggregate_Aspect (Op, Owner, Aspect))
+      loop
+         Op := Next_Homonym_In_Region (Op);
+      end loop;
+      return Op;
+   end Next_Aggregate_Op;
+
    procedure Find_Aggregate_Op
      (Sym : Sym_Ptr; Aspect : String; Op, Owner : out Sym_Ptr) is
    --  Set Op to the operation given for part of the aspect Aggregate of type
    --  Sym, such as "Add_Named", and Owner to the type for which it is
    --  declared: Sym or an ancestor.  Set both to null if there is none.
       Name : constant String := Aspect_Name (Sym, "Agg_" & Aspect);
-      Num_Params : constant Natural :=
-        (if Aspect = "Empty" then 0
-         elsif Aspect in "Add_Unnamed" | "New_Indexed" then 2
-         else 3);
-      Is_Function : constant Boolean := Aspect in "Empty" | "New_Indexed";
-
-      function Is_Key (Its_Type : Sym_Ptr) return Boolean is
-        (Is_Signed_Integer (Its_Type)
-         or else (Its_Type /= null and then Is_Scalar (Its_Type)));
-
-      function Has_Right_Profile (Func : Sym_Ptr) return Boolean is
-         T : Operation.Tree renames
-           Operation.Tree (Tree_Ptr_Of (Func.Definition).all);
-         Num : constant Natural := Lists.Length (T.Operation_Inputs);
-      begin
-         return Lists.Length (T.Operation_Outputs) = Boolean'Pos (Is_Function)
-           and then
-             (Num = Num_Params
-              or else
-                (Aspect = "Empty" and then Num = 1
-                 and then Is_Signed_Integer (Param_Subtype (Func, 1))))
-           and then
-             (if Aspect in "New_Indexed" | "Assign_Indexed"
-              then Is_Key (Param_Subtype (Func, 2)))
-           and then
-             (if Is_Function
-              then Are_Same_Type
-                (Declared_Type (Result_Type (Func)), Owner)
-              else Are_Same_Type
-                (Declared_Type (Param_Subtype (Func, 1)), Owner));
-      end Has_Right_Profile;
-
       Next : Sym_Ptr := Sym;
    begin
       Op := null;
@@ -7962,23 +8005,122 @@ package body PSC.Trees.Semantics.Strict_Ada is
          exit when Next = null or else Next.Enclosing_Region = null;
          Owner := Declared_Type (Next);
          exit when Owner = null or else Owner.Enclosing_Region = null;
-         Op := Lookup_In_Region
-           (Owner.Enclosing_Region, Strings.String_Lookup (Name));
-         while Op /= null loop
-            if Op.Kind = Operation_Sym_Kind
-              and then Not_Null (Op.Definition)
-              and then Tree_Ptr_Of (Op.Definition).all in Operation.Tree
-              and then Has_Right_Profile (Op)
-            then
-               return;
-            end if;
-            Op := Next_Homonym_In_Region (Op);
-         end loop;
+         Op := Next_Aggregate_Op
+           (Lookup_In_Region
+              (Owner.Enclosing_Region, Strings.String_Lookup (Name)),
+            Owner, Aspect);
+         if Op /= null then
+            return;
+         end if;
          Next := Record_Parent (Owner);
       end loop;
       Op := null;
       Owner := null;
    end Find_Aggregate_Op;
+
+   procedure Check_Aggregate_Aspect
+     (Hidden_Name : String; From : Region_Ptr; Pos : Position) is
+      Marker : constant String := "@Agg_";
+      Place : constant Natural :=
+        Ada.Strings.Fixed.Index (Hidden_Name, Marker, Ada.Strings.Backward);
+      Sym, Op, Owner, Other, Other_Owner : Sym_Ptr;
+
+      function Type_Of (Func : Sym_Ptr; N : Positive) return Sym_Ptr is
+        (Declared_Type (Param_Subtype (Func, N)));
+
+      function Num_Params (Func : Sym_Ptr) return Natural is
+        (Lists.Length (Operation.Tree
+           (Tree_Ptr_Of (Func.Definition).all).Operation_Inputs));
+
+      function Last_Type (Func : Sym_Ptr) return Sym_Ptr is
+        (if Num_Params (Func) = 0 then null
+         else Type_Of (Func, Num_Params (Func)));
+
+      function Differ (Left, Right : Sym_Ptr) return Boolean is
+      --  Return True if these are certainly different types
+        (Left /= null and then Right /= null
+         and then not Are_Same_Type (Left, Right));
+   begin
+      if Place = 0 then
+         return;
+      end if;
+      Sym := Type_Symbol
+        (Id (Hidden_Name (Hidden_Name'First .. Place - 1), Pos), From);
+      if Sym = null then
+         return;
+      end if;
+      declare
+         Aspect : constant String :=
+           Hidden_Name (Place + Marker'Length .. Hidden_Name'Last);
+         Name : constant String := Aspect_Name (Sym, "Agg_" & Aspect);
+
+         function Expected return String is
+           (if Aspect = "Empty"
+            then "a function without parameters, or with one of a signed "
+              & "integer type, and result type " & Sym_Name (Sym)
+            elsif Aspect = "New_Indexed"
+            then "a function with two parameters of the same discrete type "
+              & "and result type " & Sym_Name (Sym)
+            else "a procedure with an ""in out"" parameter of type "
+              & Sym_Name (Sym) & " and "
+              & (if Aspect = "Add_Unnamed" then "one ""in"" parameter"
+                 else "two ""in"" parameters, for the key and the element"));
+      begin
+         if Is_Array (Sym) then
+            if Aspect = "Empty" then
+               Legality_Error
+                 ("Aggregate cannot be specified for an array type", Pos);
+            end if;
+            return;
+         end if;
+         Find_Aggregate_Op (Sym, Aspect, Op, Owner);
+         if Op = null then
+            Legality_Error (Aspect & " must denote " & Expected, Pos);
+            return;
+         end if;
+
+         Other := Next_Aggregate_Op
+           (Next_Homonym_In_Region (Op), Owner, Aspect);
+         while Other /= null loop
+            --  The declaration and the body can both have a symbol
+            if Num_Params (Op) /= Num_Params (Other)
+              or else Differ (Last_Type (Op), Last_Type (Other))
+            then
+               Legality_Error
+                 (Aspect & " must denote exactly one subprogram, but there "
+                  & "are several called " & Name & " that fit", Pos);
+               return;
+            end if;
+            Other := Next_Aggregate_Op
+              (Next_Homonym_In_Region (Other), Owner, Aspect);
+         end loop;
+
+         if Aspect = "New_Indexed"
+           and then Differ (Type_Of (Op, 1), Type_Of (Op, 2))
+         then
+            Legality_Error (Aspect & " must denote " & Expected, Pos);
+         elsif Aspect = "Assign_Indexed" then
+            Find_Aggregate_Op (Sym, "New_Indexed", Other, Other_Owner);
+            if Other /= null
+              and then Differ (Type_Of (Op, 2), Type_Of (Other, 1))
+            then
+               Legality_Error
+                 ("The keys of New_Indexed and Assign_Indexed must have the "
+                  & "same type", Pos);
+            end if;
+         end if;
+         if Aspect in "Assign_Indexed" | "Add_Named" then
+            Find_Aggregate_Op (Sym, "Add_Unnamed", Other, Other_Owner);
+            if Other /= null
+              and then Differ (Last_Type (Op), Last_Type (Other))
+            then
+               Legality_Error
+                 ("The elements of Add_Unnamed and " & Aspect
+                  & " must have the same type", Pos);
+            end if;
+         end if;
+      end;
+   end Check_Aggregate_Aspect;
 
    function Has_Aggregate_Aspect (Sym : Sym_Ptr) return Boolean is
      (Aspect_Name (Outside_Type (Declared_Type (Sym)), "Agg_Empty") /= "");
