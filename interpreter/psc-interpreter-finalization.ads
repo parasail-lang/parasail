@@ -33,6 +33,11 @@ private package PSC.Interpreter.Finalization is
    --  of its local area, and to a scope within it, which has a number.
    --  Execute finalizes the objects of its frame when it is done, normally or
    --  not.
+   --
+   --  An object that is being initialized is also on the stack, or its parts
+   --  are, so that the parts that are done are finalized if an exception stops
+   --  the initialization.  A complete object is a single entry.  See
+   --  design/ada_finalization_plan.md.
 
    procedure Perform
      (Context : in out Exec_Context;
@@ -57,6 +62,17 @@ private package PSC.Interpreter.Finalization is
    --  or to one within it; by default, all objects of the frame.  If
    --  Is_Failure is True, an exception is being propagated, so ignore the ones
    --  raised by a finalization.
+
+   procedure Clean_Up
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr := null;
+      Skip    : Natural := 0);
+   --  An exception is being propagated.  Finalize the object, whose
+   --  initialization it has stopped, or all objects of the current frame if
+   --  Object is null.  Ignore further exceptions, and hold off an abort.  Skip
+   --  is the number of controlled objects within the object, including itself,
+   --  that are left out because they were not initialized, starting with the
+   --  one that would come first.
 
    procedure Finalize_Object
      (Context : in out Exec_Context; Object : Word_Ptr);

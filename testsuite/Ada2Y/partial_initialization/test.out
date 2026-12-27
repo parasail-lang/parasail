@@ -1,0 +1,198 @@
+*** aborts.adb
+live 1
+live 0TRUE
+Exit status 0
+*** aggregates.adb
+record 1: balanced
+record 2: balanced
+record 3: balanced
+record 4: balanced
+out of order 1: balanced
+out of order 2: balanced
+out of order 3: balanced
+out of order 4: balanced
+with a copy 1: balanced
+with a copy 2: balanced
+with a copy 3: balanced
+with a copy 4: balanced
+positional 1: balanced
+positional 2: balanced
+positional 3: balanced
+positional 4: balanced
+named 1: balanced
+named 2: balanced
+named 3: balanced
+named 4: balanced
+iterated 1: balanced
+iterated 2: balanced
+iterated 3: balanced
+iterated 4: balanced
+iterated 5: balanced
+concatenated 1: balanced
+concatenated 2: balanced
+concatenated 3: balanced
+concatenated 4: balanced
+concatenated 5: balanced
+mixed 1: balanced
+mixed 2: balanced
+mixed 3: balanced
+mixed 4: balanced
+mixed 5: balanced
+mixed 6: balanced
+mixed 7: balanced
+extension 1: balanced
+extension 2: balanced
+extension 3: balanced
+extension 4: balanced
+default ancestor 1: balanced
+default ancestor 2: balanced
+default ancestor 3: balanced
+default ancestor 4: balanced
+class-wide 1: balanced
+class-wide 2: balanced
+class-wide 3: balanced
+class-wide 4: balanced
+operand 1: balanced
+operand 2: balanced
+operand 3: balanced
+operand 4: balanced
+operand 5: balanced
+assignment 1: balanced
+assignment 2: balanced
+assignment 3: balanced
+assignment 4: balanced
+branches 1: balanced
+branches 2: balanced
+branches 3: balanced
+branches 4: balanced
+discriminant 1: balanced
+discriminant 2: balanced
+discriminant 3: balanced
+discriminant 4: balanced
+wrong length, wrong length 1: balanced
+wrong length 2: balanced
+wrong length 3: balanced
+extended return 1: balanced
+extended return 2: balanced
+extended return 3: balanced
+extended return 4: balanced
+Exit status 0
+*** assignments.adb
+slice 5 6
+slice 8 6
+overlap 7 6
+bad slice 6
+bad length 6
+oops 6
+end 0
+allocator 0
+allocated 3
+class 3
+assigned 3
+not assigned 3
+nested 13
+not assigned 13
+not assigned 13
+not assigned 13
+not assigned 13
+assigned 13
+not assigned 13
+assigned 13
+end 0
+Exit status 0
+*** cleanups.adb
+oops in the initial value, live: 0
+temporary of a declaration, live: 0
+local object of a function, live: 0
+ 3 3
+extended return, live: 0
+ 1 6 4
+handler in the function, live: 0
+postcondition, live: 0
+ 5 7 5 7 7
+variants, live: 0
+ 1 0
+target of an assignment, live: 0
+task, live: 0
+Exit status 0
+*** copies.adb
+record: !1 Program_Error
+record: =1 !2 -1 Program_Error
+record: =1 =2 !3 -2 -1 Program_Error
+record: =1 =2 =3 ; -3 -2 -1 done
+array: !1 Program_Error
+array: =1 !2 -1 Program_Error
+array: =1 =2 !3 -2 -1 Program_Error
+array: =1 =2 =3 ; -3 -2 -1 done
+controlled record: !1 Program_Error
+controlled record: =1 !2 -1 Program_Error
+controlled record: =1 =2 =4 !3 -4 -2 -1 Program_Error
+controlled record: =1 =2 !4 -2 -1 Program_Error
+slice: =2 =3 ; -3 -2 done
+slice: !2 Program_Error
+slice: =2 !3 -2 Program_Error
+slice: =2 =3 ; -3 -2 done
+aggregate: =3 !1 -3 Program_Error
+aggregate: =3 =1 !2 -1 -3 Program_Error
+aggregate: !3 Program_Error
+aggregate: =3 =1 =2 =3 ; -3 -2 -1 -3 done
+assignment: -0 -0 -0 !1 =2 =3 -3 -2 -1 Program_Error
+assignment: -0 -0 -0 =1 !2 =3 -3 -2 -1 Program_Error
+assignment: -0 -0 -0 =1 =2 !3 -3 -2 -1 Program_Error
+assignment: -0 -0 -0 =1 =2 =3 ; -3 -2 -1 done
+allocator: !1 Program_Error
+allocator: =1 !2 -1 Program_Error
+allocator: =1 =2 !3 -2 -1 Program_Error
+allocator: =1 =2 =3 ; done
+
+ -3 -4 -2 -1 -3 -2 -1 -3 -2 -1 -3 -2 -1
+Exit status 0
+*** defaults.adb
+record: !1 oops
+record: +1 !2 -1 oops
+record: +1 +2 !3 -2 -1 oops
+record: +1 +2 +3 ; -3 -2 -1 done
+array: !1 oops
+array: +1 !2 -1 oops
+array: +1 +2 !3 -2 -1 oops
+array: +1 +2 +3 ; -3 -2 -1 done
+nested: !1 oops
+nested: +1 !2 -1 oops
+nested: +1 +2 !3 -2 -1 oops
+nested: +1 +2 +3 !4 -3 -2 -1 oops
+nested: +1 +2 +3 +4 !5 -4 -3 -2 -1 oops
+nested: +1 +2 +3 +4 +5 ; -5 -4 -3 -2 -1 done
+matrix: !1 oops
+matrix: +1 !2 -1 oops
+matrix: +1 +2 !3 -2 -1 oops
+matrix: +1 +2 +3 !4 -3 -2 -1 oops
+matrix: +1 +2 +3 +4 ; -4 -3 -2 -1 done
+array of records: !1 oops
+array of records: +1 !2 -1 oops
+array of records: +1 +2 !3 -2 -1 oops
+array of records: +1 +2 +3 !4 -3 -2 -1 oops
+array of records: +1 +2 +3 +4 !5 -4 -3 -2 -1 oops
+array of records: +1 +2 +3 +4 +5 !6 -5 -4 -3 -2 -1 oops
+array of records: +1 +2 +3 +4 +5 +6 ; -6 -5 -4 -3 -2 -1 done
+controlled record: !1 oops
+controlled record: +1 !2 -1 oops
+controlled record: +1 +2 !3 -2 -1 oops
+controlled record: +1 +2 +3 ; -outer -2 -1 done
+extension: !1 oops
+extension: +1 !2 -1 oops
+extension: +1 +2 !3 -2 -1 oops
+extension: +1 +2 +3 !4 -3 -2 -1 oops
+extension: +1 +2 +3 +4 !5 -4 -3 -2 -1 oops
+extension: +1 +2 +3 +4 +5 ; -outer -4 -3 -2 -1 done
+variant: !1 oops
+variant: +1 !2 -1 oops
+variant: +1 +2 !3 -2 -1 oops
+variant: +1 +2 +3 !4 -3 -2 -1 oops
+variant: +1 +2 +3 +4 !5 -4 -3 -2 -1 oops
+variant: +1 +2 +3 +4 +5 ; -5 -4 -3 -2 -1 done
+two objects: !1 oops
+two objects: +1 !2 -1 oops
+two objects: +1 +2 !3 -2 -1 oops
+two objects: +1 +2 +3 !4 -3 -2 -1 oops
+two objects: +1 +2 +3 +4 ; -4 -3 -2 -1 done
+Exit status 0

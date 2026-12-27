@@ -1,6 +1,6 @@
 # Plan: finalization in compiled code
 
-Status, 2026-12-27: approved. **Step 1 is implemented**; the rest is not.
+Status, 2026-12-27: approved. **Steps 1 and 2 are implemented**; the rest is not.
 
 Revised 2026-12-27: objects that are only partly initialized (new in sections 1
 and 3, and a new step 2), the slots for finalizable temporaries, and scope
@@ -83,10 +83,12 @@ go in reverse order. If a `Finalize` fails the others are still called, and
 - After the main program, `Finalize_Library_Objects` waits for the library-level
   tasks and finalizes `Permanent`, the last one first.
 
-### What the interpreter gets wrong: partial initialization
+### What the interpreter got wrong: partial initialization
 
-An object is registered only when it is complete. If an exception stops the
-initialization, the parts that were done are **never finalized**. Tried on
+This describes the state before step 2, which corrects all of it.
+
+An object was registered only when it was complete. If an exception stops the
+initialization, the parts that were done were **never finalized**. Tried on
 2026-12-27, with `T` controlled and `Rec` a record with three components of `T`:
 
 | What fails | Must be finalized | Interpreter | GNAT 15.1 |
@@ -98,8 +100,8 @@ initialization, the parts that were done are **never finalized**. Tried on
 | Second `Adjust` in the copy of a record | the first copy; `Program_Error` is raised (RM 7.6.1(16)) | nothing; the original exception | all three copies; `Program_Error` |
 | `Initialize` of the third component, `new Rec` | 2, 1 (I am not sure that it has to be at once) | nothing | not reached |
 
-So here neither the interpreter nor GNAT can be the reference; the expected
-output of these tests has to be written by hand.
+So GNAT cannot be the reference either; the expected
+output of these tests follows the RM.
 
 One more mistake, found during step 1 and older than it: the temporary in the
 bound of a loop, `for I in 1 .. Make (1).N loop`, is never finalized.
@@ -218,41 +220,54 @@ A component that is itself composite follows the same rule, and is then one part
 of the outer object. A later assignment changes no entry, even if the new value
 has other components, since the cleanup looks at the value it finds.
 
+This is how step 2 does it. It needs fewer instructions than planned, since the
+run-time handles a failure of `Initialize` and `Adjust` itself.
+
+| Action | Emitted | Effect |
+|---|---|---|
+| `Start_Object` | after `Create_Obj_Op`, if a component other than the last one has a controlled part | pushes an entry for an incomplete object |
+| `Register_Part` | after an operand that the operation will make part of its result (`Builds_Array`, `T@Extend`), and for the new value in an assignment while the old one is finalized | pushes an entry for a complete object that will soon belong to another one |
+| `Release_Object` | when the aggregate is complete, or after that call | removes one of these two entries; the new owner has the object |
+| `Register_Result` | after the result of a function has been stored | the entry is dropped when the function ends normally; if anything fails before that, the result is finalized |
+| `Adjust_Target` | instead of `Adjust_Object`, after an assignment | see "Copies" |
+
+An entry has a number `Skip`: that many controlled objects within the object,
+counted in the order of `Walk`, are left out because their initialization was not
+completed. For an incomplete record it is 1 if the record itself is controlled,
+else 0. Components that do not exist yet are null, so `Walk` ignores them.
+
 **Records.** `Emit_Class_Agg` creates the object first, with all components null,
 and then fills in one after the other; `T@Init` does the same, being an
-aggregate. So the temporary master can be a single entry for the object, marked
-*incomplete*. Cleaning up an incomplete object finalizes the components that are
-not null and leaves out its own `Finalize`. This has the effect of one entry for
-each part, but nothing is pushed for a component, and dissolving the master is
-just setting the mark to *complete*.
+aggregate. So one entry for the incomplete object has the effect of one for each
+part. After `T@Init` the caller calls `Initialize` (`Initialize_Object`). If that
+fails, the run-time finalizes the components at once (`Clean_Up`).
 
-| New action | Emitted | Effect |
-|---|---|---|
-| `Start_Object` | after `Create_Obj_Op` for a type with controlled parts | pushes an incomplete entry |
-| `Complete_Object` | after the components, and after `Initialize` if the type has one | marks the entry as complete |
-| `Release_Object` | when the object becomes part of another, or the result of a function | removes the entry; the new owner has it |
-
-Between the release and the registration by the new owner there may only be
-copies of words, which cannot fail.
+**Extensions.** The operands of `T@Extend` are registered one by one. A default
+ancestor part is incomplete, since its `Initialize` is not called. The body of
+`T@Extend` only moves them, so it registers nothing.
 
 **Arrays.** An aggregate is a chain of calls of operations such as `Put_Nth`,
-which take over their operands (`Builds_Array`), so there is no object to mark at
-the start. Here the operands are registered one by one, as real parts, and
-released by the call that takes them over. Where a run-time routine fills the
-array by calling back into the program, the routine itself needs a handler that
-finalizes the elements already there. Which operations do that has to be
-checked in step 2.
+which take over their operands. Each operand, also the array so far, is
+registered, and released after the call. If the call itself fails, as for a wrong
+length, they are finalized.
 
-**Types with one component** may be *wrappers*, without an object of their own.
-Their only component is registered as a part.
+`"fill_range"` calls back into the program for each component. It fills a new
+array, which only has these components, within a call of the built-in
+`Fill_Array`. This has a handler that finalizes what is there. It does not depend
+on the frame of its caller, so that it should work in compiled code as it is.
 
-**Copies.** The deep `Adjust` is one call of the run-time, so it takes care of
-itself. If one `Adjust` fails in an initialization, those already done are
-finalized; in an assignment statement the remaining ones are still done. Both
-then raise `Program_Error`.
+**Copies.** If one `Adjust` fails in an initialization, those that were done are
+finalized; in an assignment statement the remaining ones are still called. Both
+then raise `Program_Error`. `Walk` finalizes in exactly the opposite order in
+which it adjusts, so the number of calls that were done determines `Skip`.
 
-**Allocators.** The new object belongs to the statement until `New_Object` has
-put it into `Permanent`.
+**Declarations.** The object is registered before the temporaries of its initial
+value are finalized, but below them.
+
+**Allocators** need nothing: the value is complete when `New_Object` is called.
+
+Not covered: a value that is read by `T'Input` when the stream ends in the middle.
+Not looked into.
 
 ### The cleanup routine of a type
 
@@ -288,7 +303,8 @@ The front end keeps the VM register in the location. Then:
 | `Register_Temp` | Pass the address of the slot of the temporary (see below) |
 | `Initialize_Object`, `Adjust_Object` | Pass an address, and read the word again afterwards, since `Initialize` can assign to the whole object |
 | `Finalize_Object` | Pass the address of the target |
-| `Start_Object`, `Complete_Object`, `Release_Object` | Pass the address of the word for the object |
+| `Start_Object`, `Register_Part`, `Release_Object`, `Register_Result` | Pass the address of the word for the object |
+| `Adjust_Target` | As `Adjust_Object` |
 | `Finalize_Scope` | Pass frame and scope number |
 
 An LLVM value cannot be set twice, so the results that are initialized or
@@ -405,13 +421,14 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    rebuilt; `compiled.py` finds 86 programs the same and 20 different. 16 of
    these need finalization, and the other four (`handlers`, `old_values`,
    `kinds`, `aspects`) give the same results with the old version.
-2. **Partial initialization in the interpreter.** Records, then arrays, copies
-   and allocators.
-   *Checks:* new tests with the six cases of section 1, and with nested
-   composites, class-wide components, extension aggregates, variants that change
-   by assignment, and a `Finalize` that fails while parts are cleaned up. The
-   expected output is written from the RM. Then the checks of step 1; ACATS may
-   only improve.
+2. **Partial initialization in the interpreter. Done.** See "Composite objects"
+   in section 3 for what was implemented.
+   *Checked:* the tests in `testsuite/Ada2Y/partial_initialization`, whose expected
+   output follows the RM; all language suites; the whole of ACATS 4.2 and
+   ACATS_2Y, with no regression (C760010 passes now); and `compiled.py`, where only the new tests are
+   different, since they need finalization. An array aggregate with a loop takes
+   about a quarter of the time it took, or half for a short one. Record
+   aggregates with controlled parts take about 20% longer.
 3. **Registers and slots in the front end.** Keep the VM register in
    `Lifetime_Op`, use the slots of finalizable temps, and make variables of
    results that are initialized or adjusted.
@@ -451,8 +468,9 @@ Done when all programs of `compiled.py` print the same as with the interpreter, 
   change in scheduling would break this.
 - **Parts made by other threads.** If components are evaluated in parallel, a part
   could be registered on the stack of another server than its object. For types
-  with controlled parts the evaluation has to be sequential. To be checked in
-  step 2, also for the loops that fill arrays.
+  with controlled parts the evaluation has to be sequential. It is in the tests
+  of step 2, also in the loop of `"fill_range"`. Not tried with implicit parallel
+  calls turned on.
 - **The race "Large object has null region chunk"** is older than this and not
   explained. Step 4 might show whether part of it comes from regions that were not
   released; I would not count on it.
