@@ -200,6 +200,10 @@ package PSC.Trees.Semantics.Strict_Ada is
      (T : For_Loop_Construct.Tree; From : Symbols.Region_Ptr);
    --  Complain about a loop over a subtype with a dynamic predicate
 
+   procedure Check_Choices
+     (T : Case_Construct.Tree; From : Symbols.Region_Ptr);
+   --  Check the choices of a case, RM 5.4 (5-10)
+
    procedure Expand_Case
      (T : in out Case_Construct.Tree; From : Symbols.Region_Ptr);
    --  Raise Constraint_Error if the subtype of the selector has a predicate,

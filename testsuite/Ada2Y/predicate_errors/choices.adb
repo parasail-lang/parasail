@@ -48,5 +48,9 @@ begin
       when 0 .. 2 | 1 => null;              --  1 is there twice
       when others     => null;
    end case;
+   case N is                                --  correct; this took very long
+      when 1 | 2 | 3 | 5 | 7 | 11 | 13 | 17 | 19 | 23 | 29 | 31 | 37 => null;
+      when others => null;
+   end case;
    C := (case W is when Red => Blue, when Yellow => Red);  --  Orange is missing
 end Choices;

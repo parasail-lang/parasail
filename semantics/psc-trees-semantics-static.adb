@@ -26482,7 +26482,9 @@ package body PSC.Trees.Semantics.Static is
       then
          Sem_Error
            ("an index subtype cannot have a predicate",
-            Find_Source_Pos (T.Name));
+            Find_Source_Pos
+              (if Not_Null (T.Type_Definition) then T.Type_Definition
+               else T.Name));
          --  TBD: Check the other dimensions, RM 3.2.4 (25)
       end if;
 
@@ -31586,7 +31588,34 @@ package body PSC.Trees.Semantics.Static is
       Context : constant Context_Enum := Visitor.Context;
       Enclosing_Region : constant Region_Ptr := Visitor.Decl_Region;
       Uses_Compare : Boolean := False;
+
+      procedure Visit_Choices (Choice : in out Optional_Tree) is
+      --  Visit the choices of "A | B | C" one by one.  To visit this as an
+      --  expression takes time exponential in the number of choices.
+         Choice_Context : constant Context_Enum := Visitor.Context;
+      begin
+         if Not_Null (Choice)
+           and then Tree_Ptr_Of (Choice).all in Binary.Tree
+           and then Binary."="
+             (Binary.Tree (Tree_Ptr_Of (Choice).all).Operator,
+              Binary.Combine_Op)
+         then
+            Visit_Choices
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand);
+            Visit_Choices
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand);
+         else
+            Visitor.Context := Choice_Context;
+            Visit (Choice, Visitor);
+            Visitor.Context := Choice_Context;
+         end if;
+      end Visit_Choices;
+
    begin
+      if Is_Strict (Visitor) then
+         Strict_Ada.Check_Choices (T, Visitor.Decl_Region);
+      end if;
+
       Visitor.Context := Operand_Context;
       if Is_Null (T.Case_Selector) then
          if Exception_Type = null
@@ -31638,8 +31667,10 @@ package body PSC.Trees.Semantics.Static is
                Strict_Ada.Expand_Choice (Case_Alt_Key, Next_Alt_Region);
                Case_Alt_Key_Container.Operands :=
                  Lists.Make ((1 => Case_Alt_Key));
+               Visit_Choices (Case_Alt_Key);
+            else
+               Visit (Case_Alt_Key, Visitor);
             end if;
-            Visit (Case_Alt_Key, Visitor);
             Resolve_Case_Alt_Key
               (Visitor, Case_Sem, Case_Alt_Key, Uses_Compare,
                Is_Outermost => True);

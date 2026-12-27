@@ -55,7 +55,7 @@ TOKEN = re.compile(r'''--[^\n]*|"[^"\n]*"|'.'|[^"'\-]+|.''', re.S)
 PENDING = 'Not yet supported: '
 ERROR_TAG = re.compile(
     r'--\s*(OPTIONAL |POSSIBLE |N/A\s*=>\s*)?ERROR\b:?\s*(\[[^]]*\])?\s*'
-    r'(\{[^}]*\})?')
+    r'(?:[^{]*(\{[\d:; ]*\}))?')      # there can be an explanation before it
 MESSAGE = re.compile(r'^(\S+?):(\d+):(\d+):?\s+(.*)$')
 
 

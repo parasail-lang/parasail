@@ -400,6 +400,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
    --  Return the literals of an enumeration type declared in strict Ada,
    --  each with a "#" in front, or an empty list for other types
 
+   function Modulus_Of (Sym : Sym_Ptr) return Optional_Tree;
+   --  Return M if Sym is declared by "type T is mod M", else null
+
    function Is_Scalar (Sym : Sym_Ptr) return Boolean is
       Next : Sym_Ptr := Sym;
    begin
@@ -418,6 +421,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
                | "Wide_Character" | "Wide_Wide_Character" | "Duration"
          then
             return True;  --  Package Standard is not in strict Ada
+         end if;
+         if Not_Null (Modulus_Of (Next)) then
+            return True;
          end if;
          Next := Parent (Next);
       end loop;
@@ -7008,7 +7014,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
    end Standard_Name;
 
    function Modulus_Of (Sym : Sym_Ptr) return Optional_Tree is
-   --  Return M if Sym is declared by "type T is mod M", else null
       Def : Optional_Tree;
    begin
       if Sym = null or else Is_Null (Sym.Definition)
@@ -7314,6 +7319,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
 
          if not Has_Bounds and then not Is_Base_Subtype (Next)
+           and then Is_Null (Modulus_Of (Next))
            and then
              (Hidden (Next, "First") /= null
               or else Hidden (Next, "Last") /= null)
@@ -7894,6 +7900,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Choice := Result;
    end Expand_Choice;
 
+   function Can_Be_Iterated (Sym : Sym_Ptr) return Boolean is
+     (Sym = null
+      or else
+     ((for all S of Predicate_Owners (Sym) =>
+         Hidden (S, "Static_Predicate") /= null)
+      and then
+        (not Has_Predicate (Sym) or else not Has_Variable_Bounds (Sym))));
+   --  Return True if Sym can be used in a loop, RM 3.2.4 (27)
+
    function Without_Prefix (Value : Optional_Tree) return Optional_Tree is
    --  Return X for T'(X)
      (if Tree_Ptr_Of (Value).all in Invocation.Tree
@@ -7906,13 +7921,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
    --  Check that the choices are static and different, that they cover all
    --  values of the selector, and no others, RM 5.4 (5-10).  This is not
    --  complete: nothing is reported that is not known for certain.
-      Sym : constant Sym_Ptr := Subtype_Of (T.Case_Selector, From);
-      Selector : Trees.Tree'Class renames Tree_Ptr_Of (T.Case_Selector).all;
-      Is_Name : constant Boolean :=
-        Selector in Identifier.Tree | Selection.Tree | Qualified_Name.Tree
-        or else
-          (Selector in Invocation.Tree
-           and then Not_Null (Invocation.Tree (Selector).Prefix));
+      Sym : Sym_Ptr;
+
+      function Is_Name return Boolean is
+        (Tree_Ptr_Of (T.Case_Selector).all in Identifier.Tree
+           | Selection.Tree | Qualified_Name.Tree
+         or else
+           (Tree_Ptr_Of (T.Case_Selector).all in Invocation.Tree
+            and then Not_Null (Invocation.Tree
+              (Tree_Ptr_Of (T.Case_Selector).all).Prefix)));
+
       Expected, Covered, Missing : Value_Set;
       Is_Range_Known, Has_Others : Boolean := False;
       All_Known : Boolean := True;
@@ -7939,7 +7957,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Is_Null (Choice) then
             return;
          elsif Is_Box (Choice) then
-            Has_Others := True;
+            --  Expand_Case might have added it, with the selector's position
+            Has_Others := Has_Others
+              or else not PSC.Source_Positions."="
+                (Find_Source_Pos (Choice), Find_Source_Pos (T.Case_Selector));
             return;
          elsif Tree_Ptr_Of (Choice).all in Binary.Tree
            and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
@@ -7954,7 +7975,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Get_Choice_Set (Choice, Sym, From, Set, Known);
          if not Known then
             All_Known := False;
-            if Depends_On_Variable (Choice, From) then
+            if Depends_On_Variable (Choice, From)
+              or else not Can_Be_Iterated (Type_Symbol (Choice, From))
+            then
                Sem_Error (Choice, "a choice must be static");
             end if;
             return;
@@ -7972,6 +7995,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Covered := Union (Covered, Set);
       end Check_Choice;
    begin
+      if Is_Null (T.Case_Selector) then
+         return;
+      end if;
+      Sym := Subtype_Of (T.Case_Selector, From);
       if Sym = null or else not Is_Scalar (Sym) then
          return;
       end if;
@@ -8015,9 +8042,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Invocation.Tree (Tree_Ptr_Of (Reference.Tree
               (Tree_Ptr_Of (Alternative).all).Key).all).Operands, 1)));
    begin
-      if Not_Null (T.Case_Selector) then
-         Check_Choices (T, From);
-      end if;
       if Is_Null (T.Case_Selector)
         or else not Has_Predicate (Subtype_Of (T.Case_Selector, From))
         or else Lists.Is_Empty (T.Case_Alt_List)
@@ -8054,13 +8078,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (if T.Is_Case_Expr then Id ("null", Pos)
                   else Null_Optional_Tree))));
    end Expand_Case;
-
-   function Can_Be_Iterated (Sym : Sym_Ptr) return Boolean is
-     ((for all S of Predicate_Owners (Sym) =>
-         Hidden (S, "Static_Predicate") /= null)
-      and then
-        (not Has_Predicate (Sym) or else not Has_Variable_Bounds (Sym)));
-   --  Return True if Sym can be used in a loop, RM 3.2.4 (27)
 
    procedure Check_Loop_Subtype
      (T : For_Loop_Construct.Tree; From : Region_Ptr) is

@@ -5,12 +5,20 @@ choices.adb:21:12: Info:   RGB
 choices.adb:29:12: Error: this choice is never used, since it covers values that RGB does not have:
 choices.adb:29:12: Info:   Orange
 choices.adb:35:9: Error: there is no choice for -9223372036854775807
+choices.adb:39:12: Error: a choice must be static:
+choices.adb:39:12: Info:   Even
 choices.adb:40:12: Error: a choice must be static:
 choices.adb:40:12: Info:   Dyn
 choices.adb:41:12: Error: a choice must be static:
 choices.adb:41:12: Info:   N
-choices.adb:51:15: Error: there is no choice for Orange
- 7 semantic errors found
+choices.adb:39:12: Error: the predicate of Even is not static, so it cannot be a choice:
+choices.adb:39:12: Error: not resolved:
+choices.adb:39:12: Info: operand's type ((Core<>.)Countable_Ranges<Integer<>>.)Countable_Range<> does not match param type ((Core<>.)Integers<>.)Integer<>
+choices.adb:44:9: Error: there is no choice for 3
+choices.adb:48:21: Error: there is already a choice for 1:
+choices.adb:48:21: Info:   1
+choices.adb:55:15: Error: there is no choice for Orange
+ 12 semantic errors found
 ---- All done ----
 
 Exit status 1
@@ -30,9 +38,9 @@ rules.adb:12:60: Error: the predicate of N5 is not static; use Dynamic_Predicate
 rules.adb:12:60: Info:   (10 / @V > 2)
 rules.adb:23:66: Error: the predicate of E also applies to this subtype, so it cannot mention it:
 rules.adb:23:66: Info:   Loop_E
-rules.adb:26:9: Error: an index subtype cannot have a predicate
+rules.adb:26:15: Error: an index subtype cannot have a predicate
 rules.adb:27:22: Error: D has a predicate, so its bounds cannot be used
-rules.adb:27:9: Error: an index subtype cannot have a predicate
+rules.adb:27:15: Error: an index subtype cannot have a predicate
 rules.adb:29:21: Error: S has a predicate, so its bounds cannot be used
 rules.adb:30:23: Error: SUB has a predicate, so its bounds cannot be used
 rules.adb:31:23: Error: D has a predicate, so its bounds cannot be used
