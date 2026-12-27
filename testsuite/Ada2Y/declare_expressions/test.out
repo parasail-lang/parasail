@@ -1,0 +1,43 @@
+*** lifetimes.adb
+operand 4321 live 0
+operands 10421 live 0
+function 14 live 0
+function 8 live 1
+nested 10 live 1
+if 6 live 1
+record 36 live 3
+array 123 live 6
+for some 1 live 6
+while 0 live 7
+condition 1 live 7
+bound 1 live 7
+bound 2 live 7
+block 10 live 9
+overflow
+end 0 live 2
+Exit status 0
+*** places.adb
+ 5 6
+ 9 10
+abcab 5
+ 15 200 3 300
+ 42/ 42
+shape
+square
+Pr 4
+Pre failed
+ 17
+ 30
+.. 6 4
+one
+Exit status 0
+*** renamings.adb
+bcxxx 4x 2 1z 5 3 2
+ 2 2
+bc.Ada,Lovelace
+zc 2
+ 3 5 7
+ 0 10 15
+ 5 10 0
+ 5 3 0
+Exit status 0

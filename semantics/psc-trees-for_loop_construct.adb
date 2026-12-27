@@ -349,6 +349,22 @@ package body PSC.Trees.For_Loop_Construct is
       return Optional (Outer_Loop);
    end Make;
 
+   function Make_Declare
+     (Prologue : Lists.List; Value : Optional_Tree;
+      Source_Pos : Source_Positions.Source_Position) return Optional_Tree
+   is
+      Result : constant Optional_Tree := Make
+        (Source_Pos => Source_Pos,
+         Kind => Declare_Expr,
+         Iterators => Lists.Empty_List,
+         Filter => Lists.Empty_List,
+         Loop_Body => Value,
+         Check_Label => False);
+   begin
+      Tree (Tree_Ptr_Of (Result).all).Prologue := Prologue;
+      return Result;
+   end Make_Declare;
+
    function Replace_Body
      (Original : Tree; New_Body : Optional_Tree) return Optional_Tree is
    --  Create a For_Loop_Construct identical to Original except for new body.
@@ -527,6 +543,21 @@ package body PSC.Trees.For_Loop_Construct is
                end if;
                Display_Subtree (T.Loop_Body, On);
             end if;
+            Put (On, ")");
+
+         when Declare_Expr =>
+            --  (declare Prologue begin Loop_Body)
+            Put (On, "(declare ");
+            if Use_Short_Form then
+               Put (On, "... ");
+            else
+               for I in 1 .. Lists.Length (T.Prologue) loop
+                  Display_Subtree (Lists.Nth_Element (T.Prologue, I), On);
+                  Put (On, "; ");
+               end loop;
+            end if;
+            Put (On, "begin ");
+            Display_Subtree (T.Loop_Body, On);
             Put (On, ")");
 
          when Container_Comprehension =>

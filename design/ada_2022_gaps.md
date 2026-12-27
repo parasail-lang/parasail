@@ -29,7 +29,6 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 | Area | What fails |
 |---|---|
 | Delta aggregates | Record and array forms: "Not yet supported" |
-| Declare expressions | "Not yet supported" |
 | Container aggregates | `[1, 2, 3]`, `[]`, `[K => V]`, iterated and `use` key forms for vectors, sets and maps; the aspect `Aggregate` |
 | Iterated array components | `[for E of X => ...]`, and nested `for` components of a 2-D array |
 | User-defined literals | `Integer_Literal`, `Real_Literal`, `String_Literal` |
@@ -37,7 +36,8 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 | Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
 | Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body |
 | Iterator filters | `for E of Vector when ...`: `E` is not visible. Arrays and ranges work |
-| Renaming | `X : T renames F;`, of a conversion, and `M renames Named_Number;` stop with an internal error |
+| Renaming | `M renames Named_Number;`, and a renaming of a slice of a variable outside a declare expression ("Not yet supported") |
+| Conditional expressions | `(if B then Square'(...) else Oblong'(...))` where `Shape'Class` is expected: the branches have different specific types |
 | Static expression functions | As the bound of a type. In a named number or a case choice they work |
 | Generic formals | `type T is private or use Integer` |
 | Nonreturning functions | A body with `return raise ...`; the expression function works |
@@ -95,4 +95,5 @@ parameters; `Discrete_Random.Random` with bounds.
 
 ## Done
 
-Nothing yet.
+* Declare expressions (4.5.9), 2026-12-27, and with them the renaming of a
+  function result, a conversion and a slice of a constant (8.5.1).

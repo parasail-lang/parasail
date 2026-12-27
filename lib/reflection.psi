@@ -223,7 +223,7 @@ interface PSC::Reflection<> is
       type For_Loop_Kind_Enum is Enum<
         [#for_loop_statement, #existential_quantified_expr,
          #univ_quantified_expr, #container_comprehension,
-         #map_reduce_expr]>
+         #map_reduce_expr, #declare_expr]>
       type Invocation_Kind_Enum is Enum<
         [#operation_call, #container_indexing,
          #class_aggregate, #container_aggregate,

@@ -405,6 +405,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Class_Wide (OT : Optional_Tree) return Boolean;
    --  Return True for T'Class
 
+   function Is_Slice_Of_Variable
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True for V (Low .. High), if V can be updated
+
+   function Is_Declare_Expr (OT : Optional_Tree) return Boolean;
+   --  Return True for a declare expression
+
    function Is_Aggregate (OT : Optional_Tree) return Boolean;
    --  Return True for (...) that is not just a parenthesized expression
 

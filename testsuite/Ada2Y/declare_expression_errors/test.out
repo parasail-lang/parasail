@@ -1,0 +1,33 @@
+*** items.adb
+items.adb:11:18: Error: An object declared in a declare expression must be a constant
+items.adb:12:26: Error: Only objects can be declared in a declare expression
+items.adb:14:22: Error: A declare expression must not contain a use clause
+items.adb:15:18: Error: A declare expression must not contain a named number
+items.adb:16:18: Error: Only objects can be declared in a declare expression
+items.adb:17:22: Error: A declare expression must not contain "aliased"
+items.adb:18:26: Error: A declare expression must not contain the attribute Access
+items.adb:19:31: Error: A declare expression must not contain an anonymous access type
+ 8 syntax errors found in items.adb
+
+ 8 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** names.adb
+names.adb:5:42: Error: Type of object not defined:
+names.adb:5:42: Info:   Y
+names.adb:5:42: Error: not resolved:
+names.adb:5:42: Info: identifier Y is not defined
+names.adb:7:56: Error: "Z" is not visible
+names.adb:8:10: Error: not resolved:
+names.adb:8:10: Info:   (declare ... begin N)
+names.adb:8:24: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Standard<>.)Float is new # 1 Float<>
+names.adb:8:10: Error: Cannot resolve type:
+names.adb:9:8: Error: not resolved:
+names.adb:9:8: Info:   (declare ... begin L)
+names.adb:9:49: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+names.adb:9:49: Info: operand (declare const L : Integer := 3; begin L) is of type *not* convertible to (Boolean<>.)Boolean<>
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

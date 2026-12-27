@@ -300,6 +300,7 @@ decl_item :
   | representation_clause { $$ := $1; }
   | use_clause {
         Note_Local_Use ($1.List);
+        Not_In_Declare ("a use clause", $1.List);
         $$ := (One_List, Lists.Empty_List);
     }
   | pragma { $$ := $1; }
@@ -342,6 +343,7 @@ object_declaration :
                   Expand_Attribute ($6.Tree)));
     }
   | id_list ':' CONSTANT_kw ASSIGN expression ';' {
+        Not_In_Declare ("a named number", $1.List);
         $$ := (One_List, Make_Objects
                  ($1.List, (Is_Constant => True, others => False),
                   Null_Optional_Tree, $5.Tree, Lists.Empty_List));
@@ -368,12 +370,14 @@ object_qualifier : {
         $$ := (Flags, (others => False));
     }
   | ALIASED_kw {
+        Not_In_Declare ("""aliased""", $1);
         $$ := (Flags, (Is_Aliased => True, others => False));
     }
   | CONSTANT_kw {
         $$ := (Flags, (Is_Constant => True, others => False));
     }
   | ALIASED_kw CONSTANT_kw {
+        Not_In_Declare ("""aliased""", $1);
         $$ := (Flags, (Is_Aliased | Is_Constant => True, others => False));
     }
   ;
@@ -385,8 +389,14 @@ object_type :
 
 component_type :
     subtype_indication { $$ := $1; }
-  | access_definition { $$ := $1; }
-  | NOT_kw NULL_kw access_definition { $$ := (One_Tree, Not_Null_Type ($3)); }
+  | access_definition {
+        Not_In_Declare ("an anonymous access type", $1);
+        $$ := $1;
+    }
+  | NOT_kw NULL_kw access_definition {
+        Not_In_Declare ("an anonymous access type", $1);
+        $$ := (One_Tree, Not_Null_Type ($3));
+    }
   ;
 
 opt_init : {
@@ -2218,8 +2228,7 @@ conditional :
   | case_expression { $$ := $1; }
   | quantified_expression { $$ := $1; }
   | DECLARE_kw decl_part BEGIN_kw any_expression {
-        Not_Yet ("declare expression", $1);
-        $$ := $4;
+        $$ := (One_Tree, Declare_Expression ($2.List, $4.Tree, $1));
     }
   ;
 
@@ -2310,6 +2319,7 @@ with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 
 with PSC.Trees; use PSC.Trees;
 
@@ -2468,6 +2478,17 @@ package body Ada_Strict_Parser is
    Selects : Select_Vectors.Vector;
    --  The select statements being parsed, the innermost one last
 
+   type Forbidden_Item is record
+      What : Ada.Strings.Unbounded.Unbounded_String;
+      Pos  : PSC.Source_Positions.Source_Position;
+   end record;
+
+   package Forbidden_Vectors is new Ada.Containers.Vectors
+     (Positive, Forbidden_Item);
+   Forbidden_Items : Forbidden_Vectors.Vector;
+   --  The constructs seen in this unit that are illegal in a declare
+   --  expression, in the order of the program
+
    Incomplete_Seen : Boolean := False;
    --  True if there was an incomplete type declaration in this file
 
@@ -2528,6 +2549,83 @@ package body Ada_Strict_Parser is
       Yyerror ("Not yet supported: " & What, At_Token => At_Token);
    end Not_Yet;
 
+   -------------- Declare expressions --------------
+
+   procedure Not_In_Declare (What : String; At_Token : YYSType) is
+   --  Remember a construct that a declare expression must not contain
+   begin
+      Forbidden_Items.Append
+        ((What => Ada.Strings.Unbounded.To_Unbounded_String (What),
+          Pos  =>
+            (case At_Token.Kind is
+                when One_Tree => Find_Source_Pos (At_Token.Tree),
+                when others   => At_Token.Source_Pos)));
+   end Not_In_Declare;
+
+   procedure Not_In_Declare (What : String; Names : Lists.List) is
+   begin
+      if not Lists.Is_Empty (Names) then
+         Not_In_Declare (What, (One_Tree, Lists.Nth_Element (Names, 1)));
+      end if;
+   end Not_In_Declare;
+
+   function Decl_Name (Decl : Optional_Tree) return String;
+
+   function Declare_Expression
+     (Decls : Lists.List; Value : Optional_Tree; Token : YYSType)
+      return Optional_Tree is
+   --  Return the tree for "(declare Decls begin Value)"
+      use type PSC.Source_Positions.Line_Number;
+      use type PSC.Source_Positions.Column_Number;
+
+      procedure Check (Decl : Optional_Tree) is
+      --  Check that Decl declares an object
+         Is_Hidden : constant Boolean :=
+           Tree_Ptr_Of (Decl).all in Type_Decl.Tree | Module.Tree
+             | Operation.Tree
+           and then Ada.Strings.Fixed.Index (Decl_Name (Decl), "@") > 0;
+      begin
+         if Tree_Ptr_Of (Decl).all in Obj_Decl.Tree then
+            if Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Is_Var then
+               Yyerror
+                 ("An object declared in a declare expression must be a "
+                  & "constant", At_Token => (One_Tree, Decl));
+            end if;
+         elsif not Is_Hidden and then Tree_Ptr_Of (Decl).all in
+           Type_Decl.Tree | Module.Tree | Operation.Tree
+         then
+            Yyerror
+              ("Only objects can be declared in a declare expression",
+               At_Token => (One_Tree, Decl));
+         end if;
+      end Check;
+
+   begin
+      for I in 1 .. Lists.Length (Decls) loop
+         if Not_Null (Lists.Nth_Element (Decls, I)) then
+            Check (Lists.Nth_Element (Decls, I));
+         end if;
+      end loop;
+
+      while not Forbidden_Items.Is_Empty loop
+         declare
+            Item : constant Forbidden_Item := Forbidden_Items.Last_Element;
+         begin
+            exit when Item.Pos.Line < Token.Source_Pos.Line
+              or else (Item.Pos.Line = Token.Source_Pos.Line
+                       and then Item.Pos.Col < Token.Source_Pos.Col);
+            Yyerror
+              ("A declare expression must not contain "
+               & Ada.Strings.Unbounded.To_String (Item.What),
+               At_Token => (One_Token, Item.Pos, PSC.Strings.Null_U_String));
+            Forbidden_Items.Delete_Last;
+         end;
+      end loop;
+
+      return For_Loop_Construct.Make_Declare
+        (Prologue => Decls, Value => Value, Source_Pos => Token.Source_Pos);
+   end Declare_Expression;
+
    -------------- Lists and simple trees --------------
 
    procedure Append_List (To : in out Lists.List; From : Lists.List) is
@@ -2584,10 +2682,19 @@ package body Ada_Strict_Parser is
 
    function Attribute (Token : YYSType) return YYSType is
    --  Add an '@' on the front of the attribute name
-     (One_Tree, Id_Tree
-        ("@" & PSC.Strings.To_String (PSC.Syntax.Canonical_Spelling
-           (PSC.Strings.To_String (Token.Str))),
-         Token.Source_Pos));
+   begin
+      if Lower (PSC.Strings.To_String (Token.Str))
+        in "access" | "unchecked_access"
+      then
+         Not_In_Declare
+           ("the attribute " & PSC.Strings.To_String (Token.Str), Token);
+      end if;
+      return
+        (One_Tree, Id_Tree
+          ("@" & PSC.Strings.To_String (PSC.Syntax.Canonical_Spelling
+             (PSC.Strings.To_String (Token.Str))),
+           Token.Source_Pos));
+   end Attribute;
 
    function Expand_Call (Name : Optional_Tree) return Optional_Tree;
    --  Apply Expand_Attribute to the prefix of another name, if it is a call
@@ -8452,6 +8559,7 @@ package body Ada_Strict_Parser is
       Selects.Clear;
       Marks.Clear;
       Incomplete_Seen := False;
+      Forbidden_Items.Clear;
       Start_New_Unit;
    end Init;
 

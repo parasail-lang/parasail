@@ -89,3 +89,26 @@ that of an object, the renaming is treated as a constant.
   copied with it (`Unresolved_Copy`), each copy with regions of its own.
 * Contracts are analyzed in a mode of their own (`Annotation_Mode`), which has not
   seen declarations.
+
+## Progress
+
+2026-12-27: steps 1 to 4 are done.
+
+* C459001, C459002 and B459002 pass. B459001 misses 3 of its 14 errors, those
+  about limited types: strict Ada does not keep track of limitedness
+  (`ada_rts_notes.md`), here or elsewhere.
+* A *renaming of a value* (a function result, conversion or slice) becomes
+  a constant that has a copy. A slice of a variable is an alias according to the RM.
+  Within a declare expression nothing can change the variable but a function
+  with side effects; elsewhere it is reported as "Not yet supported".
+* The declared objects are finalizable temporaries of the enclosing statement.
+  A condition of an `if`, `while` or quantified expression finalizes its own as soon
+  as the value is known. That was wrong before for any controlled temporary in
+  such a place, and could overwrite one of another statement.
+* An expression that contains a declare expression has to be copied with
+  `Instances.Deep_Copy`, since `Copy_Tree` shares the regions. The bodies of lambdas
+  (iterated array components) are copied in this way too, which also corrected
+  a conditional expression in an iterated component ("Object not yet assigned
+  a location").
+* Our own tests: `testsuite/Ada2Y/declare_expressions` (same output as GNAT) and
+  `declare_expression_errors`.

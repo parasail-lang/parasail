@@ -96,6 +96,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Kind,
          For_Loop_Construct.Container_Comprehension));
 
+   function Is_Declare_Expr (OT : Optional_Tree) return Boolean is
+     (Not_Null (OT)
+      and then Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree
+      and then For_Loop_Construct."="
+        (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Kind,
+         For_Loop_Construct.Declare_Expr));
+
    function Is_Aggregate (OT : Optional_Tree) return Boolean is
    begin
       if Is_Null (OT) or else Tree_Ptr_Of (OT).all not in Invocation.Tree then
@@ -2458,6 +2465,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end;
    end Is_Variable;
 
+   function Is_Slice_Of_Variable
+     (Name : Optional_Tree; From : Region_Ptr) return Boolean is
+     (Tree_Ptr_Of (Name).all in Invocation.Tree
+      and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix)
+      and then Lists.Length
+        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands) = 1
+      and then Is_Interval (Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1))
+      and then Is_Variable
+        (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix, From));
+
    function Indexed_Container
      (Name : Optional_Tree; Operands : Lists.List;
       From : Region_Ptr; Want_Variable : Boolean; Pos : Position;
@@ -4469,7 +4487,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree is
    --  Return a copy of the expression OT that can be visited again.
    --  Copy_Tree by itself would copy the results of the first visit.
-      Result : constant Optional_Tree := Copy_Tree (OT);
+      function Has_Declare_Expr (Node : Optional_Tree) return Boolean is
+      --  Return True if Node contains declarations, which have to be copied
+      --  as well.  The second pass then does the first pass for them.
+        (Not_Null (Node)
+         and then
+           (Is_Declare_Expr (Node)
+            or else (for some I in 1 .. Num_Operands (Tree_Ptr_Of (Node).all)
+                       => Has_Declare_Expr
+                         (Nth_Operand (Tree_Ptr_Of (Node).all, I)))));
+
+      Result : constant Optional_Tree :=
+        (if Has_Declare_Expr (OT) then Instances.Deep_Copy (OT)
+         else Copy_Tree (OT));
 
       procedure Clear (Node : Optional_Tree) is
       begin

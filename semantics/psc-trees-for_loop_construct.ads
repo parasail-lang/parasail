@@ -32,7 +32,12 @@ package PSC.Trees.For_Loop_Construct is
      Existential_Quantified_Expr,
      Univ_Quantified_Expr,
      Container_Comprehension,
-     Map_Reduce_Expr);
+     Map_Reduce_Expr,
+     Declare_Expr);
+   --  A Declare_Expr has no iterators.  Its Prologue is elaborated in the
+   --  region of the loop parameters, and then its Loop_Body is evaluated once
+   --  and gives the value.  It is used for a declare expression and
+   --  a delta aggregate of strict Ada.
 
    subtype Quantified_Expr_Kinds is For_Loop_Kind_Enum range
      Existential_Quantified_Expr .. Univ_Quantified_Expr;
@@ -78,6 +83,12 @@ package PSC.Trees.For_Loop_Construct is
       Check_Label : Boolean := True)
       return Optional_Tree;
    --  Build up a For_Loop_Construct
+
+   function Make_Declare
+     (Prologue : Lists.List; Value : Optional_Tree;
+      Source_Pos : Source_Positions.Source_Position) return Optional_Tree;
+   --  Build up a Declare_Expr.  The items of Prologue are declarations
+   --  and statements.
 
    function Replace_Body
      (Original : Tree; New_Body : Optional_Tree) return Optional_Tree;

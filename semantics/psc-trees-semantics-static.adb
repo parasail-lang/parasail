@@ -6098,7 +6098,9 @@ package body PSC.Trees.Semantics.Static is
 
       --  Process the prologue first, if any, so any declarations
       --  are visible within the loop.
-      First_Pass_List (Visitor.Decl_Region, T.Prologue);
+      if T.Kind /= For_Loop_Construct.Declare_Expr then
+         First_Pass_List (Visitor.Decl_Region, T.Prologue);
+      end if;
 
       --  Initialize For_Loop sem info
       Assign_Region_Index (Loop_Param_Region);
@@ -6125,6 +6127,11 @@ package body PSC.Trees.Semantics.Static is
       --  Link regions together
       Loop_Param_Region.Enclosing_Region := Visitor.Decl_Region;
       Loop_Body_Region.Enclosing_Region := Loop_Param_Region;
+
+      if T.Kind = For_Loop_Construct.Declare_Expr then
+         --  The names are local to the expression
+         First_Pass_List (Loop_Param_Region, T.Prologue);
+      end if;
 
       --  Associate iterators with the loop-param region
       Loop_Param_Region.Stmt_List := T.Iterators;
@@ -9383,11 +9390,12 @@ package body PSC.Trees.Semantics.Static is
 
    procedure Create_Map_Reduce_Expr_Interps
      (T : For_Loop_Construct.Tree; Target_Type : Type_Sem_Ptr := null) is
-      --  Create interps for map-reduce expr;
+      --  Create interps for map-reduce expr or declare expr;
       --  Create interps only of Target_Type if not null.
 
       use type For_Loop_Construct.For_Loop_Kind_Enum;
-      pragma Assert (T.Kind = For_Loop_Construct.Map_Reduce_Expr);
+      pragma Assert (T.Kind in For_Loop_Construct.Map_Reduce_Expr
+                       | For_Loop_Construct.Declare_Expr);
 
       Map_Reduce_Sem : constant For_Loop_Construct_Sem_Ptr :=
         For_Loop_Construct_Sem_Ptr (T.Sem_Info);
@@ -9450,7 +9458,8 @@ package body PSC.Trees.Semantics.Static is
                         Associated_Type_Region => Target_Type_Region,
                         Interp => New_Mr_Interp, Interp_Added => Interp_Added);
 
-                     if Types_Match (Boolean_Type, Target_Type)
+                     if T.Kind = For_Loop_Construct.Map_Reduce_Expr
+                       and then Types_Match (Boolean_Type, Target_Type)
                        and then not Contains_Initial_Value_Operand
                          (Resolved_Body_Interp)
                      then
@@ -9663,7 +9672,9 @@ package body PSC.Trees.Semantics.Static is
               For_Loop_Construct.Tree (Operand_Tree);
             use type For_Loop_Construct.For_Loop_Kind_Enum;
          begin
-            if Expr_Tree.Kind = For_Loop_Construct.Map_Reduce_Expr then
+            if Expr_Tree.Kind in For_Loop_Construct.Map_Reduce_Expr
+              | For_Loop_Construct.Declare_Expr
+            then
                --  Add targeted interps for map-reduce expression
                if Debug_Second_Pass then
                   Put_Line
@@ -9755,8 +9766,13 @@ package body PSC.Trees.Semantics.Static is
          Is_Loop_Body : constant Boolean :=
            Operation."=" (Lambda_Tree.Loop_Part,
                           Operation.Unresolved_Loop_Body);
+         Is_Unanalyzed : constant Boolean := Is_Loop_Body
+           or else Symbols.Is_Strict_Ada_Region
+             (Resolved_Op_Sem.Op_Sem.Nested_Region.Enclosing_Region);
+         --  True if the regions within the body, such as those of
+         --  a conditional expression, have to be created again
          Lambda_Copy_Ot : constant Optional_Tree :=
-           (if Is_Loop_Body
+           (if Is_Unanalyzed
             then Instances.Copy_Unanalyzed (Resolved_Op_Sem.Definition)
             else Substitute_In_Tree
              (Resolved_Op_Sem.Definition, Assoc_Type_Region => null,
@@ -9789,7 +9805,7 @@ package body PSC.Trees.Semantics.Static is
                Nth_Lambda_Param.Param_Type := Nth_Func_Type_Param.Param_Type;
                if Is_Loop_Body then
                   Nth_Lambda_Param.Kind := Nth_Func_Type_Param.Kind;
-               else
+               elsif not Is_Unanalyzed then
                   Param_Sem_Ptr (Nth_Lambda_Param.Sem_Info).Resolved_Type :=
                     Resolved_Type (Nth_Lambda_Param.Param_Type);
                end if;
@@ -25496,6 +25512,9 @@ package body PSC.Trees.Semantics.Static is
          elsif Tree_Ptr_Of (OT).all in Conditional.Tree then
             Add_Prefix (Conditional.Tree (Tree_Ptr_Of (OT).all).Then_Part);
             Add_Prefix (Conditional.Tree (Tree_Ptr_Of (OT).all).Else_Part);
+         elsif Strict_Ada.Is_Declare_Expr (OT) then
+            Add_Prefix
+              (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Loop_Body);
          elsif Tree_Ptr_Of (OT).all in Invocation.Tree
            and then Invocation.Tree (Tree_Ptr_Of (OT).all).Kind in
              Invocation.Class_Aggregate
@@ -25512,6 +25531,7 @@ package body PSC.Trees.Semantics.Static is
                   null;
                elsif Not_Null (First)
                  and then (Tree_Ptr_Of (First).all in Conditional.Tree
+                           or else Strict_Ada.Is_Declare_Expr (First)
                            or else Tree_Ptr_Of (First).all in Invocation.Tree)
                then
                   --  Parentheses
@@ -25558,6 +25578,40 @@ package body PSC.Trees.Semantics.Static is
    --  a subtype
      (for some I in Name'First .. Name'Last - 4 =>
         Name (I .. I + 4) in "@Firs" | "@Last");
+
+   function Denotes_New_Value (Name : Optional_Tree) return Boolean is
+   --  Return True if the resolved name is not that of an object: a literal, or
+   --  a call of a function whose result is not a reference.
+      Resolved : constant Optional_Tree := Resolved_Tree (Name);
+      Sem : constant Root_Sem_Ptr := Sem_Info (Resolved);
+      Op_Sem : Operation_Sem_Ptr;
+   begin
+      if Sem = null then
+         return False;
+      elsif Sem.all in Literal_Semantic_Info'Class then
+         return True;
+      elsif Sem.all not in Call_Semantic_Info'Class then
+         return Tree_Ptr_Of (Resolved).all in Conditional.Tree
+           | Case_Construct.Tree | For_Loop_Construct.Tree
+           or else Sem.all in Class_Aggregate_Semantic_Info'Class;
+      end if;
+      Op_Sem := Call_Sem_Ptr (Sem).Op_Sem;
+      if Op_Sem = null
+        or else Tree_Ptr_Of (Op_Sem.Definition).all not in Operation.Tree
+      then
+         return False;
+      end if;
+      declare
+         Outputs : Lists.List renames Operation.Tree
+           (Tree_Ptr_Of (Op_Sem.Definition).all).Operation_Outputs;
+      begin
+         return Lists.Length (Outputs) = 1
+           and then Sem_Info (Lists.Nth_Element (Outputs, 1)) /= null
+           and then not Sym_Is_By_Ref
+             (Sem_Ptr (Sem_Info (Lists.Nth_Element (Outputs, 1)))
+                .Associated_Symbol);
+      end;
+   end Denotes_New_Value;
 
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
@@ -25696,8 +25750,29 @@ package body PSC.Trees.Semantics.Static is
                   Visit (T.Obj_Value, Visitor);
                end if;
 
-               Resolve_Expression
-                 (Visitor, T.Obj_Value, Obj_Sem.Resolved_Type);
+               declare
+                  Name : constant Optional_Tree := T.Obj_Value;
+               begin
+                  Resolve_Expression
+                    (Visitor, T.Obj_Value, Obj_Sem.Resolved_Type);
+
+                  if T.Is_Ref and then Is_Strict (Visitor)
+                    and then Denotes_New_Value (T.Obj_Value)
+                  then
+                     --  A renaming of a value is a constant
+                     if New_Obj.Enclosing_Region.Kind /= Loop_Param_Region_Kind
+                       and then Strict_Ada.Is_Slice_Of_Variable
+                         (Name, Visitor.Decl_Region)
+                     then
+                        Sem_Error
+                          (T.Obj_Value,
+                           "Not yet supported: renaming of a slice of"
+                           & " a variable");
+                     end if;
+                     T.Is_Ref := False;
+                     T.Is_Const := True;
+                  end if;
+               end;
 
                if Obj_Sem.Resolved_Type = null then
                   Sem_Error (T.Obj_Value, "Unable to resolve type");
@@ -27779,23 +27854,36 @@ package body PSC.Trees.Semantics.Static is
            Resolved_Type (Resolved_Tree (T.LHS));
          Pos : constant Source_Positions.Source_Position :=
            Find_Source_Pos (T.RHS);
-         Sym : Sym_Ptr;
-      begin
-         if LHS_Type = null or else LHS_Type.Associated_Symbol = null
-           or else not Strict_Ada.Is_Array (LHS_Type.Associated_Symbol)
-         then
-            return;
-         elsif Strict_Ada.Is_Aggregate (T.RHS) then
+
+         procedure Give_Bounds (Value : in out Optional_Tree) is
+         --  Give the aggregates in Value the bounds of the target
+            Sym : Sym_Ptr;
+         begin
+            if Is_Null (Value) then
+               return;
+            elsif Tree_Ptr_Of (Value).all in Conditional.Tree then
+               Give_Bounds
+                 (Conditional.Tree (Tree_Ptr_Of (Value).all).Then_Part);
+               Give_Bounds
+                 (Conditional.Tree (Tree_Ptr_Of (Value).all).Else_Part);
+               return;
+            elsif Strict_Ada.Is_Declare_Expr (Value) then
+               Give_Bounds (For_Loop_Construct.Tree
+                 (Tree_Ptr_Of (Value).all).Loop_Body);
+               return;
+            elsif not Strict_Ada.Is_Aggregate (Value) then
+               return;
+            end if;
             Sym := Strict_Ada.Object_Type_Symbol (T.LHS);
-            if Is_Null (Invocation.Tree (Tree_Ptr_Of (T.RHS).all).Prefix) then
+            if Is_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix) then
                declare
                   Equiv : constant Optional_Tree :=
                     Strict_Ada.With_Object_Bounds
                       ((if Sym = null then LHS_Type.Associated_Symbol
-                        else Sym), T.RHS, Original_LHS, Pos);
+                        else Sym), Value, Original_LHS, Pos);
                begin
                   if Not_Null (Equiv) then
-                     T.RHS := Equiv;
+                     Value := Equiv;
                      Sym := null;
                   elsif Sym = null then
                      Sym := LHS_Type.Associated_Symbol;
@@ -27803,12 +27891,19 @@ package body PSC.Trees.Semantics.Static is
                end;
             end if;
             if Sym /= null and then Is_Null
-              (Invocation.Tree (Tree_Ptr_Of (T.RHS).all).Prefix)
+              (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
             then
-               Invocation.Tree (Tree_Ptr_Of (T.RHS).all).Prefix :=
+               Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix :=
                  Strict_Ada.Reference_To (Sym, Visitor.Decl_Region, Pos);
             end if;
+         end Give_Bounds;
+      begin
+         if LHS_Type = null or else LHS_Type.Associated_Symbol = null
+           or else not Strict_Ada.Is_Array (LHS_Type.Associated_Symbol)
+         then
+            return;
          end if;
+         Give_Bounds (T.RHS);
          T.RHS := Strict_Ada.Call
            (Strict_Ada.Member
               (LHS_Type.Associated_Symbol, """slide_to""",
@@ -30861,11 +30956,22 @@ package body PSC.Trees.Semantics.Static is
       Visitor.Context := Context;
    end Control_Stmt_Action;
 
+   function Scope_Info
+     (Region : Region_Ptr; T : in out Trees.Tree'Class) return Root_Sem_Ptr is
+   --  Return the semantic info of a construct that has a region of its own.
+   --  If it was created during the second pass, do the first pass now.
+   begin
+      if T.Sem_Info = null then
+         First_Pass (Region, Optional (T'Access));
+      end if;
+      return T.Sem_Info;
+   end Scope_Info;
+
    procedure Case_Construct_Action
      (Visitor : in out Sem_Second_Pass_Visitor;
       T : in out Case_Construct.Tree) is
       Case_Sem : constant Case_Construct_Sem_Ptr :=
-        Case_Construct_Sem_Ptr (T.Sem_Info);
+        Case_Construct_Sem_Ptr (Scope_Info (Visitor.Decl_Region, T));
       Next_Alt_Region : Region_Ptr := Case_Sem.Nested_Region;
       --  Region for first/next case alternative
       Context : constant Context_Enum := Visitor.Context;
@@ -30967,7 +31073,7 @@ package body PSC.Trees.Semantics.Static is
    procedure Conditional_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Conditional.Tree) is
       Comp_Sem : constant Composite_Stmt_Sem_Ptr :=
-        Composite_Stmt_Sem_Ptr (T.Sem_Info);
+        Composite_Stmt_Sem_Ptr (Scope_Info (Visitor.Decl_Region, T));
       Then_Part_Region : constant Symbols.Region_Ptr := Comp_Sem.Nested_Region;
       --  Region for the Then part
       Else_Part_Region : constant Symbols.Region_Ptr :=
@@ -31012,7 +31118,8 @@ package body PSC.Trees.Semantics.Static is
      (Visitor : in out Sem_Second_Pass_Visitor;
       T : in out For_Loop_Construct.Tree) is
       For_Loop_Sem : constant For_Loop_Construct_Sem_Ptr :=
-        For_Loop_Construct_Sem_Ptr (T.Sem_Info);
+        For_Loop_Construct_Sem_Ptr
+          (Scope_Info (Visitor.Decl_Region, T));
       Context : constant Context_Enum := Visitor.Context;
       Loop_Visitor : Sem_Second_Pass_Visitor := Visitor;
       Loop_Body_Region : constant Region_Ptr := For_Loop_Sem.Nested_Region;
@@ -31032,8 +31139,13 @@ package body PSC.Trees.Semantics.Static is
       --  inner or outer loop of a chunked iteration.
 
       --  Process the prologue, if any
-      Second_Pass_List
-        (Visitor.Decl_Region, T.Prologue, Context => Visitor.Context);
+      if T.Kind = For_Loop_Construct.Declare_Expr then
+         Second_Pass_List
+           (Loop_Param_Region, T.Prologue, Context => Statement_Context);
+      else
+         Second_Pass_List
+           (Visitor.Decl_Region, T.Prologue, Context => Visitor.Context);
+      end if;
 
       Second_Pass_List
         (Loop_Param_Region, T.Iterators, Context => Statement_Context);
@@ -31070,6 +31182,11 @@ package body PSC.Trees.Semantics.Static is
                   For_Loop_Construct.Find_Source_Pos (T));
             end if;
 
+            Create_Map_Reduce_Expr_Interps (T);
+
+         when For_Loop_Construct.Declare_Expr =>
+            Loop_Visitor.Context := Operand_Context;
+            Visit (T.Loop_Body, Loop_Visitor);
             Create_Map_Reduce_Expr_Interps (T);
 
          when For_Loop_Construct.Container_Comprehension =>
