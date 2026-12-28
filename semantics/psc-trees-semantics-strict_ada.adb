@@ -3256,39 +3256,371 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Operation.Tree;
    end Is_Access_To_Subprogram;
 
+   function Is_Character_Type (Sym : Sym_Ptr) return Boolean is
+   --  Return True if Sym has a character literal among its values
+      Next     : Sym_Ptr := Sym;
+      Literals : constant Lists.List := Literals_Of (Sym);
+   begin
+      for I in 1 .. Lists.Length (Literals) loop
+         declare
+            Str : constant String := Strings.To_String
+              (Identifier.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Literals, I)).all).Str);
+         begin
+            if Str'Length > 2 and then Str (Str'First + 1) = ''' then
+               return True;
+            end if;
+         end;
+      end loop;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if not Is_Strict_Ada_Region (Next.Enclosing_Region)
+           and then Sym_Name (Next) in
+             "Character" | "Wide_Character" | "Wide_Wide_Character"
+         then
+            return True;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Is_Character_Type;
+
+   function Join (Left, Right : Optional_Tree; Pos : Position)
+     return Optional_Tree is
+     (if Is_Null (Left) then Right
+      else Core_Call ("Join", Lists.Make ((Left, Right)), Pos));
+
+   function String_Literal (Str : String; Pos : Position)
+     return Optional_Tree is
+     (Id ('"' & Str & '"', Pos));
+
+   function Attribute_Of
+     (Object : Optional_Tree; Attribute : String; Dimension : Positive;
+      Pos : Position) return Optional_Tree is
+   --  Return Object'Attribute (Dimension)
+      Result : constant Optional_Tree := Property.Make
+        (Operand => Unresolved_Copy (Object),
+         Property_Id => Id ("@" & Attribute, Pos),
+         Source_Pos => Pos);
+   begin
+      return
+        (if Dimension = 1 then Result
+         else Invocation.Make
+           (Kind => Invocation.General_Invocation,
+            Prefix => Result,
+            Operands => Lists.Make
+              ((1 => Id
+                  (Ada.Strings.Fixed.Trim (Dimension'Image, Ada.Strings.Left),
+                   Pos))),
+            Source_Pos => Pos));
+   end Attribute_Of;
+
+   function Array_Text
+     (Sym : Sym_Ptr; Object : Optional_Tree; From : Region_Ptr;
+      Pos : Position; Level : Natural) return Optional_Tree is
+   --  Return the image of an array.  Object is the name of an object.
+      Num_Dims : Positive := 1;
+      Is_String : Boolean := False;
+      Suffix   : constant String :=
+        Ada.Strings.Fixed.Trim (Level'Image, Ada.Strings.Left);
+
+      function Index_Type (Dimension : Positive) return Sym_Ptr is
+        (Find (Row_Type (Sym, Dimension), "Index_1"));
+
+      function Lambda (Param : String; Value : Optional_Tree)
+        return Optional_Tree is
+        (Operation.Make
+           (Name => Null_Optional_Tree,
+            Operation_Kind => Operation.Lambda_Operation,
+            Operation_Inputs => Lists.Make
+              ((1 => Param_Decl.Make
+                  (Name => Id (Param, Pos),
+                   Kind => Param_Decl.Default_Param,
+                   Locking => Param_Decl.Not_Locked,
+                   Is_Optional => False,
+                   Param_Type => Null_Optional_Tree,
+                   Param_Default => Null_Optional_Tree))),
+            Operation_Outputs => Lists.Empty_List,
+            Global_Read_List => Lists.Empty_List,
+            Global_Update_List => Lists.Empty_List,
+            Preconditions => Null_Optional_Tree,
+            Postconditions => Null_Optional_Tree,
+            Is_Abstract => False,
+            Is_Optional => False,
+            Is_Def => True,
+            Statements => Value));
+
+      function Is_Positional return Optional_Tree is
+      --  RM 4.10(43): the bounds need not be given if the low bound in each
+      --  dimension is that of the index subtype
+         Result, Equal : Optional_Tree;
+      begin
+         for Dim in 1 .. Num_Dims loop
+            Equal := Binary.Make
+              (Operator => Binary.Equal_Op,
+               Left_Operand => Attribute_Of (Object, "First", Dim, Pos),
+               Right_Operand => Property.Make
+                 (Operand => Reference_To (Index_Type (Dim), From, Pos),
+                  Property_Id => Id ("@First", Pos),
+                  Source_Pos => Pos),
+               Source_Pos => Pos);
+            Result :=
+              (if Dim = 1 then Equal
+               else Binary.Make
+                 (Operator => Binary.And_Then_Op,
+                  Left_Operand => Result,
+                  Right_Operand => Equal,
+                  Source_Pos => Pos));
+         end loop;
+         return Result;
+      end Is_Positional;
+
+      function Dimension_Text (Value : Optional_Tree; Dim : Positive)
+        return Optional_Tree is
+      --  Return the image of the rows of dimension Dim
+         Its_Type : constant Sym_Ptr := Row_Type (Sym, Dim);
+         Index    : constant String :=
+           "@Index_" & Suffix & Character'Val (Character'Pos ('a') + Dim - 1);
+         Comp     : constant String :=
+           "@Comp_" & Suffix & Character'Val (Character'Pos ('a') + Dim - 1);
+         Comp_Type : constant Sym_Ptr := Find (Its_Type, "Comp");
+      begin
+         return Call
+           (Member (Its_Type, """array_image""", From, Pos),
+            Lists.Make
+              ((Value, Is_Positional,
+                Id ((if Is_String then "#True" else "#False"), Pos),
+                Lambda
+                  (Index, Image_Text
+                     (Index_Type (Dim), Id (Index, Pos), From, Pos)),
+                Lambda
+                  (Comp,
+                   (if Dim < Num_Dims
+                    then Dimension_Text (Id (Comp, Pos), Dim + 1)
+                    elsif Comp_Type = null
+                    then Property.Make
+                      (Operand => Id (Comp, Pos),
+                       Property_Id => Id ("@Image_Text", Pos),
+                       Source_Pos => Pos)
+                    else Image_Text
+                      (Comp_Type, Id (Comp, Pos), From, Pos,
+                       Level => Level + 1))))), Pos);
+      end Dimension_Text;
+
+      function Is_Empty return Optional_Tree is
+         Result, Equal : Optional_Tree;
+      begin
+         for Dim in 1 .. Num_Dims loop
+            Equal := Binary.Make
+              (Operator => Binary.Equal_Op,
+               Left_Operand => Attribute_Of (Object, "Length", Dim, Pos),
+               Right_Operand => Id ("0", Pos),
+               Source_Pos => Pos);
+            Result :=
+              (if Dim = 1 then Equal
+               else Binary.Make
+                 (Operator => Binary.Or_Else_Op,
+                  Left_Operand => Result,
+                  Right_Operand => Equal,
+                  Source_Pos => Pos));
+         end loop;
+         return Result;
+      end Is_Empty;
+
+      function Null_Text (Dim : Positive) return Optional_Tree is
+      --  RM 4.10(15): "[1 .. 0 => <>]"
+        (Core_Call
+           ("Null_Array_Image",
+            Lists.Make
+              ((Image_Text
+                  (Index_Type (Dim), Attribute_Of (Object, "First", Dim, Pos),
+                   From, Pos),
+                Image_Text
+                  (Index_Type (Dim), Attribute_Of (Object, "Last", Dim, Pos),
+                   From, Pos),
+                (if Dim = Num_Dims then String_Literal ("<>", Pos)
+                 else Null_Text (Dim + 1)))), Pos));
+
+      Text : Optional_Tree;
+   begin
+      while Num_Dims < 26 and then Find (Row_Type (Sym, Num_Dims), "Row") /=
+        null
+      loop
+         Num_Dims := Num_Dims + 1;
+      end loop;
+      Is_String := Num_Dims = 1 and then Find (Sym, "Comp") /= null
+        and then Is_Character_Type (Find (Sym, "Comp"));
+      Text := Dimension_Text (Unresolved_Copy (Object), 1);
+      if Is_String then
+         return Text;
+      end if;
+      return Conditional.Make
+        (Source_Pos => Pos,
+         Kind => Conditional.If_Expr,
+         Cond => Is_Empty,
+         Then_Part => Null_Text (1),
+         Else_Part => Text);
+   end Array_Text;
+
+   function Components_Text
+     (Sym : Sym_Ptr; Object : Optional_Tree; From : Region_Ptr;
+      Pos : Position; Level : Natural) return Optional_Tree is
+   --  Return ", A => 1, B => 2" for the components of a record, or null if
+   --  it has none
+      Result, Text : Optional_Tree;
+      Num_Discriminants : Natural := 0;
+      Discriminants : Lists.List;
+      Comp : Sym_Ptr;
+
+      function Selected (Comp : Sym_Ptr) return Optional_Tree is
+        (Selection.Make
+           (Prefix => Unresolved_Copy (Object),
+            Selector => Identifier.Make (Comp.Str, Pos)));
+
+      function Has_Presence (Comp : Sym_Ptr) return Boolean is
+        (Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
+         and then Not_Null (Obj_Decl.Tree
+           (Tree_Ptr_Of (Comp.Definition).all).Presence));
+
+      Init : constant Sym_Ptr :=
+        (if Has_Discriminants (Sym) then Find (Sym, "Constrain") else null);
+   begin
+      if Init /= null and then Not_Null (Init.Definition)
+        and then Tree_Ptr_Of (Init.Definition).all in Operation.Tree
+      then
+         Num_Discriminants := Lists.Length (Operation.Tree
+           (Tree_Ptr_Of (Init.Definition).all).Operation_Inputs);
+      end if;
+      for I in 1 .. Integer'Last loop
+         Comp := Nth_Component (Sym, I);
+         exit when Comp = null;
+         Text :=
+           (if Symbol_Type (Comp) = null
+            then Property.Make
+              (Operand => Selected (Comp),
+               Property_Id => Id ("@Image_Text", Pos),
+               Source_Pos => Pos)
+            else Image_Text
+              (Symbol_Type (Comp), Selected (Comp), From, Pos,
+               Level => Level));
+         Text := Core_Call
+           ("Component_Image",
+            Lists.Make
+              ((String_Literal
+                  (Ada.Characters.Handling.To_Upper (Sym_Name (Comp)), Pos),
+                Text)), Pos);
+         if Has_Presence (Comp) and then Find (Sym, "Present") /= null then
+            Discriminants := Lists.Empty_List;
+            for J in 1 .. Num_Discriminants loop
+               Lists.Append
+                 (Discriminants, Selected (Nth_Component (Sym, J)));
+            end loop;
+            Lists.Append
+              (Discriminants, Id
+                 (Ada.Strings.Fixed.Trim
+                    (Integer'Image (I - Num_Discriminants),
+                     Ada.Strings.Left), Pos));
+            Lists.Append (Discriminants, Unresolved_Copy (Object));
+            Text := Conditional.Make
+              (Source_Pos => Pos,
+               Kind => Conditional.If_Expr,
+               Cond => Call
+                 (Reference_To (Find (Sym, "Present"), From, Pos),
+                  Discriminants, Pos),
+               Then_Part => Text,
+               Else_Part => String_Literal ("", Pos));
+         end if;
+         Result := Join (Result, Text, Pos);
+      end loop;
+      return Result;
+   end Components_Text;
+
+   function Is_Simple_Name (Name : Optional_Tree) return Boolean is
+   --  Return True if Name can be evaluated several times
+     (Tree_Ptr_Of (Name).all in Identifier.Tree
+      or else
+        (Tree_Ptr_Of (Name).all in Selection.Tree
+         and then Is_Simple_Name
+           (Selection.Tree (Tree_Ptr_Of (Name).all).Prefix)));
+
    function Image_Text
      (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
-      Pos : Position; Is_Access : Boolean := False) return Optional_Tree
+      Pos : Position; Is_Access : Boolean := False; Level : Natural := 0)
+      return Optional_Tree
    is
       Result : Optional_Tree := Image_Call (Sym, Operand, From, Pos);
+      Name   : constant String :=
+        "@Object_" & Ada.Strings.Fixed.Trim (Level'Image, Ada.Strings.Left);
+      Object : Optional_Tree := Operand;
+      Is_Bound : Boolean := False;
    begin
       if Not_Null (Result) then
-         Result := Core_Call ("Ada_Image", Lists.Make ((1 => Result)), Pos);
+         return Core_Call ("Ada_Image", Lists.Make ((1 => Result)), Pos);
       elsif Is_Access then
-         Result := Call
+         return Call
            (Id ("""access_image""", Pos), Lists.Make ((1 => Operand)), Pos);
       elsif Is_Access_To_Subprogram (Sym) then
-         Result := Core_Call
+         return Core_Call
            ("Subprogram_Image",
             Lists.Make
               ((1 => Unary.Make
                   (Operator => Unary.Is_Null_Op, Operand => Operand))), Pos);
-      else
-         Result := Core_Call
-           ("Ada_Image",
-            Lists.Make
-              ((1 =>
-                  (if Sym = null or else Sym.Enclosing_Region = null then
-                     --  Use the operation of the module of its type
-                     Call (Selection.Make (Operand, Id ("@Image", Pos)),
-                           Lists.Empty_List, Pos)
-                   else Call
-                     (Member
-                        (Sym, (if Is_Real (Sym) then """ada_image"""
-                               else "@Image"), From, Pos),
-                      Lists.Make ((1 => Operand)), Pos)))), Pos);
+      elsif Sym /= null and then not Is_Scalar (Sym)
+        and then (Is_Array (Sym) or else Is_Record (Sym))
+      then
+         if not Is_Simple_Name (Operand)
+           or else Name_Symbol (Operand, From) = null
+           or else Name_Symbol (Operand, From).Kind = Operation_Sym_Kind
+         then
+            Is_Bound := Tree_Ptr_Of (Operand).all not in Identifier.Tree
+              or else Sym_Name
+                (Identifier.Tree (Tree_Ptr_Of (Operand).all)) (1) /= '@';
+         end if;
+         if Is_Bound then
+            Object := Id (Name, Pos);
+         end if;
+         if Is_Array (Sym) then
+            Result := Array_Text (Sym, Object, From, Pos, Level + 1);
+         else
+            Result := Components_Text (Sym, Object, From, Pos, Level + 1);
+            Result :=
+              (if Is_Null (Result) then String_Literal ("(NULL RECORD)", Pos)
+               else Core_Call
+                 ("Record_Image", Lists.Make ((1 => Result)), Pos));
+         end if;
+         if Is_Bound then
+            Result := For_Loop_Construct.Make_Declare
+              (Prologue => Lists.Make
+                 ((1 => Obj_Decl.Make
+                     (Name => Identifier.Tree
+                        (Tree_Ptr_Of (Id (Name, Pos)).all),
+                      Is_Var => False,
+                      Is_Const => True,
+                      Is_Ref => Subtype_Of (Operand, From) /= null,
+                      Is_Optional => False,
+                      Obj_Type =>
+                        (if Subtype_Of (Operand, From) /= null
+                         then Null_Optional_Tree
+                         else Reference_To (Sym, From, Pos)),
+                      Obj_Value => Unresolved_Copy (Operand)))),
+               Value => Result,
+               Source_Pos => Pos);
+         end if;
+         return Result;
       end if;
-      return Result;
+      return Core_Call
+        ("Ada_Image",
+         Lists.Make
+           ((1 =>
+               (if Sym = null or else Sym.Enclosing_Region = null then
+                  --  Use the operation of the module of its type
+                  Call (Selection.Make (Operand, Id ("@Image", Pos)),
+                        Lists.Empty_List, Pos)
+                else Call
+                  (Member
+                     (Sym, (if Is_Real (Sym) then """ada_image"""
+                            else "@Image"), From, Pos),
+                   Lists.Make ((1 => Operand)), Pos)))), Pos);
    end Image_Text;
 
    function Is_Image_Attribute (Id_Str : String) return Boolean is

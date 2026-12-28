@@ -23,6 +23,43 @@ odd: Encoding_Error
 other mark: Encoding_Error
 empty:
 Exit status 0
+*** composites.adb
+(A =>  3, B => GREEN)
+(A =>  3, B => GREEN)
+(A =>  7, B => RED)
+[ 3 =>  30,  4 =>  40,  5 =>  50]
+[TRUE, TRUE, TRUE]
+[[ 1,  2], [ 3,  4]]
+[ 2 => [AMBER =>  5, GREEN =>  6]]
+[ 1 ..  2 => [GREEN .. RED => <>]]
+(D => RED, N =>  2, V => [ 1 =>  4,  2 =>  4], R => (A =>  3, B => GREEN))
+(D => GREEN, N =>  1, V => [ 1 =>  4], S => "ab", T => 'c')
+(NULL RECORD)
+[ 1 ..  0 => <>]
+"say ""a"""
+['a', LF]
+""
+"ba"['b', NONE]
+[(A =>  3, B => GREEN), (A =>  3, B => GREEN)]
+[[ 2 =>  7,  3 =>  8], [ 2 =>  9,  3 =>  10]]
+[ 1,  2,  3]
+(A =>  1, B => AMBER)[ 0 =>  5,  1 =>  6]
+[ 1 =>  2,  2 =>  2]
+(A =>  2, B => RED)
+(A =>  3, B => GREEN)GREEN[ 2 =>  9,  3 =>  10]
+[ 3 =>  30,  4 =>  40]
+(X =>  4, Y =>  5, SIZE => INCH)
+(IS_ROUND => TRUE, CENTER => (X =>  1, Y =>  2, SIZE => INCH), RADIUS =>  8)
+(IS_ROUND => FALSE, CENTER => (X =>  0, Y =>  0, SIZE => CM), WIDTH =>  1, HEIGHT =>  1)
+(NUMBER =>  17)
+[(X =>  0, Y =>  0, SIZE => CM), (X =>  0, Y =>  0, SIZE => CM)]
+(IS_ROUND => TRUE, CENTER => (X =>  1, Y =>  2, SIZE => INCH), RADIUS =>  2)
+Pair (LEFT => (A =>  3, B => GREEN), RIGHT => (A =>  4, B => RED)) of (A =>  3, B => GREEN)
+Pair (LEFT =>  1, RIGHT =>  2) of  1
+(LEFT => (X =>  4, Y =>  5, SIZE => INCH), RIGHT => (X =>  4, Y =>  5, SIZE => INCH))
+(NEXT => NULL, ITEM =>  2.50000000000000E+00)
+ 21 21
+Exit status 0
 *** indexed.adb
 334
  2

@@ -513,10 +513,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Image_Text
      (Sym : Symbols.Sym_Ptr; Operand : Optional_Tree;
       From : Symbols.Region_Ptr; Pos : Position;
-      Is_Access : Boolean := False) return Optional_Tree;
+      Is_Access : Boolean := False; Level : Natural := 0)
+      return Optional_Tree;
    --  Return an expression of type Univ_String for the image of Operand,
    --  of type Sym.  Is_Access is for an access-to-object type, whose Sym can
-   --  be null.  See design/rm_4_10_image_attributes_plan.md.
+   --  be null.  Level makes the names in nested images unique.  See design/rm_4_10_image_attributes_plan.md.
 
    function Image_String
      (Id_Str : String; Text : Optional_Tree; Pos : Position)

@@ -4366,6 +4366,12 @@ package A2X.Core.Array_Types is
     function "fill_range"(A : Array_Type; First, Last : Indexed_By;
       Value : access function (Index : Indexed_By) return Component_Type) return Array_Type
       --  Like "put_range", but evaluate Value for each component
+    function "array_image"(A : Array_Type; Positional, Is_String : Boolean;
+      Index_Image : access function (Index : Indexed_By) return Univ_String;
+      Comp_Image : access function (Comp : Component_Type)
+        return Univ_String) return Univ_String
+      --  Used for A'Image in strict Ada.  If Is_String is True, then return
+      --  a string literal, if that is possible.
     function "allocate"(A : Array_Type; First : Indexed_By;
       Count : Univ_Integer) return Array_Type
       --  Return an array with Count components that have no value yet.
@@ -4615,6 +4621,36 @@ package body A2X.Core.Array_Types is
     procedure Fill_Array(Arr : in out Array_Type; Fill : access procedure ())
       with Import, External_Name => #fill_array;
       --  Call Fill.  If it raises an exception, finalize the components of Arr.
+
+    function "array_image"(A : Array_Type; Positional, Is_String : Boolean;
+      Index_Image : access function (Index : Indexed_By) return Univ_String;
+      Comp_Image : access function (Comp : Component_Type)
+        return Univ_String) return Univ_String is
+        Result : Univ_String := """"
+        if Is_String then
+            Graphic : Boolean := True
+            for I in A.Bounds loop
+                Img : constant Univ_String := Comp_Image(A[I])
+                if |Img| = 3 and then Img[1] = ''' then
+                    Result := Result & Img[2] &
+                      (if Img[2] = '"' then """" else "")
+                else
+                    Graphic := False
+                    exit
+                end if
+            end loop
+            if Graphic then
+                return Result & """"
+            end if
+        end if
+        Result := ""
+        for J in A.Bounds loop
+            Result := Result & ", " &
+              (if Positional then "" else Index_Image(J) & " => ") &
+              Comp_Image(A[J])
+        end loop
+        return "[" & Result[3 .. |Result|] & "]"
+    end "array_image"
 
     function "fill_range"(A : Array_Type; First, Last : Indexed_By;
       Value : access function (Index : Indexed_By) return Component_Type) return Array_Type is
@@ -5031,6 +5067,15 @@ package A2X.Core.Attributes is
       -- Return the parameter of 'Value without leading and trailing blanks
     function Access_Image(Address : Univ_Integer) return Univ_String
       -- Return the image of an access value that is not null
+    function Join(Left, Right : Univ_String) return Univ_String
+      -- Return Left & Right
+    function Component_Image(Name, Value : Univ_String) return Univ_String
+      -- Return ", Name => Value"
+    function Record_Image(Components : Univ_String) return Univ_String
+      -- Components are results of Component_Image, joined together
+    function Null_Array_Image(First, Last, Component : Univ_String)
+      return Univ_String
+      -- Return "[First .. Last => Component]"
     function Subprogram_Image(Is_Null : Boolean) return Univ_String
       -- Return the image of a value of an access-to-subprogram type
     function Limited_To(Str : Univ_String; Last : Univ_Integer)
@@ -5131,6 +5176,24 @@ package body A2X.Core.Attributes is
         end loop
         return "(ACCESS " & Result & ")"
     end Access_Image
+
+    function Join(Left, Right : Univ_String) return Univ_String is
+        return Left & Right
+    end Join
+
+    function Component_Image(Name, Value : Univ_String) return Univ_String is
+        return ", " & Name & " => " & Value
+    end Component_Image
+
+    function Record_Image(Components : Univ_String) return Univ_String is
+        return (if |Components| = 0 then "(NULL RECORD)"
+                else "(" & Components[3 .. |Components|] & ")")
+    end Record_Image
+
+    function Null_Array_Image(First, Last, Component : Univ_String)
+      return Univ_String is
+        return "[" & First & " .. " & Last & " => " & Component & "]"
+    end Null_Array_Image
 
     function Subprogram_Image(Is_Null : Boolean) return Univ_String is
         return (if Is_Null then "NULL" else "(ACCESS SUBPROGRAM)")
