@@ -263,6 +263,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_In_Predicate (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden function for a predicate
 
+   function Is_In_Invariant (Region : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Region is within a hidden function for a type invariant
+
    function Can_Refer_Ahead (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden operation for an aspect that
    --  can refer to a subprogram that is declared later

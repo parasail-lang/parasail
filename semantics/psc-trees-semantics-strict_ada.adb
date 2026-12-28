@@ -7815,6 +7815,25 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return False;
    end Is_In_Predicate;
 
+   function Is_In_Invariant (Region : Region_Ptr) return Boolean is
+      Next : Region_Ptr := Region;
+   begin
+      while Next /= null and then Next.Associated_Symbol /= null loop
+         declare
+            Name : constant String := Sym_Name (Next.Associated_Symbol);
+         begin
+            if Ada.Strings.Fixed.Index (Name, "@Holds") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@Class_Invariant") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@Class_Holds") > 0
+            then
+               return True;
+            end if;
+         end;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_In_Invariant;
+
    function Can_Refer_Ahead (Region : Region_Ptr) return Boolean is
       Next : Region_Ptr := Region;
    begin
@@ -7831,7 +7850,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end;
          Next := Next.Enclosing_Region;
       end loop;
-      return Is_In_Predicate (Region);
+      return Is_In_Predicate (Region) or else Is_In_Invariant (Region);
    end Can_Refer_Ahead;
 
    function Has_Predicate

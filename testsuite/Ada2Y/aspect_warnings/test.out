@@ -9,9 +9,8 @@ imported.adb:4:36: Info: the flag -no-aspect-warnings turns off this kind of war
 
 Exit status 1
 *** no_effect.adb
-no_effect.adb:6:14: Warning: the aspect "Type_Invariant" has no effect yet for a type
-no_effect.adb:6:14: Info: the flag -no-aspect-warnings turns off this kind of warning
 no_effect.adb:7:14: Warning: the aspect "Default_Initial_Condition" has no effect yet for a type
+no_effect.adb:7:14: Info: the flag -no-aspect-warnings turns off this kind of warning
 no_effect.adb:26:11: Warning: the aspect "Pre" has no effect yet for an access-to-subprogram type
 no_effect.adb:27:51: Warning: the aspect "Small" has no effect yet for a type
 no_effect.adb:29:14: Warning: a clause for the attribute "Small" has no effect yet

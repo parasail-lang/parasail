@@ -26022,7 +26022,7 @@ package body PSC.Trees.Semantics.Static is
    package Postponed_Lists is new Ada.Containers.Vectors
      (Positive, Postponed_Body);
    Postponed_Bodies : Postponed_Lists.Vector;
-   --  Functions for the predicates of local subtypes, whose expressions are
+   --  Functions for predicates and invariants of local types, whose expressions are
    --  still to be analyzed.  They can use names that are declared later.
 
    procedure Operation_Action
@@ -26034,8 +26034,11 @@ package body PSC.Trees.Semantics.Static is
         and then T.Sem_Info /= null
         and then T.Sem_Info.all in Operation_Semantic_Info
         and then Is_Strict_Ada_Region (Visitor.Decl_Region)
-        and then Strict_Ada.Is_In_Predicate
-          (Operation_Sem_Ptr (T.Sem_Info).Nested_Region)
+        and then
+          (Strict_Ada.Is_In_Predicate
+             (Operation_Sem_Ptr (T.Sem_Info).Nested_Region)
+           or else Strict_Ada.Is_In_Invariant
+             (Operation_Sem_Ptr (T.Sem_Info).Nested_Region))
       then
          Postponed_Bodies.Append
            ((Operation_Sem_Ptr (T.Sem_Info).Definition, Visitor.Decl_Region,

@@ -1,0 +1,38 @@
+*** expressions.adb
+expressions.adb:8:48: Error: not resolved:
+expressions.adb:8:48: Info:   Length(@V)
+expressions.adb:8:48: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+expressions.adb:8:48: Info: operand Length(@V) is of type *not* convertible to (Boolean<>.)Boolean<>
+expressions.adb:18:44: Error: use of Tools.Is_Closed not resolved:
+expressions.adb:18:44: Info:   Tools.Is_Closed(@V)
+expressions.adb:18:55: Info: operand's type (E@Class_Invariant<>.)@NT is new E with record ... does not match param type E is record ...
+expressions.adb:18:55: Info: operand @V does not match X : E
+expressions.adb:18:55: Info: operand's type (E@Class_Invariant<>.)@NT is new E with record ... does not match param type F is record ...
+expressions.adb:18:55: Info: operand @V does not match X : F
+expressions.adb:28:38: Error: not resolved:
+expressions.adb:28:38: Info:   Count(@V)
+expressions.adb:28:38: Info: operand's type ((Core<>.)Integers<".."("+"("-"("**"(2, 63)), 1), "-"("+"("**"(2, 63)), 1))>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+expressions.adb:28:38: Info: operand Count(@V) is of type *not* convertible to (Boolean<>.)Boolean<>
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** places.adb
+places.adb:15:14: Error: Type_Invariant'Class cannot be specified for an untagged type
+places.adb:23:14: Error: Type_Invariant cannot be specified for an abstract type, only Type_Invariant'Class
+places.adb:31:14: Error: Type_Invariant can only be specified for a private type, a private extension or the completion of one
+places.adb:37:14: Error: Type_Invariant can only be specified for a private type, a private extension or the completion of one
+places.adb:40:14: Error: Type_Invariant can only be specified for a private type, a private extension or the completion of one
+places.adb:42:14: Error: the aspect "Type_Invariant" cannot be specified for a subtype
+places.adb:50:14: Error: Type_Invariant has already been specified for the partial view of the type
+places.adb:62:14: Error: Type_Invariant can only be specified for a private type, a private extension or the completion of one
+ 8 semantic errors found
+---- All done ----
+
+Exit status 1
+*** unknown.adb
+unknown.adb:3:48: Error: "Is_Nice" is not visible
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1

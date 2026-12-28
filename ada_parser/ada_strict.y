@@ -442,6 +442,13 @@ type_declaration :
            No_Global ($6.List);
         end if;
         $$ := (One_List, Make_Type ($2.Tree, $3, $5, $6.List));
+        Declare_Invariants
+          ($2.Tree, $6.List,
+           (if $5.Def_Kind = Private_Def then Partial_View
+            elsif $5.Def_Kind = Interface_Def then Interface_View
+            else Full_View),
+           Is_Tagged => $5.Def_Flags.Is_Tagged,
+           Is_Abstract => $5.Def_Flags.Is_Abstract, To => $$.List);
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
@@ -453,6 +460,12 @@ type_declaration :
         then
            Declare_Class_Image ($2.Tree, True, $$.List);
         end if;
+        Declare_Invariants
+          ($2.Tree, $6.Def_Aspects,
+           (if $6.Def_Kind = Private_Ext_Def then Partial_View
+            else Full_View),
+           Is_Tagged => $6.Def_Kind /= Derived_Def,
+           Is_Abstract => $5.Def_Flags.Is_Abstract, To => $$.List);
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
@@ -1081,6 +1094,8 @@ package_item :
         Check_No_Bodies ($1.Source_Pos);
         End_Policies ($1.Source_Pos);
         Remove_After (Policy_Mark, $1.Source_Pos);
+        Remove_After (Partial_Mark, $1.Source_Pos);
+        Remove_After (Invariant_Mark, $1.Source_Pos);
         if Has_Global ($3.List) then
            Mark (Package_Mark, $1.Source_Pos);
         end if;
@@ -4231,6 +4246,14 @@ package body Ada_Strict_Parser is
      (Name : Optional_Tree; Aspects : Lists.List; To : in out Lists.List);
    --  Declare the functions that check the predicates in Aspects, if any,
    --  of the type or subtype Name
+
+   type Type_View is (Partial_View, Full_View, Interface_View);
+
+   procedure Declare_Invariants
+     (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
+      Is_Tagged, Is_Abstract : Boolean; To : in out Lists.List);
+   --  Declare the functions that check the type invariants in Aspects, if
+   --  any, of the type Name
 
    procedure Declare_Subtype
      (Name, Indication : Optional_Tree; To : in out Lists.List;
@@ -9682,8 +9705,9 @@ package body Ada_Strict_Parser is
      (Return_Mark, Label_Mark, Body_Mark, Entry_Mark, Accept_Mark,
       Terminate_Mark, Raise_Mark, Handler_Mark, Others_Mark, Component_Mark,
       Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark,
-      Policy_Mark);
-   --  Package_Mark is for a package with the aspect Global
+      Policy_Mark, Partial_Mark, Invariant_Mark);
+   --  Partial_Mark is for the partial view of a type, and Invariant_Mark for
+   --  one with the aspect Type_Invariant.  Package_Mark is for a package with the aspect Global
 
    type Mark_Info is record
       Kind : Mark_Kind;
@@ -9726,6 +9750,146 @@ package body Ada_Strict_Parser is
          end if;
       end loop;
    end Remove_After;
+
+   procedure Declare_Invariants
+     (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
+      Is_Tagged, Is_Abstract : Boolean; To : in out Lists.List) is
+   --  For Type_Invariant of a type T, declare
+   --    T@Holds (V)                  whether V satisfies the invariant
+   --    T@Invariant_Unchecked        a constant, if the policy is Ignore
+   --  and for Type_Invariant'Class
+   --    T@Class_Invariant            a generic package with a function Holds
+   --    T@Class_Invariant_Unchecked  a constant, if the policy is Ignore
+   --  The formal type NT of the generic package is derived from T, so that
+   --  each descendant of T gets a copy of the expression that is bound to
+   --  its own operations, RM 7.3.2 (5/6, 22.1/4).
+      Pos : constant Src_Pos := Find_Source_Pos (Name);
+      Type_Name : constant String := Lower (Id_Str (Name));
+
+      function Its_Boolean return Optional_Tree is
+        (Selection.Make
+           (Prefix => Id_Tree ("Standard", Pos),
+            Selector => Id_Tree ("Boolean", Pos)));
+
+      function Holds
+        (Its_Name, Of_Type, Value : Optional_Tree) return Optional_Tree is
+      --  Value can be of any boolean type
+         Test : constant Optional_Tree := Copy_Tree (Value);
+         Func : constant Optional_Tree := Make_Operation
+           (Its_Name, Operation.Function_Operation,
+            Lists.Make ((1 => Make_Parameter
+              (Id_Tree ("@V", Pos), Param_Decl.Default_Param,
+               Of_Type, Null_Optional_Tree))),
+            Its_Boolean);
+         Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Func).all);
+      begin
+         Set_Current_Instance (Test, Type_Name);
+         Op.Is_Def := True;
+         Op.Is_Expression_Function := True;
+         Op.Statements := As_Class_Aggregate
+           ((One_Tree, Conditional.Make
+              (Source_Pos => Find_Source_Pos (Value),
+               Kind => Conditional.If_Expr,
+               Cond => Test,
+               Then_Part => Id_Tree ("#True", Pos),
+               Else_Part => Id_Tree ("#False", Pos))));
+         Op.Aspects := Unit_Aspects (Aspects, Global => False);
+         return Func;
+      end Holds;
+
+      procedure Declare_One (Key, Value : Optional_Tree) is
+         Is_Class : constant Boolean := Is_Class_Mark (Key);
+         Place : constant Src_Pos := Find_Source_Pos (Key);
+
+         function NT return Optional_Tree is (Id_Tree ("@NT", Pos));
+      begin
+         if Is_Null (Value) then
+            return;  --  This has been reported
+         elsif Is_Class then
+            if View = Full_View then
+               Complain
+                 ("Type_Invariant'Class can only be specified for a private "
+                  & "type, a private extension or an interface", Place);
+               return;
+            elsif View = Partial_View and then not Is_Tagged then
+               Complain
+                 ("Type_Invariant'Class cannot be specified for an untagged "
+                  & "type", Place);
+               return;
+            end if;
+         elsif View = Interface_View or else
+           (View = Full_View
+            and then not (for some M of Marks => M.Kind = Partial_Mark
+              and then PSC.Strings.To_String (M.Name) = Type_Name))
+         then
+            Complain
+              ("Type_Invariant can only be specified for a private type, a "
+               & "private extension or the completion of one", Place);
+            return;
+         elsif Is_Abstract then
+            Complain
+              ("Type_Invariant cannot be specified for an abstract type, only "
+               & "Type_Invariant'Class", Place);
+            return;
+         elsif View = Full_View
+           and then (for some M of Marks => M.Kind = Invariant_Mark
+             and then PSC.Strings.To_String (M.Name) = Type_Name)
+         then
+            Complain
+              ("Type_Invariant has already been specified for the partial "
+               & "view of the type", Place);
+            return;
+         end if;
+         if not Is_Class then
+            if View = Partial_View then
+               Mark (Invariant_Mark, Place, Type_Name);
+            end if;
+            Lists.Append
+              (To, Holds (Hidden (Name, "Holds"), Copy_Tree (Name), Value));
+         else
+            declare
+               Unit : constant YYSType := Make_Package
+                 (Hidden (Name, "Class_Invariant"), True, Null_Optional_Tree,
+                  Lists.Empty_List,
+                  Lists.Make ((1 => Holds
+                    (Id_Tree ("Holds", Pos), NT, Value))),
+                  Lists.Empty_List);
+            begin
+               Add_Formals
+                 (Unit, Lists.Make ((1 => Formal_Type
+                   (NT, Make_Derived
+                      (NT, (Optional, Is_Present => False),
+                       (Type_Def, Derived_Def, Def_Tree => Copy_Tree (Name),
+                        Def_Pos => Pos, others => <>),
+                       (Type_Def, Extension_Def, others => <>))))));
+               Append_List (To, Unit.List);
+            end;
+         end if;
+         if Is_Ignored
+           ((if Is_Class then "type_invariant'class" else "type_invariant"),
+            Pos)
+         then
+            Declare_Constant
+              (Hidden (Name, (if Is_Class then "Class_Invariant_Unchecked"
+                              else "Invariant_Unchecked")),
+               Its_Boolean, Id_Tree ("#True", Pos), To);
+         end if;
+      end Declare_One;
+   begin
+      if View = Partial_View then
+         Mark (Partial_Mark, Pos, Type_Name);
+      end if;
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames
+              Reference.Tree (Tree_Of (Lists.Nth_Element (Aspects, I)));
+         begin
+            if Lower (Id_Str (Aspect.Key)) = "type_invariant" then
+               Declare_One (Aspect.Key, Aspect.Referent);
+            end if;
+         end;
+      end loop;
+   end Declare_Invariants;
 
    procedure Complain_After
      (Kind : Mark_Kind; Start : Src_Pos; What : String) is
