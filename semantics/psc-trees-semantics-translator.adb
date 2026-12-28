@@ -747,6 +747,18 @@ package body PSC.Trees.Semantics.Translator is
    pragma Export (Ada, Instruction_Skip_Counts,
       "_psc_instruction_Skip_Counts");
 
+   procedure Instruction_Lifetime
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Instruction_Lifetime, "_psc_instruction_Lifetime");
+
+   procedure Instruction_Scope
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Instruction_Scope, "_psc_instruction_Scope");
+
    procedure Instruction_Level_Diff
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -1326,6 +1338,24 @@ package body PSC.Trees.Semantics.Translator is
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
    pragma Export (Ada, Type_Desc_At_Locator, "_psc_type_desc_at_locator");
+
+   procedure Nth_Library_Object
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Nth_Library_Object, "_psc_nth_library_object");
+
+   procedure Library_Object_Module
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Library_Object_Module, "_psc_library_object_module");
+
+   procedure Const_Is_Finalized
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Const_Is_Finalized, "_psc_const_is_finalized");
 
    procedure Type_Desc_At_Index
      (Context : in out Exec_Context;
@@ -4417,6 +4447,36 @@ package body PSC.Trees.Semantics.Translator is
       end if;
    end Instruction_Skip_Counts;
 
+   procedure Instruction_Lifetime
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Lifetime(Instruction) -> Univ_Integer
+      --    is import(#instruction_Lifetime)
+      Instr_Index : constant Word_Type :=
+        Fetch_Word (Params, 1);
+      Instr : Instruction renames Nth_Instruction
+        (Routine_Index (Instr_Index / 2**32),
+         Code_Index (Instr_Index mod 2**32));
+   begin
+      Store_Word (Params, 0, Lifetime_Action'Pos (Instr.Lifetime));
+   end Instruction_Lifetime;
+
+   procedure Instruction_Scope
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+      --  func Scope(Instruction) -> Univ_Integer
+      --    is import(#instruction_Scope)
+      Instr_Index : constant Word_Type :=
+        Fetch_Word (Params, 1);
+      Instr : Instruction renames Nth_Instruction
+        (Routine_Index (Instr_Index / 2**32),
+         Code_Index (Instr_Index mod 2**32));
+   begin
+      Store_Word (Params, 0, Word_Type (Instr.Scope));
+   end Instruction_Scope;
+
    procedure Instruction_Level_Diff
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -6308,6 +6368,55 @@ package body PSC.Trees.Semantics.Translator is
       end;
    end Type_Desc_At_Locator;
 
+   procedure Nth_Library_Object
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  func Nth_Library_Object(N : Univ_Integer) -> optional Univ_String
+      --    is import(#nth_library_object)
+      Name : constant Strings.U_String :=
+        Interpreter.Nth_Library_Object (Positive (Fetch_Word (Params, 1)));
+      Target : constant Word_Type := Fetch_Word (Params, 0);
+   begin
+      Store_Word
+        (Params, 0,
+         (if Strings."=" (Name, Strings.Null_U_String)
+          then To_Univ_String_Null (Target)
+          else To_Univ_String_Word (Name, Target)));
+   end Nth_Library_Object;
+
+   procedure Library_Object_Module
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  func Library_Object_Module(N : Univ_Integer)
+      --    -> optional Type_Descriptor
+      --    is import(#library_object_module)
+      Result : constant Type_Descriptor_Ptr :=
+        Nth_Library_Object_Module (Positive (Fetch_Word (Params, 1)));
+   begin
+      Store_Word
+        (Params, 0,
+         (if Result = null then Null_Value else To_Word_Type (Result)));
+   end Library_Object_Module;
+
+   procedure Const_Is_Finalized
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  func Is_Finalized(Streamable_Value) -> Boolean
+      --    is import(#const_is_finalized)
+      Info : Const_Info renames
+        Nth_Element (Compile_Time_Known_Consts,
+                     CTK_Info_Index (Fetch_Nonnull_Word (Params, 1))).Info;
+   begin
+      Store_Word
+        (Params, 0, Boolean'Pos (Is_Library_Object (Info.Data.Addr)));
+   end Const_Is_Finalized;
+
    procedure Type_Desc_At_Index
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -7539,6 +7648,12 @@ begin  --  PSC.Trees.Semantics.Translator;
      (Strings.String_Lookup ("#instruction_Skip_Counts"),
       Instruction_Skip_Counts'Access);
    Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#instruction_Lifetime"),
+      Instruction_Lifetime'Access);
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#instruction_Scope"),
+      Instruction_Scope'Access);
+   Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#instruction_Level_Diff"),
       Instruction_Level_Diff'Access);
    Interpreter.Builtins.Register_Builtin
@@ -8110,6 +8225,15 @@ begin  --  PSC.Trees.Semantics.Translator;
      (Strings.String_Lookup ("#type_desc_at_locator"),
       Type_Desc_At_Locator'Access);
 
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#nth_library_object"),
+      Nth_Library_Object'Access);
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#library_object_module"),
+      Library_Object_Module'Access);
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#const_is_finalized"),
+      Const_Is_Finalized'Access);
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#type_desc_at_index"),
       Type_Desc_At_Index'Access);

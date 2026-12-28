@@ -88,6 +88,23 @@ procedure Call_Compiled_A2X_Main is
    Context : constant Exec_Context_RW_Ptr := Initial_Context;
    Null_Args : aliased Word_Type := Null_For_Stg_Rgn (Context.Local_Stg_Rgn);
 
+   Is_Elaborated : Boolean := False;
+   --  True once the library-level objects exist
+
+   procedure Finish_Library;
+   --  The main program has ended with an exception.  Finalize the
+   --  library-level objects, and ignore further exceptions.
+
+   procedure Finish_Library is
+   begin
+      if Is_Elaborated then
+         Is_Elaborated := False;
+         Interpreter.Finalize_Library_Objects (Context.all);
+      end if;
+   exception
+      when others => null;
+   end Finish_Library;
+
 begin
    --  Show unhandled exceptions
    GNAT.Exception_Traces.Trace_On (GNAT.Exception_Traces.Unhandled_Raise);
@@ -109,11 +126,15 @@ begin
 
    --  Call the per-file global constructors
    Interpreter.Invoke_Per_File_Initializers;
+   Interpreter.Register_Library_Objects;
+   Is_Elaborated := True;
 
    --  Used if the main program is written in strict Ada
    Interpreter.Set_Predefined_Raiser (Raise_Predefined'Address);
 
    Languages.Set_Language (Languages.Ada202x);
+
+   Interpreter.Start_Library_Tasks (Context.all);
 
    --  Build argument array
    declare
@@ -164,10 +185,14 @@ begin
       end if;
    end;
 
+   Is_Elaborated := False;
+   Interpreter.Finalize_Library_Objects (Context.all);
+
    Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
 exception
    when Raised_In_Program =>
       --  The program ended with an unhandled exception, already reported
+      Finish_Library;
       Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
       Ada.Command_Line.Set_Exit_Status (3);
 
@@ -180,6 +205,7 @@ exception
             when Raised_In_Program =>
                null;
          end;
+         Finish_Library;
          Interpreter.Shut_Down_Thread_Servers (Total_Errors => 0);
          Ada.Command_Line.Set_Exit_Status (3);
       else

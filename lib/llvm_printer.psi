@@ -235,6 +235,10 @@ interface PSC::LLVM_Top_Level_Op<> is
    //  object to support up-level references.
    var Uplevel_Ref_To_Master : Ordered_Set<LLVM_Func_Node_Id> := []
 
+   //  Which LLVM functions have a Lifetime_Op, and so might have objects to be
+   //  finalized at the end.
+   var Has_Lifetime_Ops : Ordered_Set<LLVM_Func_Node_Id> := []
+
    var Num_Inlines : Int := 0;  // Number of inlinings within TLO
    var Inlining_Reg_Adjustment : Reflection::VM_Reg_Num := 0;
                                 // Adjustment needed to make reg#'s unique

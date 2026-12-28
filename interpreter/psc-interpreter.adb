@@ -37,6 +37,8 @@ with Ada.Assertions;
 with Ada.Calendar;
 with Ada.Command_Line;
 with Ada.Exceptions;
+with Ada.Containers.Ordered_Maps;
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Task_Attributes;
 with Ada.Unchecked_Conversion;
@@ -912,11 +914,13 @@ package body PSC.Interpreter is
       Innermost     : Stg_Rgn_Ptr;
       Local_Stg_Rgn : Stg_Rgn_Ptr;
       Open_Master   : Word_Ptr;
-      Tcb_Master    : Word_Ptr);
+      Tcb_Master    : Word_Ptr;
+      Num_Objects   : Natural);
    --  An exception has left compiled code, which has no handlers of its own.
    --  Release the regions of the server that are newer than Innermost, and
    --  restore the current region and master of the Context, and the master of
-   --  its thread, to the values they had before the call.
+   --  its thread, to the values they had before the call.  Leave only
+   --  Num_Objects objects on the finalization stack of the server.
 
    procedure Check_Is_Large (Large_Obj_Value : Word_Type);
    --  Make sure Large_Obj_Value is a reasonable large-object value
@@ -2622,6 +2626,8 @@ package body PSC.Interpreter is
         Server_Info_Array (Server_Index).Innermost_Stg_Rgn;
       Local_Stg_Rgn : constant Stg_Rgn_Ptr := Context.Local_Stg_Rgn;
       Open_Master   : constant Word_Ptr := Context.Open_Master;
+      Num_Objects   : constant Natural :=
+        Finalization.Height (Server_Index);
       Tcb_Master    : constant Word_Ptr :=
         (if Context.Control_Area = null then null
          else Tcb_Master_Ptr (Context.Control_Area));
@@ -3204,7 +3210,7 @@ package body PSC.Interpreter is
       when others =>
          Restore_After_Exception
            (Context, Server_Index, Innermost, Local_Stg_Rgn, Open_Master,
-            Tcb_Master);
+            Tcb_Master, Num_Objects);
          raise;
    end Call_Compiled_Routine;
 
@@ -20421,7 +20427,8 @@ package body PSC.Interpreter is
       Innermost     : Stg_Rgn_Ptr;
       Local_Stg_Rgn : Stg_Rgn_Ptr;
       Open_Master   : Word_Ptr;
-      Tcb_Master    : Word_Ptr)
+      Tcb_Master    : Word_Ptr;
+      Num_Objects   : Natural)
    is
       Info : Server_Info renames Server_Info_Array (Server_Index);
 
@@ -20490,6 +20497,8 @@ package body PSC.Interpreter is
       if Tcb_Master /= null then
          Set_Tcb_Master_Ptr (Context.Control_Area, Tcb_Master);
       end if;
+
+      Finalization.Forget_Above (Server_Index, Num_Objects);
    end Restore_After_Exception;
 
    ---------------------
@@ -20990,6 +20999,35 @@ package body PSC.Interpreter is
       end if;
    end Invoke_Debug_Console;
 
+   --------------------------
+   -- Compiled_Lifetime_Op --
+   --------------------------
+
+   procedure Compiled_Lifetime_Op
+     (Context    : in out Exec_Context;
+      Action     : Word_Type;
+      Local_Area : Word_Ptr;
+      Scope      : Word_Type;
+      Object     : Word_Ptr) is
+   begin
+      Finalization.Perform
+        (Context, Lifetime_Action'Val (Action), Object,
+         Scope => Scope_Number (Scope), Frame => Local_Area);
+   end Compiled_Lifetime_Op;
+
+   -----------------------------
+   -- Finalize_Compiled_Frame --
+   -----------------------------
+
+   procedure Finalize_Compiled_Frame
+     (Context    : in out Exec_Context;
+      Local_Area : Word_Ptr) is
+   begin
+      if Finalization.Has_Objects (Context, Local_Area) then
+         Finalization.Finalize_Scope (Context, Frame => Local_Area);
+      end if;
+   end Finalize_Compiled_Frame;
+
    ------------------------------
    -- Finalize_Library_Objects --
    ------------------------------
@@ -21010,14 +21048,83 @@ package body PSC.Interpreter is
    -----------------------------
 
    procedure Register_Library_Object
-     (Addr : Object_Virtual_Address; Type_Desc : Type_Descriptor_Ptr) is
+     (Addr : Object_Virtual_Address;
+      Type_Desc : Type_Descriptor_Ptr;
+      Name : Strings.U_String;
+      Module : Type_Descriptor_Ptr := null) is
    begin
       if Type_Desc /= null and then Addr /= Null_Virtual_Address
         and then not Is_Small (Type_Desc)
       then
-         Finalization.Register_Permanent (Virtual_To_Physical_Address (Addr));
+         Finalization.Register_Permanent
+           (Virtual_To_Physical_Address (Addr), Name, Module);
       end if;
    end Register_Library_Object;
+
+   function Nth_Library_Object (Index : Positive) return Strings.U_String is
+     (Finalization.Nth_Named (Index).Name);
+
+   function Nth_Library_Object_Module
+     (Index : Positive) return Type_Descriptor_Ptr is
+     (Finalization.Nth_Named (Index).Module);
+
+   function Is_Library_Object (Addr : Object_Virtual_Address) return Boolean is
+     (Addr /= Null_Virtual_Address
+      and then Finalization.Is_Permanent (Virtual_To_Physical_Address (Addr)));
+
+   ------------------------------
+   -- Register_Library_Objects --
+   ------------------------------
+
+   package Name_Vectors is new Ada.Containers.Vectors
+     (Positive, Strings.U_String_Index, Strings."=");
+
+   package Constant_Maps is new Ada.Containers.Ordered_Maps
+     (Strings.U_String_Index, Word_Ptr, Strings."<");
+
+   Library_Objects   : Name_Vectors.Vector;
+   Library_Constants : Constant_Maps.Map;
+
+   procedure Add_Library_Object (Name : Word_Type) is
+   begin
+      Library_Objects.Append (Strings.U_String_Index (Name));
+   end Add_Library_Object;
+
+   procedure Define_Library_Constant
+     (Name : Word_Type; Object : Word_Ptr) is
+   begin
+      Library_Constants.Include (Strings.U_String_Index (Name), Object);
+   end Define_Library_Constant;
+
+   procedure Register_Library_Objects is
+   begin
+      for Index of Library_Objects loop
+         declare
+            use type Strings.U_String;
+            Name  : constant Strings.U_String := Strings.To_U_String (Index);
+            Image : constant String := Strings.To_String (Name);
+            Pos   : constant Natural := Ada.Strings.Fixed.Index
+              (Image, "::", Going => Ada.Strings.Backward);
+            Type_Desc : constant Type_Descriptor_Ptr :=
+              (if Pos = 0 then null
+               else Get_Type_Desc_By_Name
+                 (Strings.String_Lookup (Image (Image'First .. Pos - 1))));
+         begin
+            if Library_Constants.Contains (Index) then
+               Finalization.Register_Permanent (Library_Constants (Index));
+            elsif Type_Desc /= null and then not Type_Desc.Has_Op_Map
+              and then Type_Desc.Nested_Objs /= null
+            then
+               for Info of Type_Desc.Nested_Objs.all loop
+                  if Info.Name = Name then
+                     Register_Library_Object
+                       (Info.Data.Addr, Info.Data.Type_Desc, Name);
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Register_Library_Objects;
 
    --------------------------------------
    -- Invoke_Parameterless_Computation --
@@ -23808,7 +23915,8 @@ package body PSC.Interpreter is
                   Store_Word (CTK_Info.Info.Data.Addr,
                               Value => CTK_Info.Info.Data.Value);
                   Register_Library_Object
-                    (CTK_Info.Info.Data.Addr, CTK_Info.Info.Data.Type_Desc);
+                    (CTK_Info.Info.Data.Addr, CTK_Info.Info.Data.Type_Desc,
+                     CTK_Info.Info.Name);
                end if;
                --  Return the address
                return Virtual_To_Physical_Address (CTK_Info.Info.Data.Addr);

@@ -116,8 +116,9 @@ python3 testsuite/Ada2Y/descriptors.py  # check that files agree on type descrip
 ```
 Redo `-b3` after changing `lib/aaa.*` or `lib/ada_rts`. After changing a type in
 `psc-interpreter.ads` that is streamed, or how it is streamed, the old compiler
-program is of no use: `make build_ada202x DEBUG=off`, then `bin/a2xc.csh -i -O2 -b3`. Finalization is not supported in compiled
-code yet. See `design/ada_compiler_plan.md`.
+program is of no use: `make build_ada202x DEBUG=off`, then `bin/a2xc.csh -i -O2 -b3`. In compiled
+code, objects are finalized at normal exits and at the end of the program, but not
+yet when an exception leaves their scope (`design/ada_finalization_plan.md`). See `design/ada_compiler_plan.md`.
 
 ## Architecture
 

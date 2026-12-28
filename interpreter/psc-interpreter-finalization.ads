@@ -32,7 +32,10 @@ private package PSC.Interpreter.Finalization is
    --  An object belongs to a stack frame, which is identified by the address
    --  of its local area, and to a scope within it, which has a number.
    --  Execute finalizes the objects of its frame when it is done, normally or
-   --  not.
+   --  not.  Compiled code calls Finalize_Compiled_Frame for this.
+   --
+   --  A null Frame stands for Context.Local_Area.  Compiled frames share a
+   --  Context, which does not know their local areas, so they pass their own.
    --
    --  An object that is being initialized is also on the stack, or its parts
    --  are, so that the parts that are done are finalized if an exception stops
@@ -43,7 +46,8 @@ private package PSC.Interpreter.Finalization is
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;
       Object  : Word_Ptr;
-      Scope   : Scope_Number := 0);
+      Scope   : Scope_Number := 0;
+      Frame   : Word_Ptr := null);
    --  Perform the given action on the object held by the given word.  Object
    --  is ignored for Finalize_Scope.
 
@@ -51,17 +55,24 @@ private package PSC.Interpreter.Finalization is
    pragma Inline (Height);
    --  Return the current height of the stack of the given server
 
-   function Has_Objects (Context : Exec_Context) return Boolean;
-   --  Return True if there are objects to be finalized in the current frame
+   function Has_Objects
+     (Context : Exec_Context; Frame : Word_Ptr := null) return Boolean;
+   --  Return True if there are objects to be finalized in the frame
 
    procedure Finalize_Scope
      (Context    : in out Exec_Context;
       Scope      : Scope_Number := 0;
-      Is_Failure : Boolean := False);
-   --  Finalize the objects of the current frame that belong to the given scope
+      Is_Failure : Boolean := False;
+      Frame      : Word_Ptr := null);
+   --  Finalize the objects of the frame that belong to the given scope
    --  or to one within it; by default, all objects of the frame.  If
    --  Is_Failure is True, an exception is being propagated, so ignore the ones
    --  raised by a finalization.
+
+   procedure Forget_Above
+     (Server_Index : Thread_Server_Index; Height : Natural);
+   --  An exception has left compiled frames, whose objects do not exist any
+   --  more.  Remove the entries above the given height from the stack.
 
    procedure Clean_Up
      (Context : in out Exec_Context;
@@ -78,9 +89,25 @@ private package PSC.Interpreter.Finalization is
      (Context : in out Exec_Context; Object : Word_Ptr);
    --  Finalize the object, and then its components
 
-   procedure Register_Permanent (Object : Word_Ptr);
+   procedure Register_Permanent
+     (Object : Word_Ptr;
+      Name   : Strings.U_String := Strings.Null_U_String;
+      Module : Type_Descriptor_Ptr := null);
    --  Finalize the object at the end of the program, unless Unregister is
    --  called.  Do nothing if there is nothing to finalize in it.
+
+   type Named_Object is record
+      Name   : Strings.U_String := Strings.Null_U_String;
+      Module : Type_Descriptor_Ptr := null;
+   end record;
+
+   function Nth_Named (Index : Positive) return Named_Object;
+   --  Return the Name and Module of the given one of the objects that were
+   --  registered with a name, in that order, or (others => <>) if there are
+   --  fewer.
+
+   function Is_Permanent (Object : Word_Ptr) return Boolean;
+   --  Return True if the object is registered
 
    procedure Unregister (Object : Word_Ptr);
 

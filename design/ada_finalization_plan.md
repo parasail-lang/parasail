@@ -1,6 +1,6 @@
 # Plan: finalization in compiled code
 
-Status, 2026-12-27: approved. **Steps 1 to 4 are implemented**; the rest is not.
+Status, 2026-12-27: approved. **Steps 1 to 5 are implemented**; the rest is not.
 
 Revised 2026-12-27: objects that are only partly initialized (new in sections 1
 and 3, and a new step 2), and scope numbers instead of offsets. Step 3 does not
@@ -133,12 +133,11 @@ one, just that one is finalized at the end, and no entry had to change.
 
 ## 2. Where compiled code stands
 
-`lib/compiler.psl` writes `; Lifetime_Op omitted`. Of the 87 programs compared by
-`testsuite/Ada2Y/compiled.py` in its last run, 14 print something else than with
-the interpreter, and in 13 of them something was omitted. The other one,
-`procedural_iterators/kinds`, prints a wrong number; that is a separate bug, not
-looked into yet. In the library, `Ada.Strings.Unbounded`,
-`Ada.Exceptions` and `System.Storage_Pools` are affected.
+This is how it was before step 1. `lib/compiler.psl` left out every `Lifetime_Op`.
+Of the 87 programs that `testsuite/Ada2Y/compiled.py` compared then, 14 printed
+something else than with the interpreter, 13 of them for this reason. Since
+step 5, objects are finalized at normal exits and at the end of the program;
+what is missing is finalization when an exception leaves a frame (step 6).
 
 Already usable as it is:
 
@@ -168,8 +167,8 @@ What stands in the way:
 5. **An open master is not abandoned** when an exception leaves a compiled frame
    that has started threads. They could go on using that frame. Since step 4 the
    regions they may use are at least not used again; the rest is for step 6.
-6. **The main program** (`call_compiled_a2x_main.adb`) calls neither
-   `Start_Library_Tasks` nor `Finalize_Library_Objects`.
+6. **The main program** (`call_compiled_a2x_main.adb`) called neither
+   `Start_Library_Tasks` nor `Finalize_Library_Objects`. Corrected in step 5.
 
 ## 3. Proposed design
 
@@ -320,10 +319,13 @@ the variable first, and from there to its destination. For the interpreter, both
 registers stand for the same word of the local area, so it copies that word to
 itself. Class aggregates were already done like this.
 
-Subprograms with a `Lifetime_Op` must not be expanded inline (step 5).
+Subprograms with a `Lifetime_Op` are not expanded inline.
 
-All actions become calls of one exported routine,
-`_psc_lifetime_op (Context, Action, Frame, Scope, Address)`.
+All actions are calls of one exported routine,
+`_psc_lifetime_op (Context, Action, Frame, Scope, Address)`. All compiled frames
+of a thread share a context, which does not know their local areas, so each
+passes `%_Local_Area` to identify itself. The interpreter still uses
+`Context.Local_Area`.
 
 **Why not the slots of finalizable temps?** The plan was to use the *finalizable
 temps*, made for ref objects with an `"end"` operation. The pre-codegen pass
@@ -345,8 +347,9 @@ operands first to last.
 
 The compiler has four places where it ends a frame (return, exit, exit through
 several levels, and a thread that has to stop). Each calls `Finalize_If_Needed`
-for the region. Add `_psc_finalize_frame (Context, %_Local_Area)` before that, if
-the frame registers something.
+for the region. Before that, it now calls
+`_psc_finalize_frame (Context, %_Local_Area)`, if the subprogram or nested block
+has a `Lifetime_Op`.
 
 ### Leaving a frame by an exception: landing pads
 
@@ -411,13 +414,36 @@ frame has an open master, nobody has waited for its threads, so its region and
 those around it are taken off the list but not used again. With the landing pads
 of step 6 this should not occur any more.
 
+Since step 5 the frames that an exception skips have entries on the finalization
+stack. `Call_Compiled_Routine` notes its height too, and `Forget_Above` drops the
+entries above it *without* finalizing the objects, whose memory is gone. So after
+an exception such an object is never finalized, until step 6 does it in time.
+
 ### Library-level objects and the end of the program
 
 `call_compiled_a2x_main` calls `Start_Library_Tasks` before the main program and
 `Finalize_Library_Objects` after it, also if it ends with an exception, as the
-interpreter does. To be checked: that every library-level object with a
-controlled part is registered in a compiled program, in the order of elaboration.
-Today this is done where the front end or the run-time computes its value.
+interpreter does.
+
+Library-level objects are elaborated by the *compiler*, in its front end. Their
+values are written into the object files: a variable as part of the type
+descriptor of its package, a constant as a global of its own. So the program has
+to be told which of them to finalize, and in which order:
+
+- `Register_Library_Object` in the front end records the names of the objects with
+  controlled parts, in the order of elaboration.
+- The file with the main program has this list of names
+  (`_psc_add_library_object`). It also has the type descriptors that these objects
+  belong to, since otherwise the object of an instance that nothing refers to
+  would not exist.
+- A file with such a constant says where it is (`_psc_define_library_constant`).
+- When all files have been initialized, `Register_Library_Objects` looks for each
+  name and registers the object. An object that is not in the program is ignored.
+
+The compiler itself must not finalize these objects or start library-level tasks.
+It did both, since the interpreter treats its command as a main program, so that
+a `Finalize` that prints something did so during compilation. Now a main program
+in ParaSail leaves the library level of strict Ada alone.
 
 ## 4. Steps
 
@@ -475,10 +501,35 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    only one of the two handlers it is right. The front end emits
    `Prepare_To_Exit_Parallel_Op` before it evaluates the expression. The
    interpreter and compiled code do the same.
-5. **Normal exits.** The run-time routine, `Lifetime_Op` in the compiler,
-   `Finalize_Frame` at the four places, and the main program.
-   *Checks:* `collections`, `controlled_components`, `lower_case`, `tree_sort`,
-   and the programs with tasks but without exceptions.
+5. **Normal exits. Done.** See "Leaving a frame normally" and "Library-level
+   objects and the end of the program" in section 3.
+   *Checked:* a new test, `library_finalization`, whose three programs do the same
+   with GNAT, the interpreter and the compiler. `compiled.py`: 104 programs are the
+   same, 14 different (before: 90 and 26). `collections`, `controlled_components`,
+   `lower_case` and `tree_sort` are the same now, and so are
+   `dining_philosophers`, `map_reduce`, `parallel_qsort` and
+   `divide_and_conquer`; those that use tasks, `tree_sort` and `collections` were
+   run 20 times. `descriptors.py`; all language suites; the compiler tests of
+   ParaSail; 250 tests of ACATS 4.2 (seed 754975) and all of ACATS_2Y.
+   *Still different:* `lifetimes`, `cleanup`, `leaving` and the tests of step 2,
+   which raise exceptions (step 6); `pipeline`, `prime_sieve` and `rendezvous`
+   (step 7); and `kinds` and `aspects`, which have other causes. For step 7: a
+   block with a handler is executed by another server than its frame in compiled
+   code. `Activate_Tasks` looks for tasks created by its own server, so the tasks
+   of a main program with a handler are never activated, and nothing is reported.
+   In `prime_sieve`, a protected call from a task fails a length check in
+   `Tasking.Run`; the cause is not known.
+   *Found, not corrected:*
+   - `P : Ptr := new Integer'(5);` at library level leaves an address of the
+     compiler's own memory in the compiled program.
+   - The interpreter never elaborates an instance of a generic without parameters
+     in a library package, if nothing refers to it.
+   - The interpreter elaborates library-level constants and instances when they
+     are first needed, so they can be finalized in another order than with GNAT.
+     Compiled code follows the interpreter.
+   - `a2xc.csh` looks for the comment "Lifetime_Op omitted" to warn about
+     finalization. The compiler no longer writes it, so there is no warning about
+     objects that are not finalized after an exception. Step 8 removes the test.
 6. **Landing pads.**
    *Checks:* `cleanup`, `leaving`, the tests of step 2, and new ones: a `Finalize`
    that raises, recursion, a handler in a `Finalize`, abort of a task that has

@@ -69,32 +69,48 @@ package body PSC.Interpreter.Finalization is
 
    package Object_Maps is new Ada.Containers.Ordered_Maps
      (Positive, Word_Ptr);
+   package Named_Vectors is new Ada.Containers.Vectors
+     (Positive, Named_Object);
+
    package Number_Maps is new Ada.Containers.Ordered_Maps
      (Word_Type, Positive);
 
    protected Permanent is
-      procedure Add (Object : Word_Ptr);
+      procedure Add (Object : Word_Ptr; Named : Named_Object);
       procedure Remove (Object : Word_Ptr);
+      function Nth_Named (Index : Positive) return Named_Object;
+      function Contains (Object : Word_Ptr) return Boolean;
       procedure Remove_Last (Object : out Word_Ptr);
       --  Object is null if there are no objects left
    private
       Last    : Natural := 0;
       Objects : Object_Maps.Map;
       Numbers : Number_Maps.Map;
+      Names   : Named_Vectors.Vector;
    end Permanent;
 
    function To_Address (Ptr : Word_Ptr) return Word_Type is
      (Word_Type (System.Storage_Elements.To_Integer (Ptr.all'Address)));
 
    protected body Permanent is
-      procedure Add (Object : Word_Ptr) is
+      procedure Add (Object : Word_Ptr; Named : Named_Object) is
+         use type Strings.U_String;
       begin
          if not Numbers.Contains (To_Address (Object)) then
             Last := Last + 1;
             Objects.Insert (Last, Object);
             Numbers.Insert (To_Address (Object), Last);
+            if Named.Name /= Strings.Null_U_String then
+               Names.Append (Named);
+            end if;
          end if;
       end Add;
+
+      function Nth_Named (Index : Positive) return Named_Object is
+        (if Index <= Names.Last_Index then Names (Index) else (others => <>));
+
+      function Contains (Object : Word_Ptr) return Boolean is
+        (Numbers.Contains (To_Address (Object)));
 
       procedure Remove (Object : Word_Ptr) is
          Pos : Number_Maps.Cursor := Numbers.Find (To_Address (Object));
@@ -388,14 +404,30 @@ package body PSC.Interpreter.Finalization is
    function Height (Server_Index : Thread_Server_Index) return Natural is
      (Stacks (Server_Index).Height);
 
-   function Frame_Of (Context : Exec_Context) return Word_Type is
-     (To_Address (Context.Local_Area));
+   procedure Forget_Above
+     (Server_Index : Thread_Server_Index; Height : Natural)
+   is
+      Stack : Server_Stack renames Stacks (Server_Index);
+   begin
+      if Stack.Height > Height then
+         Stack.Entries.Delete_Last
+           (Ada.Containers.Count_Type (Stack.Height - Height));
+         Stack.Height := Height;
+      end if;
+   end Forget_Above;
 
-   function Has_Objects (Context : Exec_Context) return Boolean is
+   function Frame_Of
+     (Context : Exec_Context; Frame : Word_Ptr) return Word_Type is
+     (To_Address (if Frame = null then Context.Local_Area else Frame));
+
+   function Has_Objects
+     (Context : Exec_Context; Frame : Word_Ptr := null) return Boolean
+   is
       Stack : Server_Stack renames Stacks (Context.Server_Index);
    begin
       return Stack.Height > 0
-        and then Stack.Entries (Stack.Height).Frame = Frame_Of (Context);
+        and then
+          Stack.Entries (Stack.Height).Frame = Frame_Of (Context, Frame);
    end Has_Objects;
 
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry);
@@ -406,7 +438,10 @@ package body PSC.Interpreter.Finalization is
    --  Adjust the object and its components.  If this fails, finalize those
    --  that were adjusted, and raise Program_Error.
 
-   procedure Release (Context : Exec_Context; Object : Word_Ptr);
+   procedure Release
+     (Server_Index : Thread_Server_Index;
+      Object       : Word_Ptr;
+      Frame        : Word_Type);
    --  Remove the entry of kind Part for the object, if there is one
 
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry) is
@@ -440,9 +475,12 @@ package body PSC.Interpreter.Finalization is
       end if;
    end Adjust_New;
 
-   procedure Release (Context : Exec_Context; Object : Word_Ptr) is
-      Stack : Server_Stack renames Stacks (Context.Server_Index);
-      Frame : constant Word_Type := Frame_Of (Context);
+   procedure Release
+     (Server_Index : Thread_Server_Index;
+      Object       : Word_Ptr;
+      Frame        : Word_Type)
+   is
+      Stack : Server_Stack renames Stacks (Server_Index);
       Pos   : Natural := Stack.Height;
    begin
       while Pos > 0 and then Stack.Entries (Pos).Frame = Frame loop
@@ -460,23 +498,24 @@ package body PSC.Interpreter.Finalization is
    procedure Finalize_Scope
      (Context    : in out Exec_Context;
       Scope      : Scope_Number := 0;
-      Is_Failure : Boolean := False)
+      Is_Failure : Boolean := False;
+      Frame      : Word_Ptr := null)
    is
       Stack  : Server_Stack renames Stacks (Context.Server_Index);
-      Frame  : constant Word_Type := Frame_Of (Context);
+      Owner  : constant Word_Type := Frame_Of (Context, Frame);
       Failed : Boolean := False;
       Result_Address : Word_Type := 0;
       --  Address of the result of the function, if it is not finalized yet
 
       function Is_Left return Boolean is
         (Stack.Height > 0
-         and then Stack.Entries (Stack.Height).Frame = Frame
+         and then Stack.Entries (Stack.Height).Frame = Owner
          and then Stack.Entries (Stack.Height).Scope >= Scope);
       --  Return True if the last entry belongs to the scope
    begin
       if Tasking.In_Use and then Is_Left then
          --  First wait for the tasks that belong to the scope
-         Tasking.Await (Context, Frame, Scope);
+         Tasking.Await (Context, Owner, Scope);
       end if;
 
       while Is_Left loop
@@ -515,8 +554,10 @@ package body PSC.Interpreter.Finalization is
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;
       Object  : Word_Ptr;
-      Scope   : Scope_Number := 0)
+      Scope   : Scope_Number := 0;
+      Frame   : Word_Ptr := null)
    is
+      Owner  : constant Word_Type := Frame_Of (Context, Frame);
       Failed : Boolean := False;
    begin
       case Action is
@@ -547,14 +588,14 @@ package body PSC.Interpreter.Finalization is
          when Register_Object =>
             Push
               (Context.Server_Index,
-               (To_Address (Object), Null_Value, Frame_Of (Context), Scope,
+               (To_Address (Object), Null_Value, Owner, Scope,
                 others => <>));
-            Tasking.Bind (Context.Server_Index, Frame_Of (Context), Scope);
+            Tasking.Bind (Context.Server_Index, Owner, Scope);
          when Register_Temp | Register_Part =>
             if not Is_Large_Null (Object.all) then
                Push
                  (Context.Server_Index,
-                  (To_Address (Object), Object.all, Frame_Of (Context),
+                  (To_Address (Object), Object.all, Owner,
                    Scope, Skip => 0,
                    Kind =>
                      (if Action = Register_Part then Part else Complete)));
@@ -567,7 +608,7 @@ package body PSC.Interpreter.Finalization is
             then
                Push
                  (Context.Server_Index,
-                  (To_Address (Object), Null_Value, Frame_Of (Context),
+                  (To_Address (Object), Null_Value, Owner,
                    Scope,
                    Skip => Boolean'Pos
                      (Is_Controlled (Type_Descriptor_Ops.Skip_Over_Op_Map
@@ -578,29 +619,39 @@ package body PSC.Interpreter.Finalization is
             if not Is_Large_Null (Object.all) then
                Push
                  (Context.Server_Index,
-                  (To_Address (Object), Null_Value, Frame_Of (Context),
+                  (To_Address (Object), Null_Value, Owner,
                    Scope, Skip => 0, Kind => Result));
             end if;
          when Release_Object =>
-            Release (Context, Object);
+            Release (Context.Server_Index, Object, Owner);
          when Register_Global =>
             Register_Permanent (Object);
             Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
-            Finalize_Scope (Context, Scope);
+            Finalize_Scope (Context, Scope, Frame => Frame);
       end case;
    end Perform;
 
-   procedure Register_Permanent (Object : Word_Ptr) is
+   procedure Register_Permanent
+     (Object : Word_Ptr;
+      Name   : Strings.U_String := Strings.Null_U_String;
+      Module : Type_Descriptor_Ptr := null)
+   is
       Value : constant Word_Type := Object.all;
    begin
       if Value /= 0 and then not Is_Special_Large_Value (Value)
         and then not Is_Large_Null (Value)
         and then Value_Has_Finalization (Value)
       then
-         Permanent.Add (Object);
+         Permanent.Add (Object, (Name, Module));
       end if;
    end Register_Permanent;
+
+   function Nth_Named (Index : Positive) return Named_Object is
+     (Permanent.Nth_Named (Index));
+
+   function Is_Permanent (Object : Word_Ptr) return Boolean is
+     (Permanent.Contains (Object));
 
    procedure Unregister (Object : Word_Ptr) is
    begin
