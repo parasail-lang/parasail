@@ -176,3 +176,18 @@ confirm this part of the test, since it does not know the parallel form.)
 
 **Step 4.** `testsuite/Ada2Y/reductions` has the correct programs and
 `reduction_errors` those with mistakes.
+
+**Results** (2026-12-27). The full ACATS (2600 C-tests and others, 1459
+B-tests), run for both this plan and `rm_5_5_parallel_loops_plan.md`, shows no
+regression against the run after Nonblocking and conflict checks. Six C-tests
+differed under load. Run alone, C650B01, C650B02, C761007 and C954010 pass each
+time; C93005C and C954015 pass sometimes, with the older interpreter too. The
+B-tests report the same errors. None of this has been checked in compiled code.
+
+The six language suites were run after merging step 5 of the finalization plan
+(1597db0). Ada2Y passes completely, and the other failures are the known ones and
+some that depend on timing. `Ada202x/language` hung once in `derived_variants`
+after "Large object has null region chunk", an old and rare fault: it is in the
+logs of the earlier full ACATS runs as well, and 2880 repetitions under load, with
+three interpreters, did not show it again. A hung test stops the whole suite,
+since `runtests.sh` has no time limit.

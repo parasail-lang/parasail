@@ -118,3 +118,6 @@ source positions, so the expansion does not matter to them.
   X that is a real number or a character literal gets a message of its own.
 * A chunk specification with a variable of a non-discrete type is reported as a wrong operand of
   `'Val`, which is less clear.
+
+**Results**: see the end of `rm_4_5_10_reductions_plan.md`; one full ACATS run
+covers both plans.
