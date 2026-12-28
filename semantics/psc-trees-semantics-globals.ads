@@ -56,6 +56,15 @@ package PSC.Trees.Semantics.Globals is
    --  Check that the variables it uses are identified by its Global aspect,
    --  and check the access-to-subprogram values that it makes.
 
+   type Conflict_Checks is (No_Conflicts, Known_Conflicts, All_Conflicts);
+
+   type Conflict_Policy is record
+      In_Parallel : Conflict_Checks := All_Conflicts;
+      In_Tasks    : Conflict_Checks := No_Conflicts;
+   end record;
+   --  The policy that a pragma Conflict_Check_Policy gives, or the default
+   --  (RM 9.10.1)
+
    procedure Add_Defaults
      (Aspects : in out Lists.List; From : Symbols.Region_Ptr);
    --  Aspects are those of an instance of a generic unit that is declared in

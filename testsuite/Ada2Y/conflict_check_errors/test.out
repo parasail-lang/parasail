@@ -1,0 +1,11 @@
+*** policies.adb
+policies.adb:70:14: Error: The conflict check policy must be one for all checks, or one for Parallel and one for Tasking
+policies.adb:72:37: Error: This is not the name of a conflict check policy
+policies.adb:75:17: Error: pragma Conflict_Check_Policy is only allowed in a declarative part, a package specification, or as a configuration pragma
+policies.adb:81:14: Error: pragma Conflict_Check_Policy is only allowed in a declarative part, a package specification, or as a configuration pragma
+policies.adb:53:17: Error: Set must have the aspect Parallel_Calls, since type Gauge has it
+policies.adb:54:16: Error: Level must have the aspect Parallel_Calls, since type Gauge has it
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

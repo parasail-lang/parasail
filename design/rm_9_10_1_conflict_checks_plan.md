@@ -55,3 +55,11 @@ subprograms are checked.
 3. The policies for tasks. (`B9A1004`)
 
 After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample.
+
+## 4. Progress
+
+**Step 1** is done. The parser checks the pragma and its place, and keeps the policies of the
+regions around a construct, like those of `Assertion_Policy`; nothing uses them yet. For a type
+with the aspect `Parallel_Calls` it makes a hidden function `T@Parallel`, as for `Nonblocking`,
+and the semantic phase checks the primitive subprograms when it comes to that. For an access
+type the aspect is only checked to be static.

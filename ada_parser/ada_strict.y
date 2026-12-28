@@ -179,7 +179,10 @@ context_item :
   | PRIVATE_kw WITH_kw with_name_list ';' { $$ := $3; }
   | LIMITED_kw PRIVATE_kw WITH_kw with_name_list ';' { $$ := $4; }
   | use_clause { $$ := $1; }
-  | pragma { $$ := (One_List, Lists.Empty_List); }
+  | pragma {
+        $$ := (One_List, Lists.Empty_List);
+        Last_Conflict_Policy := PSC.Source_Positions.Null_Source_Position;
+    }
   ;
 
 with_name_list :
@@ -254,11 +257,16 @@ pragma :
     PRAGMA_kw pragma_id ';' {
         if Lower (Id_Str ($2.Tree)) = "pure" then
            Mark (Pure_Mark, $1.Source_Pos);
+        elsif Lower (Id_Str ($2.Tree)) = "conflict_check_policy" then
+           Complain ("The name of a policy is missing", $1.Source_Pos);
         end if;
         $$ := (One_List, Lists.Empty_List);
     }
   | PRAGMA_kw pragma_id '(' assoc_list ')' ';' {
         $$ := (One_List, Make_Pragma ($2, $4.List));
+        if Lower (Id_Str ($2.Tree)) = "conflict_check_policy" then
+           Mark (Policy_Mark, Find_Source_Pos ($2.Tree));
+        end if;
     }
   | PRAGMA_kw error ';' {
         $$ := (One_List, Lists.Empty_List);
@@ -304,7 +312,10 @@ decl_item :
         Not_In_Declare ("a use clause", $1.List);
         $$ := (One_List, Lists.Empty_List);
     }
-  | pragma { $$ := $1; }
+  | pragma {
+        $$ := $1;
+        Last_Conflict_Policy := PSC.Source_Positions.Null_Source_Position;
+    }
   | error ';' { $$ := (One_List, Lists.Empty_List); }
   ;
 
@@ -804,7 +815,10 @@ component_item :
         Variant_Parts.Delete_Last;
     }
   | representation_clause { $$ := $1; }
-  | pragma { $$ := (One_List, Lists.Empty_List); }
+  | pragma {
+        $$ := (One_List, Lists.Empty_List);
+        Not_Here_Policy;
+    }
   | error ';' {
         Mark (Component_Mark, $2.Source_Pos);
         $$ := (One_List, Lists.Empty_List);
@@ -827,7 +841,10 @@ variant_list :
         Append_List ($$.List, $2.List);
     }
   | variant_list pragma { $$ := $1; }
-  | pragma { $$ := (One_List, Lists.Empty_List); }
+  | pragma {
+        $$ := (One_List, Lists.Empty_List);
+        Not_Here_Policy;
+    }
   ;
 
 variant :
@@ -1024,6 +1041,7 @@ package_item :
         Check_End ($2, $8);
         Check_No_Bodies ($1.Source_Pos);
         End_Policies ($1.Source_Pos);
+        Remove_After (Policy_Mark, $1.Source_Pos);
         if Has_Global ($3.List) then
            Mark (Package_Mark, $1.Source_Pos);
         end if;
@@ -1165,7 +1183,10 @@ formal_item :
         Note_Local_Use ($1.List);
         $$ := (One_List, Lists.Empty_List);
     }
-  | pragma { $$ := (One_List, Lists.Empty_List); }
+  | pragma {
+        $$ := (One_List, Lists.Empty_List);
+        Not_Here_Policy;
+    }
   | error ';' { $$ := (One_List, Lists.Empty_List); }
   ;
 
@@ -1241,6 +1262,7 @@ task_item :
     TASK_kw opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
         Remove_After (Entry_Mark, $1.Source_Pos);
+        Complain_After (Policy_Mark, $1.Source_Pos, Policy_Place);
         Check_Task_Items ($6.List);
         $$ := (One_List, Declare_Concurrent
           ($3.Tree, Is_Task => True, Is_Type => $2.Is_Present,
@@ -1278,6 +1300,7 @@ protected_item :
     PROTECTED_kw opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
         Remove_After (Entry_Mark, $1.Source_Pos);
+        Complain_After (Policy_Mark, $1.Source_Pos, Policy_Place);
         Check_Protected_Items (Visible_Items);
         $$ := (One_List, Declare_Concurrent
           ($3.Tree, Is_Task => False, Is_Type => $2.Is_Present,
@@ -1286,6 +1309,8 @@ protected_item :
   | protected_body_head decl_part END_kw opt_designator ';' {
         Check_End ($1, $4);
         Check_Protected_Items ($2.List, In_Body => True);
+        Complain_After
+          (Policy_Mark, Find_Source_Pos ($1.Tree), Policy_Place);
         End_Of_Body (Find_Source_Pos ($1.Tree));
         $$ := (One_List, Protected_Bodies ($1.Tree, $2.List));
         Unit_Names.Delete_Last;
@@ -1546,7 +1571,10 @@ handler_list :
         $$ := $1;
         Append_List ($$.List, $2.List);
     }
-  | pragma { $$ := (One_List, Lists.Empty_List); }
+  | pragma {
+        $$ := (One_List, Lists.Empty_List);
+        Not_Here_Policy;
+    }
   | handler_list pragma { $$ := $1; }
   ;
 
@@ -1596,7 +1624,10 @@ statement :
         Mark (Label_Mark, $1.Source_Pos, Lower (Id_Str ($2.Tree)));
         $$ := (One_List, As_List (Label_Marker ($2.Tree)));
     }
-  | pragma { $$ := $1; }
+  | pragma {
+        $$ := $1;
+        Not_Here_Policy;
+    }
   | error ';' { $$ := (One_List, Lists.Empty_List); }
   ;
 
@@ -1777,7 +1808,10 @@ case_statement :
 
 case_alternatives :
     case_alternative { $$ := (One_List, Lists.Make ((1 => $1.Tree))); }
-  | pragma { $$ := (One_List, Lists.Empty_List); }
+  | pragma {
+        $$ := (One_List, Lists.Empty_List);
+        Not_Here_Policy;
+    }
   | case_alternatives case_alternative {
         Check_After_Others ($1.List, $2.Tree);
         $$ := $1;
@@ -1889,6 +1923,7 @@ block_statement :
     }
   | DECLARE_kw decl_part body_part {
         End_Policies ($1.Source_Pos);
+        Remove_After (Policy_Mark, $1.Source_Pos);
         Add_Activation ($2.List, $3.Tree, $1);
         $$ := (One_Tree, Block_Stmt.Make
           (Source_Pos => $1.Source_Pos,
@@ -3170,6 +3205,95 @@ package body Ada_Strict_Parser is
       end loop;
    end Set_Policies;
 
+   --  Pragma Conflict_Check_Policy (RM 9.10.1)
+
+   subtype Conflict_Policy is PSC.Trees.Semantics.Globals.Conflict_Policy;
+
+   type Conflict_Policy_Info is record
+      Policy : Conflict_Policy;
+      Pos    : Src_Pos;
+   end record;
+
+   package Conflict_Policy_Vectors is new Ada.Containers.Vectors
+     (Positive, Conflict_Policy_Info);
+   Conflict_Policies : Conflict_Policy_Vectors.Vector;
+   --  The pragmas of the regions that surround this place
+
+   Last_Conflict_Policy : Src_Pos :=
+     PSC.Source_Positions.Null_Source_Position;
+   --  The last pragma that has been seen
+
+   Policy_Place : constant String :=
+     "pragma Conflict_Check_Policy is only allowed in a declarative part, a "
+     & "package specification, or as a configuration pragma";
+
+   procedure Not_Here_Policy is
+   --  Report the pragma if the statement that has just been seen is one
+      use type Src_Pos;
+   begin
+      if Last_Conflict_Policy /= PSC.Source_Positions.Null_Source_Position
+      then
+         Complain (Policy_Place, Last_Conflict_Policy);
+         Last_Conflict_Policy := PSC.Source_Positions.Null_Source_Position;
+      end if;
+   end Not_Here_Policy;
+
+   procedure Set_Conflict_Policy (Name : YYSType; Args : Lists.List) is
+      use PSC.Trees.Semantics.Globals;
+      Pos    : constant Src_Pos := Find_Source_Pos (Name.Tree);
+      Result : Conflict_Policy;
+      Has_Parallel, Has_Tasking, Has_Both : Boolean := False;
+      Is_Wrong : Boolean := False;
+   begin
+      for I in 1 .. Lists.Length (Args) loop
+         declare
+            Arg : constant Optional_Tree := Lists.Nth_Element (Args, I);
+            Str : constant String := Lower (Subtree_Image (Arg));
+            Checks : constant Conflict_Checks :=
+              (if Str'Length > 4 and then Str (Str'First .. Str'First + 3)
+                    = "all_" then All_Conflicts
+               elsif Str'Length > 6 and then Str (Str'First .. Str'First + 5)
+                    = "known_" then Known_Conflicts
+               else No_Conflicts);
+         begin
+            if Str in "no_parallel_conflict_checks"
+              | "known_parallel_conflict_checks"
+              | "all_parallel_conflict_checks"
+            then
+               Is_Wrong := Is_Wrong or else Has_Parallel;
+               Has_Parallel := True;
+               Result.In_Parallel := Checks;
+            elsif Str in "no_tasking_conflict_checks"
+              | "known_tasking_conflict_checks"
+              | "all_tasking_conflict_checks"
+            then
+               Is_Wrong := Is_Wrong or else Has_Tasking;
+               Has_Tasking := True;
+               Result.In_Tasks := Checks;
+            elsif Str in "no_conflict_checks" | "known_conflict_checks"
+              | "all_conflict_checks"
+            then
+               Has_Both := True;
+               Result := (Checks, Checks);
+            else
+               Complain ("This is not the name of a conflict check policy",
+                         Find_Source_Pos (Arg));
+               return;
+            end if;
+         end;
+      end loop;
+      if Is_Wrong or else Lists.Length (Args) not in 1 .. 2
+        or else (if Lists.Length (Args) = 1 then not Has_Both
+                 else Has_Both or else not (Has_Parallel and Has_Tasking))
+      then
+         Complain
+           ("The conflict check policy must be one for all checks, or one for "
+            & "Parallel and one for Tasking", Pos);
+      end if;
+      Conflict_Policies.Append ((Result, Pos));
+      Last_Conflict_Policy := Pos;
+   end Set_Conflict_Policy;
+
    function Make_Pragma (Name : YYSType; Args : Lists.List)
      return Lists.List is
    --  Return an annotation for pragma Assert, and ignore the others
@@ -3214,6 +3338,8 @@ package body Ada_Strict_Parser is
             Label => Name.Tree)));
       elsif Str = "assertion_policy" then
          Set_Policies (Name, Args);
+      elsif Str = "conflict_check_policy" then
+         Set_Conflict_Policy (Name, Args);
       elsif Is_Reached (Str) then
          Not_Yet ("pragma " & Id_Str (Name.Tree), Name);
       end if;
@@ -5433,12 +5559,13 @@ package body Ada_Strict_Parser is
             Pos : constant PSC.Source_Positions.Source_Position :=
               Find_Source_Pos (Aspect.Key);
          begin
-            if Mark = "nonblocking" then
+            if Mark in "nonblocking" | "parallel_calls" then
                --  A function that is never called, for the checks in
                --  PSC.Trees.Semantics.Globals
                declare
                   Func : constant Optional_Tree := Make_Operation
-                    (Hidden (Name, "Blocking"), Operation.Function_Operation,
+                    (Hidden (Name, (if Mark = "nonblocking" then "Blocking"
+                                    else "Parallel")), Operation.Function_Operation,
                      Lists.Empty_List, Selection.Make
                        (Prefix => Id_Tree ("Standard", Pos),
                         Selector => Id_Tree ("Boolean", Pos)));
@@ -5449,7 +5576,10 @@ package body Ada_Strict_Parser is
                   Op.Is_Expression_Function := True;
                   Op.Statements := As_Class_Aggregate
                     ((One_Tree, Id_Tree ("#True", Pos)));
-                  Op.Aspects := Unit_Aspects (Aspects, Global => False);
+                  Op.Aspects := Lists.Make ((1 => Optional (Aspect)));
+                  if not Semantics.Globals.Is_In_Library (Pos) then
+                     Semantics.Globals.Is_Used := True;
+                  end if;
                   Lists.Append (Result, Func);
                end;
             elsif Mark = "iterator_element" then
@@ -9043,7 +9173,8 @@ package body Ada_Strict_Parser is
    type Mark_Kind is
      (Return_Mark, Label_Mark, Body_Mark, Entry_Mark, Accept_Mark,
       Terminate_Mark, Raise_Mark, Handler_Mark, Others_Mark, Component_Mark,
-      Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark);
+      Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark,
+      Policy_Mark);
    --  Package_Mark is for a package with the aspect Global
 
    type Mark_Info is record
@@ -9148,12 +9279,17 @@ package body Ada_Strict_Parser is
    end Check_No_Accepts;
 
    procedure End_Policies (Start : Src_Pos) is
-   --  Forget the assertion policies given in the region that begins at Start
+   --  Forget the policies given in the region that begins at Start
    begin
       while not Policies.Is_Empty
         and then Is_After (Policies.Last_Element.Pos, Start)
       loop
          Policies.Delete_Last;
+      end loop;
+      while not Conflict_Policies.Is_Empty
+        and then Is_After (Conflict_Policies.Last_Element.Pos, Start)
+      loop
+         Conflict_Policies.Delete_Last;
       end loop;
    end End_Policies;
 
@@ -9161,6 +9297,7 @@ package body Ada_Strict_Parser is
    --  Check what depends on the kind of body that directly contains it
    begin
       End_Policies (Start);
+      Remove_After (Policy_Mark, Start);
       Complain_After (Raise_Mark, Start,
         """raise"" without a name is only allowed in an exception handler");
       Complain_After (Entry_Mark, Start,
@@ -9590,6 +9727,7 @@ package body Ada_Strict_Parser is
       Selects.Clear;
       Marks.Clear;
       Policies.Clear;
+      Conflict_Policies.Clear;
       Incomplete_Seen := False;
       Forbidden_Items.Clear;
       Start_New_Unit;

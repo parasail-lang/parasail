@@ -654,6 +654,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the number of bytes that a value of a scalar type takes in a
    --  stream, negative if the type is signed, or zero if that is not known
 
+   function Is_For (Op_Sym, Its_Type : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if a parameter of the operation is of the given type
+
    procedure Visit_Overridden
      (Op_Sym : Symbols.Sym_Ptr;
       Action : not null access procedure (Old : Symbols.Sym_Ptr));

@@ -395,6 +395,13 @@ package body PSC.Trees.Semantics.Globals is
    --  Return True if objects of the type are synchronized (RM 9.10), or all
    --  of their components are
 
+   function Is_Unit_Type (Sym : Sym_Ptr) return Boolean is
+   --  Return True for a task or protected type
+     (Sym /= null and then Sym.Enclosing_Region /= null
+      and then Lookup_In_Region
+        (Sym.Enclosing_Region, Strings.String_Lookup
+           (Sym_Name (Sym) & "@Self")) /= null);
+
    function Is_Synchronized (Comp : Sym_Ptr; Depth : Natural := 0)
      return Boolean is
    --  Return True for such an object or component
@@ -2686,6 +2693,107 @@ package body PSC.Trees.Semantics.Globals is
       end if;
    end Check_Marker;
 
+   Parallel_Marker : constant String := "@Parallel";
+   --  T@Parallel is made by the parser if type T has the aspect
+   --  Parallel_Calls
+
+   function Has_Parallel_Calls (Op_Sem : Operation_Sem_Ptr) return Boolean is
+   --  Return True if the aspect is True for the subprogram
+      Next : Operation_Sem_Ptr := Op_Sem;
+      Result : Boolean := False;
+
+      procedure Check_Overridden (Old : Sym_Ptr) is
+      begin
+         if Op_Of (Old) /= null and then Has_Parallel_Calls (Op_Of (Old)) then
+            Result := True;
+         end if;
+      end Check_Overridden;
+   begin
+      for I in 1 .. 20 loop
+         exit when Next = null;
+         Next := Declaration (Next);
+         declare
+            Value : constant Optional_Tree :=
+              Aspect_Value (Aspects_Of (Next), "parallel_calls");
+         begin
+            if Not_Null (Value) then
+               return Aspect_Is_True (Value, Region_Of (Next));
+            elsif Next_Equivalent (Next) = null then
+               if Next.Associated_Symbol /= null
+                 and then Is_In_Strict_Ada (Next)
+                 and then not Is_Hidden (Next.Associated_Symbol)
+               then
+                  Strict_Ada.Visit_Overridden
+                    (Next.Associated_Symbol, Check_Overridden'Access);
+               end if;
+               return Result;
+            end if;
+         end;
+         Next := Next_Equivalent (Next);
+      end loop;
+      return False;
+   end Has_Parallel_Calls;
+
+   procedure Check_Parallel_Type (Op_Sem : Operation_Sem_Ptr) is
+   --  Op_Sem is T@Parallel.  If the aspect of T is True, then check that T is
+   --  synchronized, or that its primitive subprograms have the aspect.
+      Region : constant Region_Ptr :=
+        Op_Sem.Associated_Symbol.Enclosing_Region;
+      Name   : constant String := Sym_Name (Op_Sem.Associated_Symbol);
+      Sym    : constant Sym_Ptr := Lookup_In_Region
+        (Region, Strings.String_Lookup
+           (Name (Name'First .. Name'Last - Parallel_Marker'Length)));
+      Value  : constant Optional_Tree :=
+        Aspect_Value (Aspects_Of (Op_Sem), "parallel_calls");
+      Known  : Boolean;
+
+      function Is_Completion (Op_Sym : Sym_Ptr) return Boolean is
+      --  Return True if Op_Sym is a body that completes a declaration.  The
+      --  bodies have not been analyzed yet, so there is no Spec_Sem.
+         Other : Sym_Ptr;
+      begin
+         if not Op_Of (Op_Sym).Is_Def then
+            return False;
+         end if;
+         Other := Lookup_In_Region (Region, Op_Sym.Str);
+         while Other /= null loop
+            if Op_Of (Other) /= null and then not Op_Of (Other).Is_Def
+              and then Strict_Ada.Is_For (Other, Sym)
+            then
+               return True;
+            end if;
+            Other := Next_Homonym_In_Region (Other);
+         end loop;
+         return False;
+      end Is_Completion;
+   begin
+      if not Loop_Rules.Static_Boolean (Value, Region_Of (Op_Sem), Known)
+        or else not Known or else Sym = null
+        or else Is_Unit_Type (Strict_Ada.Declared_Type (Sym))
+        or else not Strict_Ada.Is_Record (Strict_Ada.Declared_Type (Sym))
+      then
+         return;
+      end if;
+      for I in 1 .. Num_Symbols_In_Region (Region) loop
+         declare
+            Op_Sym : constant Sym_Ptr := Nth_Symbol_In_Region (Region, I);
+         begin
+            if Op_Of (Op_Sym) /= null and then not Is_Hidden (Op_Sym)
+              and then Lower (Sym_Name (Op_Sym)) not in
+                "initialize" | "finalize"
+              and then Strict_Ada.Is_For (Op_Sym, Sym)
+              and then not Is_Completion (Op_Sym)
+              and then not Has_Parallel_Calls (Op_Of (Op_Sym))
+            then
+               Report
+                 (Op_Sym.Definition, Sym_Name (Op_Sym)
+                  & " must have the aspect Parallel_Calls, since type "
+                  & Sym_Name (Sym) & " has it");
+            end if;
+         end;
+      end loop;
+   end Check_Parallel_Type;
+
    procedure Check_Aspects
      (Op_Sem : Operation_Sem_Ptr; From : Region_Ptr)
    is
@@ -2752,6 +2860,12 @@ package body PSC.Trees.Semantics.Globals is
           (Sym_Name (Op_Sem.Associated_Symbol), Marker) > 0
       then
          Check_Marker (Op_Sem);
+      end if;
+      if Op_Sem.Associated_Symbol /= null
+        and then Ada.Strings.Fixed.Index
+          (Sym_Name (Op_Sem.Associated_Symbol), Parallel_Marker) > 0
+      then
+         Check_Parallel_Type (Op_Sem);
       end if;
       Check_Assertions (Op_Sem, Set);
       if Not_Null (Class_Wide) then
