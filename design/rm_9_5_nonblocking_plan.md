@@ -61,3 +61,16 @@ After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample.
 * A parallel construct can call nothing that isn't declared nonblocking, so programs that were
   accepted so far are rejected after step 4, among them tests of ours. That is what the RM says,
   and the message has to say what to do about it.
+
+## 5. Progress
+
+**Step 1** is done. What was learned:
+
+* The parser makes a hidden function `T@Blocking` for a type or subtype `T` with the aspect; it is
+  never called. It holds the aspect, and carries the checks of 9.5(53/5) and 9.5(56/5).
+* The analyzer represents a package within a subprogram by an empty module, which had lost the
+  aspects. So `Global` for such a package had no effect either; both work now.
+* A child unit doesn't inherit the default of its parent. This was wrong for `Global` too.
+* A call through a *parameter* of a named access-to-subprogram type was taken for a call of an
+  operation declared in the enclosing subprogram, and never reported. Fixed for `Global` as well.
+* `C950002` fails until step 3, since the run-time library doesn't have the aspects yet.

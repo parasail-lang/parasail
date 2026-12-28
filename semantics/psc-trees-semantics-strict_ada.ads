@@ -106,6 +106,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  through the second pass.  In fact it is better not to visit it first,
    --  since a type name used as an operand stands for a set of values.
 
+   function Parent (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the subtype or type that the declaration of Sym names, for a
+   --  subtype or a derived type that is not an extension, else null
+
    function Declared_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  If Sym is a subtype of strict Ada, then return the symbol of its type,
    --  else return Sym

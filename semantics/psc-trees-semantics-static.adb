@@ -3547,6 +3547,8 @@ package body PSC.Trees.Semantics.Static is
                Module_Implements => Lists.Empty_List);
             Pkg_Sym : Symbols.Sym_Ptr;
          begin
+            --  The checks of Global and Nonblocking need the aspects
+            Module.Tree (Tree_Ptr_Of (Empty).all).Aspects := Unit.Aspects;
             First_Pass (Decl_Region, Empty);
             T.Package_Tree := Empty;
             Pkg_Sym := Module_Sem_Ptr (Sem_Info (Empty)).Associated_Symbol;
@@ -26422,7 +26424,9 @@ package body PSC.Trees.Semantics.Static is
 
       if Globals.Is_Used and then Is_Strict (Visitor)
         and then Visitor.Mode in Analyze_Exprs
-        and then Visitor.Decl_Region.Kind = Module_Region_Kind
+        and then
+          (Visitor.Decl_Region.Kind = Module_Region_Kind
+           or else Is_Local_Package (Visitor.Decl_Region))
       then
          Globals.Check_Object (T, Visitor.Decl_Region);
       end if;

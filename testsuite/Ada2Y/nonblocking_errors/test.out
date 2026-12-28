@@ -1,0 +1,55 @@
+*** access_calls.adb
+access_calls.adb:11:7: Error: A call through a value of type Action might block, so it is not allowed in P, which is nonblocking:
+access_calls.adb:11:7: Info:   A("from_univ"(1))
+access_calls.adb:12:7: Error: A call through a value of type Action might block, so it is not allowed in P, which is nonblocking:
+access_calls.adb:12:7: Info:   A("from_univ"(2))
+access_calls.adb:13:9: Error: A call through a value of type Act0 might block, so it is not allowed in P, which is nonblocking:
+access_calls.adb:13:9: Info:   B()
+access_calls.adb:14:7: Error: A call through a value of type Action might block, so it is not allowed in P, which is nonblocking:
+access_calls.adb:14:7: Info:   L("from_univ"(3))
+access_calls.adb:15:7: Error: A call through a value of type Action might block, so it is not allowed in P, which is nonblocking:
+access_calls.adb:15:7: Info:   V("from_univ"(4))
+access_calls.adb:25:10: Error: A call through a value of type Action might block, so it is not allowed in Q, which is nonblocking:
+access_calls.adb:25:10: Info:   A("from_univ"(1))
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
+*** units.adb
+units.adb:38:29: Error: The aspect Nonblocking can't be specified for an entry or a protected operation, only for the whole protected unit
+units.adb:29:22: Error: This call of Slow might block, so it is not allowed in a nonblocking package:
+units.adb:29:22: Info:   Slow("from_univ"(1))
+units.adb:30:11: Error: A task can't be created in a nonblocking package:
+units.adb:30:11: Info:   Worker
+units.adb:49:28: Error: This call of Slow might block, so it is not allowed in a nonblocking package:
+units.adb:49:28: Info:   Slow("from_univ"(3))
+units.adb:47:10: Error: A task can't be created in P, which is nonblocking:
+units.adb:47:10: Info:   var T : Team := Team@Init()
+units.adb:52:13: Error: This call of Slow might block, so it is not allowed in P, which is nonblocking:
+units.adb:52:13: Info:   Slow("from_univ"(2))
+units.adb:53:13: Error: A call through a value of type Action might block, so it is not allowed in P, which is nonblocking:
+units.adb:53:13: Info:   Act("from_univ"(1))
+units.adb:55:15: Error: This call of Slow might block, so it is not allowed in P, which is nonblocking:
+units.adb:55:15: Info:   Slow("from_univ"(1))
+units.adb:56:23: Error: This call of Q might block, so it is not allowed in P, which is nonblocking:
+units.adb:56:23: Info:   Q()
+units.adb:59:17: Error: A task can't be created in P, which is nonblocking:
+units.adb:59:17: Info:   "new_object"(Worker'Default_Object)
+units.adb:60:10: Error: This call of start might block, so it is not allowed in P, which is nonblocking:
+units.adb:60:10: Info:   Worker@Op@start("deref"(Ref))
+units.adb:61:22: Error: This call of Ada.Text_IO.New_Line might block, so it is not allowed in P, which is nonblocking:
+units.adb:61:22: Info:   Ada.Text_IO.New_Line("from_univ"(1))
+units.adb:64:19: Error: An abort statement is not allowed in P, which is nonblocking:
+units.adb:64:19: Info:   A2X'Core'Tasking'Abort_Task(W.Id@)
+units.adb:81:23: Error: This call of Slow might block, so it is not allowed in set, which is nonblocking:
+units.adb:81:23: Info:   Slow("from_univ"(1))
+units.adb:86:13: Error: This call of Q might block, so it is not allowed in wait, which is nonblocking:
+units.adb:86:13: Info:   Q()
+units.adb:91:44: Error: The value of Nonblocking must be a static expression of type Boolean:
+units.adb:91:44: Info:   Always
+units.adb:95:58: Error: Low can't allow blocking, since Level is nonblocking:
+units.adb:95:58: Info:   False
+ 17 semantic errors found
+---- All done ----
+
+Exit status 1

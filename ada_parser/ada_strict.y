@@ -445,6 +445,10 @@ subtype_declaration :
         $$ := (One_List, Lists.Empty_List);
         Declare_Subtype ($2.Tree, $4.Tree, $$.List, $5.List);
         No_Global ($5.List);
+        if Has_Nonblocking ($5.List) then
+           Append_List ($$.List, Aspect_Entities
+             ($2.Tree, Unit_Aspects ($5.List, Global => False)));
+        end if;
         Take_Pending ($$.List);
     }
   ;
@@ -1413,6 +1417,7 @@ aspect :
 	$$ := (One_Tree, Reference.Make
 	  (Key => $1.Tree,
 	   Referent => Id_Tree ("#True", Find_Source_Pos ($1.Tree))));
+        Note_Global ($$);
     }
   | aspect_mark REFERS_TO expression {
 	$$ := (One_Tree, Reference.Make
@@ -3254,6 +3259,9 @@ package body Ada_Strict_Parser is
      & "units, access-to-subprogram types and library packages";
 
    function Semantic_Aspects (Aspects : Lists.List) return Lists.List;
+   function Unit_Aspects
+     (Aspects : Lists.List; Global, Nonblocking : Boolean := True)
+      return Lists.List;
    function Assertions_Of (Aspects : Lists.List) return Lists.List;
 
    function Is_Operation (OT : Optional_Tree) return Boolean is
@@ -5232,6 +5240,7 @@ package body Ada_Strict_Parser is
          Op.Is_Def := True;
          Op.Is_Expression_Function := True;
          Op.Statements := As_Class_Aggregate ((One_Tree, Value));
+         Op.Aspects := Unit_Aspects (Aspects, Global => False);
          Lists.Append (To, Func);
       end Define;
    begin
@@ -5418,7 +5427,26 @@ package body Ada_Strict_Parser is
             Pos : constant PSC.Source_Positions.Source_Position :=
               Find_Source_Pos (Aspect.Key);
          begin
-            if Mark = "iterator_element" then
+            if Mark = "nonblocking" then
+               --  A function that is never called, for the checks in
+               --  PSC.Trees.Semantics.Globals
+               declare
+                  Func : constant Optional_Tree := Make_Operation
+                    (Hidden (Name, "Blocking"), Operation.Function_Operation,
+                     Lists.Empty_List, Selection.Make
+                       (Prefix => Id_Tree ("Standard", Pos),
+                        Selector => Id_Tree ("Boolean", Pos)));
+                  Op : Operation.Tree renames
+                    Operation.Tree (Tree_Ptr_Of (Func).all);
+               begin
+                  Op.Is_Def := True;
+                  Op.Is_Expression_Function := True;
+                  Op.Statements := As_Class_Aggregate
+                    ((One_Tree, Id_Tree ("#True", Pos)));
+                  Op.Aspects := Unit_Aspects (Aspects, Global => False);
+                  Lists.Append (Result, Func);
+               end;
+            elsif Mark = "iterator_element" then
                Lists.Append (Result, Type_Decl.Make
                  (Name => Hidden (Name, "Iterator_Element"),
                   Is_New_Type => False,
@@ -5738,7 +5766,7 @@ package body Ada_Strict_Parser is
          if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
-               | "global" | "global'class" | "use_formal"
+               | "global" | "global'class" | "use_formal" | "nonblocking"
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -5754,17 +5782,44 @@ package body Ada_Strict_Parser is
      (for some I in 1 .. Lists.Length (Aspects) =>
         Is_Global (Lists.Nth_Element (Aspects, I)));
 
-   function Global_Only (Aspects : Lists.List) return Lists.List is
-   --  Return the aspect Global, if there is one
+   function Is_Nonblocking (Aspect : Optional_Tree) return Boolean is
+     (Lower (Id_Str (Reference.Tree (Tree_Ptr_Of (Aspect).all).Key)) =
+        "nonblocking");
+
+   function Has_Nonblocking (Aspects : Lists.List) return Boolean is
+     (for some I in 1 .. Lists.Length (Aspects) =>
+        Is_Nonblocking (Lists.Nth_Element (Aspects, I)));
+
+   function Unit_Aspects
+     (Aspects : Lists.List; Global, Nonblocking : Boolean := True)
+      return Lists.List is
+   --  Return the aspects Global and Nonblocking, if they are given and asked
+   --  for
       Result : Lists.List;
    begin
       for I in 1 .. Lists.Length (Aspects) loop
-         if Is_Global (Lists.Nth_Element (Aspects, I)) then
+         if (Global and then Is_Global (Lists.Nth_Element (Aspects, I)))
+           or else (Nonblocking
+                    and then Is_Nonblocking (Lists.Nth_Element (Aspects, I)))
+         then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
       end loop;
       return Result;
-   end Global_Only;
+   end Unit_Aspects;
+
+   procedure No_Nonblocking (Op : Operation.Tree; Whose : String) is
+   --  Report the aspect Nonblocking if it is given for Op
+   begin
+      for I in 1 .. Lists.Length (Op.Aspects) loop
+         if Is_Nonblocking (Lists.Nth_Element (Op.Aspects, I)) then
+            Complain
+              ("The aspect Nonblocking can't be specified for " & Whose,
+               Find_Source_Pos (Reference.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Op.Aspects, I)).all).Key));
+         end if;
+      end loop;
+   end No_Nonblocking;
 
    function Assertions_Of (Aspects : Lists.List) return Lists.List is
    --  Return the aspects other than Global.  Preconditions and postconditions
@@ -5820,7 +5875,7 @@ package body Ada_Strict_Parser is
 
    procedure Note_Global (Aspect : YYSType) is
    begin
-      if Is_Global (Aspect.Tree)
+      if (Is_Global (Aspect.Tree) or else Is_Nonblocking (Aspect.Tree))
         and then not Semantics.Globals.Is_In_Library
           (Find_Source_Pos (Aspect.Tree))
       then
@@ -5867,7 +5922,7 @@ package body Ada_Strict_Parser is
       Pure : Boolean := Is_Pure;
    begin
       No_Predicate (Aspects);
-      Unit.Aspects := Global_Only (Aspects);
+      Unit.Aspects := Unit_Aspects (Aspects);
       for I in 1 .. Lists.Length (Aspects) loop
          declare
             Aspect : Reference.Tree renames Reference.Tree
@@ -6242,6 +6297,22 @@ package body Ada_Strict_Parser is
       Last : Natural := 0;
       --  The last item to move
       New_Visible, New_Private : Lists.List;
+
+      procedure Check_Nonblocking (Name : String) is
+      --  Report the aspect Nonblocking of the full view of type Name
+      begin
+         for I in 1 .. Lists.Length (Private_Part) loop
+            if Name_Of (Lists.Nth_Element (Private_Part, I)) =
+              Name & "@blocking"
+            then
+               No_Nonblocking
+                 (Operation.Tree (Tree_Ptr_Of
+                    (Lists.Nth_Element (Private_Part, I)).all),
+                  "the full view of a private type, only for the partial "
+                  & "view");
+            end if;
+         end loop;
+      end Check_Nonblocking;
    begin
       for I in 1 .. Lists.Length (Visible_Part) loop
          declare
@@ -6254,6 +6325,7 @@ package body Ada_Strict_Parser is
                     Name_Of (Decl)
                   then
                      Completion := J;
+                     Check_Nonblocking (Name_Of (Decl));
                      exit;
                   end if;
                end loop;
@@ -8120,7 +8192,7 @@ package body Ada_Strict_Parser is
          for I in Lists.Length (Result) - 1 .. Lists.Length (Result) loop
             Operation.Tree (Tree_Ptr_Of
               (Lists.Nth_Element (Result, I)).all).Aspects :=
-                Global_Only (Op.Aspects);
+                Unit_Aspects (Op.Aspects);
          end loop;
       end if;
 
@@ -8227,7 +8299,7 @@ package body Ada_Strict_Parser is
          Body_Params, Result_Type));
       Operation.Tree (Tree_Ptr_Of
         (Lists.Nth_Element (Result, Lists.Length (Result))).all).Aspects :=
-          Global_Only (Op.Aspects);
+          Unit_Aspects (Op.Aspects);
       Lists.Append (Result, Built_In
         (Entity ("Call"),
          Lists.Make ((1 => Code_Param
@@ -8354,7 +8426,7 @@ package body Ada_Strict_Parser is
             Task_Body_Params, Null_Optional_Tree));
          Operation.Tree (Tree_Ptr_Of
            (Lists.Nth_Element (Result, Lists.Length (Result))).all).Aspects :=
-             Global_Only (Aspects);
+             Unit_Aspects (Aspects);
          Lists.Append (Result, Built_In
            (Unit_Entity (Unit, "New", Pos),
             Lists.Make ((1 => Code_Param
@@ -8406,9 +8478,14 @@ package body Ada_Strict_Parser is
                     Operation.Tree (Tree_Ptr_Of (Item).all);
                   Op_Name : constant String := Id_Str (Op.Name);
                begin
-                  if not Is_Task and then not Has_Global (Op.Aspects) then
+                  No_Nonblocking
+                    (Op, "an entry or a protected operation, only for the "
+                         & "whole protected unit");
+                  if not Is_Task then
                      --  The default is the aspect of the protected unit
-                     Append_List (Op.Aspects, Global_Only (Aspects));
+                     Append_List
+                       (Op.Aspects, Unit_Aspects
+                          (Aspects, Global => not Has_Global (Op.Aspects)));
                   end if;
                   if Op_Name'Length > 6 and then
                     Op_Name (Op_Name'Last - 5 .. Op_Name'Last) = "@Entry"
