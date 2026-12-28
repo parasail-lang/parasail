@@ -30151,10 +30151,37 @@ package body PSC.Trees.Semantics.Static is
                end if;
                Source := Interpretations.First_Interp
                  (Operand_Sem_Ptr (Sem_Info (Opnd_Copy)).Interps);
-               if Resolved_Type (Source) = null
-                 or else Resolved_Type (Source).U_Base_Type /=
-                   Target.U_Base_Type
+               if Resolved_Type (Source) = null then
+                  return;
+               elsif Resolved_Type (Source).U_Base_Type /=
+                 Target.U_Base_Type
                then
+                  if Resolved_Type (Source) = Univ_Real_Type
+                    or else Resolved_Type (Source) = Univ_Character_Type
+                    or else Strict_Ada.Is_Real
+                      (Resolved_Type (Source).Associated_Symbol)
+                  then
+                     Sem_Error
+                       (Opnd, "The value must be of an integer type");
+                     T.Operands := Lists.Make
+                       ((1 => Identifier.Make ("1", Find_Source_Pos (Opnd))));
+                  elsif Strict_Ada.Is_Modular
+                    (Resolved_Type (Source).Associated_Symbol)
+                  then
+                     --  T'Val (Integer'Pos (Integer (X)))
+                     T.Operands := Lists.Make ((1 => Invocation.Make
+                       (Kind => T.Kind,
+                        Prefix => Property.Make
+                          (Operand => Strict_Ada.Standard_Integer (Pos),
+                           Property_Id => Identifier.Make ("@Pos", Pos),
+                           Source_Pos => Pos),
+                        Operands => Lists.Make ((1 => Invocation.Make
+                          (Kind => Invocation.General_Invocation,
+                           Prefix => Strict_Ada.Standard_Integer (Pos),
+                           Operands => Lists.Make ((1 => Opnd)),
+                           Source_Pos => Find_Source_Pos (Opnd)))),
+                        Source_Pos => Pos)));
+                  end if;
                   return;
                end if;
                T.Operands := Lists.Make ((1 => Invocation.Make

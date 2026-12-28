@@ -5344,9 +5344,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Get_Discrete_Range
            (Iterator.Tree (Tree_Ptr_Of (Spec).all), From, C_Type, C_Low,
             C_High);
-         if C_Type = null then
-            Sem_Error ("The range of the chunk parameter is not discrete",
-                       Src_Pos => Pos);
+         if C_Type = null or else Is_Real (C_Type) then
+            Legality_Error ("The range of the chunk parameter is not discrete",
+                            Src_Pos => Pos);
             C_Type := Type_Symbol (Standard_Integer (Pos), From);
             C_Low := Number (1, Pos);
             C_High := Number (1, Pos);
@@ -5811,7 +5811,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
            and then Sym_Name (Iterate_Type) not in
              "Parallel_Iterator" | "Parallel_Reversible_Iterator"
          then
-            Sem_Error
+            Legality_Error
               ((if Is_Of
                 then "The default iterator of " & Sym_Name (Container)
                 else "This")
@@ -9994,6 +9994,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
          and then Right.Enclosing_Region /= null
          and then Left.Enclosing_Region.Associated_Symbol =
            Right.Enclosing_Region.Associated_Symbol));
+
+   function Is_Modular (Sym : Sym_Ptr) return Boolean is
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Not_Null (Modulus_Of (Next)) then
+            return True;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Is_Modular;
 
    function Is_Signed_Integer (Sym : Sym_Ptr) return Boolean is
      (Sym /= null

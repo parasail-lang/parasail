@@ -108,3 +108,13 @@ source positions, so the expansion does not matter to them.
   iterators check that they are split, but a user's iterator isn't checked. Operations that an
   interface inherits from its second progenitor are not found for a class-wide object, so
   `Parallel_Reversible_Iterator` repeats `Last` and `Previous`.
+
+**Step 3** (2026-12-27). B550001 is exact.
+
+* The errors found while a loop is expanded are legality errors now, so that the others in the same
+  file are reported in the same run.
+* The parser reports `reverse` in a parallel loop, and ignores it.
+* `T'Val (X)` was not accepted for an X of a modular type, with or without a loop. Now it is, and an
+  X that is a real number or a character literal gets a message of its own.
+* A chunk specification with a variable of a non-discrete type is reported as a wrong operand of
+  `'Val`, which is less clear.

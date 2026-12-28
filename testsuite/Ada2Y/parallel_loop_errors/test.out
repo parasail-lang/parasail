@@ -1,0 +1,17 @@
+*** loops.adb
+loops.adb:36:17: Error: "reverse" is not permitted in a parallel loop
+loops.adb:39:21: Error: "reverse" is not permitted in a parallel loop
+loops.adb:42:14: Error: a parallel block cannot have a chunk parameter
+loops.adb:26:14: Error: The range of the chunk parameter is not discrete
+loops.adb:33:17: Error: This is not a parallel iterator, so the loop cannot be parallel
+loops.adb:20:14: Error: The value must be of an integer type:
+loops.adb:20:14: Info:   2.0
+loops.adb:23:14: Error: The value must be of an integer type:
+loops.adb:23:14: Info:   'x'
+loops.adb:30:7: Error: LHS not a variable:
+loops.adb:30:7: Info:   C
+loops.adb:32:13: Error: "C" is not visible
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1

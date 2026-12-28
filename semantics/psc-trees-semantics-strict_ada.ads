@@ -494,6 +494,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  the first pass over T.  A parallel loop with a chunk specification
    --  becomes a loop over the chunks, with a loop inside.
 
+   function Standard_Integer (Pos : Source_Positions.Source_Position)
+     return Optional_Tree;
+   --  Return the name of the predefined type
+
+   function Is_Modular (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for a modular type
+
    function Max_Chunks (Count : Optional_Tree) return Optional_Tree;
    --  Return Count as an integer, with a check that it is positive
 

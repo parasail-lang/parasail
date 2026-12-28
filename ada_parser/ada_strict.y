@@ -1855,6 +1855,7 @@ loop_statement :
                  ($5.Tree, $6.List, Sequence ($8.List), $4,
                   Is_Parallel => True));
         Set_Chunks ($$.Tree, $2.Tree);
+        Check_Is_Forward ($5.Tree);
         Note_Parallel ($1, $4.Source_Pos, $5.Tree);
         if Is_Procedural ($5.Tree) then
            Note_Parallel ($1, Find_Source_Pos
@@ -7402,6 +7403,21 @@ package body Ada_Strict_Parser is
          End_With_Values => Null_Optional_Tree,
          Check_Label => True,
          Label => Null_Optional_Tree));
+
+   procedure Check_Is_Forward (Iter : Optional_Tree) is
+   --  Report "reverse" in a parallel loop, and ignore it (RM 5.5 (6/5),
+   --  5.5.2 (4/5))
+   begin
+      if Tree_Ptr_Of (Iter).all in Iterator.Tree
+        and then PSC.Strings."="
+          (Iterator.Tree (Tree_Ptr_Of (Iter).all).Direction,
+           For_Loop_Construct.Reverse_Str)
+      then
+         Complain ("""reverse"" is not permitted in a parallel loop",
+                   Find_Source_Pos (Iter));
+         Iterator.Add_Direction (Iter, PSC.Strings.Null_U_String);
+      end if;
+   end Check_Is_Forward;
 
    procedure Set_Chunks (Statement, Chunks : Optional_Tree) is
    --  Add a chunk specification to a parallel loop
