@@ -34,36 +34,34 @@ the feature, and tests in a directory with the same subclause in the repository
 Two older plans have other names: `procedural_iterators_plan.md` goes with
 `Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
 
-## 2. Remaining, in a proposed order
+## 2. Remaining, in order
 
-What is accepted and silently has no effect comes first, then what programs are most
-likely to use, then the rest by size. The order is a proposal, for the user to change.
+First the reports about aspects, then the five features that are older than Ada 2022: this is the
+order of the user (2026-12-28). The features of Ada 2022 after them are in the order that was
+proposed: what is accepted and silently has no effect comes first, then what programs are most
+likely to use, then the rest by size.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
 | 1 | Report aspects that are unknown or have no effect | 13.1.1 | silent; being worked on, since the user asked for it first | small |
-| 2 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms | 6.1.1 | silently not checked | medium |
-| 3 | `Default_Initial_Condition` | 7.3.3 | silently not checked | small |
-| 4 | `Stable_Properties` | 7.3.4 | silently not checked | medium |
-| 5 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
-| 6 | Renaming of a named number, and of a slice of a variable | 8.5.1 | error; the slice "Not yet supported" | medium |
-| 7 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
-| 8 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
-| 9 | Containers: `Stable`, `Tampering_With_Cursors_Prohibited`, operations with both a container and a cursor | A.18 | missing | medium |
-| 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
-| 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
-| 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the bounded containers and `Ada.Directories` are missing too | medium |
-| 13 | `C_Variadic_n` | B.3 | convention not known | small |
-
-Of the gaps older than Ada 2022 (section 4), these matter most:
-
-| | Feature | Why |
-|---|---|---|
-| A | `Type_Invariant` | silently not checked; the user considers it less important |
-| B | Finalization of the result in `F (X).C` | silently wrong |
-| C | Assignment to a component of a variant that does not exist | silently wrong |
-| D | Synchronized interfaces, quantified expressions over containers | error; three of our own tests need the interfaces |
-| E | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers | often used |
+| 2 | `Type_Invariant` (A) | 7.3.2 | silently not checked | large |
+| 3 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized | medium; concerns the files of the finalization work |
+| 4 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
+| 5 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
+| 6 | Quantified expressions over containers (D) | 4.5.8 | error | small |
+| 7 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
+| 8 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms | 6.1.1 | silently not checked | medium |
+| 9 | `Default_Initial_Condition` | 7.3.3 | silently not checked | small |
+| 10 | `Stable_Properties` | 7.3.4 | silently not checked | medium |
+| 11 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
+| 12 | Renaming of a named number, and of a slice of a variable | 8.5.1 | error; the slice "Not yet supported" | medium |
+| 13 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
+| 14 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
+| 15 | Containers: `Stable`, `Tampering_With_Cursors_Prohibited`, operations with both a container and a cursor | A.18 | missing | medium |
+| 16 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
+| 17 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
+| 18 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the bounded containers and `Ada.Directories` are missing too | medium |
+| 19 | `C_Variadic_n` | B.3 | convention not known | small |
 
 ## 3. Details
 
