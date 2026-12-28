@@ -1,0 +1,25 @@
+*** buffers.adb
+begin
+   null;
+
+end;
+TRUE
+begin
+   nul
+UTF-8: 65 195 169 226 130 172 240 159 152 128
+UTF_8: 239 187 191 65 195 169 226 130 172 240 159 152 128
+UTF_8
+UTF_16BE: 254 255 0 65 0 233 32 172 216 61 222 0
+UTF_16BE
+UTF_16LE: 255 254 65 0 233 0 172 32 61 216 0 222
+UTF_16LE
+Convert: 0 65 0 233 32 172 216 61 222 0
+Strings: 97 195 191
+euro: 8364
+cut: Encoding_Error
+bad: Encoding_Error
+too big: Encoding_Error
+odd: Encoding_Error
+other mark: Encoding_Error
+empty:
+Exit status 0
