@@ -23825,7 +23825,14 @@ package body PSC.Trees.Semantics.Static is
          declare
             Annotation_Visitor : Sem_Second_Pass_Visitor;
             Saved_Current_Module : constant Module_Sem_Ptr := Current_Module;
+            Was_In_Contract : constant Boolean := Strict_Ada.In_Contract;
          begin
+            --  The names in a contract are resolved at the end of the
+            --  enclosing list of declarations.
+            Strict_Ada.In_Contract :=
+              Not_Null (Annotation_Sem.Decl_For_Annotations)
+              and then Tree_Ptr_Of (Annotation_Sem.Decl_For_Annotations).all
+                in Operation.Tree;
             if Debug_Second_Pass then
                Put_Line (" Resolving annotations: " & Subtree_Image (T));
             end if;
@@ -23869,6 +23876,11 @@ package body PSC.Trees.Semantics.Static is
 
             --  Restore Find_Enclosing_Module fallback
             Current_Module := Saved_Current_Module;
+            Strict_Ada.In_Contract := Was_In_Contract;
+         exception
+            when others =>
+               Strict_Ada.In_Contract := Was_In_Contract;
+               raise;
          end;
       end if;
    end Analyze_Annotation;
@@ -31263,13 +31275,19 @@ package body PSC.Trees.Semantics.Static is
             --  which is equivalent to Op(Obj, ...)
             declare
                Obj_Op : Selection.Tree renames Selection.Tree (Op_Tree);
+               Class_Wide_Op : constant Optional_Tree :=
+                 (if Is_Strict (Visitor)
+                  then Strict_Ada.Class_Wide_Operation
+                    (Obj_Op.Prefix, Obj_Op.Selector, Visitor.Decl_Region)
+                  else Null_Optional_Tree);
                Equiv_Invocation : Optional_Tree :=
                  Invocation.Make
                    (Kind => Operation_Call,
                     Prefix =>
-                      Substitute_In_Tree
-                        (Obj_Op.Selector, Assoc_Type_Region => null,
-                         Always_Copy_Tree => True),
+                      (if Not_Null (Class_Wide_Op) then Class_Wide_Op
+                       else Substitute_In_Tree
+                         (Obj_Op.Selector, Assoc_Type_Region => null,
+                          Always_Copy_Tree => True)),
                     --  TBD: Operation name should be prefixed
                     --       with type of object.
                     Operands =>

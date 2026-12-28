@@ -4121,6 +4121,34 @@ package body PSC.Trees.Semantics.Strict_Ada is
       and then Is_Interval (Lists.Nth_Element
         (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1)));
 
+   function Designated_By_Object
+     (Object : Optional_Tree; From : Region_Ptr) return Sym_Ptr is
+   --  Return the designated type if Object is of an anonymous access type
+      Sym : constant Sym_Ptr :=
+        (if Tree_Ptr_Of (Object).all in Selection.Tree
+         then Component
+           (Extended_Type
+              (Selection.Tree (Tree_Ptr_Of (Object).all).Prefix, From),
+            Selection.Tree (Tree_Ptr_Of (Object).all).Selector)
+         elsif Tree_Ptr_Of (Object).all in Identifier.Tree
+         then Name_Symbol (Object, From)
+         else null);
+   begin
+      if Sym = null or else Is_Null (Sym.Definition) then
+         return null;
+      elsif Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree then
+         return Designated_By
+           (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Type,
+            Sym.Enclosing_Region);
+      elsif Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree then
+         return Designated_By
+           (Param_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Param_Type,
+            Sym.Enclosing_Region);
+      else
+         return null;
+      end if;
+   end Designated_By_Object;
+
    function Extended_Type (Name : Optional_Tree; From : Region_Ptr)
      return Sym_Ptr is
    --  Like Subtype_Of, but handle function calls and user-defined indexing.
@@ -4184,9 +4212,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  and then Strings.To_String (Identifier.Tree
                    (Tree_Ptr_Of (Prefix).all).Str) = """deref"""
                then
-                  return Designated_Type (Extended_Type
+                  Result := Extended_Type
                     (Lists.Nth_Element (Invocation.Tree (T).Operands, 1),
-                     From));
+                     From);
+                  return
+                    (if Result /= null then Designated_Type (Result)
+                     else Designated_By_Object
+                       (Lists.Nth_Element (Invocation.Tree (T).Operands, 1),
+                        From));
                elsif Func /= null and then Func.Kind = Type_Sym_Kind then
                   return Func;  --  A type conversion
                elsif Func /= null and then Func.Kind = Operation_Sym_Kind then
@@ -7885,7 +7918,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end;
          Next := Next.Enclosing_Region;
       end loop;
-      return Is_In_Predicate (Region) or else Is_In_Invariant (Region);
+      return In_Contract or else Is_In_Predicate (Region)
+        or else Is_In_Invariant (Region);
    end Can_Refer_Ahead;
 
    function Has_Predicate
@@ -9883,6 +9917,78 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end;
       end loop;
    end Visit_Overridden;
+
+   function Class_Wide_Operation
+     (Object, Selector : Optional_Tree; From : Region_Ptr)
+      return Optional_Tree
+   is
+      Next, Op_Sym : Sym_Ptr;
+      Result : Sym_Ptr := null;
+      Pos : constant Position := Find_Source_Pos (Selector);
+   begin
+      if Tree_Ptr_Of (Selector).all not in Identifier.Tree then
+         return Null_Optional_Tree;
+      end if;
+      Next := Extended_Type (Object, From);
+      if Next = null then
+         Next := Designated_By_Object (Object, From);
+      elsif Designated_Type (Next) /= null then
+         Next := Designated_Type (Next);
+      end if;
+      Next := Declared_Type (Next);
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         Op_Sym := Lookup_In_Region
+           (Next.Enclosing_Region,
+            Identifier.Tree (Tree_Ptr_Of (Selector).all).Str);
+         while Op_Sym /= null loop
+            if Op_Sym.Kind = Operation_Sym_Kind
+              and then Not_Null (Op_Sym.Definition)
+              and then Tree_Ptr_Of (Op_Sym.Definition).all in Operation.Tree
+            then
+               declare
+                  Inputs : constant Lists.List := Operation.Tree
+                    (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs;
+                  Mark : constant Optional_Tree :=
+                    (if Lists.Is_Empty (Inputs) then Null_Optional_Tree
+                     else Class_Mark
+                       (Param_Type (Lists.Nth_Element (Inputs, 1))));
+               begin
+                  if Not_Null (Mark)
+                    and then Declared_Type
+                      (Type_Symbol (Mark, Op_Sym.Enclosing_Region)) = Next
+                  then
+                     if Result /= null
+                       --  The body has a symbol of its own
+                       and then Operation.Tree
+                         (Tree_Ptr_Of (Op_Sym.Definition).all).Is_Def =
+                           Operation.Tree
+                             (Tree_Ptr_Of (Result.Definition).all).Is_Def
+                     then
+                        --  Overloaded
+                        return Null_Optional_Tree;
+                     end if;
+                     if Result = null
+                       or else not Operation.Tree
+                         (Tree_Ptr_Of (Op_Sym.Definition).all).Is_Def
+                     then
+                        Result := Op_Sym;
+                     end if;
+                  elsif Is_For (Op_Sym, Next) then
+                     --  A primitive operation
+                     return Null_Optional_Tree;
+                  end if;
+               end;
+            end if;
+            Op_Sym := Next_Homonym_In_Region (Op_Sym);
+         end loop;
+         if Result /= null then
+            return Reference_To (Result, From, Pos);
+         end if;
+         Next := Declared_Type (Record_Parent (Next));
+      end loop;
+      return Null_Optional_Tree;
+   end Class_Wide_Operation;
 
    type Late_Error is record
       Tree : Optional_Tree;

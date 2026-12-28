@@ -343,6 +343,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the same for the parameters and result of Op, which is declared
    --  in Decl_Region, at its normal end, RM 7.3.2 (15/5 - 19/5)
 
+   In_Contract : Boolean := False;
+   --  True while the preconditions and postconditions given in the
+   --  declaration of an operation are being analyzed
+
    function Can_Refer_Ahead (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden operation for an aspect that
    --  can refer to a subprogram that is declared later
@@ -792,6 +796,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  region From, after the first pass.  Report the type extensions that
    --  inherit a private operation of an ancestor to which a class-wide
    --  invariant applies, RM 7.3.2 (6.1/5), when Report_Late_Errors is called.
+
+   function Class_Wide_Operation
+     (Object, Selector : Optional_Tree; From : Symbols.Region_Ptr)
+      return Optional_Tree;
+   --  If Object.Selector (...) is a call of the only subprogram of this name
+   --  that is declared next to an ancestor type A of Object, and its first
+   --  parameter is of type A'Class, then return the expanded name of the
+   --  subprogram, else a null tree
 
    procedure Report_Late_Errors;
    --  Report the errors found by Check_Inherited_Private
