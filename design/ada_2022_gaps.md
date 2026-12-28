@@ -44,7 +44,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 1 | `Type_Invariant` (A) | 7.3.2 | not checked, with a warning | large |
+| 1 | `Type_Invariant` (A) | 7.3.2 | not checked, with a warning; plan `rm_7_3_2_type_invariants_plan.md` to be reviewed | large |
 | 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized | medium; concerns the files of the finalization work |
 | 3 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
 | 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
@@ -93,6 +93,11 @@ of them.
 * Synchronized interfaces, and quantified expressions over containers.
 * `pragma Import` and the aspect `Import` are rejected as not supported.
 * Pragmas that are not known, or that have no effect, are ignored silently.
+* `Pre'Class` and `Post'Class` are taken as `Pre` and `Post`: an overriding operation does not
+  inherit them, and an inherited one calls the functions of the ancestor. No message (found
+  2026-12-28).
+* An `in out` or `out` parameter of a scalar type keeps its new value in the caller if the call
+  raises an exception (6.4.1; found 2026-12-28).
 * An assignment to a component of a variant that does not exist does not raise
   `Constraint_Error`. In a delta aggregate it does.
 * The components of a private type are visible outside its package.
