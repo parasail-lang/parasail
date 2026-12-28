@@ -197,7 +197,33 @@ C732B01, C732B02 and C732C01 pass. These older errors were in the way:
   analyzed in the generic package and in an instance. It is counted once.
 - `Pkg.F`, where `F` is an inherited function without parameters, was not
   resolved (C732002).
-- C732002 and C732006 pass. C732001 needs the checks of conversions (step 5).
+- C732002 and C732006 pass.
+
+**Step 5 (done).** Conversions, deferred constants and streams. C732001 and
+C732005 pass.
+- `Invocation.Tree.Is_View` marks a conversion that is used as a variable: the
+  target of an assignment, a parameter or the prefix of a procedure call, a
+  renamed object (`Strict_Ada.Mark_Views`). Such a conversion cannot be replaced
+  by a declare expression. Others become `declare V := T (X); <test> begin V`,
+  see `Upheld_Conversion`.
+- For a call statement, `With_Copy_Back` adds the tests before the call (11/3 and
+  20.1/4) and after it (12/3, 14/3, and for operations that a type inherits, since
+  their bodies only know the parent type). `With_Invariant_Check` does this for
+  `A (X) := ...` and `T'Read (S, X)`.
+- `T@Private_Extension` tells whether an inherited operation can be visible
+  outside. Otherwise calls within the scope of the type are not checked.
+- `Place = Deferred_Constant` marks the full declaration of such a constant.
+- Not done: the check when a dispatching call reaches an operation that the type
+  of the object inherits without overriding it, the one for an implicit conversion
+  to a class-wide type, and those of `in out` parameters of a function that is
+  called with a view conversion. They would need a wrapper for each inherited
+  operation.
+- GNAT differs from the RM: it checks a view conversion within the scope of the
+  type, and does not check after an assignment to a view two levels up, deferred
+  constants, `'Read` and `'Input`.
+- Corrected for predicates, found on the way: `T (X)` as a variable was rejected if
+  tagged type `T` has a predicate, and an extension of such a type lost the values
+  of its new components, or its aggregates were rejected.
 
 **Not supported: components by their simple name** in an invariant or a predicate
 (`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).

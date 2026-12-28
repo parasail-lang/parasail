@@ -7916,6 +7916,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Lists.Make ((1 => Result)), Pos));
    end Predicate_Call;
 
+   Checked_Name : constant String := "@Default_Value";
+
+   function With_Test (Value, Test : Optional_Tree; Pos : Position)
+     return Optional_Tree;
+   --  Return an expression that declares the constant Checked_Name with this
+   --  value, and yields it after Test
+
    function Satisfies_Predicates
      (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
       Pos : Position; Is_Check : Boolean := False) return Optional_Tree is
@@ -7939,9 +7946,27 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Enforced
      (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
       return Optional_Tree is
+      Owners : constant Sym_List := Predicate_Owners (Sym, For_Check => True);
+      Pos : constant Position := Find_Source_Pos (Value);
       Result : Optional_Tree := Value;
    begin
-      for S of reverse Predicate_Owners (Sym, For_Check => True) loop
+      if Is_Tagged (Sym)
+        and then (for some S of Owners =>
+                    Declared_Type (S) /= Declared_Type (Sym))
+      then
+         --  A conversion to the parent type and back would lose components
+         if Is_Aggregate (Value)
+           and then Is_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+         then
+            Result := Qualified (Reference_To (Sym, From, Pos), Value, Pos);
+            Invocation.Tree (Tree_Ptr_Of (Result).all).Is_Checked := True;
+         end if;
+         return With_Test
+           (Result,
+            Satisfies_Predicates
+              (Id (Checked_Name, Pos), Sym, From, Pos, Is_Check => True), Pos);
+      end if;
+      for S of reverse Owners loop
          Result := Predicate_Call
            (S, Sym, "Enforced", Result, From, Find_Source_Pos (Value),
             Convert_Result => True);
@@ -8679,25 +8704,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
       then Null_Optional_Tree
       else Invariant_Test (Object, Sym, From, Pos, Default_Only => True));
 
-   function Upheld_Default
-     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
-      return Optional_Tree is
-      Pos : Position;
-      Test : Optional_Tree;
-   begin
-      if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Value) then
-         return Value;
-      end if;
-      Pos := Find_Source_Pos (Value);
-      Test := Default_Test (Id ("@Default_Value", Pos), Sym, From, Pos);
-      if Is_Null (Test) then
-         return Value;
-      end if;
-      return For_Loop_Construct.Make_Declare
+   function With_Test (Value, Test : Optional_Tree; Pos : Position)
+     return Optional_Tree is
+     (if Is_Null (Test) then Value
+      else For_Loop_Construct.Make_Declare
         (Prologue => Lists.Make
            ((Obj_Decl.Make
                (Name => Identifier.Tree
-                  (Tree_Ptr_Of (Id ("@Default_Value", Pos)).all),
+                  (Tree_Ptr_Of (Id (Checked_Name, Pos)).all),
                 Is_Var => False,
                 Is_Const => True,
                 Is_Ref => False,
@@ -8705,9 +8719,297 @@ package body PSC.Trees.Semantics.Strict_Ada is
                 Obj_Type => Null_Optional_Tree,
                 Obj_Value => Value),
              Annotation.Make (Lists.Make ((1 => Test))))),
-         Value => Id ("@Default_Value", Pos),
-         Source_Pos => Pos);
+         Value => Id (Checked_Name, Pos),
+         Source_Pos => Pos));
+
+   function Upheld_Default
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+      Pos : Position;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Value) then
+         return Value;
+      end if;
+      Pos := Find_Source_Pos (Value);
+      return With_Test
+        (Value, Default_Test (Id (Checked_Name, Pos), Sym, From, Pos), Pos);
    end Upheld_Default;
+
+   function Upheld_Input
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+      Pos : constant Position := Find_Source_Pos (Value);
+   begin
+      return
+        (if not PSC.Ada_Aspects.Has_Invariants or else Sym = null then Value
+         else With_Test
+           (Value, Invariant_Test (Id (Checked_Name, Pos), Sym, From, Pos),
+            Pos));
+   end Upheld_Input;
+
+   function Read_Test
+     (Name, Object : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+      Sym : Sym_Ptr;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Name)
+        or else Tree_Ptr_Of (Name).all not in Property.Tree
+        or else Is_Null (Property.Tree (Tree_Ptr_Of (Name).all).Property_Id)
+        or else Ada.Characters.Handling.To_Lower (Subtree_Image
+          (Property.Tree (Tree_Ptr_Of (Name).all).Property_Id)) /= "@read"
+        or else Is_Class_Wide
+          (Property.Tree (Tree_Ptr_Of (Name).all).Operand)
+      then
+         return Null_Optional_Tree;
+      end if;
+      Sym := Type_Symbol (Property.Tree (Tree_Ptr_Of (Name).all).Operand, From);
+      return
+        (if Sym = null then Null_Optional_Tree
+         else Invariant_Test (Object, Sym, From, Pos));
+   end Read_Test;
+
+   function Constant_Test
+     (Object : Optional_Tree; Sym, Object_Sym : Sym_Ptr; Pos : Position)
+      return Optional_Tree is
+      From : constant Region_Ptr := Object_Sym.Enclosing_Region;
+
+      function Applies (Its_Type : Sym_Ptr) return Boolean is
+        (Is_Boundary (Its_Type, From));
+   begin
+      return
+        (if not PSC.Ada_Aspects.Has_Invariants then Null_Optional_Tree
+         else Invariant_Test (Object, Sym, From, Pos, Applies'Access));
+   end Constant_Test;
+
+   function Is_Inside (Region : Region_Ptr; Its_Type : Sym_Ptr)
+     return Boolean is
+   --  Return True if Region is in the immediate scope of Its_Type
+      Next : Region_Ptr := Region;
+   begin
+      while Next /= null loop
+         if Next = Its_Type.Enclosing_Region
+           or else (Next.Syms /= null
+                    and then Next.Syms = Its_Type.Enclosing_Region.Syms)
+         then
+            return True;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_Inside;
+
+   function Own_Test
+     (Object : Optional_Tree; Its_Type : Sym_Ptr; From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+   --  Return a test of the invariants of Its_Type, not of those of the parts
+      function Applies (Sym : Sym_Ptr) return Boolean is (Sym = Its_Type);
+   begin
+      return Invariant_Test (Object, Its_Type, From, Pos, Applies'Access);
+   end Own_Test;
+
+   function As_View
+     (Object : Optional_Tree; Its_Type : Sym_Ptr; From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+   --  Return Its_Type (Object), without any checks
+   begin
+      return Result : constant Optional_Tree := Call
+        (Reference_To (Its_Type, From, Pos),
+         Lists.Make ((1 => Unresolved_Copy (Object))), Pos)
+      do
+         Invocation.Tree (Tree_Ptr_Of (Result).all).Is_View := True;
+      end return;
+   end As_View;
+
+   procedure Add_Conjunct
+     (Test : Optional_Tree; Pos : Position; To : in out Optional_Tree) is
+   begin
+      if Is_Null (To) then
+         To := Test;
+      elsif Not_Null (Test) then
+         To := Binary.Make
+           (Binary.And_Then_Op, To, Test, Source_Pos => Pos);
+      end if;
+   end Add_Conjunct;
+
+   function Test_After_View
+     (Object : Optional_Tree; Target : Sym_Ptr; Is_Inherited : Boolean;
+      From : Region_Ptr; Pos : Position) return Optional_Tree
+   is
+      Source : constant Sym_Ptr := Declared_Type (Subtype_Of (Object, From));
+      Last : constant Sym_Ptr := Declared_Type (Target);
+      Next : Sym_Ptr := Source;
+      Result : Optional_Tree;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants or else Source = null
+        or else Last = null
+      then
+         return Null_Optional_Tree;
+      end if;
+      for I in 1 .. Max_Chain loop
+         if Next = null or else Next.Enclosing_Region = null
+           or else not Is_Strict_Ada_Region (Next.Enclosing_Region)
+         then
+            return Null_Optional_Tree;
+            --  Target is not an ancestor
+         end if;
+         exit when Next = Last;
+         if not Is_Inside (From, Next)
+           or else
+             (Is_Inherited and then Hidden (Next, "Private_Extension") /= null)
+           --  Within the scope, an operation that is inherited in the
+           --  private part might be meant
+         then
+            Add_Conjunct
+              (Own_Test
+                 ((if Next = Source then Object
+                   else As_View (Object, Next, From, Pos)),
+                  Next, From, Pos), Pos, To => Result);
+         end if;
+         Next := Declared_Type (Record_Parent (Next));
+      end loop;
+      return Result;
+   end Test_After_View;
+
+   function Class_Mark (Prefix : Optional_Tree) return Optional_Tree is
+   --  Return T for T'Class, and otherwise a null tree
+     (if Is_Null (Prefix) then Null_Optional_Tree
+      elsif Is_Class_Wide (Prefix)
+      then Property.Tree (Tree_Ptr_Of (Prefix).all).Operand
+      elsif Tree_Ptr_Of (Prefix).all in Qualifier.Tree
+        and then Qualifier.Tree
+          (Tree_Ptr_Of (Prefix).all).Qualifiers (Qualifier.Is_Polymorphic)
+      then Qualifier.Tree (Tree_Ptr_Of (Prefix).all).Operand
+      else Null_Optional_Tree);
+
+   function Is_Conversion (OT : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+   --  Return True for T (X) and T'Class (X)
+   begin
+      if Is_Null (OT) or else Tree_Ptr_Of (OT).all not in Invocation.Tree then
+         return False;
+      end if;
+      declare
+         T : Invocation.Tree renames Invocation.Tree (Tree_Ptr_Of (OT).all);
+      begin
+         return Invocation."/=" (T.Kind, Invocation.Class_Aggregate)
+           and then Not_Null (T.Prefix)
+           and then Lists.Length (T.Operands) = 1
+           and then Not_Null (Lists.Nth_Element (T.Operands, 1))
+           and then Tree_Ptr_Of (Lists.Nth_Element (T.Operands, 1)).all
+                      not in Reference.Tree
+           and then not Is_Interval (Lists.Nth_Element (T.Operands, 1))
+           and then
+             (Not_Null (Class_Mark (T.Prefix))
+              or else Type_Symbol (T.Prefix, From) /= null);
+      end;
+   end Is_Conversion;
+
+   function Conversion_Test
+     (Conv, Result : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+   --  Return the test for Conv, where Result is a name for its value
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants or else Is_In_Invariant (From)
+        or else not Is_Conversion (Conv, From)
+      then
+         return Null_Optional_Tree;
+      end if;
+      declare
+         T : Invocation.Tree renames Invocation.Tree (Tree_Ptr_Of (Conv).all);
+         Mark : constant Optional_Tree := Class_Mark (T.Prefix);
+         Next : Sym_Ptr;
+         Test : Optional_Tree;
+      begin
+         if Is_Null (Mark) then
+            Next := Declared_Type (Type_Symbol (T.Prefix, From));
+            return (if Next = null then Null_Optional_Tree
+                    else Own_Test (Result, Next, From, Pos));
+         end if;
+         --  RM 7.3.2 (20.1/4)
+         Next := Declared_Type
+           (Subtype_Of (Lists.Nth_Element (T.Operands, 1), From));
+         for I in 1 .. Max_Chain loop
+            exit when Next = null or else Next.Enclosing_Region = null
+              or else not Is_Strict_Ada_Region (Next.Enclosing_Region);
+            if Is_Inside (From, Next) and then Is_Tagged (Next)
+              and then not Is_Abstract_Type (Next)
+            then
+               Add_Conjunct
+                 (Own_Test (As_View (Result, Next, From, Pos), Next, From, Pos),
+                  Pos, To => Test);
+            end if;
+            Next := Declared_Type (Record_Parent (Next));
+         end loop;
+         return Test;
+      end;
+   end Conversion_Test;
+
+   function Upheld_Conversion
+     (Conv, Value : Optional_Tree; From : Region_Ptr) return Optional_Tree is
+      Pos : constant Position := Find_Source_Pos (Conv);
+      Test : constant Optional_Tree :=
+        Conversion_Test (Conv, Id (Checked_Name, Pos), From, Pos);
+   begin
+      return (if Is_Null (Test) then Null_Optional_Tree
+              else With_Test (Value, Test, Pos));
+   end Upheld_Conversion;
+
+   function View_Test
+     (Conv : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+      Name : Optional_Tree;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants
+        or else not Is_Conversion (Conv, From)
+      then
+         return Null_Optional_Tree;
+      end if;
+      Name := Unresolved_Copy (Conv);
+      Invocation.Tree (Tree_Ptr_Of (Name).all).Is_View := True;
+      return Conversion_Test (Conv, Name, From, Pos);
+   end View_Test;
+
+   procedure Mark_View (Name : Optional_Tree; From : Region_Ptr) is
+      Next : Optional_Tree := Name;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Is_Null (Next);
+         if Tree_Ptr_Of (Next).all in Selection.Tree then
+            Next := Selection.Tree (Tree_Ptr_Of (Next).all).Prefix;
+         elsif Tree_Ptr_Of (Next).all in Reference.Tree then
+            Next := Reference.Tree (Tree_Ptr_Of (Next).all).Referent;
+         elsif Is_Conversion (Next, From) then
+            Invocation.Tree (Tree_Ptr_Of (Next).all).Is_View := True;
+            Next := Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Next).all).Operands, 1);
+         elsif Tree_Ptr_Of (Next).all in Invocation.Tree then
+            Next := Invocation.Tree (Tree_Ptr_Of (Next).all).Prefix;
+         else
+            exit;
+         end if;
+      end loop;
+   end Mark_View;
+
+   procedure Mark_Views (Stmt : Optional_Tree; From : Region_Ptr) is
+   begin
+      if Is_Null (Stmt) then
+         null;
+      elsif Tree_Ptr_Of (Stmt).all in Assign_Stmt.Tree then
+         Mark_View (Assign_Stmt.Tree (Tree_Ptr_Of (Stmt).all).LHS, From);
+      elsif Tree_Ptr_Of (Stmt).all in Invocation.Tree then
+         Mark_View (Invocation.Tree (Tree_Ptr_Of (Stmt).all).Prefix, From);
+         for I in 1 .. Lists.Length
+           (Invocation.Tree (Tree_Ptr_Of (Stmt).all).Operands)
+         loop
+            Mark_View
+              (Lists.Nth_Element
+                 (Invocation.Tree (Tree_Ptr_Of (Stmt).all).Operands, I), From);
+         end loop;
+      elsif Tree_Ptr_Of (Stmt).all in Selection.Tree then
+         Mark_View (Stmt, From);
+         --  A call without parentheses
+      end if;
+   end Mark_Views;
 
    function Depends_On_Inputs_Only (Op : Operation.Tree) return Boolean is
      (Lists.Is_Empty (Op.Operation_Outputs)

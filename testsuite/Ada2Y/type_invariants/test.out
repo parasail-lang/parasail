@@ -26,6 +26,40 @@ dispatching call, bad: exception
 6 ok
 6 raised
 7 ok 0
+*** constants_and_streams.adb
+ 0 0
+constant: exception
+Read: exception
+Input: exception
+Pair: exception
+Read 0
+Input 0
+Pair 0
+Read 1
+Input 1
+Pair 1
+*** conversions.adb
+view as a parameter, good: no exception
+view as a parameter, bad: exception
+view as a prefix, good: no exception
+view as a prefix, bad: exception
+inherited operation, good: no exception
+inherited operation, bad: exception
+inherited operation, prefixed, good: no exception
+inherited operation, prefixed, bad: exception
+assignment to a view, good: no exception
+assignment to a view, bad: exception
+two levels, good: no exception
+two levels, bad: exception
+assignment, two levels, good: no exception
+assignment, two levels, bad: exception
+class-wide type, good: no exception
+class-wide type, bad: exception
+within the package, good: no exception
+within the package, bad: no exception
+renaming, good: no exception
+renaming, bad: no exception
+done
 *** default_values.adb
 right record
 right array

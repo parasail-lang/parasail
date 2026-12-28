@@ -95,7 +95,9 @@ package PSC.Trees is
    for Root_Sem_Ptr'Read use Root_Sem_Ptr_Read;
    --  Read in nothing, set Item to null
 
-   type Package_Part is (Elsewhere, Visible_Part, Private_Part);
+   type Package_Part is
+     (Elsewhere, Visible_Part, Private_Part, Deferred_Constant);
+   --  Deferred_Constant is for the full declaration of such a constant
    --  Where a declaration of strict Ada is
 
    type Tree is abstract tagged record

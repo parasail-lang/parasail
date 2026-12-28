@@ -18883,6 +18883,8 @@ package body PSC.Trees.Semantics.Static is
    --  where U is the subtype of X.  Do the same for a slice of X, and for a
    --  variable X of a scalar subtype with bounds of its own.
    --  If a composite actual has a predicate, then check it after the call.
+   --  Check the type invariants of conversions before the call, and those of
+   --  an object after its view as an ancestor type was passed.
    --  Otherwise return a null tree.
       Pos : constant Source_Positions.Source_Position :=
         Find_Source_Pos (Call);
@@ -18935,17 +18937,139 @@ package body PSC.Trees.Semantics.Static is
          end;
       end Is_Array_Component;
 
+      procedure Append_Test
+        (Test : Optional_Tree; To : in out Optional_Tree) is
+      --  Append a statement that evaluates Test
+      begin
+         if Not_Null (Test) then
+            Append
+              (Conditional.Make
+                 (Source_Pos => Pos,
+                  Kind => Conditional.If_Stmt,
+                  Cond => Test,
+                  Then_Part => Control_Stmt.Make
+                    (Kind => Control_Stmt.Null_Stmt,
+                     Applies_To => Control_Stmt.Operation_Body,
+                     Id => Null_Optional_Tree,
+                     Values => Null_Optional_Tree,
+                     Source_Pos => Pos),
+                  Else_Part => Null_Optional_Tree),
+               To => To);
+         end if;
+      end Append_Test;
+
+      procedure Check_Invariants (Value, Formal, Resolved : Optional_Tree) is
+      --  Check the type invariants for the actual parameter Value.  Resolved
+      --  is the same, or what the prefix of a call has become.
+         Mark : constant Optional_Tree :=
+           (if Tree_Ptr_Of (Formal).all in Param_Decl.Tree
+            then Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Param_Type
+            else Null_Optional_Tree);
+         Is_Variable : constant Boolean := Sem_Info (Formal) /= null
+           and then Sem_Info_Is_For_Variable (Sem_Ptr (Sem_Info (Formal)));
+         Is_View : constant Boolean :=
+           Tree_Ptr_Of (Value).all in Invocation.Tree
+             and then Invocation.Tree (Tree_Ptr_Of (Value).all).Is_View;
+         Target : Sym_Ptr;
+
+         function Original_Type return Sym_Ptr is
+         --  Return the type of the formal parameter in the declaration from
+         --  which the operation is inherited
+            Origin : constant Operation_Sem_Ptr :=
+              (if Call_Sem.Op_Sem.Originating_Operation /= null
+               then Call_Sem.Op_Sem.Originating_Operation
+               else Call_Sem.Op_Sem);
+            Inputs : constant Lists.List := Operation.Tree
+              (Tree_Ptr_Of (Call_Sem.Op_Sem.Definition).all).Operation_Inputs;
+         begin
+            if Is_Null (Origin.Definition) or else Origin.Nested_Region = null
+              or else Tree_Ptr_Of (Origin.Definition).all not in Operation.Tree
+              or else Lists.Length (Operation.Tree
+                (Tree_Ptr_Of (Origin.Definition).all).Operation_Inputs) /=
+                  Lists.Length (Inputs)
+            then
+               return null;
+            end if;
+            for I in 1 .. Lists.Length (Inputs) loop
+               if Lists.Nth_Element (Inputs, I) = Formal then
+                  declare
+                     Item : constant Optional_Tree := Lists.Nth_Element
+                       (Operation.Tree (Tree_Ptr_Of (Origin.Definition).all)
+                          .Operation_Inputs, I);
+                  begin
+                     return
+                       (if Tree_Ptr_Of (Item).all not in Param_Decl.Tree
+                        then null
+                        else Strict_Ada.Type_Symbol
+                          (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Param_Type,
+                           Origin.Nested_Region));
+                  end;
+               end if;
+            end loop;
+            return null;
+         end Original_Type;
+      begin
+         if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Mark)
+           or else Strict_Ada.Is_In_Invariant (Region)
+         then
+            return;
+         end if;
+         if Is_View then
+            if Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind not in
+              Param_Decl.Out_Param | Param_Decl.Ref_Out_Param
+            then
+               Append_Test
+                 (Strict_Ada.View_Test (Value, Region, Pos), To => Decls);
+            end if;
+            Target := Strict_Ada.Type_Symbol
+              (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix, Region);
+            if Is_Variable and then Target /= null then
+               Append_Test
+                 (Strict_Ada.Test_After_View
+                    (Lists.Nth_Element (Invocation.Tree
+                       (Tree_Ptr_Of (Value).all).Operands, 1),
+                     Target, Is_Inherited => False, From => Region,
+                     Pos => Pos), To => Copies);
+            end if;
+         end if;
+         if not Strict_Ada.Is_Class_Wide (Mark)
+           and then Tree_Ptr_Of (Mark).all not in Qualifier.Tree
+           and then Not_Null (Resolved_Tree (Resolved))
+           and then Resolved_Type (Resolved_Tree (Resolved)) /= null
+           and then not Resolved_Type (Resolved_Tree (Resolved)).Is_Polymorphic
+         then
+            Target := Original_Type;
+            if Target /= null then
+               Append_Test
+                 (Strict_Ada.Test_After_View
+                    (Value, Target, Is_Inherited => True, From => Region,
+                     Pos => Pos), To => Copies);
+            end if;
+         end if;
+      end Check_Invariants;
+
       procedure Check_Predicates (Value : Optional_Tree) is
       --  If Value names a composite object with a predicate, then check
       --  it after the call, RM 3.2.4 (31/5)
          Its_Subtype : Sym_Ptr;
       begin
-         if Tree_Ptr_Of (Value).all not in Identifier.Tree | Selection.Tree
+         if Tree_Ptr_Of (Value).all in Invocation.Tree
+           and then Invocation.Tree (Tree_Ptr_Of (Value).all).Is_View
+           and then Strict_Ada.Type_Symbol
+             (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix, Region) /=
+               null
+           and then Strict_Ada.Is_Tagged (Strict_Ada.Type_Symbol
+             (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix, Region))
+         then
+            Its_Subtype := Strict_Ada.Type_Symbol
+              (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix, Region);
+         elsif Tree_Ptr_Of (Value).all not in Identifier.Tree | Selection.Tree
            and then not Is_Array_Component (Value)
          then
             return;
+         else
+            Its_Subtype := Strict_Ada.Subtype_Of (Value, Region);
          end if;
-         Its_Subtype := Strict_Ada.Subtype_Of (Value, Region);
          if Strict_Ada.Has_Predicate (Its_Subtype, For_Check => True)
            and then not Strict_Ada.Is_Scalar (Its_Subtype)
          then
@@ -19158,6 +19282,9 @@ package body PSC.Trees.Semantics.Static is
             Formal := Lists.Nth_Element (Inputs, Index + Num_Implicit);
          end if;
 
+         if Not_Null (Formal) and then Not_Null (Value) then
+            Check_Invariants (Value, Formal, Resolved => Value);
+         end if;
          if Is_Null (Formal) or else Is_Null (Value)
            or else Sem_Info (Formal) = null
            or else not Sem_Info_Is_For_Variable (Sem_Ptr (Sem_Info (Formal)))
@@ -19287,6 +19414,12 @@ package body PSC.Trees.Semantics.Static is
             Info : constant Root_Sem_Ptr :=
               Sem_Info (Lists.Nth_Element (Inputs, 1));
          begin
+            Check_Invariants
+              (Selection.Tree (Tree_Ptr_Of (Invocation.Tree
+                 (Tree_Ptr_Of (Call).all).Prefix).all).Prefix,
+               Lists.Nth_Element (Inputs, 1),
+               Resolved => Lists.Nth_Element (Invocation.Tree (Tree_Ptr_Of
+                 (Sem_Ptr (Sem_Info (Call)).Definition).all).Operands, 1));
             if Info /= null
               and then Sem_Info_Is_For_Variable (Sem_Ptr (Info))
             then
@@ -19308,6 +19441,83 @@ package body PSC.Trees.Semantics.Static is
         (Source_Pos => Pos, Block_Body => Decls, Check_Label => False);
    end With_Copy_Back;
 
+   function With_Invariant_Check
+     (Stmt : Optional_Tree; Region : Symbols.Region_Ptr)
+      return Optional_Tree is
+   --  If Stmt is A (X) := ..., where A is an ancestor type of X, or a call
+   --  T'Read (Stream, X), then return a block with a copy of it that checks
+   --  the type invariants of X afterward, if it has any.  Otherwise return a
+   --  null tree.
+      Pos : Source_Positions.Source_Position;
+      Test, Copy : Optional_Tree;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Stmt) then
+         return Null_Optional_Tree;
+      end if;
+      Pos := Find_Source_Pos (Stmt);
+      if Tree_Ptr_Of (Stmt).all in Assign_Stmt.Tree then
+         declare
+            LHS : constant Optional_Tree :=
+              Assign_Stmt.Tree (Tree_Ptr_Of (Stmt).all).LHS;
+         begin
+            if Tree_Ptr_Of (LHS).all not in Invocation.Tree
+              or else not Invocation.Tree (Tree_Ptr_Of (LHS).all).Is_View
+              or else Invocation.Tree (Tree_Ptr_Of (LHS).all).Is_Checked
+              or else Strict_Ada.Type_Symbol
+                (Invocation.Tree (Tree_Ptr_Of (LHS).all).Prefix, Region) = null
+            then
+               return Null_Optional_Tree;
+            end if;
+            Test := Strict_Ada.Test_After_View
+              (Lists.Nth_Element
+                 (Invocation.Tree (Tree_Ptr_Of (LHS).all).Operands, 1),
+               Strict_Ada.Type_Symbol
+                 (Invocation.Tree (Tree_Ptr_Of (LHS).all).Prefix, Region),
+               Is_Inherited => False, From => Region, Pos => Pos);
+            if Not_Null (Test) then
+               Copy := Instances.Deep_Copy (Stmt);
+               Invocation.Tree (Tree_Ptr_Of (Assign_Stmt.Tree
+                 (Tree_Ptr_Of (Copy).all).LHS).all).Is_Checked := True;
+            end if;
+         end;
+      elsif Tree_Ptr_Of (Stmt).all in Invocation.Tree
+        and then not Invocation.Tree (Tree_Ptr_Of (Stmt).all).Is_Checked
+        and then Lists.Length
+          (Invocation.Tree (Tree_Ptr_Of (Stmt).all).Operands) = 2
+      then
+         Test := Strict_Ada.Read_Test
+           (Invocation.Tree (Tree_Ptr_Of (Stmt).all).Prefix,
+            Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Stmt).all).Operands, 2),
+            Region, Pos);
+         if Not_Null (Test) then
+            Copy := Instances.Deep_Copy (Stmt);
+            Invocation.Tree (Tree_Ptr_Of (Copy).all).Is_Checked := True;
+         end if;
+      end if;
+      if Is_Null (Copy) then
+         return Null_Optional_Tree;
+      end if;
+      return Block_Stmt.Make
+        (Source_Pos => Pos,
+         Block_Body => Binary.Make
+           (Operator => Binary.Then_Stmt_Op,
+            Left_Operand => Copy,
+            Right_Operand => Conditional.Make
+              (Source_Pos => Pos,
+               Kind => Conditional.If_Stmt,
+               Cond => Test,
+               Then_Part => Control_Stmt.Make
+                 (Kind => Control_Stmt.Null_Stmt,
+                  Applies_To => Control_Stmt.Operation_Body,
+                  Id => Null_Optional_Tree,
+                  Values => Null_Optional_Tree,
+                  Source_Pos => Pos),
+               Else_Part => Null_Optional_Tree),
+            Source_Pos => Pos),
+         Check_Label => False);
+   end With_Invariant_Check;
+
    procedure Visit_And_Resolve_Stmt
      (OT : in out Optional_Tree;
       Visitor : in out Sem_Second_Pass_Visitor'Class) is
@@ -19315,6 +19525,21 @@ package body PSC.Trees.Semantics.Static is
       --  has a type.
       Resolved_Type : Type_Sem_Ptr := null;
    begin
+      if Languages.Language in Languages.Ada_Ish and then Not_Null (OT)
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Sem_Info (OT) = null
+      then
+         Strict_Ada.Mark_Views (OT, Visitor.Decl_Region);
+         declare
+            Block : constant Optional_Tree :=
+              With_Invariant_Check (OT, Visitor.Decl_Region);
+         begin
+            if Not_Null (Block) then
+               First_Pass (Visitor.Decl_Region, Block);
+               OT := Block;
+            end if;
+         end;
+      end if;
       Visit (OT, Visitor);
       Resolve_Expression (Visitor, OT, Resolved_Type, Stmt_Context => True);
 
@@ -26334,23 +26559,31 @@ package body PSC.Trees.Semantics.Static is
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
       Was_In_Bound_Decl : constant Boolean := In_Bound_Decl;
 
-      procedure Check_Default (Obj, Obj_Type : Sym_Ptr) is
-      --  Check the type invariants of Obj, which is initialized by default
-         Pos : constant Source_Positions.Source_Position :=
-           T.Name.Source_Pos;
-         Test : constant Optional_Tree :=
-           (if not PSC.Ada_Aspects.Has_Invariants then Null_Optional_Tree
-            else Strict_Ada.Default_Test
-              (Identifier.Make (Obj.Str, Pos), Obj_Type, Visitor.Decl_Region,
-               Pos));
+      procedure Add_Check (Test : Optional_Tree) is
+      --  Do Test after the initialization of the object
       begin
          if Not_Null (Test) then
             Add_Test (Test, Visitor.Decl_Region, T.Post_Annotation);
             Annotation.Tree
               (Tree_Ptr_Of (T.Post_Annotation).all).Is_Check := True;
          end if;
+      end Add_Check;
+
+      procedure Check_Default (Obj, Obj_Type : Sym_Ptr) is
+      --  Check the type invariants of Obj, which is initialized by default
+         Pos : constant Source_Positions.Source_Position :=
+           T.Name.Source_Pos;
+      begin
+         if PSC.Ada_Aspects.Has_Invariants then
+            Add_Check (Strict_Ada.Default_Test
+              (Identifier.Make (Obj.Str, Pos), Obj_Type, Visitor.Decl_Region,
+               Pos));
+         end if;
       end Check_Default;
    begin
+      if T.Is_Ref and then Is_Strict (Visitor) then
+         Strict_Ada.Mark_View (T.Obj_Value, Visitor.Decl_Region);
+      end if;
       In_Bound_Decl := T.Sem_Info /= null
         and then Is_Bound_Name
           (Sym_Name (Object_Sem_Ptr (T.Sem_Info).Associated_Symbol));
@@ -26445,6 +26678,10 @@ package body PSC.Trees.Semantics.Static is
                            Set_Array_Bounds (Visitor, Sym, T.Obj_Value);
                            if Is_Default then
                               Check_Default (New_Obj, Sym);
+                           elsif T.Place = Deferred_Constant then
+                              Add_Check (Strict_Ada.Constant_Test
+                                (Identifier.Make (New_Obj.Str, T.Name.Source_Pos),
+                                 Sym, New_Obj, T.Name.Source_Pos));
                            end if;
                            T.Obj_Value :=
                              (if Is_Default
@@ -29518,6 +29755,7 @@ package body PSC.Trees.Semantics.Static is
                else Strict_Ada.Enforced (Inner, Sym, Visitor.Decl_Region));
          end if;
          if Sym = null
+           or else (T.Is_View and then Strict_Ada.Is_Tagged (Sym))
            or else Strict_Ada.Always_In_Range
              (Lists.Nth_Element (T.Operands, 1), Sym)
            or else Strict_Ada.Checked (Self, Sym, Visitor.Decl_Region) = Self
@@ -31338,6 +31576,18 @@ package body PSC.Trees.Semantics.Static is
                       Univ_Types (Integer_Literal).U_Base_Type);
             end Is_Universal;
 
+            Input_Type : constant Optional_Tree :=
+              (if PSC.Ada_Aspects.Has_Invariants
+                 and then not T.Is_Checked
+                 and then Tree_Ptr_Of (T.Prefix).all in Property.Tree
+                 and then Subtree_Image (Property.Tree
+                   (Tree_Ptr_Of (T.Prefix).all).Property_Id) = "@Input"
+                 and then not Strict_Ada.Is_Class_Wide
+                   (Property.Tree (Tree_Ptr_Of (T.Prefix).all).Operand)
+               then Property.Tree (Tree_Ptr_Of (T.Prefix).all).Operand
+               else Null_Optional_Tree);
+            --  T for T'Input
+
             Stream_Call : Optional_Tree :=
               Strict_Ada.Stream_Attribute
                 (T.Prefix, T.Operands, Visitor.Decl_Region, T.Source_Pos);
@@ -31358,6 +31608,29 @@ package body PSC.Trees.Semantics.Static is
                  Invocation.Tree (Tree_Ptr_Of (Stream_Call).all).Prefix;
                T.Operands :=
                  Invocation.Tree (Tree_Ptr_Of (Stream_Call).all).Operands;
+               if Not_Null (Input_Type) then
+                  --  The call of T'Input
+                  T.Is_Checked := True;
+                  Stream_Call := Invocation.Make
+                    (Kind => T.Kind, Prefix => T.Prefix,
+                     Operands => T.Operands, Source_Pos => T.Source_Pos);
+                  Invocation.Tree
+                    (Tree_Ptr_Of (Stream_Call).all).Is_Checked := True;
+                  declare
+                     Upheld : Optional_Tree := Strict_Ada.Upheld_Input
+                       (Stream_Call,
+                        Strict_Ada.Type_Symbol
+                          (Input_Type, Visitor.Decl_Region),
+                        Visitor.Decl_Region);
+                  begin
+                     if Upheld /= Stream_Call then
+                        Visit (Upheld, Visitor);
+                        T.Sem_Info := Sem_Info (Upheld);
+                        Visitor.Context := Context;
+                        return;
+                     end if;
+                  end;
+               end if;
             end if;
          end;
       end if;
@@ -31365,7 +31638,29 @@ package body PSC.Trees.Semantics.Static is
       if Is_Strict (Visitor) and then not In_Bound_Decl then
          declare
             Check : Optional_Tree := Range_Check;
+            Upheld : Optional_Tree;
          begin
+            if PSC.Ada_Aspects.Has_Invariants and then Context /= Type_Context
+              and then not T.Is_Checked and then not T.Is_View
+              and then T.Sem_Info = null
+              and then T.Kind in Operation_Call | General_Invocation
+            then
+               if Is_Null (Check) then
+                  Check := Invocation.Make
+                    (Kind => T.Kind, Prefix => T.Prefix,
+                     Operands => T.Operands, Source_Pos => T.Source_Pos);
+                  Invocation.Tree
+                    (Tree_Ptr_Of (Check).all).Is_Checked := True;
+                  Check := Strict_Ada.Upheld_Conversion
+                    (Optional (T'Access), Check, Visitor.Decl_Region);
+               else
+                  Upheld := Strict_Ada.Upheld_Conversion
+                    (Optional (T'Access), Check, Visitor.Decl_Region);
+                  if Not_Null (Upheld) then
+                     Check := Upheld;
+                  end if;
+               end if;
+            end if;
             if Not_Null (Check) then
                Visit (Check, Visitor);
                T.Sem_Info := Sem_Info (Check);

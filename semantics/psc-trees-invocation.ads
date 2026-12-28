@@ -46,6 +46,9 @@ package PSC.Trees.Invocation is
       --  True for a conversion or qualified expression that is the operand of
       --  a check of its subtype, so it does not need another one.  Copies of
       --  the tree have it as well.
+      Is_View : Boolean := False;
+      --  True for a conversion that is used as a variable, or might be, so it
+      --  cannot be replaced by the call of a function that does a check
    end record;
 
    function Make

@@ -279,6 +279,50 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return an expression that yields Value, a default value of subtype Sym,
    --  after this test; for a value that isn't the initial one of an object
 
+   function Constant_Test
+     (Object : Optional_Tree; Sym, Object_Sym : Symbols.Sym_Ptr;
+      Pos : Position) return Optional_Tree;
+   --  The same for the full declaration of a deferred constant, Object_Sym
+
+   function Upheld_Input
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return an expression that yields Value, the result of Sym'Input, after
+   --  a check of its invariants, or Value itself if there are none
+
+   function Read_Test
+     (Name, Object : Optional_Tree; From : Symbols.Region_Ptr;
+      Pos : Position) return Optional_Tree;
+   --  If Name is T'Read, then return a test of Object after the call
+
+   function Upheld_Conversion
+     (Conv, Value : Optional_Tree; From : Symbols.Region_Ptr)
+      return Optional_Tree;
+   --  Conv is T (X) or T'Class (X), and Value is the same or an expression
+   --  that checks it.  Return an expression that yields Value after a check
+   --  of the invariants, or a null tree if there is nothing to check.
+
+   function View_Test
+     (Conv : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return the test for the conversion Conv, or null.  Conv is evaluated
+   --  once more.
+
+   function Test_After_View
+     (Object : Optional_Tree; Target : Symbols.Sym_Ptr;
+      Is_Inherited : Boolean; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return the test of Object after its view as Target, an ancestor of its
+   --  type, was assigned to; RM 7.3.2 (12-14).  Is_Inherited is True if
+   --  Object was a parameter of an operation inherited from Target.
+
+   procedure Mark_Views (Stmt : Optional_Tree; From : Symbols.Region_Ptr);
+   --  Set Is_View for the conversions in the statement Stmt that are used as
+   --  variables, or might be
+
+   procedure Mark_View (Name : Optional_Tree; From : Symbols.Region_Ptr);
+   --  Set it for Name, if it is a conversion, or a component of one
+
    function Depends_On_Inputs_Only (Op : Operation.Tree) return Boolean;
    --  Return True if Op has no result and no parameter that it can assign
 

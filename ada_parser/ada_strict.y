@@ -448,6 +448,7 @@ type_declaration :
             elsif $5.Def_Kind = Interface_Def then Interface_View
             else Full_View),
            Is_Tagged => $5.Def_Flags.Is_Tagged,
+           Is_Extension => False,
            Is_Abstract => $5.Def_Flags.Is_Abstract,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
            To => $$.List);
@@ -467,6 +468,7 @@ type_declaration :
            (if $6.Def_Kind = Private_Ext_Def then Partial_View
             else Full_View),
            Is_Tagged => $6.Def_Kind /= Derived_Def,
+           Is_Extension => $6.Def_Kind = Private_Ext_Def,
            Is_Abstract => $5.Def_Flags.Is_Abstract,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
            To => $$.List);
@@ -4255,7 +4257,7 @@ package body Ada_Strict_Parser is
 
    procedure Declare_Invariants
      (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
-      Is_Tagged, Is_Abstract, Has_Unknown : Boolean;
+      Is_Tagged, Is_Extension, Is_Abstract, Has_Unknown : Boolean;
       To : in out Lists.List);
    --  Declare the functions that check the type invariants in Aspects, if
    --  any, of the type Name
@@ -6870,6 +6872,10 @@ package body Ada_Strict_Parser is
                   then
                      Completion := J;
                      Check_Nonblocking (Name_Of (Decl));
+                     if Tree_Ptr_Of (Decl).all in Obj_Decl.Tree then
+                        Tree_Ptr_Of (Lists.Nth_Element (Private_Part, J)).Place
+                          := Deferred_Constant;
+                     end if;
                      exit;
                   end if;
                end loop;
@@ -9769,7 +9775,7 @@ package body Ada_Strict_Parser is
 
    procedure Declare_Invariants
      (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
-      Is_Tagged, Is_Abstract, Has_Unknown : Boolean;
+      Is_Tagged, Is_Extension, Is_Abstract, Has_Unknown : Boolean;
       To : in out Lists.List) is
    --  For Type_Invariant of a type T, declare
    --    T@Holds (V)                  whether V satisfies the invariant
@@ -9777,6 +9783,7 @@ package body Ada_Strict_Parser is
    --    T@Invariant_Unchecked        a constant, if the policy is Ignore
    --    T@Partial_View               a constant, if T is a tagged private
    --                                 type or a private extension
+   --    T@Private_Extension          a constant
    --    T@Unknown_Discriminants      a constant, if the partial view has them;
    --                                 objects can then have a default value
    --                                 that is not checked, RM 7.3.2 (10/4)
@@ -9940,6 +9947,11 @@ package body Ada_Strict_Parser is
          if Is_Tagged then
             Declare_Constant
               (Hidden (Name, "Partial_View"), Its_Boolean,
+               Id_Tree ("#True", Pos), To);
+         end if;
+         if Is_Extension then
+            Declare_Constant
+              (Hidden (Name, "Private_Extension"), Its_Boolean,
                Id_Tree ("#True", Pos), To);
          end if;
          if Has_Unknown then
