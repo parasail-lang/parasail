@@ -285,6 +285,16 @@ package body PSC.Interpreter.Tasking is
 
    function In_Use return Boolean is (Is_In_Use);
 
+   procedure Note_Use;
+   --  Note that the program has tasks.  The front end has set Tasks_Are_Used
+   --  already in the interpreter, but nobody has in a compiled program.
+
+   procedure Note_Use is
+   begin
+      Is_In_Use := True;
+      Tasks_Are_Used := True;
+   end Note_Use;
+
    function Acting (Server : Thread_Server_Index) return Object_Ptr is
      (if Info (Server).Acting = null then Env_Task
       else Info (Server).Acting);
@@ -1343,7 +1353,7 @@ package body PSC.Interpreter.Tasking is
       end Cancel;
    begin
       Check_Abort (Context);
-      Is_In_Use := True;
+      Note_Use;
       Start (Context, Helper);
       Monitor.Seize;
       while not Region.Is_Waiting and then not Region.Is_Finished loop
@@ -1425,7 +1435,7 @@ package body PSC.Interpreter.Tasking is
       Static_Link : Type_Ptr) is
    begin
       Info (Context.Server_Index).Has_Master := True;
-      Is_In_Use := True;
+      Note_Use;
       Store_Word (Params, 0, 0);
    end New_Master;
 
@@ -1445,7 +1455,7 @@ package body PSC.Interpreter.Tasking is
          Code => Copy_To_Global (Fetch_Word (Params, 1), Me),
          Creator => Acting (Me), Creator_Server => Me, others => <>);
    begin
-      Is_In_Use := True;
+      Note_Use;
       Monitor.Seize;
       Store_Word (Params, 0, New_Id (T));
       Num_Created := Num_Created + Word_Type'(1);
@@ -1483,6 +1493,7 @@ package body PSC.Interpreter.Tasking is
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr) is
    begin
+      Note_Use;  --  Tasks are about to be created
       Store_Word (Params, 0, Num_Created);
    end Get_Mark;
 

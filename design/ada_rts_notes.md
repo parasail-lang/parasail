@@ -281,7 +281,8 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   largest generation marks an alias of a declared object, which cannot be freed.
 * Heap cells are in `psc-interpreter-heap`. Objects of a local access type live
   until the program ends; they are finalized then, not when the type goes out of
-  scope.
+  scope, unless their `Finalize` is declared in a subprogram: then they are
+  finalized when it is left.
 * A value of an access-to-subprogram type is called through `Target_Value`.
   Comparing two of them (`F = G`) is not supported.
 * `Z.all := (others => 'x')` is not supported when the designated type is
@@ -349,7 +350,7 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   server; leaving a scope, normally or by an exception, finalizes down to a
   mark. Library-level objects are finalized at the end of the program. If an
   exception stops an initialization, the parts already done are finalized; see
-  `ada_finalization_plan.md`.
+  `ada_finalization_plan.md`. `ada_exceptions_and_finalization.md` is an overview.
 * This runs for **every** language, so it has to cope with objects no Ada unit
   could make. A class-wide object of the dialect can hold a small value, which is
   not an address; following it broke every ParaSail program at exit until

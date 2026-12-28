@@ -41,6 +41,11 @@ private package PSC.Interpreter.Finalization is
    --  are, so that the parts that are done are finalized if an exception stops
    --  the initialization.  A complete object is a single entry.  See
    --  design/ada_finalization_plan.md.
+   --
+   --  Allocated objects and library-level objects are "permanent": they are
+   --  finalized at the end of the program.  But if the Finalize operation of
+   --  an allocated object is declared in a subprogram, the object is finalized
+   --  when that frame is left, since Finalize can refer to it.
 
    procedure Perform
      (Context : in out Exec_Context;
@@ -57,7 +62,22 @@ private package PSC.Interpreter.Finalization is
 
    function Has_Objects
      (Context : Exec_Context; Frame : Word_Ptr := null) return Boolean;
-   --  Return True if there are objects to be finalized in the frame
+   --  Return True if there are objects to be finalized in the frame, or
+   --  allocated objects that might have to be finalized with it
+
+   procedure Note_Enclosing_Frame
+     (Routine : Routine_RW_Ptr; Frame : Word_Ptr);
+   --  The routine, which is an operation of a type, is elaborated in the
+   --  given frame.  Set Routine.Enclosing_Frame.  If it is a Finalize
+   --  operation, remember to finalize the allocated objects that need it when
+   --  the frame is left.
+
+   procedure Finalize_Frame
+     (Context    : in out Exec_Context;
+      Is_Failure : Boolean := False;
+      Frame      : Word_Ptr := null);
+   --  The frame is being left.  Finalize its objects, and then the allocated
+   --  objects whose Finalize operation belongs to it.
 
    procedure Finalize_Scope
      (Context    : in out Exec_Context;
@@ -77,7 +97,8 @@ private package PSC.Interpreter.Finalization is
    procedure Clean_Up
      (Context : in out Exec_Context;
       Object  : Word_Ptr := null;
-      Skip    : Natural := 0);
+      Skip    : Natural := 0;
+      Frame   : Word_Ptr := null);
    --  An exception is being propagated.  Finalize the object, whose
    --  initialization it has stopped, or all objects of the current frame if
    --  Object is null.  Ignore further exceptions, and hold off an abort.  Skip

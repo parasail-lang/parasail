@@ -3601,6 +3601,16 @@ package PSC.Interpreter is
    --  Finalize the objects that are left in a frame of compiled code
    pragma Export (Ada, Finalize_Compiled_Frame, "_psc_finalize_frame");
 
+   procedure Unwind_Compiled_Frame
+     (Context    : in out Exec_Context;
+      Local_Area : Word_Ptr;
+      Uses_Rgn   : Boolean);
+   --  An exception leaves a frame of compiled code: stop the threads of its
+   --  open master, finalize its objects, and release its storage region, if
+   --  it has one.  Ignore further exceptions.  This is called from the landing
+   --  pad of the subprogram or nested block.
+   pragma Export (Ada, Unwind_Compiled_Frame, "_psc_unwind_frame");
+
    procedure Start_Library_Tasks (Context : in out Exec_Context);
    --  Activate the tasks that are declared in library packages
 

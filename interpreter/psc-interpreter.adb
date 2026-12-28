@@ -908,6 +908,11 @@ package body PSC.Interpreter is
    --  If an exception leaves the routine, release the storage regions of the
    --  compiled frames that it has skipped before propagating it.
 
+   procedure Abandon_Open_Master (Context : in out Exec_Context);
+   --  If there is an open master, stop its threads and wait for them.
+   --  This is used when an exception leaves a frame.
+   --  Another exception, raised by those threads, is ignored.
+
    procedure Restore_After_Exception
      (Context       : in out Exec_Context;
       Server_Index  : Thread_Server_Index;
@@ -916,7 +921,7 @@ package body PSC.Interpreter is
       Open_Master   : Word_Ptr;
       Tcb_Master    : Word_Ptr;
       Num_Objects   : Natural);
-   --  An exception has left compiled code, which has no handlers of its own.
+   --  An exception has left frames of compiled code without a landing pad.
    --  Release the regions of the server that are newer than Innermost, and
    --  restore the current region and master of the Context, and the master of
    --  its thread, to the values they had before the call.  Leave only
@@ -17965,30 +17970,6 @@ package body PSC.Interpreter is
          end if;
       end Set_Cur_State;
 
-      procedure Abandon_Open_Master;
-      --  If there is an open master, stop its threads and wait for them.
-      --  This is used when an exception propagates out of Execute.
-      --  Another exception, raised by those threads, is ignored.
-
-      procedure Abandon_Open_Master is
-         Info   : Server_Info renames Server_Info_Array (Server_Index);
-         Excep  : constant Word_Type := Info.Cur_Excep;
-         Ignore : Boolean;
-      begin
-         if Context.Open_Master /= null then
-            begin
-               Ignore := Prepare_To_Exit
-                 (Context.Open_Master, Server_Index,
-                  Large_Obj_Lock_Obj (Context.Control_Area),
-                  Exiting_Tcb => Context.Control_Area);
-               Wait_For_Open_Master (Context);
-            exception
-               when Raised_In_Program => null;
-            end;
-            Info.Cur_Excep := Excep;
-         end if;
-      end Abandon_Open_Master;
-
       procedure Finalize_After_Failure;
       --  Finalize the local objects when an exception propagates out of
       --  Execute
@@ -18397,12 +18378,13 @@ package body PSC.Interpreter is
                        new Ada.Unchecked_Conversion
                          (Source => Routine_Ptr, Target => Routine_RW_Ptr);
                   begin
-                     To_Routine_RW_Ptr
-                       (Nth_Routine
-                          (Routine_Index (Instr.Operation_Locator.Offset)))
-                            .Enclosing_Frame :=
-                              Get_Static_Link
-                                (Context, Instr.Operation_Static_Link);
+                     Finalization.Note_Enclosing_Frame
+                       (To_Routine_RW_Ptr
+                          (Nth_Routine
+                             (Routine_Index
+                                (Instr.Operation_Locator.Offset))),
+                        Get_Static_Link
+                          (Context, Instr.Operation_Static_Link));
                   end;
                else
                   Store_Word
@@ -18754,7 +18736,7 @@ package body PSC.Interpreter is
       end if;
 
       if Finalization.Has_Objects (Context) then
-         Finalization.Finalize_Scope (Context);
+         Finalization.Finalize_Frame (Context);
       end if;
       pragma Assert (Finalization.Height (Server_Index) = Finalization_Mark);
 
@@ -18832,7 +18814,7 @@ package body PSC.Interpreter is
 
    exception
       when Raised_In_Program =>
-         Abandon_Open_Master;
+         Abandon_Open_Master (Context);
          Finalize_After_Failure;
          Cur_State := Prev_State;
          raise;
@@ -18851,7 +18833,7 @@ package body PSC.Interpreter is
          begin
             Set_Cur_State;
             Cur_State.Src_Pos := Failed_At;
-            Abandon_Open_Master;
+            Abandon_Open_Master (Context);
             Finalize_After_Failure;
             Raise_Failure_In_Program (Context, E);
          exception
@@ -20417,6 +20399,29 @@ package body PSC.Interpreter is
       Context.Open_Master           := null;
    end Initialize_Stg_Rgn;
 
+   -------------------------
+   -- Abandon_Open_Master --
+   -------------------------
+
+   procedure Abandon_Open_Master (Context : in out Exec_Context) is
+      Info   : Server_Info renames Server_Info_Array (Context.Server_Index);
+      Excep  : constant Word_Type := Info.Cur_Excep;
+      Ignore : Boolean;
+   begin
+      if Context.Open_Master /= null then
+         begin
+            Ignore := Prepare_To_Exit
+              (Context.Open_Master, Context.Server_Index,
+               Large_Obj_Lock_Obj (Context.Control_Area),
+               Exiting_Tcb => Context.Control_Area);
+            Wait_For_Open_Master (Context);
+         exception
+            when Raised_In_Program => null;
+         end;
+         Info.Cur_Excep := Excep;
+      end if;
+   end Abandon_Open_Master;
+
    -----------------------------
    -- Restore_After_Exception --
    -----------------------------
@@ -20742,6 +20747,30 @@ package body PSC.Interpreter is
       Existing_Routine_Ref :=
          Find_Element (Id_To_Routine_Map, Key => Code_Global_Id);
 
+      if Is_Builtin and then Existing_Routine_Ref /= null then
+         --  Two operations of a module can be imported from the same built-in,
+         --  but have different parameters, such as the calls of two entries of
+         --  a task.  They need separate routines.  One that was not declared
+         --  has the name of the built-in, and is reused below.
+         declare
+            Existing : constant Routine_RW_Ptr :=
+              Nth_Element
+                (Routine_Table, Routine_Elem_Index (Existing_Routine_Ref.all));
+         begin
+            if Existing.Name /= Existing.Built_In_Desig
+              and then
+                Routine_Name_With_Overloading_Index (Routine_Ptr (Existing))
+                  /= Routine_Name_With_Overloading_Index (Routine_Ptr (Code))
+            then
+               if Code.Index = 0 then
+                  Add_Element
+                    (Routine_Table, Code, Routine_Elem_Index (Code.Index));
+               end if;
+               return;
+            end if;
+         end;
+      end if;
+
       if Existing_Routine_Ref /= null then
          --  Already in table, reuse the index
          Code.Index := Existing_Routine_Ref.all;
@@ -21024,9 +21053,60 @@ package body PSC.Interpreter is
       Local_Area : Word_Ptr) is
    begin
       if Finalization.Has_Objects (Context, Local_Area) then
-         Finalization.Finalize_Scope (Context, Frame => Local_Area);
+         Finalization.Finalize_Frame (Context, Frame => Local_Area);
       end if;
    end Finalize_Compiled_Frame;
+
+   ---------------------------
+   -- Unwind_Compiled_Frame --
+   ---------------------------
+
+   procedure Unwind_Compiled_Frame
+     (Context    : in out Exec_Context;
+      Local_Area : Word_Ptr;
+      Uses_Rgn   : Boolean)
+   is
+      Me   : constant Thread_Server_Index := Context.Server_Index;
+      Info : Server_Info renames Server_Info_Array (Me);
+      Index : constant Word_Type :=
+        (if Uses_Rgn
+         then Fetch_Word (Local_Area, Local_Area_Stg_Rgn_Ptr_Offset) else 0);
+      --  Zero also if the region has been released already
+   begin
+      if Index /= 0 then
+         --  Release the regions of the frames that the exception has skipped,
+         --  and make that of this frame the current one again.
+         declare
+            Region : constant Stg_Rgn_Ptr :=
+              Stg_Rgn_Table (Stg_Rgn_Index (Index));
+            Master : Word_Ptr := Context.Open_Master;
+            Inner  : Stg_Rgn_Ptr := Info.Innermost_Stg_Rgn;
+         begin
+            if Inner /= Region then
+               while Inner /= Region loop
+                  Master := Inner.Saved_Open_Master;
+                  Inner := Inner.Enclosing_Stg_Rgn;
+               end loop;
+               Restore_After_Exception
+                 (Context, Me,
+                  Innermost     => Region,
+                  Local_Stg_Rgn => Region,
+                  Open_Master   => Master,
+                  Tcb_Master    => null,
+                  Num_Objects   => Finalization.Height (Me));
+            end if;
+         end;
+         Abandon_Open_Master (Context);
+      end if;
+
+      if Finalization.Has_Objects (Context, Local_Area) then
+         Finalization.Clean_Up (Context, Frame => Local_Area);
+      end if;
+
+      if Index /= 0 then
+         Finalize_Stg_Rgn (Context, Local_Area);
+      end if;
+   end Unwind_Compiled_Frame;
 
    ------------------------------
    -- Finalize_Library_Objects --
@@ -22477,10 +22557,15 @@ package body PSC.Interpreter is
       Kind    : Predefined_Exception;
       Msg     : String)
    is
+      Null_For_Msg : constant Word_Type :=
+        (if Is_Large_Null (Context.Local_Null) then Context.Local_Null
+         else Null_For_Stg_Rgn (Global_Data_Stg_Rgn));
+      --  A thread of compiled code need not have a region of its own
+
       Params : aliased Word_Array (0 .. 1) :=
         (0 => Word_Type (Predefined_Exception'Pos (Kind)),
          1 => Univ_Strings.To_Word_Type
-           (Univ_Strings.From_String (Msg, Context.Local_Null)));
+           (Univ_Strings.From_String (Msg, Null_For_Msg)));
    begin
       Execute_Call_Op
         (Context,
@@ -22779,10 +22864,12 @@ package body PSC.Interpreter is
       Operation_Name : Word_Type;
       Frame          : Word_Ptr) is
    begin
-      Get_Routine_By_Global_Id
-        ((Module_Name    => Strings.U_String_Index (Module_Name),
-          Operation_Name => Strings.U_String_Index (Operation_Name),
-          Is_Builtin     => False)).Enclosing_Frame := Frame;
+      Finalization.Note_Enclosing_Frame
+        (Get_Routine_By_Global_Id
+           ((Module_Name    => Strings.U_String_Index (Module_Name),
+             Operation_Name => Strings.U_String_Index (Operation_Name),
+             Is_Builtin     => False)),
+         Frame);
    end Record_Enclosing_Frame;
 
    -----------------------------

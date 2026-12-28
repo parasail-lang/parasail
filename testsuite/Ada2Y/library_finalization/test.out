@@ -23,6 +23,29 @@ Exit status 0
  3 2 1 -> 4 4
  0 1 2 3 -> 3
 Exit status 0
+*** local_collections
+local 1 1 1
+local 3 5 1
+local 3 4 2
+back in 2
+local 2 3 1
+back in 1
+local 1 2 2
+---
+local 1 1 1
+local 3 5 1
+local 3 4 2
+local 2 3 1
+local 1 2 2
+handled
+end
+global 3
+global 2
+global 1
+global 3
+global 2
+global 1
+Exit status 0
 *** main
 main
 main.adb:9:4: Runtime error: raised A2X.Core.Exceptions.Constraint_Error : index is greater than upper bound

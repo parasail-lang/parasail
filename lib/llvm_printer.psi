@@ -239,6 +239,11 @@ interface PSC::LLVM_Top_Level_Op<> is
    //  finalized at the end.
    var Has_Lifetime_Ops : Ordered_Set<LLVM_Func_Node_Id> := []
 
+   //  Which LLVM functions need a landing pad, so that they are cleaned up if
+   //  an exception leaves them: those that might have objects to be finalized,
+   //  or threads.
+   var Needs_Landing_Pad : Ordered_Set<LLVM_Func_Node_Id> := []
+
    var Num_Inlines : Int := 0;  // Number of inlinings within TLO
    var Inlining_Reg_Adjustment : Reflection::VM_Reg_Num := 0;
                                 // Adjustment needed to make reg#'s unique
