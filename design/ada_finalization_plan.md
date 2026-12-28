@@ -574,11 +574,32 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    *Found, not corrected:* if a `Finalize` raises an exception while another one is
    being propagated, the original one goes on, in the interpreter and in compiled
    code. By RM 7.6.1(20) it should be replaced by `Program_Error`, as with GNAT.
-7. **Tasks.** Task bodies, accept statements and protected operations in compiled
-   code, with exceptions and abort.
-   *Checks:* `dining_philosophers`, `map_reduce`, `parallel_qsort`, `pipeline`,
-   `prime_sieve`, `divide_and_conquer`, `rendezvous`, each 20 times. If some of
-   them still fail, that is a different problem, and gets its own note.
+7. **Tasks. Done.** The problems left were not about finalization:
+   - `Tasks_Are_Used` tells the scheduler not to give a block with a handler to
+     another server, since the number of the server identifies the task. The front
+     end sets it, so it was never set in a compiled program, and the tasks of a
+     main program with a handler were not activated. Now the run-time sets it when
+     tasks are created (`Note_Use`).
+   - Two operations of a module that are imported from the same built-in shared one
+     entry of the routine table, and so the parameters of the last one. The calls of
+     the entries of a task are such operations. If `Total (X : out Integer)` came
+     before `Stop`, the call of `Total` did not pass `X`. The interpreter does not
+     use this information. `Install_Code` now gives each its own entry.
+   - An exception raised by the run-time in a thread without a region, such as
+     `Tasking_Error` for a call of a completed task, failed because there was no
+     region for its message.
+
+   *Checked:* a new test, `tasks/task_cleanup.adb` (the same with GNAT): a handler
+   beside a task, abort of a task with objects in nested calls, and exceptions that
+   leave a task body, an accept statement, a protected procedure and an entry
+   body. This and all programs named in the plan, `dining_philosophers`,
+   `map_reduce`, `parallel_qsort`, `pipeline`, `prime_sieve`,
+   `divide_and_conquer` and `rendezvous`, were right 20 times out of 20.
+   `compiled.py`: 120 programs are the same and one is different, `aspects`, which
+   is illegal: its errors are reported, but the exit status is 0, so it is not
+   skipped. (`kinds` had the second problem above.) `descriptors.py`; all language
+   suites; the compiler tests of ParaSail; 250 tests of ACATS 4.2 (seed 106950) and
+   all of ACATS_2Y.
 8. **Finish.** Remove the warning from `a2xc.csh`, measure size and speed of the
    code with and without landing pads, compile the ACATS tests of chapter 7
    (C7*) and compare with the interpreter, update `CLAUDE.md` and the notes. Try

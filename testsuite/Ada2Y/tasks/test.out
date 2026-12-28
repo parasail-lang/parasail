@@ -7,3 +7,19 @@ closed
 still closed
 server has gone
 Exit status 0
+*** task_cleanup.adb
+handled in task
+handler 0
+nested 5
+aborted 0
+task ended 0
+in caller
+in server 1
+in accept 2
+accept 0
+Q 0
+E 0
+in Q 1
+in E 1
+end 0
+Exit status 0

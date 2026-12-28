@@ -20747,6 +20747,30 @@ package body PSC.Interpreter is
       Existing_Routine_Ref :=
          Find_Element (Id_To_Routine_Map, Key => Code_Global_Id);
 
+      if Is_Builtin and then Existing_Routine_Ref /= null then
+         --  Two operations of a module can be imported from the same built-in,
+         --  but have different parameters, such as the calls of two entries of
+         --  a task.  They need separate routines.  One that was not declared
+         --  has the name of the built-in, and is reused below.
+         declare
+            Existing : constant Routine_RW_Ptr :=
+              Nth_Element
+                (Routine_Table, Routine_Elem_Index (Existing_Routine_Ref.all));
+         begin
+            if Existing.Name /= Existing.Built_In_Desig
+              and then
+                Routine_Name_With_Overloading_Index (Routine_Ptr (Existing))
+                  /= Routine_Name_With_Overloading_Index (Routine_Ptr (Code))
+            then
+               if Code.Index = 0 then
+                  Add_Element
+                    (Routine_Table, Code, Routine_Elem_Index (Code.Index));
+               end if;
+               return;
+            end if;
+         end;
+      end if;
+
       if Existing_Routine_Ref /= null then
          --  Already in table, reuse the index
          Code.Index := Existing_Routine_Ref.all;
@@ -22533,10 +22557,15 @@ package body PSC.Interpreter is
       Kind    : Predefined_Exception;
       Msg     : String)
    is
+      Null_For_Msg : constant Word_Type :=
+        (if Is_Large_Null (Context.Local_Null) then Context.Local_Null
+         else Null_For_Stg_Rgn (Global_Data_Stg_Rgn));
+      --  A thread of compiled code need not have a region of its own
+
       Params : aliased Word_Array (0 .. 1) :=
         (0 => Word_Type (Predefined_Exception'Pos (Kind)),
          1 => Univ_Strings.To_Word_Type
-           (Univ_Strings.From_String (Msg, Context.Local_Null)));
+           (Univ_Strings.From_String (Msg, Null_For_Msg)));
    begin
       Execute_Call_Op
         (Context,
