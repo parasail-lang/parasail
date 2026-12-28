@@ -25,6 +25,7 @@ with Ada.Tags;
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Text_IO.Text_Streams;
 
+with PSC.Ada_Aspects;
 with PSC.Hash_Tables;
 with PSC.Interpretations;
 with PSC.Interpreter;
@@ -3553,6 +3554,7 @@ package body PSC.Trees.Semantics.Static is
          begin
             --  The checks of Global and Nonblocking need the aspects
             Module.Tree (Tree_Ptr_Of (Empty).all).Aspects := Unit.Aspects;
+            Tree_Ptr_Of (Empty).Place := Unit.Place;
             First_Pass (Decl_Region, Empty);
             T.Package_Tree := Empty;
             Pkg_Sym := Module_Sem_Ptr (Sem_Info (Empty)).Associated_Symbol;
@@ -24934,6 +24936,31 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Implements_Element_Action;
 
+   procedure Add_Test
+     (Test : Optional_Tree; Region : Region_Ptr; To : in out Optional_Tree) is
+   --  Add Test, which has not been analyzed, to the annotations To
+   begin
+      First_Pass (Region, Test);
+      if Is_Null (To) then
+         To := Annotation.Make (Lists.Make ((1 => Test)));
+      else
+         Annotation.Add_Annotation (To, Lists.Make ((1 => Test)));
+      end if;
+   end Add_Test;
+
+   procedure Add_Invariant_Checks
+     (T : in out Operation.Tree; Op_Region, Decl_Region : Region_Ptr) is
+   --  If T can be called from outside the immediate scope of a type with an
+   --  invariant, then add a check of its result and parameters to the
+   --  postcondition of T
+      Test : constant Optional_Tree := Strict_Ada.Boundary_Test
+        (T, Op_Region, Decl_Region);
+   begin
+      if Not_Null (Test) then
+         Add_Test (Test, Op_Region, T.Postconditions);
+      end if;
+   end Add_Invariant_Checks;
+
    procedure Analyze_Operation
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Operation.Tree) is
    --  Do the work of Operation_Action
@@ -25328,6 +25355,13 @@ package body PSC.Trees.Semantics.Static is
       Second_Pass_List
         (Op_Region, T.Operation_Outputs, Context => Operation_Output_Context,
          Mode => Visitor.Mode);
+
+      if PSC.Ada_Aspects.Has_Invariants and then not T.Has_Invariant_Checks
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+      then
+         T.Has_Invariant_Checks := True;
+         Add_Invariant_Checks (T, Op_Region, Visitor.Decl_Region);
+      end if;
 
       --  Process pre & postconditions
       Second_Pass
@@ -26249,6 +26283,23 @@ package body PSC.Trees.Semantics.Static is
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
       Was_In_Bound_Decl : constant Boolean := In_Bound_Decl;
+
+      procedure Check_Default (Obj, Obj_Type : Sym_Ptr) is
+      --  Check the type invariants of Obj, which is initialized by default
+         Pos : constant Source_Positions.Source_Position :=
+           T.Name.Source_Pos;
+         Test : constant Optional_Tree :=
+           (if not PSC.Ada_Aspects.Has_Invariants then Null_Optional_Tree
+            else Strict_Ada.Default_Test
+              (Identifier.Make (Obj.Str, Pos), Obj_Type, Visitor.Decl_Region,
+               Pos));
+      begin
+         if Not_Null (Test) then
+            Add_Test (Test, Visitor.Decl_Region, T.Post_Annotation);
+            Annotation.Tree
+              (Tree_Ptr_Of (T.Post_Annotation).all).Is_Check := True;
+         end if;
+      end Check_Default;
    begin
       In_Bound_Decl := T.Sem_Info /= null
         and then Is_Bound_Name
@@ -26342,6 +26393,9 @@ package body PSC.Trees.Semantics.Static is
                            --  True if the subtype has a constraint
                         begin
                            Set_Array_Bounds (Visitor, Sym, T.Obj_Value);
+                           if Is_Default then
+                              Check_Default (New_Obj, Sym);
+                           end if;
                            T.Obj_Value :=
                              (if Is_Default
                               then Strict_Ada.Default_Object
@@ -26350,6 +26404,7 @@ package body PSC.Trees.Semantics.Static is
                                 (T.Obj_Value, Sym, Visitor.Decl_Region));
                         end;
                      elsif not T.Is_Const then
+                        Check_Default (New_Obj, Sym);
                         T.Obj_Value := Strict_Ada.Default_Object
                           (Strict_Ada.Default_Value
                              (Sym, Visitor.Decl_Region,
@@ -27835,7 +27890,8 @@ package body PSC.Trees.Semantics.Static is
 
             Annotation_Sem.Definition := Optional (T'Access);
             Annotation_Sem.Decl_For_Annotations :=
-              Visitor.Decl_For_Annotations;
+              (if T.Is_Check then Null_Optional_Tree
+               else Visitor.Decl_For_Annotations);
             T.Sem_Info := Root_Sem_Ptr (Annotation_Sem);
 
             --  Determine region for use when (later) visiting annotations
@@ -28026,7 +28082,8 @@ package body PSC.Trees.Semantics.Static is
       elsif Attribute in "@Default" | "@Default_Object" then
          Result := Strict_Ada.Default_Value (Sym, Region, Pos);
          if Attribute = "@Default_Object" then
-            Result := Strict_Ada.Default_Object (Result, Sym, Region);
+            Result := Strict_Ada.Upheld_Default
+              (Strict_Ada.Default_Object (Result, Sym, Region), Sym, Region);
          end if;
          return
            (if Not_Null (Result) then Result
@@ -28074,8 +28131,10 @@ package body PSC.Trees.Semantics.Static is
                    else "Constrain"),
                   Constrained.Operands, Visitor.Decl_Region, T.Source_Pos);
                if Id_Str = "@Default_Object" then
-                  Equiv := Strict_Ada.Default_Object
-                    (Equiv, Sym, Visitor.Decl_Region);
+                  Equiv := Strict_Ada.Upheld_Default
+                    (Strict_Ada.Default_Object
+                       (Equiv, Sym, Visitor.Decl_Region),
+                     Sym, Visitor.Decl_Region);
                end if;
                if Not_Null (Equiv) then
                   Visitor.Context := Context;

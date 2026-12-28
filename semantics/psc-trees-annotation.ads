@@ -24,6 +24,9 @@ package PSC.Trees.Annotation is
    type Tree is new Trees.Tree with record
       Label : Optional_Tree := Null_Optional_Tree;
       Annotations : Lists.List;
+      Is_Check : Boolean := False;
+      --  True for an annotation of an object that is to be evaluated after
+      --  its initialization, rather than being a property of the object
    end record;
 
    function Make (Annotations : Lists.List;

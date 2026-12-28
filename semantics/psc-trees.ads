@@ -95,12 +95,16 @@ package PSC.Trees is
    for Root_Sem_Ptr'Read use Root_Sem_Ptr_Read;
    --  Read in nothing, set Item to null
 
+   type Package_Part is (Elsewhere, Visible_Part, Private_Part);
+   --  Where a declaration of strict Ada is
+
    type Tree is abstract tagged record
       Sem_Info : Root_Sem_Ptr := null;
       Source_Pos : PSC.Source_Positions.Source_Position;
       Language : PSC.Languages.Language_Enum := PSC.Languages.Language;
       Pre_Annotation : Optional_Tree := Null_Optional_Tree;
       Post_Annotation : Optional_Tree := Null_Optional_Tree;
+      Place : Package_Part := Elsewhere;
    end record;
 
    type Tree_Ptr is access all Tree'Class;

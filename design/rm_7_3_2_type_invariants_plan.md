@@ -141,3 +141,40 @@ change in the virtual machine, it is to be agreed with the work on finalization.
    of GNAT. Without it, the default is `Check` for the interpreter and `Ignore` for the compiler.
 3. *`Pre` and `Post` of entries and protected subprograms* are done in step 6.
 4. *`Pre'Class` and `Post'Class`* follow directly after the invariants, with the same mechanism.
+
+## Progress and notes
+
+**The switch (done).** `-assertions check|ignore` for `a2xi` and `-A` for
+`a2xc.csh` set the default assertion policy.
+
+**Step 1 (done).** The parser declares hidden functions for each invariant:
+`T@Holds` and `T@Upheld` (which raises the exception), and for a class-wide
+invariant a generic package `T@Class_Invariant` with the same functions. Its
+formal type is derived from `T`, so that an instance for a descendant binds the
+expression to the operations of the descendant, as the RM requires.
+
+**Step 2 (done, except as noted below).**
+- `Strict_Ada.Boundary_Test` gives the test for the result and the parameters of
+  an operation in the visible part of a package. `Analyze_Operation` adds it to
+  the postcondition of the operation. `Tree.Place` tells in which part of its
+  package an item was declared, since the private part is merged later.
+- `Strict_Ada.Default_Test` gives the test for an object that is initialized by
+  default. It is a `Post_Annotation` of the object with `Is_Check` set, so that
+  code is generated for it. For allocators and `<>` see `Upheld_Default`.
+- Tests of parts and of designated objects are already generated (step 3); they
+  still need their own tests.
+- GNAT differs from the RM in three cases of our tests: it doesn't check
+  operations of a package nested in the visible part, nor default values of
+  allocators, nor those of components given by `<>`.
+
+**Open error: calls of functions that are generated later.** The level of an
+operation is set when its code is generated. A call that is generated before that
+uses level 0, so the static link is wrong. If the callee uses a variable of a
+package that is local to a subprogram, the result is "erroneous memory access".
+This concerns functions called in an invariant or a predicate; it is older than
+the invariants. The correction belongs in `psc-trees-semantics-dynamic.adb`,
+which the work on finalization is changing, so it has to be agreed on first.
+Using the level of `Spec_Sem` is enough for predicates, not for invariants.
+
+**A rare failure.** `user_defined_literals` once ended with "Large object has null
+region chunk". It did not happen again in 170 runs, with or without this work.

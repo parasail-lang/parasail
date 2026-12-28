@@ -22,6 +22,7 @@ with PSC.Rationals;
 with PSC.Univ_Integers;
 
 with PSC.Trees.Assign_Stmt;
+with PSC.Ada_Aspects;
 with PSC.Trees.Annotation;
 with PSC.Trees.Block_Stmt;
 with PSC.Trees.Case_Construct;
@@ -29,6 +30,8 @@ with PSC.Trees.While_Stmt;
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Vectors;
+with Ada.Containers.Hashed_Maps;
+with Ada.Strings.Hash;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
@@ -1570,7 +1573,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (Row, From, Pos, Bounds_From, Dimension + 1, Constraint)
                elsif Find (Sym, "Initial_Comp") /= null
                then Reference_To (Find (Sym, "Initial_Comp"), From, Pos)
-               else Default_Value (Comp, From, Pos));
+               else Upheld_Default
+                 (Default_Value (Comp, From, Pos), Comp, From));
             if Is_Null (Result) then
                Result := Id ("null", Pos);
             end if;
@@ -3707,15 +3711,54 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Else_Part => Text);
    end Array_Text;
 
+   function Presence_Test
+     (Sym : Sym_Ptr; N : Positive; Object : Optional_Tree;
+      From : Region_Ptr; Pos : Position) return Optional_Tree is
+   --  Return the condition under which Object, of type Sym, has its Nth
+   --  component, or null if it always has
+      Comp : constant Sym_Ptr := Nth_Component (Sym, N);
+      Init : constant Sym_Ptr :=
+        (if Has_Discriminants (Sym) then Find (Sym, "Constrain") else null);
+      Num_Discriminants : Natural := 0;
+      Operands : Lists.List;
+   begin
+      if Tree_Ptr_Of (Comp.Definition).all not in Obj_Decl.Tree
+        or else Is_Null (Obj_Decl.Tree
+          (Tree_Ptr_Of (Comp.Definition).all).Presence)
+        or else Find (Sym, "Present") = null
+      then
+         return Null_Optional_Tree;
+      end if;
+      if Init /= null and then Not_Null (Init.Definition)
+        and then Tree_Ptr_Of (Init.Definition).all in Operation.Tree
+      then
+         Num_Discriminants := Lists.Length (Operation.Tree
+           (Tree_Ptr_Of (Init.Definition).all).Operation_Inputs);
+      end if;
+      for J in 1 .. Num_Discriminants loop
+         Lists.Append
+           (Operands, Selection.Make
+              (Prefix => Unresolved_Copy (Object),
+               Selector => Identifier.Make
+                 (Nth_Component (Sym, J).Str, Pos)));
+      end loop;
+      Lists.Append
+        (Operands, Id
+           (Ada.Strings.Fixed.Trim
+              (Integer'Image (N - Num_Discriminants), Ada.Strings.Left),
+            Pos));
+      Lists.Append (Operands, Unresolved_Copy (Object));
+      return Call
+        (Reference_To (Find (Sym, "Present"), From, Pos), Operands, Pos);
+   end Presence_Test;
+
    function Components_Text
      (Sym : Sym_Ptr; Object : Optional_Tree; From : Region_Ptr;
       Pos : Position; Level : Natural; First : Positive := 1)
       return Optional_Tree is
    --  Return ", A => 1, B => 2" for the components of a record, or null if
    --  it has none.  Omit those before the one with the index First.
-      Result, Text : Optional_Tree;
-      Num_Discriminants : Natural := 0;
-      Discriminants : Lists.List;
+      Result, Text, Is_Present : Optional_Tree;
       Comp : Sym_Ptr;
 
       function Selected (Comp : Sym_Ptr) return Optional_Tree is
@@ -3723,25 +3766,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Prefix => Unresolved_Copy (Object),
             Selector => Identifier.Make (Comp.Str, Pos)));
 
-      function Has_Presence (Comp : Sym_Ptr) return Boolean is
-        (Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
-         and then Not_Null (Obj_Decl.Tree
-           (Tree_Ptr_Of (Comp.Definition).all).Presence));
-
       function Is_Internal (Comp : Sym_Ptr) return Boolean is
       --  Return True for the additional components of tasks and protected
       --  objects
         (for some C of Sym_Name (Comp) => C = '@');
-
-      Init : constant Sym_Ptr :=
-        (if Has_Discriminants (Sym) then Find (Sym, "Constrain") else null);
    begin
-      if Init /= null and then Not_Null (Init.Definition)
-        and then Tree_Ptr_Of (Init.Definition).all in Operation.Tree
-      then
-         Num_Discriminants := Lists.Length (Operation.Tree
-           (Tree_Ptr_Of (Init.Definition).all).Operation_Inputs);
-      end if;
       for I in First .. Integer'Last loop
          Comp := Nth_Component (Sym, I);
          exit when Comp = null;
@@ -3763,24 +3792,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
               ((String_Literal
                   (Ada.Characters.Handling.To_Upper (Sym_Name (Comp)), Pos),
                 Text)), Pos);
-         if Has_Presence (Comp) and then Find (Sym, "Present") /= null then
-            Discriminants := Lists.Empty_List;
-            for J in 1 .. Num_Discriminants loop
-               Lists.Append
-                 (Discriminants, Selected (Nth_Component (Sym, J)));
-            end loop;
-            Lists.Append
-              (Discriminants, Id
-                 (Ada.Strings.Fixed.Trim
-                    (Integer'Image (I - Num_Discriminants),
-                     Ada.Strings.Left), Pos));
-            Lists.Append (Discriminants, Unresolved_Copy (Object));
+         Is_Present := Presence_Test (Sym, I, Object, From, Pos);
+         if Not_Null (Is_Present) then
             Text := Conditional.Make
               (Source_Pos => Pos,
                Kind => Conditional.If_Expr,
-               Cond => Call
-                 (Reference_To (Find (Sym, "Present"), From, Pos),
-                  Discriminants, Pos),
+               Cond => Is_Present,
                Then_Part => Text,
                Else_Part => String_Literal ("", Pos));
          end if;
@@ -7450,7 +7467,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end if;
             Equiv :=
               (if Comp_Type = null then Null_Optional_Tree
-               else Default_Value (Comp_Type, From, Pos));
+               else Upheld_Default
+                 (Default_Value (Comp_Type, From, Pos), Comp_Type, From));
             return (if Is_Null (Equiv) then Id ("null", Pos) else Equiv);
          end if;
          if Copy then
@@ -7823,6 +7841,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Name : constant String := Sym_Name (Next.Associated_Symbol);
          begin
             if Ada.Strings.Fixed.Index (Name, "@Holds") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@Upheld") > 0
               or else Ada.Strings.Fixed.Index (Name, "@Class_Invariant") > 0
               or else Ada.Strings.Fixed.Index (Name, "@Class_Holds") > 0
             then
@@ -8301,6 +8320,319 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Boolean is
      (Subtree_Image (Param_Check (Name, From, Pos)) /=
         Subtree_Image (Standard_True (Pos)));
+
+   ----------------
+   -- Invariants --
+   ----------------
+
+   function Package_Tree (Region : Region_Ptr) return Optional_Tree is
+   --  Return the declaration of the package with the given region, or null
+      Def : constant Optional_Tree :=
+        (if Region = null or else Region.Associated_Symbol = null
+         then Null_Optional_Tree else Region.Associated_Symbol.Definition);
+   begin
+      if Is_Null (Def) then
+         return Null_Optional_Tree;
+      elsif Tree_Ptr_Of (Def).all in Module.Tree then
+         return Def;
+      elsif Tree_Ptr_Of (Def).all in Block_Stmt.Tree then
+         return Block_Stmt.Tree (Tree_Ptr_Of (Def).all).Package_Tree;
+      else
+         return Null_Optional_Tree;
+      end if;
+   end Package_Tree;
+
+   function Is_Boundary (Its_Type : Sym_Ptr; Region : Region_Ptr)
+     return Boolean is
+   --  Return True if what is declared in the visible part of the package with
+   --  this region is in the immediate scope of Its_Type and also visible
+   --  outside of this scope, RM 7.3.2 (8.3/5, 8.4/5)
+      Next : Region_Ptr := Region;
+      Unit : Optional_Tree;
+
+      function Is_Same (Left, Right : Region_Ptr) return Boolean is
+        (Left = Right
+         or else (Left.Syms /= null and then Left.Syms = Right.Syms));
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null;
+         if Is_Same (Next, Its_Type.Enclosing_Region) then
+            return True;
+         end if;
+         Unit := Package_Tree (Next);
+         exit when Is_Null (Unit)
+           or else Tree_Ptr_Of (Unit).Place = Private_Part
+           or else Module.Tree (Tree_Ptr_Of (Unit).all).Is_Private_Child;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_Boundary;
+
+   function Hash_Sym (Sym : Sym_Ptr) return Ada.Containers.Hash_Type is
+     (Ada.Strings.Hash (Sym_Name (Sym)));
+
+   package Sym_Flags is new Ada.Containers.Hashed_Maps
+     (Key_Type => Sym_Ptr, Element_Type => Boolean, Hash => Hash_Sym,
+      Equivalent_Keys => "=");
+   Known_Parts : Sym_Flags.Map;
+   --  For a type, whether it has a part with an invariant
+
+   function Has_Invariant (Sym : Sym_Ptr) return Boolean is
+   --  Return True if an invariant that is checked applies to type Sym itself
+     (Hidden (Sym, "Upheld") /= null
+      and then Hidden (Sym, "Invariant_Unchecked") = null);
+
+   function Invariant_Test
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
+      Pos : Position; Boundary : Region_Ptr := null;
+      Default_Only : Boolean := False; Level : Natural := 0)
+      return Optional_Tree is
+      Its_Type : constant Sym_Ptr := Declared_Type (Sym);
+      Result : Optional_Tree;
+      Known : Sym_Flags.Cursor;
+
+      procedure Add (Test : Optional_Tree) is
+      begin
+         if Is_Null (Result) then
+            Result := Test;
+         elsif Not_Null (Test) then
+            Result := Binary.Make
+              (Binary.And_Then_Op, Result, Test, Source_Pos => Pos);
+         end if;
+      end Add;
+
+      function Selected (Comp : Sym_Ptr) return Optional_Tree is
+        (Selection.Make
+           (Prefix => Unresolved_Copy (Value),
+            Selector => Identifier.Make (Comp.Str, Pos)));
+
+      function Has_Value (Comp : Sym_Ptr) return Boolean is
+      --  Return True if the component has a default expression
+        (Not_Null (Comp.Definition)
+         and then Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
+         and then Not_Null (Obj_Decl.Tree
+           (Tree_Ptr_Of (Comp.Definition).all).Obj_Value)
+         and then Subtree_Image (Obj_Decl.Tree
+           (Tree_Ptr_Of (Comp.Definition).all).Obj_Value) /= "null");
+
+      procedure Add_Elements is
+         Element : constant Optional_Tree := Id
+           ("@Element_" & Ada.Strings.Fixed.Trim
+              (Level'Image, Ada.Strings.Left), Pos);
+         Test : constant Optional_Tree := Invariant_Test
+           (Element,
+            (if Find (Its_Type, "Row") /= null then Find (Its_Type, "Row")
+             else Find (Its_Type, "Comp")),
+            From, Pos, Boundary, Default_Only, Level + 1);
+         Iter : Optional_Tree;
+      begin
+         if Is_Null (Test) then
+            return;
+         end if;
+         Iter := Iterator.Make
+           (Kind => Iterator.Each_Value,
+            Name => Copy_Tree (Element),
+            Is_Ref => True,
+            Obj_Type => Null_Optional_Tree,
+            Obj_Value => Unresolved_Copy (Value));
+         Iterator.Add_Direction (Iter, For_Loop_Construct.Forward_Str);
+         Add (For_Loop_Construct.Make
+           (Source_Pos => Pos,
+            Kind => For_Loop_Construct.Univ_Quantified_Expr,
+            Iterators => Lists.Make ((1 => Iter)),
+            Filter => Lists.Empty_List,
+            Loop_Body => Test));
+      end Add_Elements;
+
+      procedure Add_Components is
+         Comp : Sym_Ptr;
+         Test : Optional_Tree;
+         Is_Present : Optional_Tree;
+      begin
+         for I in 1 .. Integer'Last loop
+            Comp := Nth_Component (Its_Type, I);
+            exit when Comp = null;
+            if (for all C of Sym_Name (Comp) => C /= '@')
+              and then not (Default_Only and then Has_Value (Comp))
+            then
+               Test := Invariant_Test
+                 (Selected (Comp), Symbol_Type (Comp), From, Pos, Boundary,
+                  Default_Only, Level);
+               if Not_Null (Test) then
+                  Is_Present := Presence_Test (Its_Type, I, Value, From, Pos);
+                  Add (if Is_Null (Is_Present) then Test
+                       else Binary.Make
+                         (Binary.Or_Else_Op,
+                          Unary.Make
+                            (Operator => Unary.Not_Op, Operand => Is_Present),
+                          Test, Source_Pos => Pos));
+               end if;
+            end if;
+         end loop;
+      end Add_Components;
+   begin
+      if Its_Type = null or else Its_Type.Kind /= Type_Sym_Kind
+        or else Its_Type.Enclosing_Region = null
+        or else not Is_Strict_Ada_Region (Its_Type.Enclosing_Region)
+      then
+         return Null_Optional_Tree;
+      end if;
+      Known := Known_Parts.Find (Its_Type);
+      if Sym_Flags.Has_Element (Known)
+        and then not Sym_Flags.Element (Known)
+      then
+         return Null_Optional_Tree;
+      end if;
+      if Has_Invariant (Its_Type)
+        and then (Boundary = null or else Is_Boundary (Its_Type, Boundary))
+        and then not (Default_Only and then
+          Hidden (Its_Type, "Unknown_Discriminants") /= null)
+      then
+         Add (Call
+           (Reference_To (Hidden (Its_Type, "Upheld"), From, Pos),
+            Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
+      end if;
+      if Is_Array (Its_Type) then
+         Add_Elements;
+      elsif not Is_Scalar (Its_Type) and then Is_Record (Its_Type) then
+         Add_Components;
+      end if;
+      if Boundary = null and then not Default_Only then
+         Known_Parts.Include (Its_Type, Not_Null (Result));
+      end if;
+      return Result;
+   end Invariant_Test;
+
+   function Default_Test
+     (Object : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+     (if Is_Null (Invariant_Test (Object, Sym, From, Pos))
+      then Null_Optional_Tree
+      else Invariant_Test (Object, Sym, From, Pos, Default_Only => True));
+
+   function Upheld_Default
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+      Pos : Position;
+      Test : Optional_Tree;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Value) then
+         return Value;
+      end if;
+      Pos := Find_Source_Pos (Value);
+      Test := Default_Test (Id ("@Default_Value", Pos), Sym, From, Pos);
+      if Is_Null (Test) then
+         return Value;
+      end if;
+      return For_Loop_Construct.Make_Declare
+        (Prologue => Lists.Make
+           ((Obj_Decl.Make
+               (Name => Identifier.Tree
+                  (Tree_Ptr_Of (Id ("@Default_Value", Pos)).all),
+                Is_Var => False,
+                Is_Const => True,
+                Is_Ref => False,
+                Is_Optional => False,
+                Obj_Type => Null_Optional_Tree,
+                Obj_Value => Value),
+             Annotation.Make (Lists.Make ((1 => Test))))),
+         Value => Id ("@Default_Value", Pos),
+         Source_Pos => Pos);
+   end Upheld_Default;
+
+   function Boundary_Test
+     (Op : Operation.Tree; Op_Region, Decl_Region : Region_Ptr)
+      return Optional_Tree is
+      Pos : Position;
+      Result : Optional_Tree;
+      Is_Procedure : constant Boolean :=
+        Lists.Is_Empty (Op.Operation_Outputs);
+
+      procedure Add (Value : Optional_Tree; Sym : Sym_Ptr) is
+      --  Add the test for a parameter or the result
+         Test : Optional_Tree;
+         Target : constant Sym_Ptr :=
+           (if Sym = null then null else Designated_Type (Sym));
+      begin
+         if Target /= null then
+            Test := Invariant_Test
+              (Call (Id ("""deref""", Pos),
+                     Lists.Make ((1 => Unresolved_Copy (Value))), Pos),
+               Target, Op_Region, Pos, Decl_Region);
+            if Not_Null (Test) then
+               Test := Binary.Make
+                 (Binary.Or_Else_Op,
+                  Unary.Make
+                    (Operator => Unary.Is_Null_Op,
+                     Operand => Unresolved_Copy (Value)),
+                  Test, Source_Pos => Pos);
+            end if;
+         else
+            Test := Invariant_Test (Value, Sym, Op_Region, Pos, Decl_Region);
+         end if;
+         if Is_Null (Result) then
+            Result := Test;
+         elsif Not_Null (Test) then
+            Result := Binary.Make
+              (Binary.And_Then_Op, Result, Test, Source_Pos => Pos);
+         end if;
+      end Add;
+   begin
+      if Op.Place /= Visible_Part or else Is_Null (Op.Name)
+        or else Tree_Ptr_Of (Op.Name).all not in Identifier.Tree
+        or else Op.Is_Abstract or else Op.Is_Import
+        or else Not_Null (Op.Op_Equiv)
+        or else (for some C of Subtree_Image (Op.Name) => C = '@')
+      then
+         return Null_Optional_Tree;
+      end if;
+      Pos := Find_Source_Pos (Op.Name);
+      for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+         declare
+            Item : constant Optional_Tree :=
+              Lists.Nth_Element (Op.Operation_Inputs, I);
+            Sym : Sym_Ptr;
+         begin
+            if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+              and then Not_Null
+                (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Name)
+            then
+               declare
+                  Param : Param_Decl.Tree renames
+                    Param_Decl.Tree (Tree_Ptr_Of (Item).all);
+               begin
+                  Sym := Type_Symbol (Param.Param_Type, Op_Region);
+                  if Is_Procedure
+                    or else Param.Kind in
+                      Param_Decl.Var_Param | Param_Decl.Ref_Var_Param
+                    or else
+                      (Sym /= null and then Designated_Type (Sym) /= null)
+                  then
+                     Add (Id (Subtree_Image (Param.Name), Pos), Sym);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      if not Is_Procedure then
+         declare
+            Item : constant Optional_Tree :=
+              Lists.Nth_Element (Op.Operation_Outputs, 1);
+         begin
+            if Tree_Ptr_Of (Item).all in Param_Decl.Tree then
+               Add
+                 (Property.Make
+                    (Operand => Copy_Tree (Op.Name),
+                     Property_Id => Id ("@Result", Pos),
+                     Source_Pos => Pos),
+                  Type_Symbol
+                    (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Param_Type,
+                     Op_Region));
+            end if;
+         end;
+      end if;
+      return Result;
+   end Boundary_Test;
 
    -------------
    -- Streams --

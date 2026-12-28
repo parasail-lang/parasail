@@ -448,7 +448,9 @@ type_declaration :
             elsif $5.Def_Kind = Interface_Def then Interface_View
             else Full_View),
            Is_Tagged => $5.Def_Flags.Is_Tagged,
-           Is_Abstract => $5.Def_Flags.Is_Abstract, To => $$.List);
+           Is_Abstract => $5.Def_Flags.Is_Abstract,
+           Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
+           To => $$.List);
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
@@ -465,7 +467,9 @@ type_declaration :
            (if $6.Def_Kind = Private_Ext_Def then Partial_View
             else Full_View),
            Is_Tagged => $6.Def_Kind /= Derived_Def,
-           Is_Abstract => $5.Def_Flags.Is_Abstract, To => $$.List);
+           Is_Abstract => $5.Def_Flags.Is_Abstract,
+           Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
+           To => $$.List);
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
@@ -4251,7 +4255,8 @@ package body Ada_Strict_Parser is
 
    procedure Declare_Invariants
      (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
-      Is_Tagged, Is_Abstract : Boolean; To : in out Lists.List);
+      Is_Tagged, Is_Abstract, Has_Unknown : Boolean;
+      To : in out Lists.List);
    --  Declare the functions that check the type invariants in Aspects, if
    --  any, of the type Name
 
@@ -6905,7 +6910,18 @@ package body Ada_Strict_Parser is
       return YYSType is
       Exports : Lists.List := Visible_Part;
       Implements : Lists.List := Private_Part;
+
+      procedure Set_Place (Decls : Lists.List; Place : Package_Part) is
+      begin
+         for I in 1 .. Lists.Length (Decls) loop
+            if Not_Null (Lists.Nth_Element (Decls, I)) then
+               Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).Place := Place;
+            end if;
+         end loop;
+      end Set_Place;
    begin
+      Set_Place (Exports, PSC.Trees.Visible_Part);
+      Set_Place (Implements, PSC.Trees.Private_Part);
       Complete_Private_Types (Exports, Implements);
       Defer_Constraints (Exports);
       Set_Globals (Exports);
@@ -9753,12 +9769,17 @@ package body Ada_Strict_Parser is
 
    procedure Declare_Invariants
      (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
-      Is_Tagged, Is_Abstract : Boolean; To : in out Lists.List) is
+      Is_Tagged, Is_Abstract, Has_Unknown : Boolean;
+      To : in out Lists.List) is
    --  For Type_Invariant of a type T, declare
    --    T@Holds (V)                  whether V satisfies the invariant
+   --    T@Upheld (V)                 True, or the exception for a failed check
    --    T@Invariant_Unchecked        a constant, if the policy is Ignore
+   --    T@Unknown_Discriminants      a constant, if the partial view has them;
+   --                                 objects can then have a default value
+   --                                 that is not checked, RM 7.3.2 (10/4)
    --  and for Type_Invariant'Class
-   --    T@Class_Invariant            a generic package with a function Holds
+   --    T@Class_Invariant            a generic package with such functions
    --    T@Class_Invariant_Unchecked  a constant, if the policy is Ignore
    --  The formal type NT of the generic package is derived from T, so that
    --  each descendant of T gets a copy of the expression that is bound to
@@ -9771,10 +9792,8 @@ package body Ada_Strict_Parser is
            (Prefix => Id_Tree ("Standard", Pos),
             Selector => Id_Tree ("Boolean", Pos)));
 
-      function Holds
+      function Test_Function
         (Its_Name, Of_Type, Value : Optional_Tree) return Optional_Tree is
-      --  Value can be of any boolean type
-         Test : constant Optional_Tree := Copy_Tree (Value);
          Func : constant Optional_Tree := Make_Operation
            (Its_Name, Operation.Function_Operation,
             Lists.Make ((1 => Make_Parameter
@@ -9783,19 +9802,50 @@ package body Ada_Strict_Parser is
             Its_Boolean);
          Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Func).all);
       begin
-         Set_Current_Instance (Test, Type_Name);
          Op.Is_Def := True;
          Op.Is_Expression_Function := True;
-         Op.Statements := As_Class_Aggregate
-           ((One_Tree, Conditional.Make
+         Op.Statements := As_Class_Aggregate ((One_Tree, Value));
+         Op.Aspects := Unit_Aspects (Aspects, Global => False);
+         return Func;
+      end Test_Function;
+
+      function Holds
+        (Its_Name, Of_Type, Value : Optional_Tree) return Optional_Tree is
+      --  Value can be of any boolean type
+         Test : constant Optional_Tree := Copy_Tree (Value);
+      begin
+         Set_Current_Instance (Test, Type_Name);
+         return Test_Function
+           (Its_Name, Of_Type,
+            Conditional.Make
               (Source_Pos => Find_Source_Pos (Value),
                Kind => Conditional.If_Expr,
                Cond => Test,
                Then_Part => Id_Tree ("#True", Pos),
-               Else_Part => Id_Tree ("#False", Pos))));
-         Op.Aspects := Unit_Aspects (Aspects, Global => False);
-         return Func;
+               Else_Part => Id_Tree ("#False", Pos)));
       end Holds;
+
+      function Upheld
+        (Its_Name, Of_Type, Holds : Optional_Tree) return Optional_Tree is
+        (Test_Function
+           (Its_Name, Of_Type,
+            Binary.Make
+              (Operator => Binary.Or_Else_Op,
+               Left_Operand => Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Holds,
+                  Operands => Lists.Make ((1 => Id_Tree ("@V", Pos))),
+                  Source_Pos => Pos),
+               Right_Operand => Raise_Expression
+                 (Qualified_Name.Make
+                    (Prefix => Core_Name ("Exceptions", Pos),
+                     Id => Id_Tree ("Assertion_Error", Pos)),
+                  Id_Tree
+                    ("""the invariant of " & Id_Str (Name)
+                     & " is not satisfied""", Pos),
+                  (One_Token, Source_Pos => Pos,
+                   Str => PSC.Strings.Null_U_String)),
+               Source_Pos => Pos)));
 
       procedure Declare_One (Key, Value : Optional_Tree) is
          Is_Class : constant Boolean := Is_Class_Mark (Key);
@@ -9840,19 +9890,26 @@ package body Ada_Strict_Parser is
                & "view of the type", Place);
             return;
          end if;
+         PSC.Ada_Aspects.Has_Invariants := True;
          if not Is_Class then
             if View = Partial_View then
                Mark (Invariant_Mark, Place, Type_Name);
             end if;
             Lists.Append
               (To, Holds (Hidden (Name, "Holds"), Copy_Tree (Name), Value));
+            Lists.Append
+              (To, Upheld
+                 (Hidden (Name, "Upheld"), Copy_Tree (Name),
+                  Hidden (Name, "Holds")));
          else
             declare
                Unit : constant YYSType := Make_Package
                  (Hidden (Name, "Class_Invariant"), True, Null_Optional_Tree,
                   Lists.Empty_List,
-                  Lists.Make ((1 => Holds
-                    (Id_Tree ("Holds", Pos), NT, Value))),
+                  Lists.Make
+                    ((Holds (Id_Tree ("Holds", Pos), NT, Value),
+                      Upheld (Id_Tree ("Upheld", Pos), NT,
+                              Id_Tree ("Holds", Pos)))),
                   Lists.Empty_List);
             begin
                Add_Formals
@@ -9878,6 +9935,11 @@ package body Ada_Strict_Parser is
    begin
       if View = Partial_View then
          Mark (Partial_Mark, Pos, Type_Name);
+         if Has_Unknown then
+            Declare_Constant
+              (Hidden (Name, "Unknown_Discriminants"), Its_Boolean,
+               Id_Tree ("#True", Pos), To);
+         end if;
       end if;
       for I in 1 .. Lists.Length (Aspects) loop
          declare

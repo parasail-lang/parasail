@@ -1,0 +1,26 @@
+*** default_values.adb
+right record
+right array
+right good array
+right allocator
+right good allocator
+right box
+right package
+*** main_cases.adb
+result, right: no exception
+result, wrong: exception
+in out, right: no exception
+in out, wrong: exception
+out, wrong: exception
+in, right: no exception
+return statement: exception
+operator: exception
+expression function: exception
+nested package: exception
+private operations: no exception
+other exception: exception
+default, right: no exception
+default, wrong: exception
+completion, wrong: exception
+completion, right: no exception
+ 4

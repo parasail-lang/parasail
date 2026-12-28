@@ -77,6 +77,8 @@ package PSC.Trees.Operation is
       Is_Queued : Boolean := False;
       Is_Def : Boolean := False;
       Is_Expression_Function : Boolean := False;
+      Has_Invariant_Checks : Boolean := False;
+      --  True once PSC.Trees.Semantics.Strict_Ada.Boundary_Test has been used
       Is_Import : Boolean := False;
       Is_Entry : Boolean := False;
       --  True for the operation that calls an entry of strict Ada

@@ -108,6 +108,7 @@ package body PSC.Trees.Operation is
                       Is_Optional => Is_Optional,
                       Is_Queued => Is_Queued,
                       Is_Def => Is_Def,
+                      Has_Invariant_Checks => False,
                       Is_Expression_Function => Is_Expression_Function
                         or else (Operation_Kind = Lambda_Operation
                           and then Not_Null (Statements)

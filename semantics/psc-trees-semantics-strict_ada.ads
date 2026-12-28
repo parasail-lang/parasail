@@ -266,6 +266,25 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_In_Invariant (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden function for a type invariant
 
+   function Default_Test
+     (Object : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  Return a test that raises an exception if a part of Object, which is of
+   --  subtype Sym and has been initialized by default, does not satisfy its
+   --  type invariant.  Return null if there is nothing to test.
+
+   function Upheld_Default
+     (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return an expression that yields Value, a default value of subtype Sym,
+   --  after this test; for a value that isn't the initial one of an object
+
+   function Boundary_Test
+     (Op : Operation.Tree; Op_Region, Decl_Region : Symbols.Region_Ptr)
+      return Optional_Tree;
+   --  Return the same for the parameters and result of Op, which is declared
+   --  in Decl_Region, at its normal end, RM 7.3.2 (15/5 - 19/5)
+
    function Can_Refer_Ahead (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden operation for an aspect that
    --  can refer to a subprogram that is declared later
