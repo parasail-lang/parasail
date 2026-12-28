@@ -1,0 +1,29 @@
+*** restricted.adb
+restricted.adb:3:26: Error: No_Unrecognized_Aspects: the aspect "Volatyle" is not known; did you mean "Volatile"?
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** unknown.adb
+unknown.adb:4:38: Warning: the aspect "Volatyle" is not known, so it is ignored; did you mean "Volatile"?
+unknown.adb:4:38: Info: the flag -no-aspect-warnings turns off this kind of warning
+unknown.adb:6:24: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:7:33: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:10:11: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:10:27: Warning: the aspect "Prre" is not known, so it is ignored; did you mean "Pre"?
+unknown.adb:12:52: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:20:45: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:26:33: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:28:49: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:27:24: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:30:50: Warning: the aspect "Bogus" is not known, so it is ignored
+unknown.adb:32:32: Warning: the aspect "Bogus" is not known, so it is ignored
+ 8
+ 5
+ 4
+Exit status 0
+*** unknown.adb without warnings
+ 8
+ 5
+ 4
+Exit status 0

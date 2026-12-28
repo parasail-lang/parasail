@@ -58,6 +58,9 @@ psli main.psl -I ../lib_dir -command main
   See `design/directory_search_plan.md`.
 - `-all-errors` reports every semantic error in strict Ada, even those that are
   probably due to an unknown name that was reported already.
+- `-no-aspect-warnings` turns off the warnings for aspects in strict Ada that are not
+  known or have no effect. The table is in `semantics/psc-ada_aspects.adb`: change it when
+  an aspect is implemented.
 - `-share none|library|all|report` says which instances of generic units in strict
   Ada call one shared copy of the body, if that is possible; the default is
   `none`. `report` is `all` with a list. `A2XI_SHARE` in the environment sets the

@@ -339,6 +339,7 @@ id_list :
 
 object_declaration :
     id_list ':' object_qualifier object_type opt_init opt_aspects ';' {
+        Check_Aspects ($6.List, An_Object);
         Check_Object_Type ($4, Has_Value => Not_Null ($5.Tree));
         No_Global ($6.List);
         No_Predicate ($6.List);
@@ -347,6 +348,7 @@ object_declaration :
         $$.List := With_Object_Type ($1.List, $4, $$.List);
     }
   | id_list ':' object_qualifier object_type RENAMES_kw name opt_aspects ';' {
+        Check_Aspects ($7.List, A_Renaming);
         if $4.Kind = One_Tree then
            Check_No_Constraint ($4.Tree);
         end if;
@@ -363,16 +365,19 @@ object_declaration :
                   Null_Optional_Tree, $5.Tree, Lists.Empty_List));
     }
   | id_list RENAMES_kw name opt_aspects ';' {
+        Check_Aspects ($4.List, A_Renaming);
         No_Global ($4.List);
         $$ := (One_List, Make_Renamings
                  ($1.List, Null_Optional_Tree, Expand_Attribute ($3.Tree)));
     }
   | id_list ':' EXCEPTION_kw opt_aspects ';' {
+        Check_Aspects ($4.List, An_Exception);
         No_Global ($4.List);
         No_Predicate ($4.List);
         $$ := (One_List, Make_Exceptions ($1.List));
     }
   | id_list ':' EXCEPTION_kw RENAMES_kw name opt_aspects ';' {
+        Check_Aspects ($6.List, A_Renaming);
         --  An exception is represented by a type
         $$ := (One_List, Lists.Make ((1 => Type_Decl.Make
                  (Name => Lists.Nth_Element ($1.List, 1),
@@ -424,6 +429,10 @@ opt_init : {
 
 type_declaration :
     TYPE_kw id opt_discriminants IS_kw type_definition opt_aspects ';' {
+        Check_Aspects
+          ($6.List,
+           (if $5.Def_Kind = Direct_Def and then Is_Operation ($5.Def_Tree)
+            then A_Subprogram_Access_Type else A_Type));
         if $5.Def_Kind /= Direct_Def or else not Is_Operation ($5.Def_Tree)
         then
            No_Global ($6.List);
@@ -432,6 +441,7 @@ type_declaration :
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
+        Check_Aspects ($6.Def_Aspects, A_Type);
         No_Global ($6.Def_Aspects);
         $$ := (One_List, Make_Derived ($2.Tree, $3, $5, $6));
         Append_List ($$.List, Aspect_Entities ($2.Tree, $6.Def_Aspects));
@@ -444,6 +454,7 @@ type_declaration :
   | TYPE_kw id opt_discriminants opt_aspects ';' {
         --  The full type is all that matters
         Incomplete_Seen := True;
+        Check_Aspects ($4.List, A_Type);
         No_Global ($4.List);
         $$ := (One_List, Aspect_Entities ($2.Tree, $4.List));
     }
@@ -454,6 +465,7 @@ type_declaration :
 
 subtype_declaration :
     SUBTYPE_kw id IS_kw subtype_indication opt_aspects ';' {
+        Check_Aspects ($5.List, A_Subtype);
         $$ := (One_List, Lists.Empty_List);
         Declare_Subtype ($2.Tree, $4.Tree, $$.List, $5.List);
         No_Global ($5.List);
@@ -793,6 +805,7 @@ component_list :
 
 component_item :
     id_list ':' opt_ALIASED_kw component_type opt_init opt_aspects ';' {
+        Check_Aspects ($6.List, A_Component);
         No_Global ($6.List);
         No_Predicate ($6.List);
         Mark (Component_Mark, $2.Source_Pos);
@@ -924,6 +937,7 @@ parameter_list :
 
 parameter :
     id_list ':' parameter_mode component_type opt_init opt_aspects {
+        Check_Aspects ($6.List, A_Parameter);
         No_Global ($6.List);
         No_Predicate ($6.List);
         Check_No_Constraint ($4.Tree);
@@ -962,13 +976,16 @@ subprogram_item :
 --  Aspects are allowed both before and after "is"
 plain_subprogram_item :
     subprogram_spec opt_aspects ';' {
+        Check_Aspects ($2.List, A_Subprogram);
         $$ := Declare_Operation ($1, $2.List);
     }
   | subprogram_spec opt_aspects IS_kw ABSTRACT_kw opt_aspects ';' {
+        Check_Aspects ($5.List, A_Subprogram);
         Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Is_Abstract := True;
         $$ := Declare_Operation ($1, $5.List);
     }
   | subprogram_spec opt_aspects IS_kw NULL_kw opt_aspects ';' {
+        Check_Aspects ($5.List, A_Subprogram);
         declare
            Checks : constant Lists.List :=
              With_Param_Checks ($1.Tree, Lists.Empty_List);
@@ -980,24 +997,29 @@ plain_subprogram_item :
         end;
     }
   | subprogram_spec opt_aspects IS_kw SEPARATE_kw opt_aspects ';' {
+        Check_Aspects ($5.List, A_Subprogram);
         Mark (Body_Mark, $4.Source_Pos);
         No_Subunit ($4);
         $$ := (One_List, Lists.Empty_List);
     }
   | subprogram_spec opt_aspects IS_kw parenthesized opt_aspects ';' {
+        Check_Aspects ($5.List, A_Subprogram);
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
   | subprogram_spec opt_aspects IS_kw container_aggregate opt_aspects ';' {
+        Check_Aspects ($5.List, A_Subprogram);
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
   | subprogram_spec opt_aspects RENAMES_kw name opt_aspects ';' {
+        Check_Aspects ($5.List, A_Renaming);
         $$ := (One_List, Lists.Make ((1 => Semantics.Instances.Operator_Renaming
           ($1.Tree, As_Operator ($4).Tree))));
     }
   | subprogram_spec opt_aspects IS_kw decl_part body_part
       opt_designator ';' {
+        Check_Aspects ($2.List, A_Subprogram);
         Check_End ($1, $6);
         if Is_Function ($1.Tree)
           and then PSC.Strings."="
@@ -1017,11 +1039,13 @@ plain_subprogram_item :
               $3), $2.List);
     }
   | subprogram_spec opt_aspects IS_kw NEW_kw name opt_aspects ';' {
+        Check_Aspects ($6.List, An_Instance);
         --  This is for procedures.  For a function there is no "return".
         $$ := Instantiate_Subprogram
           (Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Name, $5);
     }
   | FUNCTION_kw designator IS_kw NEW_kw name opt_aspects ';' {
+        Check_Aspects ($6.List, An_Instance);
         $$ := Instantiate_Subprogram ($2.Tree, $5);
     }
   ;
@@ -1039,6 +1063,7 @@ body_part :
 package_item :
     PACKAGE_kw designator opt_aspects IS_kw decl_part opt_private_part
       END_kw opt_designator ';' {
+        Check_Aspects ($3.List, A_Package);
         Check_End ($2, $8);
         Check_No_Bodies ($1.Source_Pos);
         End_Policies ($1.Source_Pos);
@@ -1053,13 +1078,16 @@ package_item :
         Remove_After (Pure_Mark, $1.Source_Pos);
     }
   | PACKAGE_kw designator opt_aspects IS_kw NEW_kw name opt_aspects ';' {
+        Check_Aspects ($7.List, An_Instance);
         $$ := Instantiate_Package ($2.Tree, $6);
     }
   | PACKAGE_kw designator opt_aspects RENAMES_kw name opt_aspects ';' {
+        Check_Aspects ($6.List, A_Renaming);
         $$ := Rename_Unit ($2.Tree, $5.Tree);
     }
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw decl_part
       opt_package_statements opt_designator ';' {
+        Check_Aspects ($4.List, A_Body);
         Check_End ($3, $8);
         End_Of_Body ($1.Source_Pos);
         if Not_Null ($7.Tree) then
@@ -1072,6 +1100,7 @@ package_item :
     }
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw SEPARATE_kw
       opt_aspects ';' {
+        Check_Aspects ($7.List, A_Body);
         Mark (Body_Mark, $1.Source_Pos);
         No_Subunit ($6);
         $$ := (One_List, Lists.Empty_List);
@@ -1093,6 +1122,7 @@ opt_package_statements :
 
 generic_item :
     GENERIC_kw formal_part subprogram_spec opt_aspects ';' {
+        Check_Aspects ($4.List, A_Subprogram);
         declare
            Op : Operation.Tree renames
              Operation.Tree (Tree_Ptr_Of ($3.Tree).all);
@@ -1113,10 +1143,12 @@ generic_item :
     }
   | GENERIC_kw formal_part PROCEDURE_kw designator RENAMES_kw name
       opt_aspects ';' {
+        Check_Aspects ($7.List, A_Renaming);
         $$ := Rename_Unit ($4.Tree, $6.Tree);
     }
   | GENERIC_kw formal_part FUNCTION_kw designator RENAMES_kw name
       opt_aspects ';' {
+        Check_Aspects ($7.List, A_Renaming);
         $$ := Rename_Unit ($4.Tree, $6.Tree);
     }
   ;
@@ -1132,11 +1164,13 @@ formal_part : {
 
 formal_item :
     id_list ':' parameter_mode component_type opt_init opt_aspects ';' {
+        Check_Aspects ($6.List, A_Formal_Object);
         Check_Formal_Object ($2.Source_Pos, $3.Param_Kind, $4.Tree, $5.Tree);
         $$ := (One_List, Make_Parameters
                  ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
     }
   | TYPE_kw id opt_discriminants IS_kw formal_type opt_aspects ';' {
+        Check_Aspects ($6.List, A_Formal_Type);
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Type
                     (Copy_Tree ($2.Tree), Known ($3), $5, Lists.Empty_List),
@@ -1147,6 +1181,7 @@ formal_item :
                   Aspects => Unit_Aspects ($6.List, Global => False)))));
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
+        Check_Aspects ($6.Def_Aspects, A_Formal_Type);
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Derived
                     (Copy_Tree ($2.Tree), Known ($3), $5,
@@ -1155,6 +1190,7 @@ formal_item :
                       else $6))))));
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
+        Check_Aspects ($4.List, A_Formal_Type);
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Type
                     (Copy_Tree ($2.Tree), Known ($3),
@@ -1171,12 +1207,14 @@ formal_item :
                      Lists.Empty_List)))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
+        Check_Aspects ($4.List, A_Formal_Subprogram);
         Append_List
           (Operation.Tree (Tree_Ptr_Of ($2.Tree).all).Aspects,
            Unit_Aspects ($4.List, Global => False));
         $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
     }
   | WITH_kw PACKAGE_kw id IS_kw NEW_kw name opt_aspects ';' {
+        Check_Aspects ($7.List, A_Formal_Package);
         --  TBD: The actual is not compared with the parameters given here
         $$ := Rename_Unit ($3.Tree, $6.Tree);
     }
@@ -1262,6 +1300,7 @@ formal_type :
 task_item :
     TASK_kw opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
+        Check_Aspects ($5.List, A_Task);
         Remove_After (Entry_Mark, $1.Source_Pos);
         Complain_After (Policy_Mark, $1.Source_Pos, Policy_Place);
         Check_Task_Items ($6.List);
@@ -1270,6 +1309,7 @@ task_item :
            Discriminants => $4, Items => $6.List, Aspects => $5.List));
     }
   | TASK_kw opt_TYPE_kw id opt_discriminants opt_aspects ';' {
+        Check_Aspects ($5.List, A_Task);
         $$ := (One_List, Declare_Concurrent
           ($3.Tree, Is_Task => True, Is_Type => $2.Is_Present,
            Discriminants => $4, Items => Lists.Empty_List,
@@ -1284,6 +1324,7 @@ task_item :
         Unit_Names.Delete_Last;
     }
   | task_body_head SEPARATE_kw opt_aspects ';' {
+        Check_Aspects ($3.List, A_Body);
         Mark (Body_Mark, Find_Source_Pos ($1.Tree));
         Unit_Names.Delete_Last;
         No_Subunit ($2);
@@ -1293,6 +1334,7 @@ task_item :
 
 task_body_head :
     TASK_kw BODY_kw designator opt_aspects IS_kw {
+        Check_Aspects ($4.List, A_Body);
         Unit_Names.Append (Id_Str ($3.Tree));
         $$ := $3;
     }
@@ -1301,6 +1343,7 @@ task_body_head :
 protected_item :
     PROTECTED_kw opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
+        Check_Aspects ($5.List, A_Protected_Unit);
         Remove_After (Entry_Mark, $1.Source_Pos);
         Complain_After (Policy_Mark, $1.Source_Pos, Policy_Place);
         Check_Protected_Items (Visible_Items);
@@ -1318,6 +1361,7 @@ protected_item :
         Unit_Names.Delete_Last;
     }
   | protected_body_head SEPARATE_kw opt_aspects ';' {
+        Check_Aspects ($3.List, A_Body);
         Mark (Body_Mark, Find_Source_Pos ($1.Tree));
         Unit_Names.Delete_Last;
         No_Subunit ($2);
@@ -1327,6 +1371,7 @@ protected_item :
 
 protected_body_head :
     PROTECTED_kw BODY_kw designator opt_aspects IS_kw {
+        Check_Aspects ($4.List, A_Body);
         Unit_Names.Append (Id_Str ($3.Tree));
         $$ := $3;
     }
@@ -1361,15 +1406,18 @@ interface_names :
 
 entry_item :
     entry_heading opt_aspects ';' {
+        Check_Aspects ($2.List, An_Entry);
         Mark (Entry_Mark, Find_Source_Pos ($1.Def_Tree));
         $$ := (One_List, Declare_Entry ($1, $2.List));
     }
   | overriding_indicator entry_heading opt_aspects ';' {
+        Check_Aspects ($3.List, An_Entry);
         Mark (Entry_Mark, Find_Source_Pos ($2.Def_Tree));
         $$ := (One_List, Declare_Entry ($2, $3.List));
     }
   | entry_heading opt_aspects WHEN_kw expression IS_kw decl_part
       body_part opt_designator ';' {
+        Check_Aspects ($2.List, A_Body);
         Check_End ((One_Tree, $1.Def_Tree), $8);
         $$ := (One_List, Entry_Body ($1, $4.Tree, $6.List, $7.Tree, $5));
     }
@@ -1389,6 +1437,7 @@ entry_heading :
     }
   | ENTRY_kw id '(' FOR_kw id IN_kw discrete_range opt_aspects ')'
       opt_parameters {
+        Check_Aspects ($8.List, A_Parameter);
         $$ := (Type_Def, Direct_Def, Def_Tree => $2.Tree,
                Def_List => $10.List,
                Def_Aspects => Lists.Make (($7.Tree, $5.Tree)), others => <>);
@@ -1669,6 +1718,7 @@ simple_statement :
                  $2.Tree, $1));
     }
   | RETURN_kw id ':' object_qualifier component_type opt_init opt_aspects {
+        Check_Aspects ($7.List, An_Object);
         Mark (Return_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Extended_Return
                  ($2.Tree, $4.Flag, $5.Tree, $6.Tree, Null_Optional_Tree,
@@ -1676,6 +1726,7 @@ simple_statement :
     }
   | RETURN_kw id ':' object_qualifier component_type opt_init opt_aspects
       DO_kw handled_statements END_kw RETURN_kw {
+        Check_Aspects ($7.List, An_Object);
         Mark (Return_Mark, $1.Source_Pos);
         $$ := (One_Tree, Make_Extended_Return
                  ($2.Tree, $4.Flag, $5.Tree, $6.Tree, $9.Tree, $1));
@@ -1855,6 +1906,7 @@ loop_statement :
         $$ := (One_Tree, Make_For_Loop
                  ($5.Tree, $6.List, Sequence ($8.List), $4,
                   Is_Parallel => True));
+        Check_Aspects ($3.List, A_Parallel_Loop);
         Set_Chunks ($$.Tree, $2.Tree);
         Check_Is_Forward ($5.Tree);
         Note_Parallel ($1, $4.Source_Pos, $5.Tree);
@@ -2327,6 +2379,7 @@ assoc :
            Loop_Body =>
              (if Is_Null ($7.Tree) then $9.Tree
               else Reference.Make (Key => $7.Tree, Referent => $9.Tree))));
+        Check_Aspects ($3.List, A_Parallel_Loop);
         Make_Parallel_Sequence ($$.Tree, $2.Tree);
         Note_Parallel ($1, $4.Source_Pos, $5.Tree);
     }
@@ -2493,6 +2546,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
+with PSC.Ada_Aspects; use PSC.Ada_Aspects;
 with PSC.Trees; use PSC.Trees;
 
 with PSC.Messages;
@@ -3172,6 +3226,66 @@ package body Ada_Strict_Parser is
       end loop;
    end Note_Local_Use;
 
+   Aspect_Restriction : PSC.Source_Positions.Source_Position :=
+     PSC.Source_Positions.Null_Source_Position;
+   --  The place of pragma Restrictions (No_Unrecognized_Aspects), RM 13.12.1.
+   --  It is valid for its file.
+
+   Is_Off_Switch_Shown : Boolean := False;
+   --  Whether the user has been told how to turn off warnings for aspects
+
+   procedure Warn_About_Aspect
+     (S : String; Pos : PSC.Source_Positions.Source_Position) is
+   begin
+      if not PSC.Ada_Aspects.Warnings_Off then
+         PSC.Messages.Put_Warning (S, Src_Pos => Pos);
+         if not Is_Off_Switch_Shown then
+            Is_Off_Switch_Shown := True;
+            PSC.Messages.Put_Message
+              ("the flag -no-aspect-warnings turns off this kind of warning",
+               Src_Pos => Pos, Message_Kind => "Info");
+         end if;
+      end if;
+   end Warn_About_Aspect;
+
+   procedure Check_Aspects
+     (Aspects : Lists.List; Kind : PSC.Ada_Aspects.Entity_Kind) is
+   --  Report the aspects in the specification for an entity that are not
+   --  known, RM 13.1.1 (14, 39)
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Key : Optional_Tree renames Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key;
+            Name : constant String := Id_Str (Key);
+            Mark : constant String :=
+              (if Lower (Name) = "global'class" then "Global" else Name);
+            Pos : constant PSC.Source_Positions.Source_Position :=
+              Find_Source_Pos (Key);
+         begin
+            if Semantics.Globals.Is_In_Library (Pos) then
+               null;
+            else
+               case Status_Of (Mark, Kind) is
+                  when Unknown =>
+                     if PSC.Strings."=" (Pos.File, Aspect_Restriction.File)
+                     then
+                        Complain ("No_Unrecognized_Aspects: the aspect """
+                                  & Mark & """ is not known" & Hint (Mark),
+                                  Pos);
+                     else
+                        Warn_About_Aspect
+                          ("the aspect """ & Mark & """ is not known, so it "
+                           & "is ignored" & Hint (Mark), Pos);
+                     end if;
+                  when others =>
+                     null;
+               end case;
+            end if;
+         end;
+      end loop;
+   end Check_Aspects;
+
    function Is_Reached (Pragma_Name : String) return Boolean is
      (Pragma_Name in "import" | "interface" | "export");
    --  Whether ignoring the pragma would change the meaning of the program
@@ -3383,6 +3497,14 @@ package body Ada_Strict_Parser is
          Set_Policies (Name, Args);
       elsif Str = "conflict_check_policy" then
          Set_Conflict_Policy (Name, Args);
+      elsif Str = "restrictions" then
+         for I in 1 .. Lists.Length (Args) loop
+            if Lower (Subtree_Image (Lists.Nth_Element (Args, I))) =
+              "no_unrecognized_aspects"
+            then
+               Aspect_Restriction := Find_Source_Pos (Name.Tree);
+            end if;
+         end loop;
       elsif Is_Reached (Str) then
          Not_Yet ("pragma " & Id_Str (Name.Tree), Name);
       end if;

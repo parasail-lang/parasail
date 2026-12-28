@@ -21,6 +21,7 @@
 with Ada.Text_IO;
 use  Ada.Text_IO;
 
+with PSC.Ada_Aspects;
 with PSC.Command_Input;
 with PSC.Languages;
 with PSC.Messages;
@@ -1291,6 +1292,9 @@ package body PSC.Syntax is
 
                elsif Command_Arg = "-all-errors" then
                   PSC.Trees.Semantics.Report_All_Errors := True;
+
+               elsif Command_Arg = "-no-aspect-warnings" then
+                  PSC.Ada_Aspects.Warnings_Off := True;
 
                elsif Command_Arg = "-fold-case" then
                   Fold_Case := True;
