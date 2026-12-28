@@ -5,6 +5,17 @@
 TRUE
 null dereference
 Exit status 0
+*** default_discriminants.adb
+ 2 3 7
+ 5 3 8
+ 1 FALSE FALSE 10
+ 5000 FALSE TRUE 30
+ 1 TRUE FALSE 10 4
+ 1 TRUE TRUE 10 2
+ 1 FALSE FALSE 10
+ 7000 FALSE TRUE 30
+ 7000 TRUE TRUE 20 7002
+Exit status 0
 *** default_values.adb
  3 2 4 7 2 4 0
  2 5 7 1 1

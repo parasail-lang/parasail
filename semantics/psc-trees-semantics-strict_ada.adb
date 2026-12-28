@@ -4348,6 +4348,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Iter : Iterator.Tree renames Iterator.Tree
            (Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, 1)).all);
          Pos : constant Position := For_Loop_Construct.Find_Source_Pos (T);
+         Container_Name : constant String := Strings.To_String
+           (Symbols.Generate_Unique_Label (Pos, "@Container_"));
+         --  Of a constant that is declared in the region of the loop
          Is_Of : constant Boolean := Iter.Kind = Iterator.Each_Value;
          Is_Reverse : constant Boolean :=
            Strings."=" (Iter.Direction, For_Loop_Construct.Reverse_Str);
@@ -4364,7 +4367,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          procedure Expand_Matrix_Loop is
          --  Expand a loop over the components of an array with several
          --  dimensions.  A single loop is needed for "exit".  The last
-         --  index varies fastest, RM 5.5.2 (11/3).
+         --  index varies fastest, or the first one if the convention of the
+         --  type is Fortran, RM 5.5.2 (11/3).
+            Is_Fortran : constant Boolean :=
+              Aspect_Name (Container, "Convention") /= "";
             Object : Optional_Tree := Iter.Obj_Value;
             Decls, Indexes : Lists.List;
             Num_Dims : Natural := 0;
@@ -4401,6 +4407,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
                      Length_From (Dim + 1))));
             --  An array without rows does not know their length
 
+            function Length_Before (Dim : Positive) return Optional_Tree is
+            --  Return the product of the lengths of the dimensions before Dim,
+            --  for use in the body of the loop
+              (if Dim = 1 then Id ("1", Pos)
+               elsif Dim = 2 then Of_Object ("@Length", 1)
+               else Binary_Op
+                 (Binary.Times_Op, Length_Before (Dim - 1),
+                  Of_Object ("@Length", Dim - 1)));
+
             function Of_Index (Name : String; Dim : Positive;
               Value : Optional_Tree) return Optional_Tree is
               (Call
@@ -4416,7 +4431,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             New_Iter : Optional_Tree;
          begin
             if Is_Function_Call (Iter.Obj_Value, From) then
-               Object := Id ("@Container", Pos);
+               Object := Id (Container_Name, Pos);
                Lists.Append
                  (Decls, Declare_Object
                     (Object, Null_Optional_Tree, Iter.Obj_Value,
@@ -4437,7 +4452,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                           (Binary.Mod_Op,
                            Binary_Op
                              (Binary.Divide_Op, Id ("K@", Pos),
-                              Length_From (Dim + 1)),
+                              (if Is_Fortran then Length_Before (Dim)
+                               else Length_From (Dim + 1))),
                            Of_Object ("@Length", Dim)))));
             end loop;
             if Not_Null (T.Filter) then
@@ -4494,7 +4510,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
          then
             Expand_Matrix_Loop;
             return;
-         elsif Container = null or else Is_Array (Container) then
+         elsif Container = null then
+            return;
+         elsif Is_Array (Container) then
+            if Is_Of and then Is_Function_Call (Iter.Obj_Value, From) then
+               --  Call the function just once
+               T.Prologue := Lists.Make ((1 => Declare_Object
+                 (Id (Container_Name, Pos), Null_Optional_Tree, Iter.Obj_Value,
+                  Is_Const => True)));
+               Iter.Obj_Value := Id (Container_Name, Pos);
+            end if;
             return;
          end if;
 
@@ -4514,7 +4539,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             then
                --  Call the function, or evaluate the qualified expression,
                --  only once
-               Object := Id ("@Container", Pos);
+               Object := Id (Container_Name, Pos);
                Lists.Append
                  (Decls, Declare_Object
                     (Object, Reference_To (Container, From, Pos),
@@ -4815,7 +4840,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  Strings.To_String (Identifier.Tree (T).Str);
             begin
                if Str'Length in 1 .. 18
-                 and then (for all C of Str => C in '0' .. '9')
+                 and then Str (Str'First) in '0' .. '9'
+                 and then (for all C of Str => C in '0' .. '9' | '_')
                then
                   Value := Long_Long_Integer'Value (Str);
                   Known := True;
@@ -5738,8 +5764,35 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else Null_Optional_Tree);
 
       function Given_Value (Index : Positive) return Optional_Tree is
-      --  Return the value that Agg has for a discriminant.  Discriminants
-      --  come before all other components.
+      --  Return the value that Agg has for a discriminant, which is the
+      --  default value if it is given as "<>".  Discriminants come before all
+      --  other components.
+
+         function Or_Default (Value : Optional_Tree) return Optional_Tree is
+            Init : constant Sym_Ptr :=
+              (if Is_Box (Value) then Find (Sym, "Init") else null);
+         begin
+            if not Is_Box (Value) then
+               return Value;
+            elsif Init /= null and then Not_Null (Init.Definition)
+              and then Tree_Ptr_Of (Init.Definition).all in Operation.Tree
+            then
+               declare
+                  Inputs : constant Lists.List := Operation.Tree
+                    (Tree_Ptr_Of (Init.Definition).all).Operation_Inputs;
+               begin
+                  if Index <= Lists.Length (Inputs)
+                    and then Tree_Ptr_Of
+                      (Lists.Nth_Element (Inputs, Index)).all in
+                        Param_Decl.Tree
+                  then
+                     return Param_Decl.Tree (Tree_Ptr_Of
+                       (Lists.Nth_Element (Inputs, Index)).all).Param_Default;
+                  end if;
+               end;
+            end if;
+            return Null_Optional_Tree;
+         end Or_Default;
       begin
          for I in 1 .. Lists.Length (Agg.Operands) loop
             declare
@@ -5748,13 +5801,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
             begin
                if Tree_Ptr_Of (Opnd).all not in Reference.Tree then
                   if I = Index then
-                     return Opnd;
+                     return Or_Default (Opnd);
                   end if;
-               elsif Has_Choice
+               elsif Is_Box (Reference.Tree (Tree_Ptr_Of (Opnd).all).Key)
+                 or else Has_Choice
                  (Reference.Tree (Tree_Ptr_Of (Opnd).all).Key,
                   Sym_Name (Nth_Component (Sym, Index)))
                then
-                  return Reference.Tree (Tree_Ptr_Of (Opnd).all).Referent;
+                  return Or_Default
+                    (Reference.Tree (Tree_Ptr_Of (Opnd).all).Referent);
                end if;
             end;
          end loop;
@@ -6100,6 +6155,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
               (Key => Choice, Referent => New_Value));
          end if;
       end Add_Choice;
+
+      procedure Add_Component (Index : Positive; Value : Optional_Tree) is
+      --  Append the value that "others" gives to a component, unless it is
+      --  the default
+         New_Value : constant Optional_Tree := Component_Value
+           (Nth_Component (Sym, Index), Value, Copy => True);
+      begin
+         if Not_Null (New_Value) then
+            Lists.Append (Operands, Reference.Make
+              (Key => Identifier.Make (Nth_Component (Sym, Index).Str, Pos),
+               Referent => New_Value));
+         end if;
+      end Add_Component;
    begin
       Result := Null_Optional_Tree;
       while Num_Comps < 1000
@@ -6169,12 +6237,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                                   (Has_Discriminants (Sym)
                                    and then Present (J) = Yes))
                            then
-                              Lists.Append (Operands, Reference.Make
-                                (Key => Identifier.Make
-                                   (Nth_Component (Sym, J).Str, Pos),
-                                 Referent => Component_Value
-                                   (Nth_Component (Sym, J), Ref.Referent,
-                                    Copy => True)));
+                              Add_Component (J, Ref.Referent);
                            end if;
                         end loop;
                      else
@@ -6184,12 +6247,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                      Changed := True;
                      for J in 1 .. Num_Comps loop
                         if not Mentioned (J) and then Present (J) = Yes then
-                           Lists.Append (Operands, Reference.Make
-                             (Key => Identifier.Make
-                                (Nth_Component (Sym, J).Str, Pos),
-                              Referent => Component_Value
-                                (Nth_Component (Sym, J), Ref.Referent,
-                                 Copy => True)));
+                           Add_Component (J, Ref.Referent);
                         end if;
                      end loop;
                   end if;
@@ -6318,7 +6376,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             --  created by the first pass, so leave them as they are
             if T in Identifier.Tree | Invocation.Tree | Binary.Tree
               | Unary.Tree | Property.Tree | Selection.Tree
-              | Qualified_Name.Tree | Reference.Tree
+              | Qualified_Name.Tree | Reference.Tree | Conditional.Tree
             then
                T.Sem_Info := null;
                for I in 1 .. Num_Operands (T) loop

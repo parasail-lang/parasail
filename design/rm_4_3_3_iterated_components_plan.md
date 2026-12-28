@@ -178,3 +178,17 @@ all array aggregates. As elsewhere, only what is certain is reported.
   as the iterators. `allocate` and `set_nth` would do for choices as well.
 * A string literal is accepted after `of`.
 * Compiled code was not checked; that is postponed until its finalization is done.
+
+The full ACATS run at the end found four mistakes, which are fixed:
+
+* `N => <>` for a discriminant put the box itself into the bounds of the other
+  components, so the expansion never ended. The default value is used now, also
+  if the discriminant is given by `others => <>`.
+* `Unresolved_Copy` left the results of the first pass in `if` expressions. The
+  default of a component of a variant then referred to the parameter of `@Init`.
+  Literals with underscores were not taken as static, which hid the variant.
+* Loops over the components of an array with convention Fortran have to vary the
+  first index fastest. Only the aspect is supported, not `pragma Convention`.
+* A loop over the result of a function that returns an array failed. The result is
+  now a constant, as for containers. Its name depends on the position, since two
+  such loops in one block were an error, also for containers.

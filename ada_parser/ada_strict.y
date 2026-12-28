@@ -5219,6 +5219,10 @@ package body Ada_Strict_Parser is
               | "default_iterator" | "implicit_dereference"
               | "integer_literal" | "real_literal" | "string_literal"
               | "image_function"
+              or else (Mark = "convention"
+                and then Tree_Of (Aspect.Referent) in Identifier.Tree
+                and then Lower (Id_Str (Aspect.Referent)) = "fortran")
+              --  Loops over the components of an array depend on it
             then
                Lists.Append (Result, Obj_Decl.Make
                  (Name => Identifier.Tree (Tree_Of (Hidden (Name,
@@ -5229,6 +5233,7 @@ package body Ada_Strict_Parser is
                      elsif Mark = "real_literal" then "Real_Literal"
                      elsif Mark = "string_literal" then "String_Literal"
                      elsif Mark = "image_function" then "Image_Function"
+                     elsif Mark = "convention" then "Convention"
                      elsif Mark = "default_iterator" then "Default_Iterator"
                      else "Implicit_Dereference")))),
                   Is_Var => False,
