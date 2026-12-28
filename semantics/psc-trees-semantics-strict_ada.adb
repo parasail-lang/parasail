@@ -3202,11 +3202,27 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Aspect_Name (Sym, "Integer_Literal") /= ""
         or else Aspect_Name (Sym, "Real_Literal") /= "");
 
+   function Core_Call
+     (Op_Name : String; Operands : Lists.List; Pos : Position)
+      return Optional_Tree is
+   --  Return a call of A2X.Core.Attributes.Op_Name
+     (Call
+        (Qualified_Name.Make
+           (Prefix => Qualified_Name.Make
+              (Prefix => Qualified_Name.Make
+                 (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+               Id => Id ("Attributes", Pos)),
+            Id => Id (Op_Name, Pos)),
+         Operands, Pos));
+
    function Image_Call
      (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
       Pos : Position) return Optional_Tree
    is
-      Name  : constant String := Aspect_Name (Sym, "Image_Function");
+   --  Return a call of the function given by the aspect Image_Function of
+   --  type Sym or an ancestor, or null if there is none
+      Name  : constant String :=
+        (if Sym = null then "" else Aspect_Name (Sym, "Image_Function"));
       Owner : constant Sym_Ptr :=
         (if Name = "" then null else Aspect_Owner (Sym, "Image_Function"));
       Func  : constant Sym_Ptr :=
@@ -3226,6 +3242,94 @@ package body PSC.Trees.Semantics.Strict_Ada is
                       Source_Pos => Pos)))),
             Pos));
    end Image_Call;
+
+   function Is_Access_To_Subprogram (Sym : Sym_Ptr) return Boolean is
+      Its_Type : constant Sym_Ptr :=
+        (if Sym = null then null else Declared_Type (Sym));
+   begin
+      return Its_Type /= null and then Not_Null (Its_Type.Definition)
+        and then Tree_Ptr_Of (Its_Type.Definition).all in Type_Decl.Tree
+        and then Not_Null (Type_Decl.Tree
+          (Tree_Ptr_Of (Its_Type.Definition).all).Type_Definition)
+        and then Tree_Ptr_Of (Type_Decl.Tree
+          (Tree_Ptr_Of (Its_Type.Definition).all).Type_Definition).all in
+            Operation.Tree;
+   end Is_Access_To_Subprogram;
+
+   function Image_Text
+     (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
+      Pos : Position; Is_Access : Boolean := False) return Optional_Tree
+   is
+      Result : Optional_Tree := Image_Call (Sym, Operand, From, Pos);
+   begin
+      if Not_Null (Result) then
+         Result := Core_Call ("Ada_Image", Lists.Make ((1 => Result)), Pos);
+      elsif Is_Access then
+         Result := Call
+           (Id ("""access_image""", Pos), Lists.Make ((1 => Operand)), Pos);
+      elsif Is_Access_To_Subprogram (Sym) then
+         Result := Core_Call
+           ("Subprogram_Image",
+            Lists.Make
+              ((1 => Unary.Make
+                  (Operator => Unary.Is_Null_Op, Operand => Operand))), Pos);
+      else
+         Result := Core_Call
+           ("Ada_Image",
+            Lists.Make
+              ((1 =>
+                  (if Sym = null or else Sym.Enclosing_Region = null then
+                     --  Use the operation of the module of its type
+                     Call (Selection.Make (Operand, Id ("@Image", Pos)),
+                           Lists.Empty_List, Pos)
+                   else Call
+                     (Member
+                        (Sym, (if Is_Real (Sym) then """ada_image"""
+                               else "@Image"), From, Pos),
+                      Lists.Make ((1 => Operand)), Pos)))), Pos);
+      end if;
+      return Result;
+   end Image_Text;
+
+   function Is_Image_Attribute (Id_Str : String) return Boolean is
+     (Ada.Characters.Handling.To_Lower (Id_Str) in
+        "@image" | "@wide_image" | "@wide_wide_image" | "@image_text");
+
+   function Image_String
+     (Id_Str : String; Text : Optional_Tree; Pos : Position)
+      return Optional_Tree
+   is
+      Attribute : constant String :=
+        Ada.Characters.Handling.To_Lower (Id_Str);
+   begin
+      return
+        (if Attribute = "@image_text" then Text
+         else Call
+           (Qualified_Name.Make
+              (Prefix => Id ("Standard", Pos),
+               Id => Id
+                 ((if Attribute = "@image" then """string_image"""
+                   elsif Attribute = "@wide_image" then """wide_image"""
+                   else """wide_wide_image"""), Pos)),
+            Lists.Make ((1 => Text)), Pos));
+   end Image_String;
+
+   function String_Of
+     (Id_Str : String; Image : Optional_Tree; Pos : Position)
+      return Optional_Tree
+   is
+      Attribute : constant String :=
+        Ada.Characters.Handling.To_Lower (Id_Str);
+   begin
+      return Qualified
+        (Qualified_Name.Make
+           (Prefix => Id ("Standard", Pos),
+            Id => Id
+              ((if Attribute = "@image" then "String"
+                elsif Attribute = "@wide_image" then "Wide_String"
+                else "Wide_Wide_String"), Pos)),
+         Image, Pos);
+   end String_Of;
 
    function Is_Prefixed_Function
      (Name : Optional_Tree; From : Region_Ptr; Num_Params : Natural)

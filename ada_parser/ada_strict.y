@@ -1962,7 +1962,11 @@ name :
         if Is_Null ($$.Tree) then
            $$ := (One_Tree, Property.Make
              (Operand => Expand_Call ($1.Tree),
-              Property_Id => $3.Tree,
+              Property_Id =>
+                --  All images have the same characters
+                (if Lower (Id_Str ($3.Tree)) in
+                   "@wide_width" | "@wide_wide_width"
+                 then Id_Tree ("@Width", $2.Source_Pos) else $3.Tree),
               Source_Pos => $2.Source_Pos));
         end if;
     }
@@ -3455,6 +3459,17 @@ package body Ada_Strict_Parser is
          Property_Id => Id_Tree ("@" & Name, Find_Source_Pos (Prefix)),
          Source_Pos => Find_Source_Pos (Prefix)));
 
+   function Default_Of (Indication : Optional_Tree) return Optional_Tree is
+   --  Return the default initial value of a component
+     (if Tree_Ptr_Of (Indication).all in Operation.Tree
+        or else
+          (Tree_Ptr_Of (Indication).all in Qualified_Name.Tree
+           and then Tree_Ptr_Of (Qualified_Name.Tree
+             (Tree_Ptr_Of (Indication).all).Prefix).all in Invocation.Tree)
+      then Id_Tree ("null", Find_Source_Pos (Indication))
+        --  An anonymous access type; see Access_To
+      else Make_Attribute (Indication, "Default"));
+
    function Expand_Attribute (Name : Optional_Tree) return Optional_Tree;
 
    function Expand_Call (Name : Optional_Tree) return Optional_Tree is
@@ -3566,15 +3581,11 @@ package body Ada_Strict_Parser is
             return Internal_Call
               ("access_to", Property.Tree (Tree_Ptr_Of (Prop).all).Operand,
                Pos);
-         elsif Attr = "@image" and then Lists.Length (Args) = 1 then
-            return Invocation.Make
-              (Kind => Invocation.Operation_Call,
-               Prefix => Qualified_Name.Make
-                 (Prefix => Id_Tree ("Standard", Pos),
-                  Id => Id_Tree ("""string_image""", Pos)),
-               Operands => Lists.Make ((1 => Name)),
-               Source_Pos => Pos);
-         elsif Attr = "@value" and then Lists.Length (Args) = 1 then
+         elsif Attr in "@value" | "@wide_value" | "@wide_wide_value"
+           and then Lists.Length (Args) = 1
+         then
+            Property.Tree (Tree_Ptr_Of (Prop).all).Property_Id :=
+              Id_Tree ("@Value", Pos);
             return Invocation.Make
               (Kind => Invocation.Operation_Call,
                Prefix => Prop,
@@ -3582,7 +3593,10 @@ package body Ada_Strict_Parser is
                  (Kind => Invocation.Operation_Call,
                   Prefix => Qualified_Name.Make
                     (Prefix => Id_Tree ("Standard", Pos),
-                     Id => Id_Tree ("""value_arg""", Pos)),
+                     Id => Id_Tree
+                       ((if Attr = "@value" then """value_arg"""
+                         elsif Attr = "@wide_value" then """wide_value_arg"""
+                         else """wide_wide_value_arg"""), Pos)),
                   Operands => Args,
                   Source_Pos => Pos))),
                Source_Pos => Pos);
@@ -4279,7 +4293,7 @@ package body Ada_Strict_Parser is
            (Names, Mark_Of (Indication),
             (if Not_Null (Value)
              then Constrained_Aggregate (Indication, Value)
-             else Make_Attribute (Indication, "Default")), Aspects)
+             else Default_Of (Indication)), Aspects)
          do
             if Is_Composite_Constraint (Indication) then
                for I in 1 .. Lists.Length (Result) loop
@@ -4303,8 +4317,7 @@ package body Ada_Strict_Parser is
       Name : constant String := Lower (PSC.Strings.To_String (Comp.Name.Str));
       Result : constant Optional_Tree :=
         (if Not_Null (Comp.Obj_Value) then Copy_Tree (Comp.Obj_Value)
-         else Make_Attribute
-           (Qualifier.Unqualified_Tree (Comp.Obj_Type), "Default"));
+         else Default_Of (Qualifier.Unqualified_Tree (Comp.Obj_Type)));
    begin
       if Variant_Conditions.Contains (Name) then
          return Conditional.Make
@@ -4881,7 +4894,7 @@ package body Ada_Strict_Parser is
          Aggregate (Extension_Items
            ("@Extend",
             (if Is_Composite_Constraint (Indication)
-             then Make_Attribute (Indication, "Default")
+             then Default_Of (Indication)
              else Copy_Tree (Parent)), Defaults)));
       if not Lists.Is_Empty (Discriminants) then
          return;

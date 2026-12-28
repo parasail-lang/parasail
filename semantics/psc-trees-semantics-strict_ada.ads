@@ -506,13 +506,27 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return True if type Sym, which may be null, has the aspect
    --  Integer_Literal or Real_Literal
 
-   function Image_Call
+   function Is_Image_Attribute (Id_Str : String) return Boolean;
+   --  Return True for "@Image", "@Wide_Image" and "@Wide_Wide_Image", and
+   --  for "@Image_Text", which is used within an expanded image
+
+   function Image_Text
      (Sym : Symbols.Sym_Ptr; Operand : Optional_Tree;
-      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
-   --  Return a call of the function given by the aspect Image_Function of
-   --  type Sym or an ancestor, or null if there is none.  Sym may be null.
-   --  The aspect is specific to this implementation; it is used in
-   --  lib/ada_rts, until Put_Image is supported.
+      From : Symbols.Region_Ptr; Pos : Position;
+      Is_Access : Boolean := False) return Optional_Tree;
+   --  Return an expression of type Univ_String for the image of Operand,
+   --  of type Sym.  Is_Access is for an access-to-object type, whose Sym can
+   --  be null.  See design/rm_4_10_image_attributes_plan.md.
+
+   function Image_String
+     (Id_Str : String; Text : Optional_Tree; Pos : Position)
+      return Optional_Tree;
+   --  Return the value of an image attribute whose characters are Text
+
+   function String_Of
+     (Id_Str : String; Image : Optional_Tree; Pos : Position)
+      return Optional_Tree;
+   --  Return Image, an image attribute, as a qualified expression
 
    function Is_Real (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym denotes a floating point or fixed point type

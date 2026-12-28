@@ -28037,57 +28037,80 @@ package body PSC.Trees.Semantics.Static is
             end;
          end if;
 
-         if Id_Str = "@Image" and then Is_Strict (Visitor) then
+         if Is_Strict (Visitor)
+           and then Strict_Ada.Is_Image_Attribute (Id_Str)
+           and then Context not in Operation_Name_Contexts
+           and then Strict_Ada.Type_Symbol (T.Operand, Visitor.Decl_Region) =
+             null
+         then
+            --  X'Image; see Invocation_Action for T'Image (X)
             declare
-               Sym : constant Sym_Ptr :=
-                 Strict_Ada.Type_Symbol (T.Operand, Visitor.Decl_Region);
-               Object_Type : constant Sym_Ptr :=
-                 (if Sym /= null then null
-                  else Strict_Ada.Extended_Type
-                    (T.Operand, Visitor.Decl_Region));
-               Image_Call : constant Optional_Tree :=
-                 (if Context in Operation_Name_Contexts
-                  then Null_Optional_Tree
-                  else Strict_Ada.Image_Call
-                    (Object_Type, T.Operand, Visitor.Decl_Region,
-                     T.Source_Pos));
+               Its_Type : Type_Sem_Ptr;
+               Sym : Sym_Ptr;
                Equiv : Optional_Tree;
+
+               function Is_Univ
+                 (T : Type_Sem_Ptr; Kind : Literal_Kind_Enum) return Boolean is
+                 (T /= null and then Univ_Types (Kind) /= null
+                  and then T.U_Base_Type = Univ_Types (Kind).U_Base_Type);
             begin
-               if Not_Null (Image_Call) then
-                  --  X'Image; see Invocation_Action for T'Image (X)
-                  Equiv := Strict_Ada.Call
-                    (Qualified_Name.Make
-                       (Prefix => Identifier.Make ("Standard", T.Source_Pos),
-                        Id => Identifier.Make
-                          ("""string_image""", T.Source_Pos)),
-                     Lists.Make ((1 => Image_Call)),
-                     T.Source_Pos);
-               elsif Sym /= null and then Strict_Ada.Is_Real (Sym) then
-                  Equiv := Strict_Ada.Member
-                    (Sym, """ada_image""", Visitor.Decl_Region,
-                     T.Source_Pos);
-               elsif Object_Type /= null
-                 and then Strict_Ada.Is_Real (Object_Type)
-                 and then Context not in Operation_Name_Contexts
+               Visitor.Context := Operand_Context;
+               Visit (T.Operand, Visitor);
+               Its_Type := Resolved_Type (T.Operand);
+               if Its_Type = null
+                 and then Sem_Info (T.Operand) /= null
+                 and then Sem_Info (T.Operand).all in
+                   Operand_Semantic_Info'Class
+                 and then Interpretations.Has_Interp
+                   (Operand_Sem_Ptr (Sem_Info (T.Operand)).Interps)
                then
-                  Equiv := Strict_Ada.Call
-                    (Qualified_Name.Make
-                       (Prefix => Identifier.Make ("Standard", T.Source_Pos),
-                        Id => Identifier.Make
-                          ("""string_image""", T.Source_Pos)),
-                     Lists.Make ((1 => Strict_Ada.Call
-                       (Strict_Ada.Member
-                          (Object_Type, """ada_image""", Visitor.Decl_Region,
-                           T.Source_Pos),
-                        Lists.Make ((1 => T.Operand)), T.Source_Pos))),
-                     T.Source_Pos);
+                  --  The call of the image function will resolve it
+                  Its_Type := Resolved_Type (Interpretations.First_Interp
+                    (Operand_Sem_Ptr (Sem_Info (T.Operand)).Interps));
                end if;
-               if Not_Null (Equiv) then
+               if Its_Type = null then
+                  Resolve_Expression (Visitor, T.Operand, Its_Type);
+               end if;
+               if Is_Universal_Integer (T.Operand)
+                 or else Is_Univ (Its_Type, Integer_Literal)
+               then
+                  Sym := Strict_Ada.Type_Symbol
+                    (Qualified_Name.Make
+                       (Prefix => Identifier.Make
+                          ("Standard", Source_Pos => T.Source_Pos),
+                        Id => Identifier.Make
+                          ("Integer", Source_Pos => T.Source_Pos)),
+                     Visitor.Decl_Region);
+               elsif Is_Univ (Its_Type, Real_Literal) then
+                  Sem_Error
+                    (T, "the prefix of an image attribute must not be of a "
+                     & "universal real type");
+                  Its_Type := null;
+               elsif Its_Type /= null then
+                  Sym := Its_Type.Associated_Symbol;
+                  if Sym = null and then Its_Type.Root_Type /= null then
+                     Sym := Its_Type.Root_Type.Associated_Symbol;
+                  end if;
+               end if;
+               if Its_Type = null then
                   Visitor.Context := Context;
-                  Visit (Equiv, Visitor);
-                  T.Sem_Info := Sem_Info (Equiv);
+                  if Sem_Error_Count = 0 then
+                     Sem_Error
+                       (T, "the type of the prefix of the image attribute is "
+                        & "not known");
+                  end if;
                   return;
                end if;
+               Equiv := Strict_Ada.Image_String
+                 (Id_Str,
+                  Strict_Ada.Image_Text
+                    (Sym, T.Operand, Visitor.Decl_Region, T.Source_Pos,
+                     Is_Access => Is_Access_Type (Its_Type)),
+                  T.Source_Pos);
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return;
             end;
          end if;
 
@@ -28326,62 +28349,6 @@ package body PSC.Trees.Semantics.Static is
                      Operands => Lists.Make ((1 => T.Operand)),
                      Source_Pos => T.Source_Pos);
                begin
-                  Visitor.Context := Context;
-                  Visit (Equiv, Visitor);
-                  T.Sem_Info := Sem_Info (Equiv);
-                  return; ---- all done ----
-               end;
-
-            elsif Opnd_Sem /= null and then Is_Strict (Visitor)
-              and then Context not in Operation_Name_Contexts
-              and then Id_Str = "@Image"
-              and then Get_Type
-                (Visitor.Decl_Region, Operand_Tree,
-                 Complain_If_Not_A_Type => False) = null
-            then
-               --  X'Image is Standard."string_image" (X.@Image ()).
-               --  The parser takes care of T'Image (X).
-               declare
-                  Equiv : Optional_Tree := Invocation.Make
-                    (Kind => Invocation.Operation_Call,
-                     Prefix => Qualified_Name.Make
-                       (Prefix => Identifier.Make
-                          ("Standard", Source_Pos => T.Source_Pos),
-                        Id => Identifier.Make
-                          ("""string_image""", Source_Pos => T.Source_Pos)),
-                     Operands => Lists.Make ((1 => Invocation.Make
-                       (Kind => Invocation.Operation_Call,
-                        Prefix => Selection.Make (T.Operand, T.Property_Id),
-                        Operands => Lists.Empty_List,
-                        Source_Pos => T.Source_Pos))),
-                     Source_Pos => T.Source_Pos);
-               begin
-                  if Resolved_Type (T.Operand) = Univ_Types (Integer_Literal)
-                    or else Is_Universal_Integer (T.Operand)
-                  then
-                     --  A universal integer: Integer'Image (X)
-                     Equiv := Invocation.Make
-                       (Kind => Invocation.Operation_Call,
-                        Prefix => Qualified_Name.Make
-                          (Prefix => Identifier.Make
-                             ("Standard", Source_Pos => T.Source_Pos),
-                           Id => Identifier.Make
-                             ("""string_image""",
-                              Source_Pos => T.Source_Pos)),
-                        Operands => Lists.Make ((1 => Invocation.Make
-                          (Kind => Invocation.Operation_Call,
-                           Prefix => Property.Make
-                             (Operand => Qualified_Name.Make
-                                (Prefix => Identifier.Make
-                                   ("Standard", Source_Pos => T.Source_Pos),
-                                 Id => Identifier.Make
-                                   ("Integer", Source_Pos => T.Source_Pos)),
-                              Property_Id => T.Property_Id,
-                              Source_Pos => T.Source_Pos),
-                           Operands => Lists.Make ((1 => T.Operand)),
-                           Source_Pos => T.Source_Pos))),
-                        Source_Pos => T.Source_Pos);
-                  end if;
                   Visitor.Context := Context;
                   Visit (Equiv, Visitor);
                   T.Sem_Info := Sem_Info (Equiv);
@@ -30333,27 +30300,39 @@ package body PSC.Trees.Semantics.Static is
            and then Tree_Ptr_Of (T.Prefix).all in Property.Tree
            and then Lists.Length (T.Operands) = 1
          then
-            --  T'Image (X) for a type with the aspect Image_Function
             declare
                Prop : Property.Tree renames
                  Property.Tree (Tree_Ptr_Of (T.Prefix).all);
+               Id_Str : constant String := Sym_Name
+                 (Identifier.Tree (Tree_Ptr_Of (Prop.Property_Id).all));
+               Sym : constant Sym_Ptr := Strict_Ada.Type_Symbol
+                 (Prop.Operand, Visitor.Decl_Region);
                Equiv : Optional_Tree;
             begin
-               if Sym_Name (Identifier.Tree
-                 (Tree_Ptr_Of (Prop.Property_Id).all)) = "@Image"
-               then
-                  Equiv := Strict_Ada.Image_Call
-                    (Strict_Ada.Type_Symbol
-                       (Prop.Operand, Visitor.Decl_Region),
-                     Lists.Nth_Element (T.Operands, 1),
-                     Visitor.Decl_Region, T.Source_Pos);
-                  if Not_Null (Equiv) then
-                     Visitor.Context := Call_Context;
-                     Visit (Equiv, Visitor);
-                     T.Sem_Info := Sem_Info (Equiv);
-                     Visitor.Context := Call_Context;
-                     return;  ----  all done  ----
-                  end if;
+               if Strict_Ada.Is_Image_Attribute (Id_Str) then
+                  Equiv :=
+                    (if Sym = null
+                     then
+                       --  X'Image (I)
+                       Invocation.Make
+                         (Kind => Invocation.General_Invocation,
+                          Prefix => Strict_Ada.String_Of
+                            (Id_Str, T.Prefix, T.Source_Pos),
+                          Operands => T.Operands,
+                          Source_Pos => T.Source_Pos)
+                     else
+                       --  T'Image (X)
+                       Strict_Ada.Image_String
+                         (Id_Str,
+                          Strict_Ada.Image_Text
+                            (Sym, Lists.Nth_Element (T.Operands, 1),
+                             Visitor.Decl_Region, T.Source_Pos),
+                          T.Source_Pos));
+                  Visitor.Context := Call_Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  Visitor.Context := Call_Context;
+                  return;  ----  all done  ----
                end if;
             end;
          end if;

@@ -4235,12 +4235,20 @@ package A2X.Core.Access_Values is
      with Import, External_Name => #heap_to_class;
    function "to_specific" (Ptr : Access_Type) return Access_Type
      with Import, External_Name => #heap_to_specific;
+   function Access_Type'Image(Val : Access_Type) return Univ_String;
+   function "access_image"(Val : Access_Type) return Univ_String
+     renames Access_Type'Image;
 end A2X.Core.Access_Values;
 
 package body A2X.Core.Access_Values is
    type Access_Type is record
       Address : Integer_64;
    end record;
+
+   function Access_Type'Image(Val : Access_Type) return Univ_String is
+      return (if Val is null then "NULL"
+              else A2X.Core.Attributes.Access_Image([[Val.Address]]));
+   end Access_Type'Image;
 end A2X.Core.Access_Values;
 
 generic
@@ -4262,12 +4270,20 @@ package A2X.Core.Access_Constant_Values is
      with Import, External_Name => #heap_to_class;
    function "to_specific" (Ptr : Access_Type) return Access_Type
      with Import, External_Name => #heap_to_specific;
+   function Access_Type'Image(Val : Access_Type) return Univ_String;
+   function "access_image"(Val : Access_Type) return Univ_String
+     renames Access_Type'Image;
 end A2X.Core.Access_Constant_Values;
 
 package body A2X.Core.Access_Constant_Values is
    type Access_Type is record
       Address : Integer_64;
    end record;
+
+   function Access_Type'Image(Val : Access_Type) return Univ_String is
+      return (if Val is null then "NULL"
+              else A2X.Core.Attributes.Access_Image([[Val.Address]]));
+   end Access_Type'Image;
 end A2X.Core.Access_Constant_Values;
 
 generic
@@ -4974,8 +4990,13 @@ package body A2X.Core.Characters is
     end Character'Image
 
     function Character'Value(Str : Univ_String) return Character is
-        pragma Assert (Str'Length = 3);
-        return Str[2]
+        if |Str| = 3 and then Str[1] = ''' then
+            return Str[2]
+        end if
+        Position : constant Univ_Integer :=
+          A2X.Core.Attributes.Character_Value(Str)
+        pragma Assert (Position >= 0);
+        return Univ_Character'First + Position
     end Character'Value
 
     function Character'First return Character is
@@ -4999,10 +5020,22 @@ package A2X.Core.Attributes is
     function Ada_Image(Img : Univ_String) return Univ_String
       -- Adjust an image to follow the Ada rules: a number that is not
       -- negative starts with a blank, and an identifier is in upper case.
+    function Character_Image(Img : Univ_String) return Univ_String
+      -- Img is a character between apostrophes.  Return its name if it is
+      -- not a graphic character, else Img.
+    function Character_Value(Str : Univ_String) return Univ_Integer
+      -- Return the position of the character with the given name, or -1
     function To_Upper(Str : Univ_String) return Univ_String
       -- Return Str with 'a' .. 'z' replaced by 'A' .. 'Z'
     function Value_Arg(Str : Univ_String) return Univ_String
       -- Return the parameter of 'Value without leading and trailing blanks
+    function Access_Image(Address : Univ_Integer) return Univ_String
+      -- Return the image of an access value that is not null
+    function Subprogram_Image(Is_Null : Boolean) return Univ_String
+      -- Return the image of a value of an access-to-subprogram type
+    function Limited_To(Str : Univ_String; Last : Univ_Integer)
+      return Univ_String
+      -- Return Str with '?' in place of characters above position Last
 end A2X.Core.Attributes
 
 package body A2X.Core.Attributes is
@@ -5018,18 +5051,103 @@ package body A2X.Core.Attributes is
         return Result
     end To_Upper
 
+    --  The names of characters that are not graphic, from 0 to 31, from 127 to
+    --  159, and 173 (RM 3.5.2)
+    function Character_Names return Univ_String is
+        return
+          "NUL SOH STX ETX EOT ENQ ACK BEL BS HT LF VT FF CR SO SI DLE " &
+          "DC1 DC2 DC3 DC4 NAK SYN ETB CAN EM SUB ESC FS GS RS US " &
+          "DEL RESERVED_128 RESERVED_129 BPH NBH RESERVED_132 NEL SSA " &
+          "ESA HTS HTJ VTS PLD PLU RI SS2 SS3 DCS PU1 PU2 STS CCH MW " &
+          "SPA EPA SOS RESERVED_153 SCI CSI ST OSC PM APC " &
+          "SOFT_HYPHEN "
+    end Character_Names
+
+    function Character_Image(Img : Univ_String) return Univ_String is
+        Position : constant Univ_Integer := Img[2] - Univ_Character'First
+        Skip : Univ_Integer :=
+          (if Position < 32 then Position
+           elsif Position in 127 .. 159 then Position - 127 + 32
+           elsif Position = 173 then 65 else -1)
+        if Skip < 0 then
+            return Img
+        end if
+        Result : Univ_String := ""
+        Names : constant Univ_String := Character_Names
+        for C of Names loop
+            if C = ' ' then
+                Skip := Skip - 1
+                exit when Skip < 0
+            elsif Skip = 0 then
+                Result := Result & C
+            end if
+        end loop
+        return Result
+    end Character_Image
+
+    function Character_Value(Str : Univ_String) return Univ_Integer is
+        Name : constant Univ_String := To_Upper(Str)
+        Word : Univ_String := ""
+        Count : Univ_Integer := 0
+        Names : constant Univ_String := Character_Names
+        for C of Names loop
+            if C = ' ' then
+                if Word = Name then
+                    return (if Count < 32 then Count
+                            elsif Count < 65 then Count + 127 - 32 else 173)
+                end if
+                Word := ""
+                Count := Count + 1
+            else
+                Word := Word & C
+            end if
+        end loop
+        return -1
+    end Character_Value
+
     function Ada_Image(Img : Univ_String) return Univ_String is
         First : Univ_Character := Img[1]
         if First >= '0' and then First <= '9' then
             return " " & Img
-        elsif First = '-' or else First = ''' then
+        elsif First = '-' then
             return Img
+        elsif First = ''' then
+            return (if |Img| = 3 then Character_Image(Img) else Img)
         elsif First = '#' then
             return To_Upper(Img[2 .. |Img|])
         else
             return To_Upper(Img)
         end if
     end Ada_Image
+
+    function Access_Image(Address : Univ_Integer) return Univ_String is
+        Digits : constant Univ_String := "0123456789ABCDEF"
+        Rest : Univ_Integer := abs Address
+        Result : Univ_String := ""
+        loop
+            Result := Digits[Rest mod 16 + 1] & Result
+            Rest := Rest / 16
+            exit when Rest = 0
+        end loop
+        return "(ACCESS " & Result & ")"
+    end Access_Image
+
+    function Subprogram_Image(Is_Null : Boolean) return Univ_String is
+        return (if Is_Null then "NULL" else "(ACCESS SUBPROGRAM)")
+    end Subprogram_Image
+
+    function Limited_To(Str : Univ_String; Last : Univ_Integer)
+      return Univ_String is
+        Max : constant Univ_Character := Univ_Character'First + Last
+        if (for all C of Str => C <= Max) then
+            return Str
+        end if
+        Result : Univ_String := ""
+        for I in 1 .. |Str| loop
+            Result := Result & (if Str[I] <= Max then Str[I] else '?')
+        end loop
+        return Result
+    end Limited_To
 
     function Value_Arg(Str : Univ_String) return Univ_String is
         First : Univ_Integer := 1
@@ -5069,12 +5187,16 @@ package Standard is
       -- Used by Ada.Text_IO
 
     function "value_arg"(Val : String) return Univ_String;
+    function "wide_value_arg"(Val : Wide_String) return Univ_String;
+    function "wide_wide_value_arg"(Val : Wide_Wide_String) return Univ_String;
       -- Used by the parser for T'Value (X).  Not overloaded, so that X can
       -- be a literal.
 
     function "string_image"(Img : Univ_String) return String;
-      -- Used by the parser for T'Image (X).  Img is what the A2X attribute
-      -- returns; the result follows the rules of Ada.
+    function "wide_image"(Img : Univ_String) return Wide_String;
+    function "wide_wide_image"(Img : Univ_String) return Wide_Wide_String;
+      -- Used for T'Image (X) and so on.  A character that is not in the
+      -- type of the result is replaced by '?'.
 
     type Wide_String is array (Positive range <>) of Wide_Character;
     function "from_univ"(Lit : Univ_String) return Wide_String;
@@ -5204,9 +5326,26 @@ package body Standard is
         return A2X.Core.Attributes.Value_Arg("to_univ"(Val))
     end "value_arg"
 
+    function "wide_value_arg"(Val : Wide_String) return Univ_String is
+        return A2X.Core.Attributes.Value_Arg("to_univ"(Val))
+    end "wide_value_arg"
+
+    function "wide_wide_value_arg"(Val : Wide_Wide_String)
+      return Univ_String is
+        return A2X.Core.Attributes.Value_Arg("to_univ"(Val))
+    end "wide_wide_value_arg"
+
     function "string_image"(Img : Univ_String) return String is
-        return A2X.Core.Attributes.Ada_Image(Img)
+        return "from_univ"(A2X.Core.Attributes.Limited_To(Img, 2**8-1))
     end "string_image"
+
+    function "wide_image"(Img : Univ_String) return Wide_String is
+        return "from_univ"(A2X.Core.Attributes.Limited_To(Img, 2**16-1))
+    end "wide_image"
+
+    function "wide_wide_image"(Img : Univ_String) return Wide_Wide_String is
+        return "from_univ"(Img)
+    end "wide_wide_image"
 
     function "from_univ"(Lit : Univ_String) return Wide_String is
         if |Lit| = 0 then

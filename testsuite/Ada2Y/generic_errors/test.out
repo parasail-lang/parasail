@@ -1,12 +1,10 @@
 *** instantiated.adb
 instantiated.adb:10:19: Error: use of Ada.Text_IO.Put_Line not resolved:
-instantiated.adb:10:19: Info:   Ada.Text_IO.Put_Line(Standard'"string_image"(Integer'Image(X)))
-instantiated.adb:10:36: Info: operand Standard'"string_image"(Integer'Image(X)) does not match Item : String
-instantiated.adb:10:36: Info: operand Standard'"string_image"(Integer'Image(X)) does not match File : File_Type
+instantiated.adb:10:19: Info:   Ada.Text_IO.Put_Line(Integer'Image(X))
+instantiated.adb:10:36: Info: no interpretations for: Integer'Image(X)
 instantiated.adb:11:19: Error: use of Ada.Text_IO.Put_Line not resolved:
-instantiated.adb:11:19: Info:   Ada.Text_IO.Put_Line(Standard'"string_image"(Integer'Image(X + 1)))
-instantiated.adb:11:36: Info: operand Standard'"string_image"(Integer'Image(X + 1)) does not match Item : String
-instantiated.adb:11:36: Info: operand Standard'"string_image"(Integer'Image(X + 1)) does not match File : File_Type
+instantiated.adb:11:19: Info:   Ada.Text_IO.Put_Line(Integer'Image(X + 1))
+instantiated.adb:11:36: Info: no interpretations for: Integer'Image(X + 1)
  2 semantic errors found
 ---- All done ----
 

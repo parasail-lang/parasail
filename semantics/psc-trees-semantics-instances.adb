@@ -444,7 +444,7 @@ package body PSC.Trees.Semantics.Instances is
       if Attribute'Length > 1 and then Attribute (Attribute'First) = '@'
         and then not Lists.Is_Empty (Op.Operation_Outputs)
       then
-         --  T'Image and T'Value convert between String and Univ_String, as in
+         --  T'Value converts from String to Univ_String, as in
          --  the parser's Expand_Attribute; T'Succ has several interpretations
          declare
             Args : Lists.List;
@@ -461,9 +461,6 @@ package body PSC.Trees.Semantics.Instances is
                Prefix => Renamed,
                Operands => Args,
                Source_Pos => Find_Source_Pos (Renamed));
-            if Attribute = "@image" then
-               Result := Runtime_Call ("string_image", Result);
-            end if;
             Op.Op_Equiv := Null_Optional_Tree;
             Op.Is_Def := True;
             Op.Is_Expression_Function := True;
