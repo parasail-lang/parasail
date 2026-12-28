@@ -1453,7 +1453,8 @@ package body PSC.Trees.Semantics.Instances is
 
       function Uses_Default_Of (I, J : Positive) return Boolean is
       --  Return True if J is the function T@Init of a type T that is used by
-      --  I, which is such a function of another type
+      --  I, which is such a function of another type, or if I is a hidden
+      --  function of T that calls J
         ((Has_Suffix (Name (J), "@Init")
           and then
             (Has_Suffix (Name (I), "@Init")
@@ -1466,7 +1467,11 @@ package body PSC.Trees.Semantics.Instances is
           --  The T@Init of an extension calls its T@Extend
           (Has_Suffix (Name (I), "@Init")
            and then Name (J) =
-             Name (I) (Name (I)'First .. Name (I)'Last - 4) & "Extend"));
+             Name (I) (Name (I)'First .. Name (I)'Last - 4) & "Extend")
+        or else
+          --  T@Init_From calls T@Init
+          (Has_Suffix (Name (J), "@Init")
+           and then Name (I) = Name (J) & "_From"));
 
       function Is_Blocked (I : Positive) return Boolean is
       --  Return True if I uses a type that is still to come, or something

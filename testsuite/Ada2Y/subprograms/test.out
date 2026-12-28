@@ -1,3 +1,9 @@
+*** access_results.adb
+ 5
+ 5
+ 5
+ 5
+Exit status 0
 *** access_to_functions.adb
  9
  9
@@ -50,6 +56,12 @@ Exit status 0
  9TRUETRUE
  144 9-12-3
  55
+Exit status 0
+*** postconditions.adb
+ 2
+wrong component
+ 2
+wrong object 3
 Exit status 0
 *** renaming_body.adb
  3

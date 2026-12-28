@@ -12692,11 +12692,24 @@ package body PSC.Trees.Semantics.Static is
       procedure Check_One_Access_Conv
         (Assoc_Type_Region : Type_Region_Ptr; Opnd_Interp : Optional_Tree) is
          --  Check whether given Interp is of an access type that can be
-         --  implicitly converted to the anonymous access type Param_Type
+         --  implicitly converted to the anonymous access type Param_Type, or
+         --  is a value of an anonymous access type, such as the result of a
+         --  function, that can be converted to the named type Param_Type,
+         --  RM 8.6 (27.1/3).  Parameters and stand-alone objects need an
+         --  explicit conversion.
          Opnd_Type : constant Type_Sem_Ptr := Resolved_Type (Opnd_Interp);
          Resolved, Converted : Optional_Tree;
       begin
          if Is_Access_Type (Opnd_Type) and then Is_Null (Result)
+           and then
+             (Is_Anonymous_Access (Param_Type)
+              or else
+                (Is_Anonymous_Access (Opnd_Type)
+                 and then
+                   (Tree_Ptr_Of (Opnd_Interp).all not in Identifier.Tree
+                    or else Underlying_Sem_Info (Opnd_Interp) = null
+                    or else Underlying_Sem_Info (Opnd_Interp).all not in
+                      Object_Semantic_Info'Class)))
            and then Conversion_Kind (Opnd_Type, Param_Type) in
              Same_Object | To_Class
          then
@@ -12881,7 +12894,7 @@ package body PSC.Trees.Semantics.Static is
             end if;
          end if;
       end if;
-      if Is_Null (Result) and then Is_Anonymous_Access (Param_Type)
+      if Is_Null (Result) and then Is_Access_Type (Param_Type)
         and then Opnd_Sem /= null
         and then Opnd_Sem.all in Operand_Semantic_Info'Class
       then
@@ -24956,6 +24969,7 @@ package body PSC.Trees.Semantics.Static is
       Test : constant Optional_Tree := Strict_Ada.Boundary_Test
         (T, Op_Region, Decl_Region);
    begin
+      T.Has_Invariant_Checks := Not_Null (Test);
       if Not_Null (Test) then
          Add_Test (Test, Op_Region, T.Postconditions);
       end if;
@@ -25356,11 +25370,22 @@ package body PSC.Trees.Semantics.Static is
         (Op_Region, T.Operation_Outputs, Context => Operation_Output_Context,
          Mode => Visitor.Mode);
 
-      if PSC.Ada_Aspects.Has_Invariants and then not T.Has_Invariant_Checks
+      if PSC.Ada_Aspects.Has_Invariants and then not T.Has_Exit_Mark
+        and then not T.Has_Invariant_Checks
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
       then
-         T.Has_Invariant_Checks := True;
          Add_Invariant_Checks (T, Op_Region, Visitor.Decl_Region);
+      end if;
+
+      if Not_Null (T.Postconditions) and then not T.Has_Exit_Mark
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+      then
+         T.Has_Exit_Mark := True;
+         if Strict_Ada.Depends_On_Inputs_Only (T) then
+            Add_Test
+              (Strict_Ada.At_Exit (Find_Source_Pos (T.Postconditions)),
+               Op_Region, T.Postconditions);
+         end if;
       end if;
 
       --  Process pre & postconditions
@@ -28412,6 +28437,7 @@ package body PSC.Trees.Semantics.Static is
                           Op_Tree.Operation_Outputs;
                         Prop_Sym_Ref : constant Sym_Ref_Ptr :=
                           Sym_Ref_Ptr (Prop_Sem);
+                        Interp_Added : Boolean;
                      begin
                         --  TBF: Check that ID of prefix matches
                         --       enclosing function.
@@ -28431,6 +28457,18 @@ package body PSC.Trees.Semantics.Static is
                         Prop_Sym_Ref.Associated_Symbol :=
                           Operand_Sem_Ptr (Prop_Sym_Ref.Underlying_Sem_Info)
                             .Associated_Symbol;
+                        if Is_Strict (Visitor)
+                          and then Prop_Sym_Ref.Resolved_Type /= null
+                        then
+                           --  For the selection of a component
+                           T.Sem_Info := Root_Sem_Ptr (Prop_Sem);
+                           Interpretations.Add_Interp
+                             (Prop_Sym_Ref.Interps,
+                              Associated_Type_Region => U_Base_Type_Region
+                                (Prop_Sym_Ref.Resolved_Type),
+                              Interp => Optional (T'Access),
+                              Interp_Added => Interp_Added);
+                        end if;
                      end;
                   else
                      Sem_Error (T, "Result defined only on functions");

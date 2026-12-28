@@ -2670,6 +2670,30 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return null;
    end Record_Parent;
 
+   function Designated_By (Access_Def : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+   --  Return the symbol of the designated type if Access_Def is the tree
+   --  for an access definition; see Access_To in ada_strict.y
+      Def : constant Optional_Tree :=
+        (if Is_Null (Access_Def) then Access_Def
+         else Qualifier.Unqualified_Tree (Access_Def));
+      Prefix : Optional_Tree;
+   begin
+      if Is_Null (Def) or else Tree_Ptr_Of (Def).all not in Qualified_Name.Tree
+      then
+         return null;
+      end if;
+      Prefix := Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Prefix;
+      return
+        (if Tree_Ptr_Of (Prefix).all not in Invocation.Tree
+           or else Lists.Length (Invocation.Tree
+             (Tree_Ptr_Of (Prefix).all).Operands) /= 1
+         then null
+         else Type_Symbol
+           (Lists.Nth_Element (Invocation.Tree
+              (Tree_Ptr_Of (Prefix).all).Operands, 1), From));
+   end Designated_By;
+
    function Designated_Type (Sym : Sym_Ptr) return Sym_Ptr is
    --  Return the symbol of the designated type of access type Sym, or null
       Next : Sym_Ptr := Sym;
@@ -2685,15 +2709,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
            and then Tree_Ptr_Of (Qualified_Name.Tree
              (Tree_Ptr_Of (Def).all).Prefix).all in Invocation.Tree
          then
-            Def := Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Prefix;
-            return
-              (if Lists.Length (Invocation.Tree
-                    (Tree_Ptr_Of (Def).all).Operands) /= 1
-               then null
-               else Type_Symbol
-                 (Lists.Nth_Element (Invocation.Tree
-                    (Tree_Ptr_Of (Def).all).Operands, 1),
-                  Next.Enclosing_Region));
+            return Designated_By (Def, Next.Enclosing_Region);
          end if;
          Next := Parent (Next);
       end loop;
@@ -8203,8 +8219,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Owners : Sym_List;
 
       function Is_Exempt (Value : Optional_Tree) return Boolean is
-      --  Return True for a component that has no initial value, and for the
-      --  result of a function that already did the check
+      --  Return True for a component that has no initial value, for an object
+      --  that only has the discriminants of a constraint, and for the result
+      --  of a function that already did the check
          T : Trees.Tree'Class renames Tree_Ptr_Of (Value).all;
       begin
          if T in Identifier.Tree then
@@ -8215,7 +8232,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          elsif Is_Box (Value) then
             return True;
          elsif T in Property.Tree then
-            return Subtree_Image (Property.Tree (T).Property_Id) = "@Default";
+            return Subtree_Image (Property.Tree (T).Property_Id) in
+              "@Default" | "@Constraint";
          elsif T in Conditional.Tree then
             --  A component of a variant
             return Not_Null (Conditional.Tree (T).Else_Part)
@@ -8540,6 +8558,22 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Source_Pos => Pos);
    end Upheld_Default;
 
+   function Depends_On_Inputs_Only (Op : Operation.Tree) return Boolean is
+     (Lists.Is_Empty (Op.Operation_Outputs)
+      and then
+        (for all I in 1 .. Lists.Length (Op.Operation_Inputs) =>
+           Tree_Ptr_Of (Lists.Nth_Element (Op.Operation_Inputs, I)).all not in
+             Param_Decl.Tree
+           or else Param_Decl.Tree (Tree_Ptr_Of
+             (Lists.Nth_Element (Op.Operation_Inputs, I)).all).Kind not in
+               Param_Decl.Var_Param | Param_Decl.Ref_Var_Param));
+
+   function At_Exit (Pos : Position) return Optional_Tree is
+     (Property.Make
+        (Operand => Standard_True (Pos),
+         Property_Id => Id ("@Old", Pos),
+         Source_Pos => Pos));
+
    function Boundary_Test
      (Op : Operation.Tree; Op_Region, Decl_Region : Region_Ptr)
       return Optional_Tree is
@@ -8548,11 +8582,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Is_Procedure : constant Boolean :=
         Lists.Is_Empty (Op.Operation_Outputs);
 
-      procedure Add (Value : Optional_Tree; Sym : Sym_Ptr) is
+      function Target_Of (Its_Type : Optional_Tree) return Sym_Ptr is
+      --  Return the designated type if Its_Type is an access type
+         Sym : constant Sym_Ptr := Type_Symbol (Its_Type, Op_Region);
+      begin
+         return (if Sym = null then Designated_By (Its_Type, Op_Region)
+                 else Designated_Type (Sym));
+      end Target_Of;
+
+      procedure Add (Value, Its_Type : Optional_Tree) is
       --  Add the test for a parameter or the result
          Test : Optional_Tree;
-         Target : constant Sym_Ptr :=
-           (if Sym = null then null else Designated_Type (Sym));
+         Target : constant Sym_Ptr := Target_Of (Its_Type);
       begin
          if Target /= null then
             Test := Invariant_Test
@@ -8568,7 +8609,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
                   Test, Source_Pos => Pos);
             end if;
          else
-            Test := Invariant_Test (Value, Sym, Op_Region, Pos, Decl_Region);
+            Test := Invariant_Test
+              (Value, Type_Symbol (Its_Type, Op_Region), Op_Region, Pos,
+               Decl_Region);
          end if;
          if Is_Null (Result) then
             Result := Test;
@@ -8591,7 +8634,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
          declare
             Item : constant Optional_Tree :=
               Lists.Nth_Element (Op.Operation_Inputs, I);
-            Sym : Sym_Ptr;
          begin
             if Tree_Ptr_Of (Item).all in Param_Decl.Tree
               and then Not_Null
@@ -8601,14 +8643,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
                   Param : Param_Decl.Tree renames
                     Param_Decl.Tree (Tree_Ptr_Of (Item).all);
                begin
-                  Sym := Type_Symbol (Param.Param_Type, Op_Region);
                   if Is_Procedure
                     or else Param.Kind in
                       Param_Decl.Var_Param | Param_Decl.Ref_Var_Param
-                    or else
-                      (Sym /= null and then Designated_Type (Sym) /= null)
+                    or else Target_Of (Param.Param_Type) /= null
                   then
-                     Add (Id (Subtree_Image (Param.Name), Pos), Sym);
+                     Add
+                       (Id (Subtree_Image (Param.Name), Pos),
+                        Param.Param_Type);
                   end if;
                end;
             end if;
@@ -8625,11 +8667,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
                     (Operand => Copy_Tree (Op.Name),
                      Property_Id => Id ("@Result", Pos),
                      Source_Pos => Pos),
-                  Type_Symbol
-                    (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Param_Type,
-                     Op_Region));
+                  Param_Decl.Tree (Tree_Ptr_Of (Item).all).Param_Type);
             end if;
          end;
+      end if;
+      if not Is_Procedure and then Not_Null (Result)
+        and then Ada.Strings.Fixed.Index
+          (Subtree_Image (Result), "'Result") = 0
+      then
+         --  Avoid the warning about a postcondition without outputs
+         Result := Binary.Make
+           (Binary.And_Then_Op, At_Exit (Pos), Result, Source_Pos => Pos);
       end if;
       return Result;
    end Boundary_Test;

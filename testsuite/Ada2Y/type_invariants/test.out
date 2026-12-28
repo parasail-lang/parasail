@@ -24,3 +24,40 @@ default, wrong: exception
 completion, wrong: exception
 completion, right: no exception
  4
+*** parts.adb
+component, GOOD: no exception
+component, BAD: exception
+element, GOOD: no exception
+element, BAD: exception
+element of a matrix, GOOD: no exception
+element of a matrix, BAD: exception
+component of a variant, GOOD: no exception
+component of a variant, BAD: exception
+component that isn't there, GOOD: no exception
+component that isn't there, BAD: no exception
+nested parts, GOOD: no exception
+nested parts, BAD: exception
+access component, GOOD: no exception
+access component, BAD: no exception
+designated object, GOOD: no exception
+designated object, BAD: exception
+null, GOOD: no exception
+null, BAD: no exception
+part of the designated object, GOOD: no exception
+part of the designated object, BAD: exception
+anonymous access, GOOD: no exception
+anonymous access, BAD: exception
+anonymous null, GOOD: no exception
+anonymous null, BAD: no exception
+not null access, GOOD: no exception
+not null access, BAD: exception
+access parameter of a function, GOOD: no exception
+access parameter of a function, BAD: exception
+part of the result, GOOD: no exception
+part of the result, BAD: exception
+element of the result, GOOD: no exception
+element of the result, BAD: exception
+access result, GOOD: no exception
+access result, BAD: exception
+anonymous access result, GOOD: no exception
+anonymous access result, BAD: exception

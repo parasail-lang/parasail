@@ -167,6 +167,24 @@ expression to the operations of the descendant, as the RM requires.
   operations of a package nested in the visible part, nor default values of
   allocators, nor those of components given by `<>`.
 
+**Step 3 (done).** Parts of parameters and results, and objects designated by
+parameters and results of named and anonymous access types. C732A01, C732A02,
+C732B01, C732B02 and C732C01 pass. These older errors were in the way:
+- A result of an anonymous access type can now be used where a named access type
+  is expected.
+- `F'Result.C` in a postcondition was not resolved.
+- A postcondition of a procedure that has only `in` parameters was checked on
+  entry, because ParaSail takes such a condition for a precondition. It now gets
+  the condition `True'Old`, which marks it as a postcondition.
+- The object that holds the discriminants of a constraint was checked against
+  the predicate of the type.
+- A record with discriminants and a component of a private type of the same
+  local package was rejected (`T@Init_From` was placed before `T@Init`).
+
+**Not supported: components by their simple name** in an invariant or a predicate
+(`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).
+GNAT accepts this. `T.N` works.
+
 **Open error: calls of functions that are generated later.** The level of an
 operation is set when its code is generated. A call that is generated before that
 uses level 0, so the static link is wrong. If the callee uses a variable of a

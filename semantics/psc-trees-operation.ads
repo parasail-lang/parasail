@@ -78,7 +78,9 @@ package PSC.Trees.Operation is
       Is_Def : Boolean := False;
       Is_Expression_Function : Boolean := False;
       Has_Invariant_Checks : Boolean := False;
-      --  True once PSC.Trees.Semantics.Strict_Ada.Boundary_Test has been used
+      --  True if PSC.Trees.Semantics.Strict_Ada.Boundary_Test has given a test
+      Has_Exit_Mark : Boolean := False;
+      --  True once the postcondition is complete, with At_Exit if necessary
       Is_Import : Boolean := False;
       Is_Entry : Boolean := False;
       --  True for the operation that calls an entry of strict Ada

@@ -279,6 +279,15 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return an expression that yields Value, a default value of subtype Sym,
    --  after this test; for a value that isn't the initial one of an object
 
+   function Depends_On_Inputs_Only (Op : Operation.Tree) return Boolean;
+   --  Return True if Op has no result and no parameter that it can assign
+
+   function At_Exit (Pos : Position) return Optional_Tree;
+   --  Return True'Old, which makes sure that the condition it is added to is
+   --  a postcondition.  Without this, a condition for an operation that has
+   --  only inputs is taken as a precondition; it can depend on designated
+   --  objects and on the state of a package.
+
    function Boundary_Test
      (Op : Operation.Tree; Op_Region, Decl_Region : Symbols.Region_Ptr)
       return Optional_Tree;

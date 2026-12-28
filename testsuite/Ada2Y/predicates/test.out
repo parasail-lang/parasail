@@ -62,6 +62,9 @@ Memberships
  16 ok
  16 Assertion_Error
  17 FALSETRUETRUETRUE
+*** constrained.adb
+ 2
+ 5
 *** implicit_bodies.adb
  3 4 4x 3
 CE
