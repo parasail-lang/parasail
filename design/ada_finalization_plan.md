@@ -1,10 +1,11 @@
 # Plan: finalization in compiled code
 
-Status, 2026-12-27: approved. **Steps 1 and 2 are implemented**; the rest is not.
+Status, 2026-12-27: approved. **Steps 1 to 3 are implemented**; the rest is not.
 
 Revised 2026-12-27: objects that are only partly initialized (new in sections 1
-and 3, and a new step 2), the slots for finalizable temporaries, and scope
-numbers instead of offsets.
+and 3, and a new step 2), and scope numbers instead of offsets. Step 3 does not
+use the slots of finalizable temporaries, as was planned, but variables; section
+3 says why.
 
 This replaces the outline in step 1 of `ada_compiler_plan.md`. Section 1 says
 how the interpreter does it, section 2 what is missing in compiled code,
@@ -150,8 +151,8 @@ What stands in the way:
 
 1. **Locals are not in the local area.** With VM registers, which are the
    default, a variable is an `alloca` and other values are LLVM values. The front
-   end leaves the register out of the location in a `Lifetime_Op`, so the
-   compiler could not find the object.
+   end left the register out of the location in a `Lifetime_Op`, so the
+   compiler could not find the object (corrected in step 3).
 2. **Addresses are not in order.** The C stack grows down, and LLVM places
    `alloca`s as it likes. "At or above this address" means nothing.
 3. **An exception removes the frame first.** Compiled frames have no handler of
@@ -295,39 +296,44 @@ not have this property, `Walk` must use the discriminants instead.
 
 ### Objects: memory for what can change
 
-The front end keeps the VM register in the location. Then:
+Since step 3, the location in a `Lifetime_Op` includes the VM register, and it is
+always one that has an address in compiled code: a variable, a component, a
+parameter, or something reached through a pointer. `Emit` has an assertion for
+this. Only `Finalize_Scope` has no object.
 
 | Action | In compiled code |
 |---|---|
-| `Register_Object` | The variable must have an `alloca`; pass its address, since an assignment replaces the word in it. A constant that is only a value gets a slot of its own |
-| `Register_Temp` | Pass the address of the slot of the temporary (see below) |
-| `Initialize_Object`, `Adjust_Object` | Pass an address, and read the word again afterwards, since `Initialize` can assign to the whole object |
+| `Register_Object` | Pass the address of the variable, since an assignment replaces the word in it. An object with a controlled part is never small, so a constant is a variable too |
+| `Register_Temp` | Pass the address of the variable for the temporary (see below) |
+| `Initialize_Object`, `Adjust_Object` | The same. The result is read from the variable after this, since `Initialize` can assign to the whole object |
 | `Finalize_Object` | Pass the address of the target |
-| `Start_Object`, `Register_Part`, `Release_Object`, `Register_Result` | Pass the address of the word for the object |
+| `Start_Object`, `Register_Part`, `Release_Object`, `Register_Result` | Pass the address of the word for the object. `Release_Object` has the same variable as the action it cancels |
 | `Adjust_Target` | As `Adjust_Object` |
 | `Finalize_Scope` | Pass frame and scope number |
 
-An LLVM value cannot be set twice, so the results that are initialized or
-adjusted must be variables (`Declare_Obj_Op`) from the start. The front end can
-decide this when it assigns the register, by `Has_Controlled_Part` of the type.
-Subprograms with a `Lifetime_Op` are not expanded inline.
+An LLVM value cannot be set twice and has no address. So if the register that is
+to receive the object is not a variable, the front end makes a new one that is
+(`Copy_To_Variable`): a `Declare_Obj_Op`, which the compiler turns into an
+`alloca`, and a `Copy_Word_Op`. A result to be initialized or adjusted goes to
+the variable first, and from there to its destination. For the interpreter, both
+registers stand for the same word of the local area, so it copies that word to
+itself. Class aggregates were already done like this.
+
+Subprograms with a `Lifetime_Op` must not be expanded inline (step 5).
 
 All actions become calls of one exported routine,
 `_psc_lifetime_op (Context, Action, Frame, Scope, Address)`.
 
-**Slots for temporaries.** `psc-trees-semantics-dynamic.adb` already has
-*finalizable temps*, made for ref objects with an `"end"` operation. The
-pre-codegen pass counts them (`Num_Finalizable_Temps`), a statement reserves
-their slots, and each gets a VM register that is a variable, with a
-`Declare_Obj_Op`, which the compiler turns into an `alloca`. Controlled
-temporaries should use them:
-
-- Count one more for a call that returns a new object, or an aggregate, if
-  `Has_Controlled_Part`. The slot is now made only on the path for calls.
-- The slot is not reused within the statement, so an entry no longer has to hold
-  the value as well.
-- Register a temporary only when its slot has been filled, so that conditional
-  expressions need no test.
+**Why not the slots of finalizable temps?** The plan was to use the *finalizable
+temps*, made for ref objects with an `"end"` operation. The pre-codegen pass
+counts them (`Num_Finalizable_Temps`), a statement reserves their slots, and each
+gets a register that is a variable. What compiled code needs is only the variable.
+The slot is a word of the local area, for the interpreter alone, and there an
+entry of the stack holds the value of a temporary, so that its word can be used
+again. Counting would have to agree exactly between the two passes for every kind
+of expression, and a mistake would overwrite another object. So temporaries get a
+variable, but no slot. A temporary that is passed by reference has a slot, as
+before, which is a variable.
 
 The part that *finalizes* these temps (`Finalize_Result_And_Ref_Operands`) is not
 used for this. It emits calls in line, which an exception skips, it does so right
@@ -429,10 +435,17 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    different, since they need finalization. An array aggregate with a loop takes
    about a quarter of the time it took, or half for a short one. Record
    aggregates with controlled parts take about 20% longer.
-3. **Registers and slots in the front end.** Keep the VM register in
-   `Lifetime_Op`, use the slots of finalizable temps, and make variables of
-   results that are initialized or adjusted.
-   *Checks:* those of step 1, and `compiled.py` with no new difference.
+3. **Registers in the front end. Done.** See "Objects: memory for what can
+   change" in section 3.
+   *Checked:* all language suites, a sample of 250 tests of ACATS 4.2 with all of
+   C7, ACATS_2Y, and `compiled.py` with no new difference (`old_values` and
+   `divide_and_conquer` vary from run to run). The interpreter is not slower.
+   A trial version of the compiler, not kept, loaded the word at the location of
+   every `Lifetime_Op`: it found an address for each of them in the libraries and
+   in all test programs, LLVM accepted the code, and the programs did the same.
+   Step 5 needs the two changes made for that in `compiler.psl`: use
+   `Get_Locator_Ptr` for the destination, and in `Apply_To_Locators` mark it as
+   an address, for objects of enclosing blocks.
 4. **Regions and masters after an exception.** The thread boundary restores them.
    Useful by itself, and a separate commit.
    *Checks:* a program that raises thousands of exceptions through frames with

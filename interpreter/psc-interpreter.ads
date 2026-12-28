@@ -265,8 +265,9 @@ package PSC.Interpreter is
    --  Register_Part says that the object will become part of another one.
    --  Release_Object cancels one of these two, because the object is complete,
    --    or has become part of the other one.
-   --  Register_Result says that the object is the result of the function.  It is
-   --    finalized only if an exception prevents the function from returning it.
+   --  Register_Result says that the object is the result of the function.  It
+   --    is finalized only if an exception prevents the function from returning
+   --    it.
    --  Adjust_Target is Adjust_Object for the target of an assignment.  If one
    --    Adjust fails, the others are still called, and nothing is finalized.
    --    If one fails for Adjust_Object, the parts already done are finalized.

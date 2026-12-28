@@ -3620,11 +3620,11 @@ package body PSC.Trees.Semantics.Dynamic is
    --  A call that computes the default value of the ancestor part of an
    --  extension, for which Initialize is not called
 
-   package Offset_Vectors is new Ada.Containers.Vectors
-     (Positive, Interpreter.Offset_Within_Area, Interpreter."=");
+   package Locator_Vectors is new Ada.Containers.Vectors
+     (Positive, Interpreter.Object_Locator, Interpreter."=");
 
-   Owned_Operands : Offset_Vectors.Vector;
-   --  Offsets of the operands of the calls being evaluated that will be parts
+   Owned_Operands : Locator_Vectors.Vector;
+   --  Locations of the operands of the calls being evaluated that will be parts
    --  of the result of the call, and are finalized if it is not reached
 
    procedure Emit_Lifetime
@@ -3651,12 +3651,37 @@ package body PSC.Trees.Semantics.Dynamic is
    --  Prepare for evaluating Branch, part of an expression with branches.
    --  New_Results is the value for the whole expression.
 
+   function Is_Only_Value
+     (Location : Interpreter.Object_Locator) return Boolean is
+     (Interpreter."=" (Location.Base, Interpreter.Local_Area)
+      and then not Location.VM_Obj_Id.Is_Var);
+   --  Return True if the compiler keeps the object in a VM register that is
+   --  set only once and has no address, as required by a Lifetime_Op
+
+   procedure Declare_Variable
+     (Visitor : in out Code_Gen_Visitor;
+      Location : in out Interpreter.Object_Locator;
+      Obj_Type : Type_Sem_Ptr;
+      Source_Pos : Source_Positions.Source_Position);
+   --  Replace the VM register of Location by a new one, which is a variable.
+   --  The word in the local area, which the interpreter uses, is the same.
+
+   procedure Copy_To_Variable
+     (Visitor : in out Code_Gen_Visitor;
+      Location : in out Interpreter.Object_Locator;
+      Obj_Type : Type_Sem_Ptr;
+      Source_Pos : Source_Positions.Source_Position);
+   --  If Is_Only_Value (Location), copy the value to a new variable, and
+   --  replace Location by that.  The interpreter copies the word to itself.
+
    procedure Finish_Branch
      (Visitor : in out Code_Gen_Visitor;
       Branch : Optional_Tree;
-      New_Results : New_Result_Info);
+      New_Results : New_Result_Info;
+      Result_VM_Info : Interpreter.VM_Obj_Id_Type);
    --  Register the value of Branch, which has just been evaluated, if it is a
-   --  new object and New_Results says so
+   --  new object and New_Results says so.  Result_VM_Info is the VM register
+   --  that holds the value, unless this is an lvalue context.
 
    function Name_Has_Suffix
      (Op_Sem : Operation_Sem_Ptr; Suffix : String) return Boolean;
@@ -3825,6 +3850,16 @@ package body PSC.Trees.Semantics.Dynamic is
             if Instr.Source.Base = 0 then
                Sem_Error ("Internal: Source is zero based",
                           Src_Pos => Instr.Source_Pos);
+            end if;
+
+         when Lifetime_Op =>
+            --  The object must have an address in compiled code
+            if Debug_VM_Info and then not VM_Checks_Off
+              and then Instr.Lifetime /= Finalize_Scope
+            then
+               Check_VM_Info (Instr.Destination);
+               pragma Assert (not Is_Only_Value (Instr.Destination));
+               null;
             end if;
 
          when Declare_Obj_Op =>
@@ -9044,7 +9079,7 @@ package body PSC.Trees.Semantics.Dynamic is
         (Visitor,
          (Lifetime_Op,
           Source_Pos => Source_Pos,
-          Destination => (Location.Base, Location.Offset, No_VM_Obj_Id),
+          Destination => Location,
           Dest_Name => Strings.Null_U_String_Index,
           Lifetime => Action,
           Scope =>
@@ -9055,6 +9090,51 @@ package body PSC.Trees.Semantics.Dynamic is
          Num_Registrations := Num_Registrations + 1;
       end if;
    end Emit_Lifetime;
+
+   procedure Declare_Variable
+     (Visitor : in out Code_Gen_Visitor;
+      Location : in out Interpreter.Object_Locator;
+      Obj_Type : Type_Sem_Ptr;
+      Source_Pos : Source_Positions.Source_Position)
+   is
+      use Interpreter;
+   begin
+      Location.VM_Obj_Id := Assign_VM_Obj_Id (Visitor, Needs_Var => True);
+      Emit
+        (Visitor,
+         (Declare_Obj_Op,
+          Source_Pos => Source_Pos,
+          Destination => Location,
+          Dest_Name => Strings.Null_U_String_Index,
+          Is_By_Ref => False,
+          Is_Var => True,
+          Declare_Type_Info => Run_Time_Type_Info
+            (Obj_Type,
+             Referring_Module => Static.Find_Enclosing_Module_Interface
+               (Visitor.Decl_Region))));
+   end Declare_Variable;
+
+   procedure Copy_To_Variable
+     (Visitor : in out Code_Gen_Visitor;
+      Location : in out Interpreter.Object_Locator;
+      Obj_Type : Type_Sem_Ptr;
+      Source_Pos : Source_Positions.Source_Position)
+   is
+      use Interpreter;
+      Source : constant Object_Locator := Location;
+   begin
+      if Is_Only_Value (Location) then
+         Declare_Variable (Visitor, Location, Obj_Type, Source_Pos);
+         Emit
+           (Visitor,
+            (Copy_Word_Op,
+             Source_Pos => Source_Pos,
+             Destination => Location,
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => Source,
+             Might_Be_Null => True));
+      end if;
+   end Copy_To_Variable;
 
    procedure Start_Scope
      (State : out Scope_State; Is_Own_Scope : Boolean := True)
@@ -9096,8 +9176,7 @@ package body PSC.Trees.Semantics.Dynamic is
       while Natural (Owned_Operands.Length) > Num_Before loop
          Emit_Lifetime
            (Visitor, Interpreter.Release_Object,
-            (Interpreter.Local_Area, Owned_Operands.Last_Element,
-             Interpreter.No_VM_Obj_Id),
+            Owned_Operands.Last_Element,
             Find_Source_Pos (Call));
          Owned_Operands.Delete_Last;
       end loop;
@@ -9237,21 +9316,27 @@ package body PSC.Trees.Semantics.Dynamic is
    procedure Finish_Branch
      (Visitor : in out Code_Gen_Visitor;
       Branch : Optional_Tree;
-      New_Results : New_Result_Info)
+      New_Results : New_Result_Info;
+      Result_VM_Info : Interpreter.VM_Obj_Id_Type)
    is
       use Interpreter;
+      Location : Object_Locator;
    begin
       Visitor.New_Results := (others => <>);
       if New_Results.Are_Registered
         and then not Visitor.Gen_Parallel_Invocations_Only
         and then Is_New_Object (Branch)
       then
+         Location :=
+           (if Visitor.Is_Lvalue_Context
+            then Visitor.Lvalue_Location
+            else (Local_Area, Visitor.Target_Local_Offset - 1,
+                  Result_VM_Info));
+         Copy_To_Variable
+           (Visitor, Location, Resolved_Type (Resolved_Tree (Branch)),
+            Find_Source_Pos (Branch));
          Emit_Lifetime
-           (Visitor, Register_Temp,
-            (if Visitor.Is_Lvalue_Context
-             then Visitor.Lvalue_Location
-             else (Local_Area, Visitor.Target_Local_Offset - 1,
-                   No_VM_Obj_Id)),
+           (Visitor, Register_Temp, Location,
             Find_Source_Pos (Branch),
             Scope => New_Results.Scope);
       end if;
@@ -9370,6 +9455,16 @@ package body PSC.Trees.Semantics.Dynamic is
 
       Possibly_Poly_Type : constant Type_Sem_Ptr := Possibly_Poly_Type_To_Use;
 
+      Copy : Object_Locator := Destination;
+      --  Where to make the copy, if it has to be adjusted
+
+      Needs_Adjust : constant Boolean :=
+        not Suppress_Adjust
+        and then Static.Has_Controlled_Part (Type_Of_Obj)
+        and then not Name_Has_Suffix
+          (Static.Find_Enclosing_Operation (Visitor.Decl_Region),
+           "@Extend");
+
       Keeps_Tag : constant Boolean :=
         Visitor.Create_Polymorphic_Obj
         and then Opnd_Sem.Target_Result_Type /= null
@@ -9386,12 +9481,16 @@ package body PSC.Trees.Semantics.Dynamic is
       if not Target_Obj_Is_Null (Target_Object)
         and then not Static.Known_To_Be_Small (Possibly_Poly_Type)
       then
+         if Needs_Adjust and then Is_Only_Value (Destination) then
+            Declare_Variable (Visitor, Copy, Type_Of_Obj, Source_Pos);
+         end if;
+
          --  Make deep copy of object based on target.
          Emit
            (Visitor,
             (Make_Copy_In_Stg_Rgn_Op,
              Source_Pos => Source_Pos,
-             Destination => Destination,
+             Destination => Copy,
              Dest_Name => Dest_Name,
              Source => Source,
              Might_Be_Null => Type_Of_Obj.Value_Is_Optional,
@@ -9400,14 +9499,18 @@ package body PSC.Trees.Semantics.Dynamic is
                             ((if Keeps_Tag then Opnd_Sem.Target_Result_Type
                               else Possibly_Poly_Type),
                              Referring_Module => Enc_Module)));
-         if not Suppress_Adjust
-           and then Static.Has_Controlled_Part (Type_Of_Obj)
-           and then not Name_Has_Suffix
-             (Static.Find_Enclosing_Operation (Visitor.Decl_Region),
-              "@Extend")
-         then
-            Emit_Lifetime
-              (Visitor, Adjust_Object, Destination, Source_Pos);
+         if Needs_Adjust then
+            Emit_Lifetime (Visitor, Adjust_Object, Copy, Source_Pos);
+            if Copy /= Destination then
+               Emit
+                 (Visitor,
+                  (Copy_Word_Op,
+                   Source_Pos => Source_Pos,
+                   Destination => Destination,
+                   Dest_Name => Dest_Name,
+                   Source => Copy,
+                   Might_Be_Null => Type_Of_Obj.Value_Is_Optional));
+            end if;
          end if;
       else
          --  Just copy the word containing/identifying the value of object
@@ -10556,6 +10659,7 @@ package body PSC.Trees.Semantics.Dynamic is
                            """new_object""");
                   --  The value becomes part of the result, so it has to be a
                   --  new object, which is not finalized after the call.
+                  Location : Object_Locator;
                begin
                   if Is_Moved and then not Visitor.Is_Lvalue_Context then
                      --  The null needs a VM register of its own, since the
@@ -10596,12 +10700,16 @@ package body PSC.Trees.Semantics.Dynamic is
                     and then not Builds_Array (Call_Sem.Op_Sem)
                     and then Is_New_Object (Actual_Operand)
                   then
+                     Location :=
+                       (if Visitor.Is_Lvalue_Context
+                        then Visitor.Lvalue_Location
+                        else (Local_Area, Visitor.Target_Local_Offset - 1,
+                              Input_VM_Info));
+                     Copy_To_Variable
+                       (Visitor, Location, Actual_Type,
+                        Find_Source_Pos (Actual_Operand));
                      Emit_Lifetime
-                       (Visitor, Register_Temp,
-                        (if Visitor.Is_Lvalue_Context
-                         then Visitor.Lvalue_Location
-                         else (Local_Area, Visitor.Target_Local_Offset - 1,
-                               No_VM_Obj_Id)),
+                       (Visitor, Register_Temp, Location,
                         Find_Source_Pos (Actual_Operand));
                   elsif Has_Controlled_Part
                     and then not Visitor.Is_Lvalue_Context
@@ -10612,7 +10720,12 @@ package body PSC.Trees.Semantics.Dynamic is
                   then
                      --  It will be a part of the result.  There is no need for
                      --  this for an allocator, which has just one operand.
-                     Owned_Operands.Append (Visitor.Target_Local_Offset - 1);
+                     Location := (Local_Area, Visitor.Target_Local_Offset - 1,
+                                  Input_VM_Info);
+                     Copy_To_Variable
+                       (Visitor, Location, Actual_Type,
+                        Find_Source_Pos (Actual_Operand));
+                     Owned_Operands.Append (Location);
                      Emit_Lifetime
                        (Visitor,
                         (if Default_Ancestor /= null
@@ -10622,8 +10735,7 @@ package body PSC.Trees.Semantics.Dynamic is
                            and then Name_Has_Suffix
                              (Default_Ancestor.Op_Sem, "@Init")
                          then Start_Object else Register_Part),
-                        (Local_Area, Visitor.Target_Local_Offset - 1,
-                         No_VM_Obj_Id),
+                        Location,
                         Find_Source_Pos (Actual_Operand));
                   end if;
                end;
@@ -11585,6 +11697,31 @@ package body PSC.Trees.Semantics.Dynamic is
             end if;
 
             declare
+               Is_Default_Value : constant Boolean :=
+                 Name_Has_Suffix (Op_Sem, "@Init")
+                   and then Call_Sem /= Default_Ancestor
+                   and then Static.Is_Controlled (Call_Sem.Resolved_Type);
+               --  Whether this is the default value of an object, for which
+               --  Initialize has to be called
+
+               Needs_Adjust : constant Boolean :=
+                 Num_Outputs = 1
+                   and then not Is_Default_Value
+                   and then Static.Has_Controlled_Part
+                     (Call_Sem.Resolved_Type)
+                   and then
+                     (Array_Operation_Name (Op_Sem) in
+                        """&""" | """slicing"""
+                      or else
+                        (Changes_Bounds (Op_Sem)
+                         and then not Is_New_Object
+                           (Lists.Nth_Element
+                              (Invocation.Tree (Tree_Ptr_Of
+                                 (Call_Sem.Definition).all).Operands,
+                               1))));
+               --  Whether the components are those of existing arrays, or of
+               --  temporary ones, which are finalized
+
                function Assign_Output_VM_Obj_Id return VM_Obj_Id_Type is
                   --  Determine whether we need a separate register
                   --  for the output of the call, based on whether
@@ -11602,6 +11739,11 @@ package body PSC.Trees.Semantics.Dynamic is
                   then
                      --  There needs to be an implicit deref; alloc a VM reg
                      return Assign_VM_Obj_Id (New_Visitor);
+                  elsif (Is_Default_Value or else Needs_Adjust)
+                    and then not Visitor.Target_VM_Info.Is_Var
+                  then
+                     --  It is copied to a variable first
+                     return Assign_VM_Obj_Id (New_Visitor);
                   elsif Visitor.Target_VM_Info.Kind /= No_VM_Obj_Kind then
                      --  Use VM reg of target
                      return Visitor.Target_VM_Info;
@@ -11617,6 +11759,8 @@ package body PSC.Trees.Semantics.Dynamic is
                Call_Target_Offset : constant Offset_Within_Area :=
                  New_Visitor.Target_Local_Offset;
                   --  Remember where outputs are going
+               Output_Location : Object_Locator :=
+                 (Local_Area, Call_Target_Offset, Call_Output_VM_Info);
                Output_Inited_Null : Boolean := False;
                Num_Owned : Natural;
                VM_Info_For_Params : constant VM_Obj_Id_Type :=
@@ -11727,44 +11871,24 @@ package body PSC.Trees.Semantics.Dynamic is
                      Finalize_Non_Ref_Operands (New_Visitor,
                        Call_Sem.Definition);
 
+                     if Is_Default_Value or else Needs_Adjust then
+                        Copy_To_Variable
+                          (New_Visitor, Output_Location,
+                           Call_Sem.Resolved_Type,
+                           Find_Source_Pos (Call_Sem.Definition));
+                        Emit_Lifetime
+                          (New_Visitor,
+                           (if Is_Default_Value then Initialize_Object
+                            else Adjust_Object),
+                           Output_Location,
+                           Find_Source_Pos (Call_Sem.Definition));
+                     end if;
+
                      --  Move outputs to their final resting place
                      Move_Outputs
                        (Call_Target_Offset,
-                        Call_Output_VM_Info => Call_Output_VM_Info,
+                        Call_Output_VM_Info => Output_Location.VM_Obj_Id,
                         Final_Target_Offset => Visitor.Target_Local_Offset);
-
-                     if Name_Has_Suffix (Op_Sem, "@Init")
-                       and then Call_Sem /= Default_Ancestor
-                       and then Static.Is_Controlled (Call_Sem.Resolved_Type)
-                     then
-                        --  This is the default value of an object
-                        Emit_Lifetime
-                          (New_Visitor, Initialize_Object,
-                           (Local_Area, Visitor.Target_Local_Offset - 1,
-                            No_VM_Obj_Id),
-                           Find_Source_Pos (Call_Sem.Definition));
-                     elsif Num_Outputs = 1
-                       and then Static.Has_Controlled_Part
-                         (Call_Sem.Resolved_Type)
-                       and then
-                         (Array_Operation_Name (Op_Sem) in
-                            """&""" | """slicing"""
-                          or else
-                            (Changes_Bounds (Op_Sem)
-                             and then not Is_New_Object
-                               (Lists.Nth_Element
-                                  (Invocation.Tree (Tree_Ptr_Of
-                                     (Call_Sem.Definition).all).Operands,
-                                   1))))
-                     then
-                        --  The components are those of existing arrays, or
-                        --  of temporary ones, which are finalized
-                        Emit_Lifetime
-                          (New_Visitor, Adjust_Object,
-                           (Local_Area, Visitor.Target_Local_Offset - 1,
-                            No_VM_Obj_Id),
-                           Find_Source_Pos (Call_Sem.Definition));
-                     end if;
 
                      if Num_Outputs = 0
                        and then Call_Sem.Num_Finalizable_Temps > 0
@@ -15651,6 +15775,7 @@ package body PSC.Trees.Semantics.Dynamic is
           and then Tree_Ptr_Of (Resolved_Tree (RHS)).all in
             Identifier.Tree | Selection.Tree | Invocation.Tree;
       RHS_VM_Info : constant VM_Obj_Id_Type := Assign_VM_Obj_Id (Visitor);
+      RHS_Copy : Object_Locator;
    begin
       --  Allocate space for finalizable temps, if any
       if Num_Temps > 0 then
@@ -15809,9 +15934,11 @@ package body PSC.Trees.Semantics.Dynamic is
                   if not Adjust_Later then
                      --  The new value is complete, and has to be finalized if
                      --  finalizing the old one fails
+                     RHS_Copy := (Local_Area, RHS_Offset, RHS_VM_Info);
+                     Copy_To_Variable
+                       (Visitor, RHS_Copy, LHS_Type, Find_Source_Pos (LHS));
                      Emit_Lifetime
-                       (Visitor, Register_Part,
-                        (Local_Area, RHS_Offset, RHS_VM_Info),
+                       (Visitor, Register_Part, RHS_Copy,
                         Find_Source_Pos (LHS));
                   end if;
                   Emit_Lifetime
@@ -15819,8 +15946,7 @@ package body PSC.Trees.Semantics.Dynamic is
                      Find_Source_Pos (LHS));
                   if not Adjust_Later then
                      Emit_Lifetime
-                       (Visitor, Release_Object,
-                        (Local_Area, RHS_Offset, RHS_VM_Info),
+                       (Visitor, Release_Object, RHS_Copy,
                         Find_Source_Pos (LHS));
                   end if;
                end if;
@@ -19432,7 +19558,9 @@ package body PSC.Trees.Semantics.Dynamic is
             Visitor.Target_VM_Info := Case_Target_VM_Info;
             Start_Branch (Visitor, Case_Alt.Referent, New_Results);
             Emit_Code_For_Resolved_Tree (Case_Alt.Referent, Visitor);
-            Finish_Branch (Visitor, Case_Alt.Referent, New_Results);
+            Finish_Branch
+              (Visitor, Case_Alt.Referent, New_Results,
+               Case_Target_VM_Info);
             Visitor.Target_Object := Null_Object_Locator;  -- Set back to null
 
             if not Visitor.Last_Instr_Escapes then
@@ -20025,7 +20153,8 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Target_VM_Info := Cond_Targ_VM_Info;
       Start_Branch (Visitor, T.Then_Part, New_Results);
       Emit_Code_And_Finalize_Resolved_Tree (T.Then_Part, Visitor);
-      Finish_Branch (Visitor, T.Then_Part, New_Results);
+      Finish_Branch
+        (Visitor, T.Then_Part, New_Results, Cond_Targ_VM_Info);
 
       --  Remember whether "then" part escapes
       Then_Escapes := Visitor.Last_Instr_Escapes;
@@ -20057,7 +20186,8 @@ package body PSC.Trees.Semantics.Dynamic is
          Visitor.Target_VM_Info := Cond_Targ_VM_Info;
          Start_Branch (Visitor, T.Else_Part, New_Results);
          Emit_Code_And_Finalize_Resolved_Tree (T.Else_Part, Visitor);
-         Finish_Branch (Visitor, T.Else_Part, New_Results);
+         Finish_Branch
+           (Visitor, T.Else_Part, New_Results, Cond_Targ_VM_Info);
 
          if not Then_Escapes then
             --  Fix up skip count
@@ -20187,7 +20317,8 @@ package body PSC.Trees.Semantics.Dynamic is
          Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
          Start_Branch (Visitor, T.Loop_Body, New_Results);
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);
-         Finish_Branch (Visitor, T.Loop_Body, New_Results);
+         Finish_Branch
+           (Visitor, T.Loop_Body, New_Results, Visitor.Target_VM_Info);
          if not Is_Lvalue then
             Emit
               (Visitor,
@@ -20206,7 +20337,8 @@ package body PSC.Trees.Semantics.Dynamic is
          Visitor.Target_VM_Info := Orig_VM_Info;
          Start_Branch (Visitor, T.Loop_Body, New_Results);
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);
-         Finish_Branch (Visitor, T.Loop_Body, New_Results);
+         Finish_Branch
+           (Visitor, T.Loop_Body, New_Results, Visitor.Target_VM_Info);
          Finish_Scope (Visitor, Scope, Construct => Sem.Definition);
       end if;
 
