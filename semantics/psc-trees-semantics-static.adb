@@ -3568,6 +3568,8 @@ package body PSC.Trees.Semantics.Static is
                Finish_Instance (Unit, Decl_Region, Pkg_Region, Pkg_Sym);
             end if;
             Visit (T.Block_Body, Visitor);
+            Strict_Ada.Check_Inherited_Private
+              (Unit.Module_Exports, Pkg_Region);
             declare
                New_Decls : constant Lists.List :=
                  Strict_Ada.Inherited_Null_Procedures
@@ -3706,6 +3708,7 @@ package body PSC.Trees.Semantics.Static is
          if not T.Treat_As_Type
            and then Symbols.Is_Strict_Ada_Region (Mod_Region)
          then
+            Strict_Ada.Check_Inherited_Private (Decls, Mod_Region);
             declare
                New_Decls : constant Lists.List :=
                  Strict_Ada.Inherited_Null_Procedures (Decls, Mod_Region);
@@ -24356,6 +24359,7 @@ package body PSC.Trees.Semantics.Static is
    procedure Finish_Second_Pass is
    begin
       Is_Finishing_Second_Pass := True;
+      Strict_Ada.Report_Late_Errors;
       for Next of Postponed_Instances loop
          Second_Pass (Next.Decl_Region, Next.Unit, Context => Next.Context);
       end loop;

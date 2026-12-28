@@ -31,6 +31,21 @@ places.adb:62:14: Error: Type_Invariant can only be specified for a private type
 ---- All done ----
 
 Exit status 1
+*** private_operations.adb
+private_operations.adb:23:18: Error: The private operation Hidden of A must be overridden, since a Type_Invariant'Class applies to A:
+private_operations.adb:23:18: Info:   A5 is new A with record ...
+private_operations.adb:24:18: Error: The private operation Hidden of A must be overridden, since a Type_Invariant'Class applies to A:
+private_operations.adb:24:18: Info:   A6 is new A1 with record ...
+private_operations.adb:16:15: Error: The private operation Hidden of A must be overridden, since a Type_Invariant'Class applies to A:
+private_operations.adb:16:15: Info:   A1 is new A with record ...
+private_operations.adb:27:15: Error: The private operation Hidden of A must be overridden, since a Type_Invariant'Class applies to A:
+private_operations.adb:27:15: Info:   A4 is abstract new A with record ...
+private_operations.adb:40:15: Error: The private operation Hidden of A must be overridden, since a Type_Invariant'Class applies to A:
+private_operations.adb:40:15: Info:   A9 is new A with record ...
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1
 *** unknown.adb
 unknown.adb:3:48: Error: "Is_Nice" is not visible
  1 semantic errors found

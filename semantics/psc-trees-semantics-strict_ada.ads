@@ -786,6 +786,16 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  instance T@Class_Holds_<n> of A@Class_Invariant for T; see
    --  Declare_Invariants in ada_strict.y
 
+   procedure Check_Inherited_Private
+     (Decls : Lists.List; From : Symbols.Region_Ptr);
+   --  Decls are the declarations of the visible part of the package with
+   --  region From, after the first pass.  Report the type extensions that
+   --  inherit a private operation of an ancestor to which a class-wide
+   --  invariant applies, RM 7.3.2 (6.1/5), when Report_Late_Errors is called.
+
+   procedure Report_Late_Errors;
+   --  Report the errors found by Check_Inherited_Private
+
    function Inherited_Null_Procedures
      (Decls : Lists.List; From : Symbols.Region_Ptr) return Lists.List;
    --  Return declarations for the null procedures that types in Decls inherit

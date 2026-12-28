@@ -254,6 +254,18 @@ of entries and protected subprograms. C732004 passes.
 - Not done: a scalar `in out` parameter keeps its new value in the caller if the
   check fails.
 
+**Step 7 (done).** Rule 6.1/5, `Strict_Ada.Check_Inherited_Private`. B732002 passes,
+and with it all of the tests for 7.3.2.
+- The check follows the first pass over a package, when the private operations that
+  are declared so far are exactly the visible ones. The errors are reported in
+  the second pass (`Report_Late_Errors`), since otherwise the second pass would
+  not take place.
+- An operation that overrides a visible one, and an expression function that
+  completes one, are not private operations. The assertion policy has no effect
+  on this rule.
+- GNAT reports only extensions in a package of the body, not those in a package of
+  the private part.
+
 **Not supported: components by their simple name** in an invariant or a predicate
 (`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).
 GNAT accepts this. `T.N` works.

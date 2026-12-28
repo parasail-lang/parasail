@@ -8472,7 +8472,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
         and then Module.Tree (Tree_Ptr_Of (Unit).all).Is_Abstract;
    end Is_Abstract_Type;
 
-   function Class_Invariant_Owners (Sym : Sym_Ptr) return Sym_List is
+   function Class_Invariant_Owners
+     (Sym : Sym_Ptr; Only_Checked : Boolean := True) return Sym_List is
    --  Return the types whose Type_Invariant'Class applies to Sym and is
    --  checked, RM 7.3.2 (8/5): Sym itself, its ancestors and progenitors
       Result : Sym_List;
@@ -8486,7 +8487,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
             return;
          end if;
          if Hidden (Its_Type, "Class_Invariant") /= null
-           and then Hidden (Its_Type, "Class_Invariant_Unchecked") = null
+           and then
+             (not Only_Checked
+              or else Hidden (Its_Type, "Class_Invariant_Unchecked") = null)
            and then not Result.Contains (Its_Type)
          then
             Result.Append (Its_Type);
@@ -9880,6 +9883,186 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end;
       end loop;
    end Visit_Overridden;
+
+   type Late_Error is record
+      Tree : Optional_Tree;
+      Text : Strings.U_String;
+   end record;
+
+   package Error_Vectors is new Ada.Containers.Vectors (Positive, Late_Error);
+   Late_Errors : Error_Vectors.Vector;
+   --  Found in the first pass.  Errors reported in the first pass would keep
+   --  the second one from finding others.
+
+   procedure Report_Late_Errors is
+   begin
+      for Next of Late_Errors loop
+         Sem_Error (Next.Tree, Strings.To_String (Next.Text));
+      end loop;
+      Late_Errors.Clear;
+   end Report_Late_Errors;
+
+   procedure Check_Inherited_Private
+     (Decls : Lists.List; From : Region_Ptr)
+   is
+      function Sees_Private_Part (Pkg : Region_Ptr) return Boolean is
+      --  Return True if the visible part of the package of From is within the
+      --  package Pkg, at a point where the private part of Pkg is visible
+         Next : Region_Ptr := From;
+         Result : Boolean := False;
+         Unit : Optional_Tree;
+      begin
+         for I in 1 .. Max_Chain loop
+            exit when Next = null;
+            if Next = Pkg
+              or else (Next.Syms /= null and then Next.Syms = Pkg.Syms)
+            then
+               return Result;
+            end if;
+            Unit := Package_Tree (Next);
+            Result := Result
+              or else Is_Null (Unit)
+              or else Tree_Ptr_Of (Unit).Place = Private_Part
+              or else Module.Tree (Tree_Ptr_Of (Unit).all).Is_Private_Child
+              or else
+                (Tree_Ptr_Of (Unit).Place = Elsewhere
+                 and then Tree_Ptr_Of (Module.Tree
+                   (Tree_Ptr_Of (Unit).all).Name).all in Identifier.Tree);
+            --  The last one is in the body of a package
+            Next := Next.Enclosing_Region;
+         end loop;
+         return False;
+      end Sees_Private_Part;
+
+      function Overrides_Visible (Op_Sym : Sym_Ptr) return Boolean is
+         Result : Boolean := False;
+
+         procedure Check (Old : Sym_Ptr) is
+         begin
+            Result := Result
+              or else Tree_Ptr_Of (Old.Definition).Place = Visible_Part;
+         end Check;
+      begin
+         Visit_Overridden (Op_Sym, Check'Access);
+         return Result;
+      end Overrides_Visible;
+
+      function Completes_Visible (Op_Sym, Its_Type : Sym_Ptr) return Boolean is
+      --  Return True if Op_Sym is an expression function that completes a
+      --  function in the visible part
+         Other : Sym_Ptr :=
+           Lookup_In_Region (Op_Sym.Enclosing_Region, Op_Sym.Str);
+      begin
+         if Operation.Tree (Tree_Ptr_Of (Op_Sym.Definition).all).Is_Def then
+            while Other /= null loop
+               if Other /= Op_Sym and then Is_For (Other, Its_Type)
+                 and then not Operation.Tree
+                   (Tree_Ptr_Of (Other.Definition).all).Is_Def
+                 and then Tree_Ptr_Of (Other.Definition).Place = Visible_Part
+                 and then Lists.Length (Operation.Tree
+                   (Tree_Ptr_Of (Other.Definition).all).Operation_Inputs) =
+                     Lists.Length (Operation.Tree
+                       (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs)
+               then
+                  return True;
+               end if;
+               Other := Next_Homonym_In_Region (Other);
+            end loop;
+         end if;
+         return False;
+      end Completes_Visible;
+
+      procedure Check_Extension (Its_Type : Sym_Ptr) is
+         Ancestor : Sym_Ptr := Declared_Type (Record_Parent (Its_Type));
+
+         function Is_Overridden (Op_Sym : Sym_Ptr) return Boolean is
+         --  Return True if Its_Type or a type between it and Ancestor has
+         --  such an operation
+            Next : Sym_Ptr := Its_Type;
+            Other : Sym_Ptr;
+         begin
+            while Next /= null and then Next /= Ancestor loop
+               Other := Lookup_In_Region (Next.Enclosing_Region, Op_Sym.Str);
+               while Other /= null loop
+                  if Is_For (Other, Next)
+                    and then Lists.Length (Operation.Tree
+                      (Tree_Ptr_Of (Other.Definition).all).Operation_Inputs) =
+                        Lists.Length (Operation.Tree
+                          (Tree_Ptr_Of (Op_Sym.Definition).all)
+                             .Operation_Inputs)
+                  then
+                     return True;
+                  end if;
+                  Other := Next_Homonym_In_Region (Other);
+               end loop;
+               Next := Declared_Type (Record_Parent (Next));
+            end loop;
+            return False;
+         end Is_Overridden;
+      begin
+         for I in 1 .. Max_Chain loop
+            exit when Ancestor = null or else Ancestor.Enclosing_Region = null;
+            if Sees_Private_Part (Ancestor.Enclosing_Region)
+              and then not Class_Invariant_Owners
+                (Ancestor, Only_Checked => False).Is_Empty
+            then
+               for J in 1 .. Num_Symbols_In_Region (Ancestor.Enclosing_Region)
+               loop
+                  declare
+                     Op_Sym : constant Sym_Ptr :=
+                       Nth_Symbol_In_Region (Ancestor.Enclosing_Region, J);
+                  begin
+                     if Op_Sym.Kind = Operation_Sym_Kind
+                       and then Not_Null (Op_Sym.Definition)
+                       and then Tree_Ptr_Of (Op_Sym.Definition).Place =
+                         Private_Part
+                       and then (for all C of Sym_Name (Op_Sym) => C /= '@')
+                       and then Is_For (Op_Sym, Ancestor)
+                       and then not Operation.Tree
+                         (Tree_Ptr_Of (Op_Sym.Definition).all).Is_Abstract
+                       and then not Is_Overridden (Op_Sym)
+                       and then not Overrides_Visible (Op_Sym)
+                       and then not Completes_Visible (Op_Sym, Ancestor)
+                     then
+                        Late_Errors.Append
+                          ((Its_Type.Definition, Strings.String_Lookup
+                             ("The private operation " & Sym_Name (Op_Sym)
+                              & " of " & Sym_Name (Ancestor)
+                              & " must be overridden, since a "
+                              & "Type_Invariant'Class applies to "
+                              & Sym_Name (Ancestor))));
+                     end if;
+                  end;
+               end loop;
+            end if;
+            Ancestor := Declared_Type (Record_Parent (Ancestor));
+         end loop;
+      end Check_Extension;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants then
+         return;
+      end if;
+      for I in 1 .. Lists.Length (Decls) loop
+         declare
+            Decl : constant Optional_Tree := Lists.Nth_Element (Decls, I);
+            Sym : Sym_Ptr;
+         begin
+            if Not_Null (Decl) and then Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+            then
+               Sym := Type_Symbol
+                 (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name, From);
+               if Sym /= null and then Declared_Type (Sym) = Sym
+                 and then
+                   (Tree_Ptr_Of (Decl).Place = Visible_Part
+                    or else Hidden (Sym, "Private_Extension") /= null)
+                 and then Record_Parent (Sym) /= null
+               then
+                  Check_Extension (Sym);
+               end if;
+            end if;
+         end;
+      end loop;
+   end Check_Inherited_Private;
 
    function Inherited_Null_Procedures
      (Decls : Lists.List; From : Region_Ptr) return Lists.List
