@@ -9,7 +9,8 @@ reflection interface and writes an LLVM file for each source file.
 Related notes:
 
 - `design/ada_compiler_fixes.md`: every fix made while preparing this plan
-- `design/ada_finalization_plan.md`: finalization in compiled code (a plan only)
+- `design/ada_finalization_plan.md`: finalization in compiled code
+- `design/ada_exceptions_and_finalization.md`: how both work, and what was learned
 - `design/type_descriptor_sharing_plan.md`: one copy of each type descriptor;
   its steps 1 to 3 are done
 
