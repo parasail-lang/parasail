@@ -429,10 +429,14 @@ opt_init : {
 
 type_declaration :
     TYPE_kw id opt_discriminants IS_kw type_definition opt_aspects ';' {
+        if Not_Null (Last_Delta) then
+           Deltas.Include (Lower (Id_Str ($2.Tree)), Last_Delta);
+        end if;
         Check_Aspects
           ($6.List,
            (if $5.Def_Kind = Direct_Def and then Is_Operation ($5.Def_Tree)
             then A_Subprogram_Access_Type else A_Type));
+        Last_Delta := Null_Optional_Tree;
         if $5.Def_Kind /= Direct_Def or else not Is_Operation ($5.Def_Tree)
         then
            No_Global ($6.List);
@@ -513,10 +517,12 @@ type_definition :
            Complain ("the range of a fixed point type is missing",
                      $1.Source_Pos);
         end if;
+        Last_Delta := $2.Tree;
         $$ := Direct (Numeric_Type ("Fixeds", "Fixed", $2.Tree, $1));
         $$.Def_List := As_List ($3.Tree);
     }
   | DELTA_kw simple_expression DIGITS_kw simple_expression opt_range {
+        Last_Delta := $2.Tree;
         $$ := Direct (Decimal_Type ($2.Tree, $4.Tree, $1));
         $$.Def_List := Lists.Make ((1 =>
           (if Not_Null ($5.Tree) then $5.Tree
@@ -976,16 +982,16 @@ subprogram_item :
 --  Aspects are allowed both before and after "is"
 plain_subprogram_item :
     subprogram_spec opt_aspects ';' {
-        Check_Aspects ($2.List, A_Subprogram);
+        Check_Aspects ($2.List, Subprogram_Kind);
         $$ := Declare_Operation ($1, $2.List);
     }
   | subprogram_spec opt_aspects IS_kw ABSTRACT_kw opt_aspects ';' {
-        Check_Aspects ($5.List, A_Subprogram);
+        Check_Aspects ($5.List, Subprogram_Kind);
         Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Is_Abstract := True;
         $$ := Declare_Operation ($1, $5.List);
     }
   | subprogram_spec opt_aspects IS_kw NULL_kw opt_aspects ';' {
-        Check_Aspects ($5.List, A_Subprogram);
+        Check_Aspects ($5.List, Subprogram_Kind);
         declare
            Checks : constant Lists.List :=
              With_Param_Checks ($1.Tree, Lists.Empty_List);
@@ -997,18 +1003,18 @@ plain_subprogram_item :
         end;
     }
   | subprogram_spec opt_aspects IS_kw SEPARATE_kw opt_aspects ';' {
-        Check_Aspects ($5.List, A_Subprogram);
+        Check_Aspects ($5.List, Subprogram_Kind);
         Mark (Body_Mark, $4.Source_Pos);
         No_Subunit ($4);
         $$ := (One_List, Lists.Empty_List);
     }
   | subprogram_spec opt_aspects IS_kw parenthesized opt_aspects ';' {
-        Check_Aspects ($5.List, A_Subprogram);
+        Check_Aspects ($5.List, Subprogram_Kind);
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
   | subprogram_spec opt_aspects IS_kw container_aggregate opt_aspects ';' {
-        Check_Aspects ($5.List, A_Subprogram);
+        Check_Aspects ($5.List, Subprogram_Kind);
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
@@ -1019,7 +1025,7 @@ plain_subprogram_item :
     }
   | subprogram_spec opt_aspects IS_kw decl_part body_part
       opt_designator ';' {
-        Check_Aspects ($2.List, A_Subprogram);
+        Check_Aspects ($2.List, Subprogram_Kind);
         Check_End ($1, $6);
         if Is_Function ($1.Tree)
           and then PSC.Strings."="
@@ -1122,7 +1128,7 @@ opt_package_statements :
 
 generic_item :
     GENERIC_kw formal_part subprogram_spec opt_aspects ';' {
-        Check_Aspects ($4.List, A_Subprogram);
+        Check_Aspects ($4.List, Subprogram_Kind);
         declare
            Op : Operation.Tree renames
              Operation.Tree (Tree_Ptr_Of ($3.Tree).all);
@@ -1341,8 +1347,9 @@ task_body_head :
   ;
 
 protected_item :
-    PROTECTED_kw opt_TYPE_kw id opt_discriminants opt_aspects
+    protected_start opt_TYPE_kw id opt_discriminants opt_aspects
       concurrent_definition ';' {
+        In_Protected := False;
         Check_Aspects ($5.List, A_Protected_Unit);
         Remove_After (Entry_Mark, $1.Source_Pos);
         Complain_After (Policy_Mark, $1.Source_Pos, Policy_Place);
@@ -1374,6 +1381,13 @@ protected_body_head :
         Check_Aspects ($4.List, A_Body);
         Unit_Names.Append (Id_Str ($3.Tree));
         $$ := $3;
+    }
+  ;
+
+protected_start :
+    PROTECTED_kw {
+        In_Protected := True;
+        $$ := $1;
     }
   ;
 
@@ -3231,6 +3245,24 @@ package body Ada_Strict_Parser is
    --  The place of pragma Restrictions (No_Unrecognized_Aspects), RM 13.12.1.
    --  It is valid for its file.
 
+   In_Protected : Boolean := False;
+   --  Whether this place is within the declaration of a protected unit
+
+   function Subprogram_Kind return PSC.Ada_Aspects.Entity_Kind is
+     (if In_Protected then A_Protected_Subprogram else A_Subprogram);
+
+   package Delta_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Optional_Tree);
+   Deltas : Delta_Maps.Map;
+   --  The delta of each fixed point type.  If it is the same as T'Small, then
+   --  there is nothing to report, as the engine uses it as the small.
+   Last_Delta : Optional_Tree;
+   --  That of the type definition that has just been seen, if any
+
+   function Is_Delta (Its_Delta, Small : Optional_Tree) return Boolean is
+     (Not_Null (Its_Delta) and then Not_Null (Small)
+      and then Subtree_Image (Its_Delta) = Subtree_Image (Small));
+
    Is_Off_Switch_Shown : Boolean := False;
    --  Whether the user has been told how to turn off warnings for aspects
 
@@ -3247,6 +3279,12 @@ package body Ada_Strict_Parser is
          end if;
       end if;
    end Warn_About_Aspect;
+
+   function Is_False (Aspect : Optional_Tree) return Boolean is
+   --  Return True for "Aspect => False"
+     (Is_Id (Reference.Tree (Tree_Ptr_Of (Aspect).all).Referent)
+      and then Lower (Id_Str (Reference.Tree
+        (Tree_Ptr_Of (Aspect).all).Referent)) in "false" | "#false");
 
    procedure Check_Aspects
      (Aspects : Lists.List; Kind : PSC.Ada_Aspects.Entity_Kind) is
@@ -3278,13 +3316,63 @@ package body Ada_Strict_Parser is
                           ("the aspect """ & Mark & """ is not known, so it "
                            & "is ignored" & Hint (Mark), Pos);
                      end if;
-                  when others =>
+                  when No_Effect =>
+                     if not Is_False (Lists.Nth_Element (Aspects, I))
+                       and then not
+                         (Lower (Mark) = "small" and then Is_Delta
+                            (Last_Delta, Reference.Tree (Tree_Ptr_Of
+                               (Lists.Nth_Element (Aspects, I)).all).Referent))
+                     then
+                        Warn_About_Aspect
+                          ("the aspect """ & Mark & """ has no effect yet "
+                           & "for " & Image (Kind), Pos);
+                     end if;
+                  when Not_Supported =>
+                     if not Is_False (Lists.Nth_Element (Aspects, I)) then
+                        Not_Yet
+                          ("the aspect " & Mark, (One_Tree, Key));
+                     end if;
+                  when Not_Allowed | Fine =>
                      null;
                end case;
             end if;
          end;
       end loop;
    end Check_Aspects;
+
+   procedure Check_Clause (Name, Value : Optional_Tree) is
+   --  The same for an attribute definition clause, for Name use ...;
+      Attr : constant String := Id_Str (Property.Tree
+        (Tree_Ptr_Of (Name).all).Property_Id);
+      Mark : constant String := Attr (Attr'First + 1 .. Attr'Last);
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+   begin
+      if Semantics.Globals.Is_In_Library (Pos) then
+         return;
+      end if;
+      case Status_Of (Mark, A_Clause) is
+         when Unknown =>
+            Warn_About_Aspect
+              ("the attribute """ & Mark & """ in a clause is not known, so "
+               & "the clause is ignored" & Hint (Mark), Pos);
+         when No_Effect | Not_Supported =>
+            declare
+               Item : constant String := Lower (Subtree_Image
+                 (Property.Tree (Tree_Ptr_Of (Name).all).Operand));
+            begin
+               if Lower (Mark) /= "small" or else not Deltas.Contains (Item)
+                 or else not Is_Delta (Deltas (Item), Value)
+               then
+                  Warn_About_Aspect
+                    ("a clause for the attribute """ & Mark
+                     & """ has no effect yet", Pos);
+               end if;
+            end;
+         when Not_Allowed | Fine =>
+            null;
+      end case;
+   end Check_Clause;
 
    function Is_Reached (Pragma_Name : String) return Boolean is
      (Pragma_Name in "import" | "interface" | "export");
@@ -4989,11 +5077,14 @@ package body Ada_Strict_Parser is
    --  Return the declarations for "for T'Attribute use Value;".  They only
    --  make T'Attribute return the value; the representation of an object
    --  is always the same.
-   --  TBD: Enumeration representation clauses, 'Small and 'Address are
-   --       accepted but have no effect
+   --  TBD: Enumeration representation clauses are accepted but have no
+   --       effect; for 'Small, 'Address and so on see PSC.Ada_Aspects
       Result : Lists.List;
       T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
    begin
+      if T in Property.Tree then
+         Check_Clause (Name, Value);
+      end if;
       if T in Property.Tree and then Is_Id (Property.Tree (T).Operand) then
          declare
             Attr : constant String :=

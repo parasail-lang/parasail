@@ -1,3 +1,28 @@
+*** imported.adb
+imported.adb:4:11: Error: Not yet supported: the aspect Import
+imported.adb:4:36: Warning: the aspect "External_Name" has no effect yet for a subprogram
+imported.adb:4:36: Info: the flag -no-aspect-warnings turns off this kind of warning
+ 1 syntax errors found in imported.adb
+
+ 1 total syntax errors found
+---- All done ----
+
+Exit status 1
+*** no_effect.adb
+no_effect.adb:6:14: Warning: the aspect "Type_Invariant" has no effect yet for a type
+no_effect.adb:6:14: Info: the flag -no-aspect-warnings turns off this kind of warning
+no_effect.adb:7:14: Warning: the aspect "Default_Initial_Condition" has no effect yet for a type
+no_effect.adb:26:11: Warning: the aspect "Pre" has no effect yet for an access-to-subprogram type
+no_effect.adb:27:51: Warning: the aspect "Small" has no effect yet for a type
+no_effect.adb:29:14: Warning: a clause for the attribute "Small" has no effect yet
+no_effect.adb:32:40: Warning: the aspect "Pre" has no effect yet for a protected subprogram
+no_effect.adb:33:37: Warning: the aspect "Pre" has no effect yet for an entry
+no_effect.adb:31:24: Warning: the aspect "Priority" has no effect yet for a protected unit
+no_effect.adb:52:24: Warning: the aspect "No_Return" has no effect yet for a subprogram
+no_effect.adb:59:48: Warning: the aspect "Pre" has no effect yet for a formal subprogram
+no_effect.adb:67:36: Warning: the aspect "Alignment" has no effect yet for an object
+ 2
+Exit status 0
 *** restricted.adb
 restricted.adb:3:26: Error: No_Unrecognized_Aspects: the aspect "Volatyle" is not known; did you mean "Volatile"?
  1 semantic errors found
