@@ -3180,6 +3180,44 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Null_Optional_Tree;
    end User_Literal;
 
+   function For_Call (Op : Sym_Ptr; Num_Args : Natural) return Sym_Ptr is
+   --  Return a homonym of Op that is a function and can be called with that
+   --  number of operands, or Op if there is none
+      Next : Sym_Ptr := Op;
+
+      function Is_Callable (Op : Sym_Ptr) return Boolean is
+      begin
+         if Op.Kind /= Operation_Sym_Kind or else Is_Null (Op.Definition)
+           or else Tree_Ptr_Of (Op.Definition).all not in Operation.Tree
+         then
+            return False;
+         end if;
+         declare
+            Def : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
+         begin
+            return not Lists.Is_Empty (Def.Operation_Outputs)
+              and then Lists.Length (Def.Operation_Inputs) >= Num_Args
+              and then
+                (for all I in Num_Args + 1 ..
+                   Lists.Length (Def.Operation_Inputs) =>
+                     Tree_Ptr_Of (Lists.Nth_Element
+                       (Def.Operation_Inputs, I)).all in Param_Decl.Tree
+                     and then Not_Null (Param_Decl.Tree
+                       (Tree_Ptr_Of (Lists.Nth_Element
+                          (Def.Operation_Inputs, I)).all).Param_Default));
+         end;
+      end Is_Callable;
+   begin
+      while Next /= null loop
+         if Is_Callable (Next) then
+            return Next;
+         end if;
+         Next := Next_Homonym_In_Region (Next);
+      end loop;
+      return Op;
+   end For_Call;
+
    function Operation_Of (Sym : Sym_Ptr; Name : String) return Sym_Ptr is
    --  Return a primitive operation of type Sym, or another operation with
    --  the given name declared next to the type or to an ancestor of it
@@ -4081,9 +4119,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
             elsif Tree_Ptr_Of (Selection.Tree (T).Selector).all in
               Identifier.Tree
             then
-               return Result_Type (Operation_Of
-                 (Result, Strings.To_String (Identifier.Tree (Tree_Ptr_Of
-                    (Selection.Tree (T).Selector).all).Str)));
+               return Result_Type (For_Call
+                 (Operation_Of
+                    (Result, Strings.To_String (Identifier.Tree (Tree_Ptr_Of
+                       (Selection.Tree (T).Selector).all).Str)),
+                  Num_Args => 1));
             end if;
          elsif T in Invocation.Tree
            and then Not_Null (Invocation.Tree (T).Prefix)
@@ -4102,7 +4142,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
                elsif Func /= null and then Func.Kind = Type_Sym_Kind then
                   return Func;  --  A type conversion
                elsif Func /= null and then Func.Kind = Operation_Sym_Kind then
-                  return Dereferenced (Result_Type (Func));
+                  return Dereferenced (Result_Type
+                    (For_Call
+                       (Func, Lists.Length (Invocation.Tree (T).Operands))));
                end if;
                Result := Extended_Type (Prefix, From);
                if Result = null then
@@ -4110,7 +4152,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
                elsif Is_Prefixed_Function
                  (Prefix, From, Lists.Length (Invocation.Tree (T).Operands))
                then
-                  return Dereferenced (Result);
+                  return Dereferenced (Result_Type (For_Call
+                    (Operation_Of
+                       (Extended_Type
+                          (Selection.Tree (Tree_Ptr_Of (Prefix).all).Prefix,
+                           From),
+                        Strings.To_String (Identifier.Tree (Tree_Ptr_Of
+                          (Selection.Tree
+                             (Tree_Ptr_Of (Prefix).all).Selector).all).Str)),
+                     Lists.Length (Invocation.Tree (T).Operands) + 1)));
                elsif Is_Array (Result) then
                   return Find (Result, "Comp");
                elsif Aspect_Name (Result, "Constant_Indexing") /= "" then
@@ -5039,7 +5089,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Its_Type.Enclosing_Region, Strings.String_Lookup ("Cursor"));
          if Has_Element /= null and then Cursor /= null
            and then Sym_Name (Its_Type) in
-             "Forward_Iterator" | "Reversible_Iterator"
+             "Forward_Iterator" | "Reversible_Iterator" | "Parallel_Iterator"
+               | "Parallel_Reversible_Iterator"
          then
             return;
          end if;
@@ -5220,6 +5271,137 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
    end Get_Discrete_Range;
 
+   ------------- Trees for loops over chunks -------------
+
+   function Number (N : Natural; Pos : Position) return Optional_Tree is
+     (Id (N'Image (2 .. N'Image'Last), Pos));
+
+   function Sum (Left, Right : Optional_Tree) return Optional_Tree is
+     (Binary.Make
+        (Binary.Plus_Op, Left, Right, Source_Pos => Find_Source_Pos (Left)));
+
+   function Difference (Left, Right : Optional_Tree) return Optional_Tree is
+     (Binary.Make
+        (Binary.Minus_Op, Left, Right, Source_Pos => Find_Source_Pos (Left)));
+
+   function Attribute_Of
+     (Sym : Sym_Ptr; Name : String; Value : Optional_Tree; From : Region_Ptr)
+      return Optional_Tree is
+   --  Return Sym'Name (Value)
+     (Call
+        (Property.Make
+           (Operand => Reference_To (Sym, From, Find_Source_Pos (Value)),
+            Property_Id => Id (Name, Find_Source_Pos (Value)),
+            Source_Pos => Find_Source_Pos (Value)),
+         Lists.Make ((1 => Value)), Find_Source_Pos (Value)));
+
+   function Base_Of (Sym : Sym_Ptr) return Sym_Ptr is
+     (if Base_Subtype (Sym) /= null then Base_Subtype (Sym)
+      else Declared_Type (Sym));
+
+   function Range_Length
+     (Base : Sym_Ptr; First, Last : Optional_Tree; From : Region_Ptr)
+      return Optional_Tree is
+     (Sum
+        (Difference
+           (Attribute_Of (Base, "@Pos", Last, From),
+            Attribute_Of (Base, "@Pos", First, From)),
+         Number (1, Find_Source_Pos (First))));
+
+   function Constant_Object (Name, Mark, Value : Optional_Tree)
+     return Optional_Tree is
+     (Obj_Decl.Make
+        (Name => Identifier.Tree (Tree_Ptr_Of (Name).all),
+         Is_Var => False,
+         Is_Const => True,
+         Is_Ref => False,
+         Is_Optional => False,
+         Obj_Type => Mark,
+         Obj_Value => Value));
+
+   Default_Max_Chunks : constant := 8;
+   --  Used for iterators if there is no chunk specification
+
+   procedure Expand_Chunk_Specification
+     (Spec : Optional_Tree; Prefix : String; From : Region_Ptr;
+      Pos : Position; Constants, Params : in out Lists.List) is
+   --  Append the declaration of the constant Prefix & "Max", the maximum
+   --  number of chunks, to Constants.  Append the declaration of the chunk
+   --  parameter to Params, if there is one.  It uses Chunk_Name, which begins
+   --  with zero.
+      C_Type, C_Base : Sym_Ptr;
+      C_Low, C_High : Optional_Tree;
+
+      procedure Add_Max (Value : Optional_Tree) is
+      begin
+         Lists.Append (Constants, Constant_Object
+           (Id (Prefix & "Max", Pos), Standard_Integer (Pos), Value));
+      end Add_Max;
+   begin
+      if Is_Null (Spec) then
+         Add_Max (Number (Default_Max_Chunks, Pos));
+      elsif Tree_Ptr_Of (Spec).all in Iterator.Tree then
+         Get_Discrete_Range
+           (Iterator.Tree (Tree_Ptr_Of (Spec).all), From, C_Type, C_Low,
+            C_High);
+         if C_Type = null then
+            Sem_Error ("The range of the chunk parameter is not discrete",
+                       Src_Pos => Pos);
+            C_Type := Type_Symbol (Standard_Integer (Pos), From);
+            C_Low := Number (1, Pos);
+            C_High := Number (1, Pos);
+         end if;
+         C_Base := Base_Of (C_Type);
+         Lists.Append (Constants, Constant_Object
+           (Id (Prefix & "Chunk", Pos), Reference_To (C_Base, From, Pos),
+            C_Low));
+         Add_Max
+           (Max_Chunks
+              (Range_Length (C_Base, Id (Prefix & "Chunk", Pos), C_High,
+                             From)));
+         Lists.Append (Params, Constant_Object
+           (Iterator.Tree (Tree_Ptr_Of (Spec).all).Name,
+            Reference_To (C_Type, From, Pos),
+            Attribute_Of
+              (C_Base, "@Val",
+               Sum
+                 (Attribute_Of
+                    (C_Base, "@Pos", Id (Prefix & "Chunk", Pos), From),
+                  Id (Chunk_Name, Pos)), From)));
+      else
+         Add_Max (Max_Chunks (Spec));
+      end if;
+   end Expand_Chunk_Specification;
+
+   function With_Declarations
+     (Decls : Lists.List; Statement : Optional_Tree; Pos : Position)
+      return Optional_Tree is
+     (Block_Stmt.Make
+        (Source_Pos => Pos,
+         Block_Body =>
+           (if Lists.Is_Empty (Decls) then Statement
+            else Binary.Make
+              (Operator => Binary.Then_Stmt_Op,
+               Left_Operand => Instances.Sequence (Decls),
+               Right_Operand => Statement,
+               Source_Pos => Pos)),
+         Check_Label => False));
+
+   function Chunk_Iterator (Num : Optional_Tree; Pos : Position)
+     return Optional_Tree is
+   --  Return an iterator for the chunks 0 .. Num - 1
+     (Iterator.Make
+        (Kind => Iterator.Set_Iterator,
+         Name => Id (Chunk_Name, Pos),
+         Is_Ref => False,
+         Obj_Type => Standard_Integer (Pos),
+         Obj_Value => Interval
+           (Number (0, Pos), Difference (Num, Number (1, Pos)), Pos)));
+
+   function Chunk_Prefix (Pos : Position) return String is
+     (Strings.To_String (Symbols.Generate_Unique_Label (Pos, "@Chunks_"))
+      & "_");
+
    procedure Expand_Chunks
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
    --  Expand a parallel loop over a discrete range with a chunk
@@ -5241,121 +5423,47 @@ package body PSC.Trees.Semantics.Strict_Ada is
    --     end loop;
    --
    --  If the type of the range is not known, then there is one chunk.
-      Spec : constant Optional_Tree := T.Chunk_Spec;
-      Pos : constant Position := Find_Source_Pos (Spec);
+      Pos : constant Position := Find_Source_Pos (T.Chunk_Spec);
       Iter_Tree : constant Optional_Tree := Lists.Nth_Element (T.Iterators, 1);
       Iter : Iterator.Tree renames
         Iterator.Tree (Tree_Ptr_Of (Iter_Tree).all);
-      Prefix : constant String := Strings.To_String
-        (Symbols.Generate_Unique_Label (Pos, "@Chunks_")) & "_";
+      Prefix : constant String := Chunk_Prefix (Pos);
       Its_Type, Base : Sym_Ptr;
       Low, High : Optional_Tree;
-      Inner, New_Iter : Optional_Tree;
-      Decls : Lists.List;
+      Inner : Optional_Tree;
+      Params : Lists.List;
 
       function Hidden_Name (Name : String) return Optional_Tree is
         (Id (Prefix & Name, Pos));
 
-      function Number (N : Natural) return Optional_Tree is
-        (Id (N'Image (2 .. N'Image'Last), Pos));
-
-      function Sum (Left, Right : Optional_Tree) return Optional_Tree is
-        (Binary.Make (Binary.Plus_Op, Left, Right, Source_Pos => Pos));
-
-      function Difference (Left, Right : Optional_Tree) return Optional_Tree is
-        (Binary.Make (Binary.Minus_Op, Left, Right, Source_Pos => Pos));
-
-      function Attribute
-        (Base : Sym_Ptr; Name : String; Value : Optional_Tree)
-         return Optional_Tree is
-        (Call
-           (Property.Make
-              (Operand => Reference_To (Base, From, Pos),
-               Property_Id => Id (Name, Pos), Source_Pos => Pos),
-            Lists.Make ((1 => Value)), Pos));
-
-      function Base_Of (Sym : Sym_Ptr) return Sym_Ptr is
-        (if Base_Subtype (Sym) /= null then Base_Subtype (Sym)
-         else Declared_Type (Sym));
-
-      procedure Add_Constant
-        (Name : String; Mark, Value : Optional_Tree) is
+      procedure Add_Integer (Name : String; Value : Optional_Tree) is
       begin
-         Lists.Append (T.Prologue, Obj_Decl.Make
-           (Name => Identifier.Tree (Tree_Ptr_Of (Hidden_Name (Name)).all),
-            Is_Var => False,
-            Is_Const => True,
-            Is_Ref => False,
-            Is_Optional => False,
-            Obj_Type => Mark,
-            Obj_Value => Value));
-      end Add_Constant;
-
-      function Range_Length (Base : Sym_Ptr; First, Last : Optional_Tree)
-        return Optional_Tree is
-        (Sum
-           (Difference
-              (Attribute (Base, "@Pos", Last),
-               Attribute (Base, "@Pos", First)), Number (1)));
+         Lists.Append (T.Prologue, Constant_Object
+           (Hidden_Name (Name), Standard_Integer (Pos), Value));
+      end Add_Integer;
 
       function Start_Of (Chunk : Optional_Tree) return Optional_Tree is
         (Sum
-           (Attribute (Base, "@Pos", Hidden_Name ("First")),
+           (Attribute_Of (Base, "@Pos", Hidden_Name ("First"), From),
             Chunk_Support
               ("Start",
                Lists.Make
                  ((Chunk, Hidden_Name ("Num"), Hidden_Name ("Length"))),
                Pos)));
-
-      procedure Add_Chunk_Parameter (C : Iterator.Tree) is
-         C_Type, C_Base : Sym_Ptr;
-         C_Low, C_High : Optional_Tree;
-      begin
-         Get_Discrete_Range (C, From, C_Type, C_Low, C_High);
-         if C_Type = null then
-            Sem_Error ("The range of the chunk parameter is not discrete",
-                       Src_Pos => Pos);
-            C_Type := Type_Symbol (Standard_Integer (Pos), From);
-            C_Low := Number (1);
-            C_High := Number (1);
-         end if;
-         C_Base := Base_Of (C_Type);
-         Add_Constant
-           ("Chunk", Reference_To (C_Base, From, Pos), C_Low);
-         Add_Constant
-           ("Max", Standard_Integer (Pos),
-            Max_Chunks
-              (Range_Length (C_Base, Hidden_Name ("Chunk"), C_High)));
-         Lists.Append (Decls, Obj_Decl.Make
-           (Name => Identifier.Tree (Tree_Ptr_Of (C.Name).all),
-            Is_Var => False,
-            Is_Const => True,
-            Is_Ref => False,
-            Is_Optional => False,
-            Obj_Type => Reference_To (C_Type, From, Pos),
-            Obj_Value => Attribute
-              (C_Base, "@Val",
-               Sum (Attribute (C_Base, "@Pos", Hidden_Name ("Chunk")),
-                    Id (Chunk_Name, Pos)))));
-      end Add_Chunk_Parameter;
    begin
+      Expand_Chunk_Specification
+        (T.Chunk_Spec, Prefix, From, Pos, T.Prologue, Params);
       T.Chunk_Spec := Null_Optional_Tree;
-      if Tree_Ptr_Of (Spec).all in Iterator.Tree then
-         Add_Chunk_Parameter (Iterator.Tree (Tree_Ptr_Of (Spec).all));
-      else
-         Add_Constant ("Max", Standard_Integer (Pos), Max_Chunks (Spec));
-      end if;
 
       Get_Discrete_Range (Iter, From, Its_Type, Low, High);
       if Its_Type /= null and then Not_Null (Low) then
          Base := Base_Of (Its_Type);
-         Add_Constant ("First", Reference_To (Base, From, Pos), Low);
-         Add_Constant
-           ("Length", Standard_Integer (Pos),
-            Range_Length (Base, Hidden_Name ("First"), High));
-         Add_Constant
-           ("Num", Standard_Integer (Pos),
-            Chunk_Support
+         Lists.Append (T.Prologue, Constant_Object
+           (Hidden_Name ("First"), Reference_To (Base, From, Pos), Low));
+         Add_Integer
+           ("Length", Range_Length (Base, Hidden_Name ("First"), High, From));
+         Add_Integer
+           ("Num", Chunk_Support
               ("Num_Chunks",
                Lists.Make ((Hidden_Name ("Max"), Hidden_Name ("Length"))),
                Pos));
@@ -5363,14 +5471,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Iter.Obj_Type := Reference_To (Its_Type, From, Pos);
          end if;
          Iter.Obj_Value := Interval
-           (Attribute (Base, "@Val", Start_Of (Id (Chunk_Name, Pos))),
-            Attribute
+           (Attribute_Of
+              (Base, "@Val", Start_Of (Id (Chunk_Name, Pos)), From),
+            Attribute_Of
               (Base, "@Val",
                Difference
-                 (Start_Of (Sum (Id (Chunk_Name, Pos), Number (1))),
-                  Number (1))), Pos);
+                 (Start_Of (Sum (Id (Chunk_Name, Pos), Number (1, Pos))),
+                  Number (1, Pos)), From), Pos);
       else
-         Add_Constant ("Num", Standard_Integer (Pos), Number (1));
+         Add_Integer ("Num", Number (1, Pos));
       end if;
 
       Iterator.Add_Direction (Iter_Tree, For_Loop_Construct.Forward_Str);
@@ -5384,24 +5493,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Check_Label => False);
       For_Loop_Construct.Tree (Tree_Ptr_Of (Inner).all).Filter := T.Filter;
       T.Filter := Null_Optional_Tree;
-      T.Loop_Body := Block_Stmt.Make
-        (Source_Pos => Pos,
-         Block_Body =>
-           (if Lists.Is_Empty (Decls) then Inner
-            else Binary.Make
-              (Operator => Binary.Then_Stmt_Op,
-               Left_Operand => Instances.Sequence (Decls),
-               Right_Operand => Inner,
-               Source_Pos => Pos)),
-         Check_Label => False);
-      New_Iter := Iterator.Make
-        (Kind => Iterator.Set_Iterator,
-         Name => Id (Chunk_Name, Pos),
-         Is_Ref => False,
-         Obj_Type => Standard_Integer (Pos),
-         Obj_Value => Interval
-           (Number (0), Difference (Hidden_Name ("Num"), Number (1)), Pos));
-      T.Iterators := Lists.Make ((1 => New_Iter));
+      T.Loop_Body := With_Declarations (Params, Inner, Pos);
+      T.Iterators := Lists.Make
+        ((1 => Chunk_Iterator (Hidden_Name ("Num"), Pos)));
    end Expand_Chunks;
 
    function Chunk_Parameters (T : For_Loop_Construct.Tree) return Lists.List is
@@ -5423,8 +5517,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Statements :=
               Binary.Tree (Tree_Ptr_Of (Statements).all).Right_Operand;
          end if;
-         Lists.Append (Result, Lists.Nth_Element (For_Loop_Construct.Tree
-           (Tree_Ptr_Of (Statements).all).Iterators, 1));
+         if Tree_Ptr_Of (Statements).all in For_Loop_Construct.Tree then
+            Lists.Append (Result, Lists.Nth_Element (For_Loop_Construct.Tree
+              (Tree_Ptr_Of (Statements).all).Iterators, 1));
+         end if;
       end if;
       return Result;
    end Chunk_Parameters;
@@ -5490,6 +5586,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Is_Of : constant Boolean := Iter.Kind = Iterator.Each_Value;
          Is_Reverse : constant Boolean :=
            Strings."=" (Iter.Direction, For_Loop_Construct.Reverse_Str);
+         Is_Parallel : Boolean :=
+           Strings."=" (T.Direction, For_Loop_Construct.Concurrent_Str);
+         Prefix : constant String := Chunk_Prefix (Pos);
+         Params : Lists.List;
+         Element_Loop : Optional_Tree;
          Container, Iterate_Type, Has_Element, Cursor : Sym_Ptr;
          Container_Type : Sym_Ptr;
          Iterate, Element, Loop_Param, Update, Object : Optional_Tree;
@@ -5499,6 +5600,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          function Cur return Optional_Tree is (Id ("@Cursor", Pos));
          function Of_It (Op : String) return Optional_Tree is
            (Selection.Make (Prefix => It, Selector => Id (Op, Pos)));
+         function Chunk_Index return Optional_Tree is
+           (Sum (Id (Chunk_Name, Pos), Number (1, Pos)));
 
          procedure Expand_Matrix_Loop is
          --  Expand a loop over the components of an array with several
@@ -5667,8 +5770,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
             if Aspect_Name (Container, "Default_Iterator") = "" then
                return;
             end if;
-            Iterate_Type := Result_Type (Operation_Of
-              (Container, Aspect_Name (Container, "Default_Iterator")));
+            Iterate_Type := Result_Type (For_Call
+              (Operation_Of
+                 (Container, Aspect_Name (Container, "Default_Iterator")),
+               Num_Args => 1));
             if Is_Function_Call (Iter.Obj_Value, From)
               or else
                 (Tree_Ptr_Of (Iter.Obj_Value).all in Invocation.Tree
@@ -5702,6 +5807,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Iterate_Type = null then
             return;
          end if;
+         if Is_Parallel
+           and then Sym_Name (Iterate_Type) not in
+             "Parallel_Iterator" | "Parallel_Reversible_Iterator"
+         then
+            Sem_Error
+              ((if Is_Of
+                then "The default iterator of " & Sym_Name (Container)
+                else "This")
+               & " is not a parallel iterator, so the loop cannot be "
+               & "parallel", Src_Pos => Find_Source_Pos (Iter.Name));
+            Is_Parallel := False;
+         end if;
 
          if Is_Of then
             Element := Indexed_Container
@@ -5732,17 +5849,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
             LHS => Cur,
             RHS => Call
               (Of_It (if Is_Reverse then "Previous" else "Next"),
-               Lists.Make ((1 => Cur)), Pos));
+               (if Is_Parallel then Lists.Make ((Cur, Chunk_Index))
+                else Lists.Make ((1 => Cur))), Pos));
          Lists.Append
            (Decls, Declare_Object
               (It, Qualifier.Qualify
                  ((Qualifier.Is_Polymorphic => True, others => False),
                   Reference_To (Iterate_Type, From, Pos)), Iterate,
-               Is_Const => True));
-         Lists.Append
-           (Decls, Declare_Object
-              (Cur, Reference_To (Cursor, From, Pos),
-               Of_It (if Is_Reverse then "Last" else "First")));
+               Is_Const => not Is_Parallel));
          if Not_Null (T.Filter) then
             --  The loop parameter is declared in the loop body
             T.Loop_Body := Conditional.Make
@@ -5753,8 +5867,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Else_Part => Null_Optional_Tree);
             T.Filter := Null_Optional_Tree;
          end if;
-         T.Loop_Body := Block
-           (Decls,
+         Element_Loop := Block
+           (Lists.Make ((1 => Declare_Object
+              (Cur, Reference_To (Cursor, From, Pos),
+               (if Is_Parallel
+                then Call
+                  (Of_It ("First"), Lists.Make ((1 => Chunk_Index)), Pos)
+                else Of_It (if Is_Reverse then "Last" else "First"))))),
             While_Stmt.Make
               (Source_Pos => Pos,
                While_Cond => Call
@@ -5767,6 +5886,34 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Check_Label => False,
                Label => Null_Optional_Tree),
             Pos);
+         if Is_Parallel then
+            --  RM 5.5.2 (10.1/6 .. 10.4/5)
+            Expand_Chunk_Specification
+              (T.Chunk_Spec, Prefix, From,
+               (if Is_Null (T.Chunk_Spec) then Pos
+                else Find_Source_Pos (T.Chunk_Spec)), Decls, Params);
+            Element_Loop := For_Loop_Construct.Make
+              (Source_Pos => Pos,
+               Kind => T.Kind,
+               Iterators => Lists.Make
+                 ((1 => Chunk_Iterator (Id (Prefix & "Num", Pos), Pos))),
+               Filter => Lists.Empty_List,
+               Loop_Body => With_Declarations (Params, Element_Loop, Pos),
+               Direction => For_Loop_Construct.Concurrent_Str,
+               Check_Label => False);
+            Element_Loop := Instances.Sequence
+              (Lists.Make
+                 ((Call
+                     (Of_It ("Split_Into_Chunks"),
+                      Lists.Make ((1 => Id (Prefix & "Max", Pos))), Pos),
+                   Constant_Object
+                     (Id (Prefix & "Num", Pos), Standard_Integer (Pos),
+                      Of_It ("Chunk_Count")),
+                   Element_Loop)));
+            T.Direction := Strings.Null_U_String;
+         end if;
+         T.Chunk_Spec := Null_Optional_Tree;
+         T.Loop_Body := With_Declarations (Decls, Element_Loop, Pos);
          T.Iterators := Lists.Make ((1 => Iterator.Make
            (Kind => Iterator.Set_Iterator,
             Name => Id ("@Once", Pos),

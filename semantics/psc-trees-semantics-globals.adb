@@ -1070,7 +1070,9 @@ package body PSC.Trees.Semantics.Globals is
 
       procedure Check_Overridden (Old : Sym_Ptr) is
       begin
-         if Op_Of (Old) /= null then
+         if Op_Of (Old) /= null
+           and then not Is_Iterator_Primitive (Declaration (Op_Of (Old)))
+         then
             Is_Inherited := True;
             Inherited_Value := Inherited_Value
               or else not Allows_Blocking
@@ -2256,6 +2258,9 @@ package body PSC.Trees.Semantics.Globals is
         (if Callee.Associated_Symbol = null then null
          else Callee.Associated_Symbol.Enclosing_Region);
    begin
+      if Is_Iterator_Primitive (Declaration (Callee)) then
+         return;
+      end if;
       while Region /= null
         and then (Region.Kind = Module_Region_Kind
                   or else Local_Package (Region) /= null)

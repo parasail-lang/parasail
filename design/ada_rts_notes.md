@@ -602,6 +602,8 @@ were missing. Both were added on 2026-12-26:
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).
+* Operations that an interface inherits from its second progenitor are not found for a class-wide
+  object of that interface, unless they are repeated.
 * `use all type`; `pragma Import`; `'Digits` and `'Delta` of a subtype with
   reduced accuracy; `for E of` a multi-dimensional array; `X'Constrained` for a
   deferred constant (C74208B).

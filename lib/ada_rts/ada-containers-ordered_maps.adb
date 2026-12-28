@@ -360,16 +360,16 @@ package body Ada.Containers.Ordered_Maps is
    end Reverse_Iterate;
 
    function Iterate (Container : Map)
-     return Map_Iterator_Interfaces.Reversible_Iterator'Class is
+     return Map_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
    begin
-      return Iterator'(Data => Container.Data, Start => null);
+      return Iterator'(Firsts => null, Data => Container.Data, Start => null);
    end Iterate;
 
    function Iterate (Container : Map; Start : Cursor)
      return Map_Iterator_Interfaces.Reversible_Iterator'Class is
    begin
       Check_Cursor (Container, Start);
-      return Iterator'(Data => Container.Data, Start => Start.Node);
+      return Iterator'(Firsts => null, Data => Container.Data, Start => Start.Node);
    end Iterate;
 
    function First (Object : Iterator) return Cursor is

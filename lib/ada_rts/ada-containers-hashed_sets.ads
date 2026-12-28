@@ -7,6 +7,7 @@
 
 with Ada.Containers.Hash_Tables;
 with Ada.Finalization;
+with Ada.Containers.Chunked_Iterators;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -125,7 +126,7 @@ is
       Process : not null access procedure (Position : Cursor))
      with Allows_Exit;
    function Iterate (Container : Set)
-     return Set_Iterator_Interfaces.Forward_Iterator'Class;
+     return Set_Iterator_Interfaces.Parallel_Iterator'Class;
 
 private
 
@@ -145,7 +146,10 @@ private
    end record;
    No_Element : constant Cursor := (Data => null, Node => null);
 
-   type Iterator is new Set_Iterator_Interfaces.Forward_Iterator with
+   package Chunked is new Ada.Containers.Chunked_Iterators
+     (Cursor, Set_Iterator_Interfaces);
+
+   type Iterator is new Chunked.Splitter with
    record
       Data  : Implementation.Table_Access;
       Start : Implementation.Node_Access;  --  Null means the whole set

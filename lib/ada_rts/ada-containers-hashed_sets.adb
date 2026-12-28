@@ -411,9 +411,9 @@ package body Ada.Containers.Hashed_Sets is
    end Iterate;
 
    function Iterate (Container : Set)
-     return Set_Iterator_Interfaces.Forward_Iterator'Class is
+     return Set_Iterator_Interfaces.Parallel_Iterator'Class is
    begin
-      return Iterator'(Data => Container.Data, Start => null);
+      return Iterator'(Firsts => null, Data => Container.Data, Start => null);
    end Iterate;
 
    function First (Object : Iterator) return Cursor is

@@ -91,3 +91,20 @@ source positions, so the expansion does not matter to them.
 * `parallel (N) do`: N is checked, and has no other effect.
 * My first tests called `Report.Failed` within the loops. The rules of 9.5 forbid that, as it might
   block, and a2xi said so.
+
+**Step 2** (2026-12-27). C552003 passes.
+
+* `Ada.Iterator_Interfaces` has the two parallel interfaces. A new unit,
+  `Ada.Containers.Chunked_Iterators`, not in the RM, has the operations that the iterators of all
+  containers share. Splitting goes through the elements twice, except for vectors.
+* `Iterate (Container, Start)` returns a `Reversible_Iterator`, as in the RM, so a parallel loop
+  can't use it. The two functions `Iterate` differ in their result type now, so the expansion has to
+  choose by the number of parameters (`For_Call`).
+* A container loop without a chunk specification asks for at most 8 chunks.
+* `First`, `Next` and so on of an iterator are exempt from the rules about blocking, as before, and
+  now also as regards the actual subprograms of the instance. An overriding of them does not inherit
+  that they are nonblocking.
+* Two existing gaps showed up. Class-wide preconditions are not inherited, so the containers'
+  iterators check that they are split, but a user's iterator isn't checked. Operations that an
+  interface inherits from its second progenitor are not found for a class-wide object, so
+  `Parallel_Reversible_Iterator` repeats `Last` and `Previous`.

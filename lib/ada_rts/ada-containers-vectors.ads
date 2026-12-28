@@ -6,6 +6,7 @@
 --  TBD: There are no checks for tampering with cursors or elements.
 
 with Ada.Finalization;
+with Ada.Containers.Chunked_Iterators;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -226,7 +227,7 @@ is
       Process : not null access procedure (Position : Cursor))
      with Allows_Exit;
    function Iterate (Container : Vector)
-     return Vector_Iterator_Interfaces.Reversible_Iterator'Class;
+     return Vector_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
    function Iterate (Container : Vector; Start : Cursor)
      return Vector_Iterator_Interfaces.Reversible_Iterator'Class;
 
@@ -266,7 +267,11 @@ private
    end record;
    No_Element : constant Cursor := (Data => null, N => 0);
 
-   type Iterator is new Vector_Iterator_Interfaces.Reversible_Iterator with
+   package Chunked is new Ada.Containers.Chunked_Iterators
+     (Cursor, Vector_Iterator_Interfaces);
+
+   type Iterator is new Chunked.Splitter
+     and Vector_Iterator_Interfaces.Parallel_Reversible_Iterator with
    record
       Data  : Data_Access;
       Start : Natural := 0;  --  Zero means the whole vector
@@ -277,5 +282,8 @@ private
      (Object : Iterator; Position : Cursor) return Cursor;
    overriding function Previous
      (Object : Iterator; Position : Cursor) return Cursor;
+   overriding procedure Split_Into_Chunks
+     (Object     : in out Iterator;
+      Max_Chunks : in     Vector_Iterator_Interfaces.Chunk_Index);
 
 end Ada.Containers.Vectors;

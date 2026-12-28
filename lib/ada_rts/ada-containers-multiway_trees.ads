@@ -8,6 +8,7 @@
 --  missing, and so is package Stable.
 
 with Ada.Finalization;
+with Ada.Containers.Chunked_Iterators;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -115,9 +116,9 @@ is
           Global => in all;
 
    function Iterate (Container : Tree)
-     return Tree_Iterator_Interfaces.Forward_Iterator'Class;
+     return Tree_Iterator_Interfaces.Parallel_Iterator'Class;
    function Iterate_Subtree (Position : Cursor)
-     return Tree_Iterator_Interfaces.Forward_Iterator'Class;
+     return Tree_Iterator_Interfaces.Parallel_Iterator'Class;
 
    function Child_Count (Parent : Cursor) return Count_Type
      with Global => in all, Use_Formal => null;
@@ -187,7 +188,7 @@ is
           Global => in all, Use_Formal => null;
 
    function Iterate_Children (Container : Tree; Parent : Cursor)
-     return Tree_Iterator_Interfaces.Reversible_Iterator'Class;
+     return Tree_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
 
 private
 
@@ -224,8 +225,10 @@ private
    end record;
    No_Element : constant Cursor := (Data => null, Ptr => null);
 
-   type Subtree_Iterator is
-     new Tree_Iterator_Interfaces.Forward_Iterator with
+   package Chunked is new Ada.Containers.Chunked_Iterators
+     (Cursor, Tree_Iterator_Interfaces);
+
+   type Subtree_Iterator is new Chunked.Splitter with
    record
       Top : Cursor;
    end record;
@@ -233,8 +236,8 @@ private
    overriding function Next
      (Object : Subtree_Iterator; Position : Cursor) return Cursor;
 
-   type Child_Iterator is
-     new Tree_Iterator_Interfaces.Reversible_Iterator with
+   type Child_Iterator is new Chunked.Splitter
+     and Tree_Iterator_Interfaces.Parallel_Reversible_Iterator with
    record
       Parent : Cursor;
    end record;

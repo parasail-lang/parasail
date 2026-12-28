@@ -759,16 +759,16 @@ package body Ada.Containers.Vectors is
    end Reverse_Iterate;
 
    function Iterate (Container : Vector)
-     return Vector_Iterator_Interfaces.Reversible_Iterator'Class is
+     return Vector_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
    begin
-      return Iterator'(Data => Container.Data, Start => 0);
+      return Iterator'(Firsts => null, Data => Container.Data, Start => 0);
    end Iterate;
 
    function Iterate (Container : Vector; Start : Cursor)
      return Vector_Iterator_Interfaces.Reversible_Iterator'Class is
    begin
       Check_Cursor (Container, Start);
-      return Iterator'(Data => Container.Data, Start => Start.N);
+      return Iterator'(Firsts => null, Data => Container.Data, Start => Start.N);
    end Iterate;
 
    function First (Object : Iterator) return Cursor is
@@ -786,6 +786,29 @@ package body Ada.Containers.Vectors is
 
    function Previous (Object : Iterator; Position : Cursor) return Cursor is
      (Previous (Position));
+
+   procedure Split_Into_Chunks
+     (Object     : in out Iterator;
+      Max_Chunks : in     Vector_Iterator_Interfaces.Chunk_Index)
+   is
+      Length : constant Natural :=
+        (if Object.Data = null then 0
+         elsif Object.Start > 0 then Object.Data.Last - Object.Start + 1
+         else Object.Data.Last);
+      Count  : constant Positive :=
+        Natural'Max (1, Natural'Min (Length, Max_Chunks));
+   begin
+      Chunked.Check_Is_Split (Object, False);
+      Object.Firsts := new Chunked.Cursor_Array (1 .. Count);
+      if Length > 0 then
+         for I in 1 .. Count loop
+            Object.Firsts (I) :=
+              (Object.Data,
+               Natural'Max (1, Object.Start)
+               + Chunked.Chunk_Start (I - 1, Count, Length));
+         end loop;
+      end if;
+   end Split_Into_Chunks;
 
    -------------
    -- Sorting --
