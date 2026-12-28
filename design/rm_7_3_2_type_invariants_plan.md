@@ -1,7 +1,7 @@
 # Type invariants in strict Ada (RM 7.3.2)
 
-Plan of 2026-12-28, for `Type_Invariant` and `Type_Invariant'Class`. *To be reviewed; nothing is
-implemented.* Section 6 has the questions. Today both aspects give the warning that they have no
+Plan of 2026-12-28, for `Type_Invariant` and `Type_Invariant'Class`. Approved the same day; section 6 has
+the decisions. Today both aspects give the warning that they have no
 effect, and nothing is checked.
 
 | Tests | Today |
@@ -45,12 +45,12 @@ Not there yet:
 **Declarations.** For a type T with invariants the parser declares, as for predicates,
 
     function T@Holds (@V : T) return Boolean               --  Type_Invariant
-    function T@Class_Holds (@V : T'Class) return Boolean   --  Type_Invariant'Class
     T@Invariant_Unchecked                                  --  policy Ignore at the aspect
 
-In the second function the current instance is class-wide. So the calls in it dispatch to the
-operations of the descendant (22.1/4), and a call of an operation that is not primitive does not
-resolve, as 5/6 demands.
+For `Type_Invariant'Class` the expression itself is kept. Each nonabstract descendant T1 gets a
+function `T1@Class_Holds` with a copy of it, whose parameter has type T1 and whose names are
+resolved as at the place of the aspect, except for the primitive operations of T, which are those of
+T1 (22.1/4). To find violations of 5/6, the expression is also resolved for T.
 
 **Which invariants apply to T.** `T@Holds` of T itself, and `A@Class_Holds` of T and of each
 ancestor or progenitor A of T, unless they are unchecked. Each has its own policy (21/4).
@@ -132,15 +132,12 @@ change in the virtual machine, it is to be agreed with the work on finalization.
 * *Files of the finalization work.* The plan needs none of them, except perhaps for step 6 and the
   scalar parameters.
 
-## 6. Questions for the review
+## 6. Decisions of the user (2026-12-28)
 
-1. *Dispatching in class-wide invariants.* 22.1/4 binds the calls to the operations of the type T1
-   that is checked. The proposal dispatches on the tag. The two differ only if an object of T1 is a
-   view of an extension that overrides these operations; then the operations of the extension are
-   called. Is this acceptable? The alternative is a copy of the expression for each descendant.
-2. *Default policy.* Invariants are checked if no `Assertion_Policy` is given, as `Pre`, `Post` and
-   predicates are. GNAT needs `-gnata`.
-3. *Pre and Post of entries and protected subprograms.* Step 6 makes most of this work. Should it be
-   done at the same time, rather than later as number 14 of the gaps?
-4. *`Pre'Class` and `Post'Class`* are wrong today (6.1.1), without any message. They could use the
-   functions of step 4. Should they follow directly after the invariants?
+1. *Calls in class-wide invariants* are bound to the operations of the type that is checked, as
+   22.1/4 says, with a copy of the expression for each descendant. The difference from
+   dispatching is small, but could be very confusing.
+2. *Default policy.* A switch on the command line sets the default `Assertion_Policy`, like `-gnata`
+   of GNAT. Without it, the default is `Check` for the interpreter and `Ignore` for the compiler.
+3. *`Pre` and `Post` of entries and protected subprograms* are done in step 6.
+4. *`Pre'Class` and `Post'Class`* follow directly after the invariants, with the same mechanism.
