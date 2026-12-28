@@ -332,8 +332,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  only inputs is taken as a precondition; it can depend on designated
    --  objects and on the state of a package.
 
+   function Accepted_Operation
+     (Op : Operation.Tree; From : Symbols.Region_Ptr) return Symbols.Sym_Ptr;
+   --  If Op is the body of an accept statement, return the operation that
+   --  calls the entry, else null.  Its aspects include the postcondition.
+
    function Boundary_Test
-     (Op : Operation.Tree; Op_Region, Decl_Region : Symbols.Region_Ptr)
+     (Op : Operation.Tree; Op_Region, From : Symbols.Region_Ptr)
       return Optional_Tree;
    --  Return the same for the parameters and result of Op, which is declared
    --  in Decl_Region, at its normal end, RM 7.3.2 (15/5 - 19/5)

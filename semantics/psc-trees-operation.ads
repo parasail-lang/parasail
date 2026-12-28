@@ -84,6 +84,9 @@ package PSC.Trees.Operation is
       Is_Import : Boolean := False;
       Is_Entry : Boolean := False;
       --  True for the operation that calls an entry of strict Ada
+      Accepted_Entry : Optional_Tree;
+      --  For the body of an accept statement, the name of the operation that
+      --  calls the entry; this is not an operand
       Aspects : List;
       --  The aspects of a subprogram or entry of strict Ada that are used by
       --  the semantic phase, each a Reference.  These are not operands.

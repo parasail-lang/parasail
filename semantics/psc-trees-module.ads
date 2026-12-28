@@ -57,6 +57,8 @@ package PSC.Trees.Module is
       --  Index of this generic unit, once it has been recorded
 
       Is_Sample : Boolean := False;
+      Generic_Place : Package_Part := Elsewhere;
+      --  For an instance, the place of the generic unit
       --  True for the instance of a generic unit that is only used to look for
       --  errors in the unit.  It has no actual parameters, and Template
       --  identifies the generic unit.

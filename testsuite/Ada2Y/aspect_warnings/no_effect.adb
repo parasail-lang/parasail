@@ -23,14 +23,14 @@ procedure No_Effect is
    end Counters;
 
    type Operation is access procedure (N : Integer)
-     with Pre => N > 0;                                       --  Warning
+     with Pre => N > 0;
    type Money is delta 0.1 range 0.0 .. 10.0 with Small => 0.05;  --  Warning
    type Weight is delta 0.1 range 0.0 .. 10.0;
    for Weight'Small use 0.05;                                 --  Warning
 
    protected Gate with Priority => 5 is                       --  Warning
-      procedure Set (N : Integer) with Pre => N > 0;          --  Warning
-      entry Pass (N : Integer) with Pre => N > 0;             --  Warning
+      procedure Set (N : Integer) with Pre => N > 0;
+      entry Pass (N : Integer) with Pre => N > 0;
    private
       Is_Open : Boolean := True;
    end Gate;
@@ -56,7 +56,7 @@ procedure No_Effect is
    end Halt;
 
    generic
-      with procedure Action (N : Integer) with Pre => N > 0;  --  Warning
+      with procedure Action (N : Integer) with Pre => N > 0;
    procedure Twice (N : Integer) with Pre => N > 1;           --  Checked
    procedure Twice (N : Integer) is
    begin

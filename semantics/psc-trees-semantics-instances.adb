@@ -878,6 +878,14 @@ package body PSC.Trees.Semantics.Instances is
       Unit.Aspects := Deep_Copy (Module.Tree
         (Tree_Ptr_Of (Info.Spec).all).Aspects);
       Unit.Module_Implements := Deep_Copy (Spec.Module_Implements);
+      Unit.Generic_Place := Spec.Place;
+      if Not_Null (Unit.Subprogram) and then not Lists.Is_Empty (Result)
+        and then Not_Null (Lists.Nth_Element (Result, Lists.Length (Result)))
+      then
+         Tree_Ptr_Of (Lists.Nth_Element (Result, Lists.Length (Result))).Place
+           := Visible_Part;
+         --  as in an instance of a generic package
+      end if;
    end Expand_Spec;
 
    procedure Expand_Body
@@ -1390,6 +1398,8 @@ package body PSC.Trees.Semantics.Instances is
             Add_List (Module.Tree (T).Module_Exports);
          elsif T in Type_Decl.Tree then
             Add_Names (Type_Decl.Tree (T).Type_Definition, Names);
+         elsif T in Block_Stmt.Tree then
+            Add_Names (Block_Stmt.Tree (T).Block_Body, Names);
          elsif T in Obj_Decl.Tree then
             Add_Names (Obj_Decl.Tree (T).Obj_Type, Names);
             Add_Names (Obj_Decl.Tree (T).Obj_Value, Names);
@@ -1491,8 +1501,12 @@ package body PSC.Trees.Semantics.Instances is
             return;
          end if;
          Add_Names (Decl (I), Used (I));
-         if Has_Suffix (Name (I), "@Init")
-           and then Tree_Ptr_Of (Decl (I)).all in Operation.Tree
+         if Tree_Ptr_Of (Decl (I)).all in Operation.Tree
+           and then
+             (Has_Suffix (Name (I), "@Init")
+              or else Ada.Strings.Fixed.Index (Name (I), "@Requeue@") /= 0)
+           --  The operation to requeue on an entry names the body of the
+           --  entry, which can wait for the type of a parameter
          then
             Add_Names
               (Operation.Tree (Tree_Ptr_Of (Decl (I)).all).Statements,

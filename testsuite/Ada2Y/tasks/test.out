@@ -1,3 +1,19 @@
+*** contracts.adb
+Put: no exception
+Bad: exception
+Put 13: no exception
+Put, full: no exception
+Peek: no exception
+Peek 3: exception
+Get: no exception
+Swap: no exception
+Swap down: exception
+Swap 0: exception
+ 10
+Twice: no exception
+Twice, wrong: exception
+Twice, 50: exception
+Exit status 0
 *** divide_and_conquer.adb
 TRUE
 Exit status 0

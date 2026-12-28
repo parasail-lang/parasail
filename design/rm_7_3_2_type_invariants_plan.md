@@ -225,6 +225,35 @@ C732005 pass.
   tagged type `T` has a predicate, and an extension of such a type lost the values
   of its new components, or its aggregates were rejected.
 
+**Step 6 (done).** Protected operations, entries and instances; `Pre` and `Post`
+of entries and protected subprograms. C732004 passes.
+- The parser makes several operations from a protected subprogram or an entry.
+  Its postcondition and the invariant test belong to `Unit@Body@name`, which is
+  executed within the protected action, and its precondition to `Unit@Op@name`,
+  which is executed by the caller before the action. For a task entry they
+  belong to the procedure made from the accept statement, which finds them by
+  its `Accepted_Entry`.
+- In a postcondition `F (X)` is an internal call if `F` is a function of the
+  same protected unit, and a discriminant is that of the current instance
+  (`Set_Internal_Calls`). RM 6.1.1 does not allow internal calls in a
+  precondition of a protected operation. That is not reported as such: the name
+  is just not found.
+- The checks are made before the end of the rendezvous, so a failed check is an
+  exception in the task as well as in the caller. GNAT checks after it, and only
+  the caller gets the exception. "Raised at the point of the call" (6.1.1 (36/3))
+  can be read either way.
+- The operations of an instance count if the generic unit is visible in the
+  package of the type (8.1/5), wherever the instance is
+  (`Module.Tree.Generic_Place`). An instance within the package counts by its own
+  place, and what is declared in a package of the body never counts.
+- GNAT checks neither protected operations and entries nor instances that are
+  outside the package.
+- Corrected on the way: `F.all (X, 2)`, where `F` is a function without
+  parameters, was taken as `F (X, 2)`; an entry with a parameter of a private type
+  of the same package was rejected if the package was in a subprogram.
+- Not done: a scalar `in out` parameter keeps its new value in the caller if the
+  check fails.
+
 **Not supported: components by their simple name** in an invariant or a predicate
 (`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).
 GNAT accepts this. `T.N` works.

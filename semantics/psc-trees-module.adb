@@ -122,6 +122,7 @@ package body PSC.Trees.Module is
                         Null_Optional_Tree,
                       Template => 0,
                       Is_Sample => False,
+                      Generic_Place => Elsewhere,
                       Is_Shared => False,
                       Is_Tagged => Is_Tagged,
                       Is_Private_Child => False,

@@ -68,6 +68,14 @@ right allocator
 right good allocator
 right box
 right package
+*** generic_units.adb
+procedure 0: exception
+procedure 1: no exception
+package 0: exception
+package 1: no exception
+inner package 0: exception
+private operation: no exception
+instances in the body: no exception
 *** main_cases.adb
 result, right: no exception
 result, wrong: exception
@@ -123,3 +131,17 @@ access result, GOOD: no exception
 access result, BAD: exception
 anonymous access result, GOOD: no exception
 anonymous access result, BAD: exception
+*** protected_units.adb
+procedure 1: no exception
+procedure 0: exception
+ 1
+function 1: no exception
+function 0: exception
+entry 1: no exception
+entry 0: exception
+family 1: no exception
+family 0: exception
+inside 1: no exception
+inside 0: no exception
+task 1: no exception
+task 0: exception

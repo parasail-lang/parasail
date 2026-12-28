@@ -8400,6 +8400,30 @@ package body PSC.Trees.Semantics.Strict_Ada is
       function Is_Same (Left, Right : Region_Ptr) return Boolean is
         (Left = Right
          or else (Left.Syms /= null and then Left.Syms = Right.Syms));
+
+      function Is_Within (Inner : Region_Ptr) return Boolean is
+      --  Return True if Inner is within the region of Its_Type
+         Outer : Region_Ptr := Inner;
+      begin
+         for I in 1 .. Max_Chain loop
+            exit when Outer = null;
+            if Is_Same (Outer, Its_Type.Enclosing_Region) then
+               return True;
+            end if;
+            Outer := Outer.Enclosing_Region;
+         end loop;
+         return False;
+      end Is_Within;
+
+      function Is_In_Package_Body (Inner : Region_Ptr) return Boolean is
+      --  Return True if Inner is the region of a package, which is not a
+      --  library unit, that is declared directly in the package of Its_Type.
+      --  As it is in neither part of the spec, it is in the body.
+        (Inner.Enclosing_Region /= null
+         and then Is_Same (Inner.Enclosing_Region, Its_Type.Enclosing_Region)
+         and then Tree_Ptr_Of (Module.Tree
+           (Tree_Ptr_Of (Package_Tree (Inner)).all).Name).all
+             in Identifier.Tree);
    begin
       for I in 1 .. Max_Chain loop
          exit when Next = null;
@@ -8407,8 +8431,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
             return True;
          end if;
          Unit := Package_Tree (Next);
+         if Not_Null (Unit) and then Next.Lookup_Parent /= null
+           and then Module.Tree (Tree_Ptr_Of (Unit).all).Generic_Place =
+             Visible_Part
+           and then not Is_Within (Next.Enclosing_Region)
+         then
+            --  An instance outside the package of the type, where the generic
+            --  unit might be declared
+            return Is_Boundary (Its_Type, Next.Lookup_Parent);
+         end if;
          exit when Is_Null (Unit)
            or else Tree_Ptr_Of (Unit).Place = Private_Part
+           or else
+             (Tree_Ptr_Of (Unit).Place = Elsewhere
+              and then Is_In_Package_Body (Next))
            or else Module.Tree (Tree_Ptr_Of (Unit).all).Is_Private_Child;
          Next := Next.Enclosing_Region;
       end loop;
@@ -9027,9 +9063,27 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Property_Id => Id ("@Old", Pos),
          Source_Pos => Pos));
 
+   function Accepted_Operation
+     (Op : Operation.Tree; From : Region_Ptr) return Sym_Ptr is
+      Sym : constant Sym_Ptr :=
+        (if Is_Null (Op.Accepted_Entry) then null
+         else Name_Symbol (Op.Accepted_Entry, From));
+   begin
+      return (if Sym /= null and then Not_Null (Sym.Definition)
+                and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
+              then Sym else null);
+   end Accepted_Operation;
+
    function Boundary_Test
-     (Op : Operation.Tree; Op_Region, Decl_Region : Region_Ptr)
+     (Op : Operation.Tree; Op_Region, From : Region_Ptr)
       return Optional_Tree is
+      Accepted : constant Sym_Ptr := Accepted_Operation (Op, From);
+      Decl_Region : constant Region_Ptr :=
+        (if Accepted = null then From else Accepted.Enclosing_Region);
+      Place : constant Package_Part :=
+        (if Accepted = null then Op.Place
+         else Tree_Ptr_Of (Accepted.Definition).Place);
+      --  Those of the entry if Op is the body of an accept statement
       Pos : Position;
       Result : Optional_Tree;
       Is_Procedure : constant Boolean :=
@@ -9083,7 +9137,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                         Its_Type.Enclosing_Region.Syms);
       begin
          return
-           (if Op.Place = Private_Part
+           (if Place = Private_Part
             then Is_Next_To_It and then Is_Primitive_Of (Its_Type)
               and then Overrides_Visible
             else Is_Boundary (Its_Type, Decl_Region)
@@ -9134,11 +9188,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Add;
    begin
-      if Op.Place not in Visible_Part | Private_Part or else Is_Null (Op.Name)
+      if Place not in Visible_Part | Private_Part or else Is_Null (Op.Name)
         or else Tree_Ptr_Of (Op.Name).all not in Identifier.Tree
         or else Op.Is_Abstract or else Op.Is_Import
         or else Not_Null (Op.Op_Equiv)
-        or else (for some C of Subtree_Image (Op.Name) => C = '@')
+        or else
+          (Accepted = null
+           and then (for some C of Subtree_Image (Op.Name) => C = '@')
+           and then Ada.Strings.Fixed.Index
+             (Subtree_Image (Op.Name), "@Body@") = 0)
+        --  The body of an entry or a protected operation is checked, as the
+        --  check belongs to the protected action
       then
          return Null_Optional_Tree;
       end if;
@@ -9151,6 +9211,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
             if Tree_Ptr_Of (Item).all in Param_Decl.Tree
               and then Not_Null
                 (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Name)
+              and then (for all C of Subtree_Image
+                (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Name) => C /= '@')
             then
                declare
                   Param : Param_Decl.Tree renames

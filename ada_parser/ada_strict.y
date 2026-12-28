@@ -6276,6 +6276,7 @@ package body Ada_Strict_Parser is
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
                | "global" | "global'class" | "use_formal" | "nonblocking"
+               | "pre" | "post"
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -6920,7 +6921,11 @@ package body Ada_Strict_Parser is
       procedure Set_Place (Decls : Lists.List; Place : Package_Part) is
       begin
          for I in 1 .. Lists.Length (Decls) loop
-            if Not_Null (Lists.Nth_Element (Decls, I)) then
+            if Not_Null (Lists.Nth_Element (Decls, I))
+              and then Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).Place =
+                Elsewhere
+              --  See Declare_Concurrent
+            then
                Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).Place := Place;
             end if;
          end loop;
@@ -8782,7 +8787,7 @@ package body Ada_Strict_Parser is
         (Hidden (Heading.Def_Tree, "Entry"), Operation.Procedure_Operation,
          Params, Null_Optional_Tree);
       Operation.Tree (Tree_Ptr_Of (Result).all).Aspects :=
-        Semantic_Aspects (Aspects);
+        Semantic_Aspects (Assertions_Of (Aspects));
       return Lists.Make ((1 => Result));
    end Declare_Entry;
 
@@ -8804,9 +8809,187 @@ package body Ada_Strict_Parser is
       Last.Is_Entry := Is_Entry;
    end Copy_Aspects;
 
+   procedure Set_Internal_Calls
+     (OT : in out Optional_Tree; Unit, Self : String; Params, Items : Lists.List;
+      Discriminants : YYSType) is
+   --  Within the postcondition OT of an entry or a protected operation, change
+   --  F (X), where F is one of the Items of the protected Unit, to a call of
+   --  its body with the parameter Self, and a discriminant D to Self.D
+      Pos : Src_Pos;
+
+      function Is_Named (Item : Optional_Tree; Name : String)
+        return Boolean is
+        (Not_Null (Item)
+         and then
+           ((Tree_Ptr_Of (Item).all in Param_Decl.Tree
+             and then Not_Null (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Name)
+             and then Lower (Id_Str
+               (Param_Decl.Tree (Tree_Ptr_Of (Item).all).Name)) = Name)
+            or else
+              (Tree_Ptr_Of (Item).all in Operation.Tree
+               and then not Lists.Is_Empty (Operation.Tree
+                 (Tree_Ptr_Of (Item).all).Operation_Outputs)
+               and then Lower (Id_Str (Operation.Tree
+                 (Tree_Ptr_Of (Item).all).Name)) = Name)));
+
+      function Is_In (List : Lists.List; Name : Optional_Tree)
+        return Boolean is
+        (Is_Id (Name)
+         and then (for some I in 1 .. Lists.Length (List) =>
+           Is_Named (Lists.Nth_Element (List, I), Lower (Id_Str (Name)))));
+
+      function Is_Discriminant (Name : Optional_Tree) return Boolean is
+        (Discriminants.Kind = One_List
+         and then Is_Id (Name)
+         and then (for some I in 1 .. Lists.Length (Discriminants.List) =>
+           Not_Null (Lists.Nth_Element (Discriminants.List, I))
+           and then
+             (Is_Named (Lists.Nth_Element (Discriminants.List, I),
+                        Lower (Id_Str (Name)))
+              or else
+                (Tree_Ptr_Of (Lists.Nth_Element (Discriminants.List, I)).all
+                   in Obj_Decl.Tree
+                 and then Lower (PSC.Strings.To_String (Obj_Decl.Tree
+                   (Tree_Ptr_Of (Lists.Nth_Element
+                     (Discriminants.List, I)).all).Name.Str)) =
+                       Lower (Id_Str (Name))))));
+
+      procedure Set_In (Operand : in out Optional_Tree) is
+      begin
+         Set_Internal_Calls (Operand, Unit, Self, Params, Items, Discriminants);
+      end Set_In;
+
+      procedure Set_In (Operands : in out Lists.List) is
+         New_List : Lists.List;
+      begin
+         for I in 1 .. Lists.Length (Operands) loop
+            declare
+               Operand : Optional_Tree := Lists.Nth_Element (Operands, I);
+            begin
+               Set_In (Operand);
+               Lists.Append (New_List, Operand);
+            end;
+         end loop;
+         Operands := New_List;
+      end Set_In;
+
+      function Internal (Name : Optional_Tree; Operands : Lists.List)
+        return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Unit_Entity
+              (Unit, "Body@" & Lower (Id_Str (Name)), Pos),
+            Operands => Lists.Make ((1 => Id_Tree (Self, Pos))) & Operands,
+            Source_Pos => Pos));
+   begin
+      if Is_Null (OT) then
+         return;
+      end if;
+      Pos := Find_Source_Pos (OT);
+      if Is_Id (OT) then
+         if Is_In (Params, OT) then
+            null;
+         elsif Is_In (Items, OT) then
+            OT := Internal (OT, Lists.Empty_List);
+         elsif Is_Discriminant (OT) then
+            OT := Selection.Make
+              (Prefix => Id_Tree (Self, Pos), Selector => OT);
+         end if;
+         return;
+      end if;
+      declare
+         T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if T in Invocation.Tree then
+            Set_In (Invocation.Tree (T).Operands);
+            if Is_In (Items, Invocation.Tree (T).Prefix)
+              and then not Is_In (Params, Invocation.Tree (T).Prefix)
+            then
+               OT := Internal
+                 (Invocation.Tree (T).Prefix, Invocation.Tree (T).Operands);
+            else
+               Set_In (Invocation.Tree (T).Prefix);
+            end if;
+         elsif T in Selection.Tree then
+            Set_In (Selection.Tree (T).Prefix);
+         elsif T in Reference.Tree then
+            Set_In (Reference.Tree (T).Referent);
+         elsif T in Property.Tree then
+            if Lower (Id_Str (Property.Tree (T).Property_Id)) /= "@result" then
+               Set_In (Property.Tree (T).Operand);
+            end if;
+         else
+            for I in 1 .. Num_Operands (T) loop
+               declare
+                  Operand : Optional_Tree := Nth_Operand (T, I);
+               begin
+                  Set_In (Operand);
+                  Set_Nth_Operand (T, I, Operand);
+               end;
+            end loop;
+         end if;
+      end;
+   end Set_Internal_Calls;
+
+   procedure Add_Contract
+     (To : Optional_Tree; Op : Operation.Tree; Mark, Unit, Self : String;
+      Items : Lists.List; Discriminants : YYSType) is
+   --  Add the aspects Mark ("pre" or "post") of Op, an entry or protected
+   --  subprogram of Unit, to the operation To, which has a parameter Self
+      Items_Used : constant Lists.List :=
+        (if Mark = "post" then Items else Lists.Empty_List);
+      --  RM 6.1.1 (36/5): no internal calls in preconditions
+   begin
+      for I in 1 .. Lists.Length (Op.Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Op.Aspects, I)).all);
+            Value : Optional_Tree;
+         begin
+            if Lower (Id_Str (Aspect.Key)) = Mark then
+               Value := Copy_Tree (Aspect.Referent);
+               Set_Internal_Calls
+                 (Value, Unit, Self, Op.Operation_Inputs, Items_Used,
+                  Discriminants);
+               Annotation.Add_Annotation
+                 (To, Lists.Make ((1 => Reference.Make
+                    (Key => Copy_Tree (Aspect.Key), Referent => Value))));
+            end if;
+         end;
+      end loop;
+   end Add_Contract;
+
+   function Post_Aspects
+     (Op : Operation.Tree; Unit, Self : String; Items : Lists.List;
+      Discriminants : YYSType) return Lists.List is
+   --  Return the aspects of a task entry, with a postcondition in which Self
+   --  is the task
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Op.Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Op.Aspects, I)).all);
+            Value : Optional_Tree;
+         begin
+            if Lower (Id_Str (Aspect.Key)) = "post" then
+               Value := Copy_Tree (Aspect.Referent);
+               Set_Internal_Calls
+                 (Value, Unit, Self, Op.Operation_Inputs, Items, Discriminants);
+               Lists.Append (Result, Reference.Make
+                 (Key => Copy_Tree (Aspect.Key), Referent => Value));
+            else
+               Lists.Append (Result, Lists.Nth_Element (Op.Aspects, I));
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Post_Aspects;
+
    procedure Declare_Entry_Operations
      (Unit : String; Unit_Type : Optional_Tree; Is_Task : Boolean;
       Index : Positive; Op : Operation.Tree; Name : String;
+      Items : Lists.List; Discriminants : YYSType;
       Result : in out Lists.List) is
    --  Append the declarations for the entry Name to Result
       Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
@@ -8897,6 +9080,9 @@ package body Ada_Strict_Parser is
               (Lists.Nth_Element (Result, I)).all).Aspects :=
                 Unit_Aspects (Op.Aspects);
          end loop;
+         Add_Contract
+           (Lists.Nth_Element (Result, Lists.Length (Result) - 1), Op, "post",
+            Unit, "Self@", Items, Discriminants);
       end if;
 
       Lists.Append (Result, Built_In
@@ -8931,6 +9117,15 @@ package body Ada_Strict_Parser is
                        Family_Value, Self_Name (Pos), Family_Value))
                  & Param_Names (Params))))));
       Copy_Aspects (Op, Result, Is_Entry => True);
+      if Is_Task then
+         Operation.Tree (Tree_Ptr_Of (Lists.Nth_Element
+           (Result, Lists.Length (Result))).all).Aspects :=
+             Post_Aspects
+               (Op, Unit, "Acceptor@", Lists.Empty_List, Discriminants);
+      end if;
+      Add_Contract
+        (Lists.Nth_Element (Result, Lists.Length (Result)), Op, "pre",
+         Unit, "Self@", Items, Discriminants);
 
       Lists.Append (Result, Built_In
         (Entity ("Do_Requeue"),
@@ -8962,6 +9157,7 @@ package body Ada_Strict_Parser is
 
    procedure Declare_Protected_Operation
      (Unit : String; Unit_Type : Optional_Tree; Op : Operation.Tree;
+      Items : Lists.List; Discriminants : YYSType;
       Result : in out Lists.List) is
    --  Append the declarations for a protected subprogram to Result
       Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
@@ -9003,6 +9199,9 @@ package body Ada_Strict_Parser is
       Operation.Tree (Tree_Ptr_Of
         (Lists.Nth_Element (Result, Lists.Length (Result))).all).Aspects :=
           Unit_Aspects (Op.Aspects);
+      Add_Contract
+        (Lists.Nth_Element (Result, Lists.Length (Result)), Op, "post",
+         Unit, "Self@", Items, Discriminants);
       Lists.Append (Result, Built_In
         (Entity ("Call"),
          Lists.Make ((1 => Code_Param
@@ -9022,6 +9221,9 @@ package body Ada_Strict_Parser is
              (One_Token, Pos, PSC.Strings.Null_U_String))
           else Call)));
       Copy_Aspects (Op, Result, Is_Entry => False);
+      Add_Contract
+        (Lists.Nth_Element (Result, Lists.Length (Result)), Op, "pre",
+         Unit, "Self@", Items, Discriminants);
    end Declare_Protected_Operation;
 
    function Declare_Concurrent
@@ -9180,6 +9382,11 @@ package body Ada_Strict_Parser is
                   Op : Operation.Tree renames
                     Operation.Tree (Tree_Ptr_Of (Item).all);
                   Op_Name : constant String := Id_Str (Op.Name);
+                  Last_Visible : constant Natural :=
+                    (if (for some J in 1 .. Lists.Length (Visible_Items) =>
+                           Lists.Nth_Element (Visible_Items, J) = Item)
+                     then Natural'Last else Lists.Length (Result));
+                  --  What follows is for a private operation
                begin
                   No_Nonblocking
                     (Op, "an entry or a protected operation, only for the "
@@ -9197,10 +9404,20 @@ package body Ada_Strict_Parser is
                      Declare_Entry_Operations
                        (Unit, Unit_Type, Is_Task, Num_Entries, Op,
                         Lower (Op_Name (Op_Name'First .. Op_Name'Last - 6)),
-                        Result);
+                        Items, Discriminants, Result);
                   else
                      Declare_Protected_Operation
-                       (Unit, Unit_Type, Op, Result);
+                       (Unit, Unit_Type, Op, Items, Discriminants, Result);
+                  end if;
+                  if Last_Visible < Natural'Last then
+                     for J in Last_Visible + 1 .. Lists.Length (Result) loop
+                        if Tree_Ptr_Of (Lists.Nth_Element (Result, J)).all in
+                          Operation.Tree
+                        then
+                           Tree_Ptr_Of (Lists.Nth_Element (Result, J)).Place :=
+                             PSC.Trees.Private_Part;
+                        end if;
+                     end loop;
                   end if;
                end;
             end if;
@@ -9220,7 +9437,8 @@ package body Ada_Strict_Parser is
          begin
             Declare_Protected_Operation
               (Unit, Unit_Type,
-               Operation.Tree (Tree_Ptr_Of (Image).all), Result);
+               Operation.Tree (Tree_Ptr_Of (Image).all), Items, Discriminants,
+               Result);
             declare
                Op : Operation.Tree renames Operation.Tree
                  (Tree_Ptr_Of (Lists.Nth_Element (Result, Position)).all);
@@ -9560,6 +9778,8 @@ package body Ada_Strict_Parser is
          Null_Optional_Tree,
          (if Is_Null (Statements) then Null_Statement (Token)
           else Statements));
+      Operation.Tree (Tree_Ptr_Of (Info.Decl).all).Accepted_Entry :=
+        Entity ("Op@" & Name);
       Info.Call := Invocation.Make
         (Kind => Invocation.Operation_Call,
          Prefix => Entity ("Open@" & Name),

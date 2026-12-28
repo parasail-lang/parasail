@@ -3555,6 +3555,8 @@ package body PSC.Trees.Semantics.Static is
             --  The checks of Global and Nonblocking need the aspects
             Module.Tree (Tree_Ptr_Of (Empty).all).Aspects := Unit.Aspects;
             Tree_Ptr_Of (Empty).Place := Unit.Place;
+            Module.Tree (Tree_Ptr_Of (Empty).all).Generic_Place :=
+              Unit.Generic_Place;
             First_Pass (Decl_Region, Empty);
             T.Package_Tree := Empty;
             Pkg_Sym := Module_Sem_Ptr (Sem_Info (Empty)).Associated_Symbol;
@@ -25620,6 +25622,34 @@ package body PSC.Trees.Semantics.Static is
         (Op_Region, T.Operation_Outputs, Context => Operation_Output_Context,
          Mode => Visitor.Mode);
 
+      if Not_Null (T.Accepted_Entry) and then not T.Has_Exit_Mark
+        and then Is_Null (T.Postconditions)
+      then
+         declare
+            Accepted : constant Sym_Ptr :=
+              Strict_Ada.Accepted_Operation (T, Visitor.Decl_Region);
+            Aspects : constant Lists.List :=
+              (if Accepted = null then Lists.Empty_List
+               else Operation.Tree
+                 (Tree_Ptr_Of (Accepted.Definition).all).Aspects);
+         begin
+            for I in 1 .. Lists.Length (Aspects) loop
+               declare
+                  Aspect : Reference.Tree renames Reference.Tree
+                    (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+               begin
+                  if Ada.Characters.Handling.To_Lower
+                    (Subtree_Image (Aspect.Key)) = "post"
+                  then
+                     Add_Test
+                       (Instances.Deep_Copy (Aspect.Referent), Op_Region,
+                        T.Postconditions);
+                  end if;
+               end;
+            end loop;
+         end;
+      end if;
+
       if PSC.Ada_Aspects.Has_Invariants and then not T.Has_Exit_Mark
         and then not T.Has_Invariant_Checks
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
@@ -29535,6 +29565,22 @@ package body PSC.Trees.Semantics.Static is
       return Result;
    end Denotes_Subprogram_Value;
 
+   function Called_If_Function
+     (Name : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
+   --  Name is the prefix of Name.all.  If it is the name of a function, return
+   --  a call without actual parameters, else Name.
+      Sym : constant Sym_Ptr :=
+        (if Tree_Ptr_Of (Name).all in Identifier.Tree | Selection.Tree
+         then Strict_Ada.Name_Symbol (Name, Region) else null);
+   begin
+      return
+        (if Sym /= null and then Sym.Kind = Operation_Sym_Kind
+         then Strict_Ada.Call
+           (Strict_Ada.Unresolved_Copy (Name), Lists.Empty_List,
+            Find_Source_Pos (Name))
+         else Name);
+   end Called_If_Function;
+
    function Is_Subprogram_Value
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
       Sym : Sym_Ptr;
@@ -30900,8 +30946,10 @@ package body PSC.Trees.Semantics.Static is
             end if;
             if Is_Internal_Call (T.Prefix, "deref") then
                declare
-                  Ptr : constant Optional_Tree := Lists.Nth_Element
-                    (Invocation.Tree (Tree_Ptr_Of (T.Prefix).all).Operands, 1);
+                  Ptr : constant Optional_Tree := Called_If_Function
+                    (Lists.Nth_Element (Invocation.Tree
+                       (Tree_Ptr_Of (T.Prefix).all).Operands, 1),
+                     Visitor.Decl_Region);
                begin
                   if Denotes_Subprogram_Value (Ptr, Visitor.Decl_Region) then
                      --  F.all (X) is the same as F (X)
@@ -30913,7 +30961,8 @@ package body PSC.Trees.Semantics.Static is
                 (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region)
             then
                --  A call without parameters
-               T.Prefix := Lists.Nth_Element (T.Operands, 1);
+               T.Prefix := Called_If_Function
+                 (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region);
                T.Operands := Lists.Empty_List;
             elsif Is_Internal_Call (Optional (T'Access), "access_to") then
                declare
