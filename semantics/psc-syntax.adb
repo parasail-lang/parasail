@@ -159,7 +159,7 @@ package body PSC.Syntax is
          & "Leading_Part Length "
          & "Machine Max Max_Size_In_Storage_Elements Min Mod Model "
          & "Modulus Output Partition_ID Pos Position Pred Priority Range "
-         & "Read Reduce Remainder Result Round Rounding Safe_First "
+         & "Read Reduce Parallel_Reduce Remainder Result Round Rounding Safe_First "
          & "Safe_Last Scale Scaling Size Small Storage_Pool Storage_Size "
          & "Succ Tag Terminated Truncation Unbiased_Rounding "
          & "Unchecked_Access Val Valid Value Version Wide_Image "

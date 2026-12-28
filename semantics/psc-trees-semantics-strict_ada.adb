@@ -4079,6 +4079,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
             then Lists.Length (Invocation.Tree (T).Operands) else 0));
    end Is_Function_Call;
 
+   function Is_Slice (Name : Optional_Tree) return Boolean is
+   --  Return True for X (Low .. High)
+     (Tree_Ptr_Of (Name).all in Invocation.Tree
+      and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix)
+      and then Lists.Length
+        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands) = 1
+      and then Is_Interval (Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1)));
+
    function Extended_Type (Name : Optional_Tree; From : Region_Ptr)
      return Sym_Ptr is
    --  Like Subtype_Of, but handle function calls and user-defined indexing.
@@ -4098,6 +4107,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
    begin
       if Is_Null (Name) then
          return null;
+      elsif Is_Slice (Name) then
+         Result := Extended_Type
+           (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix, From);
+         if Result /= null and then Is_Array (Result) then
+            return Result;
+         end if;
       end if;
       Result := Subtype_Of (Name, From);
       if Result /= null then
@@ -4245,12 +4260,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Is_Slice_Of_Variable
      (Name : Optional_Tree; From : Region_Ptr) return Boolean is
-     (Tree_Ptr_Of (Name).all in Invocation.Tree
-      and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix)
-      and then Lists.Length
-        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands) = 1
-      and then Is_Interval (Lists.Nth_Element
-        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1))
+     (Is_Slice (Name)
       and then Is_Variable
         (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix, From));
 
@@ -5603,6 +5613,81 @@ package body PSC.Trees.Semantics.Strict_Ada is
          function Chunk_Index return Optional_Tree is
            (Sum (Id (Chunk_Name, Pos), Number (1, Pos)));
 
+         procedure Expand_Slice_Loop is
+         --  Expand "for X of A (L .. H) loop S; end loop;" to
+         --
+         --     Low@ : constant T'Base := L;
+         --     High@ : constant T'Base := H;
+         --     Length@ : constant Integer := A (Low@ .. High@)'Length;
+         --     for K@ in Low@ .. High@ loop
+         --        X : T renames A (K@);
+         --        S;
+         --     end loop;
+         --
+         --  so that X is a variable if A is one.  The bounds are evaluated
+         --  and checked once.
+            Slice : Invocation.Tree renames
+              Invocation.Tree (Tree_Ptr_Of (Iter.Obj_Value).all);
+            Bounds : Binary.Tree renames Binary.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Slice.Operands, 1)).all);
+            Base : constant Sym_Ptr := Base_Of (Find (Container, "Index_1"));
+            Array_Name : constant Optional_Tree := Slice.Prefix;
+            Low : constant Optional_Tree := Bounds.Left_Operand;
+            High : constant Optional_Tree := Bounds.Right_Operand;
+            New_Iter : Optional_Tree;
+
+            function Hidden (Name : String) return Optional_Tree is
+              (Id (Prefix & Name, Pos));
+         begin
+            Lists.Append (T.Prologue, Constant_Object
+              (Hidden ("Low"), Reference_To (Base, From, Pos), Low));
+            Lists.Append (T.Prologue, Constant_Object
+              (Hidden ("High"), Reference_To (Base, From, Pos), High));
+            Lists.Append (T.Prologue, Constant_Object
+              (Hidden ("Count"), Standard_Integer (Pos),
+               Property.Make
+                 (Operand => Invocation.Make
+                    (Kind => Slice.Kind,
+                     Prefix => Copy_Tree (Array_Name),
+                     Operands => Lists.Make
+                       ((1 => Interval
+                          (Hidden ("Low"), Hidden ("High"), Pos))),
+                     Source_Pos => Pos),
+                  Property_Id => Id ("@Length", Pos), Source_Pos => Pos)));
+            if Not_Null (T.Filter) then
+               T.Loop_Body := Conditional.Make
+                 (Source_Pos => Find_Source_Pos (T.Filter),
+                  Kind => Conditional.If_Stmt,
+                  Cond => Nth_Operand (Tree_Ptr_Of (T.Filter).all, 1),
+                  Then_Part => T.Loop_Body,
+                  Else_Part => Null_Optional_Tree);
+               T.Filter := Null_Optional_Tree;
+            end if;
+            T.Loop_Body := Block
+              (Lists.Make ((1 => Declare_Object
+                 (Iter.Name, Iter.Obj_Type,
+                  Invocation.Make
+                    (Kind => Invocation.General_Invocation,
+                     Prefix => Array_Name,
+                     Operands => Lists.Make ((1 => Id ("K@", Pos))),
+                     Source_Pos => Pos),
+                  Is_Ref => True))),
+               T.Loop_Body, Pos);
+            New_Iter := Iterator.Make
+              (Kind => Iterator.Set_Iterator,
+               Name => Id ("K@", Pos),
+               Is_Ref => False,
+               Obj_Type => Reference_To (Base, From, Pos),
+               Obj_Value => Interval (Hidden ("Low"), Hidden ("High"), Pos));
+            if not Is_Parallel then
+               Iterator.Add_Direction
+                 (New_Iter,
+                  (if Is_Reverse then For_Loop_Construct.Reverse_Str
+                   else For_Loop_Construct.Forward_Str));
+            end if;
+            T.Iterators := Lists.Make ((1 => New_Iter));
+         end Expand_Slice_Loop;
+
          procedure Expand_Matrix_Loop is
          --  Expand a loop over the components of an array with several
          --  dimensions.  A single loop is needed for "exit".  The last
@@ -5669,7 +5754,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
             New_Iter : Optional_Tree;
          begin
-            if Is_Function_Call (Iter.Obj_Value, From) then
+            if Is_Function_Call (Iter.Obj_Value, From)
+              or else Is_Slice (Iter.Obj_Value)
+            then
                Object := Id (Container_Name, Pos);
                Lists.Append
                  (Decls, Declare_Object
@@ -5748,6 +5835,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
          Container := Extended_Type (Iter.Obj_Value, From);
          if Is_Of and then Container /= null and then Is_Array (Container)
+           and then Is_Slice (Iter.Obj_Value)
+           and then Find (Container, "Index_1") /= null
+           and then not Is_Function_Call
+             (Invocation.Tree (Tree_Ptr_Of (Iter.Obj_Value).all).Prefix, From)
+         then
+            Expand_Slice_Loop;
+            return;
+         elsif Is_Of and then Container /= null and then Is_Array (Container)
            and then
              (Find (Container, "Row") /= null or else Not_Null (T.Chunk_Spec))
          then
@@ -11283,6 +11378,37 @@ package body PSC.Trees.Semantics.Strict_Ada is
       begin
          Add (Param_Subtype (Op, 1));
       end Add_First_Parameter;
+
+      procedure Add_Type_Of (Value : Optional_Tree) is
+      --  Add what might be the type of an initial value, which can be an
+      --  expression with operators
+      begin
+         if Is_Null (Value) or else Is_Integer_Literal (Value) then
+            return;
+         elsif Tree_Ptr_Of (Value).all in Unary.Tree then
+            Add_Type_Of (Unary.Tree (Tree_Ptr_Of (Value).all).Operand);
+         elsif Tree_Ptr_Of (Value).all in Binary.Tree then
+            declare
+               Op : Binary.Tree renames
+                 Binary.Tree (Tree_Ptr_Of (Value).all);
+            begin
+               if Op.Operator in Binary.Equal_Op | Binary.NEQ_Op
+                 | Binary.Less_Op | Binary.LEQ_Op | Binary.Greater_Op
+                 | Binary.GEQ_Op
+               then
+                  Add (Type_Symbol
+                    (Selection.Make
+                       (Prefix => Id ("Standard", Pos),
+                        Selector => Id ("Boolean", Pos)), From));
+               else
+                  Add_Type_Of (Op.Left_Operand);
+                  Add_Type_Of (Op.Right_Operand);
+               end if;
+            end;
+         else
+            Add (Extended_Type (Value, From));
+         end if;
+      end Add_Type_Of;
    begin
       if Is_Null (Parts.Reducer) or else Is_Null (Parts.Initial_Value) then
          return Result (1 .. 0);
@@ -11295,12 +11421,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
             if not Is_Value_Sequence (Parts.Prefix) then
                Add (Element_Type (Parts.Prefix, From));
             end if;
-            if Is_Integer_Literal (Parts.Initial_Value) then
-               if Last = 0 then
-                  Add (Type_Symbol (Standard_Integer (Pos), From));
-               end if;
-            else
-               Add (Extended_Type (Parts.Initial_Value, From));
+            Add_Type_Of (Parts.Initial_Value);
+            if Last = 0 then
+               Add (Type_Symbol (Standard_Integer (Pos), From));
             end if;
          end if;
          Visit_Reducers (Parts.Reducer, From, Add_First_Parameter'Access);
@@ -11349,18 +11472,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
       function Accumulator (Where : Position) return Optional_Tree is
         (Id ("A@1", Where));
 
-      function Combine (Value : Optional_Tree) return Optional_Tree is
-      --  Return a statement that adds Value to the accumulator
+      function Combine
+        (Value : Optional_Tree; Into : Optional_Tree := Null_Optional_Tree)
+         return Optional_Tree is
+      --  Return a statement that adds Value to the accumulator, or to Into
          Where : constant Position := Find_Source_Pos (Reducer);
          Equiv : constant Optional_Tree := Call
-           (Fresh_Copy (Reducer), Lists.Make ((Accumulator (Where), Value)),
-            Where);
+           (Fresh_Copy (Reducer),
+            Lists.Make
+              (((if Is_Null (Into) then Accumulator (Where)
+                 else Fresh_Copy (Into)), Value)), Where);
       begin
          return
            (if Is_Procedure then Equiv
             else Assign_Stmt.Make
               (Assign_Operator => Assign_Stmt.Assign_Op,
-               LHS => Accumulator (Where), RHS => Equiv));
+               LHS => (if Is_Null (Into) then Accumulator (Where)
+                       else Fresh_Copy (Into)), RHS => Equiv));
       end Combine;
 
       function Make_Loop (Iter, Filter, Statement : Optional_Tree)
@@ -11393,6 +11521,199 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Obj_Value => Value));
       end Declare_Object;
 
+      procedure Declare_Prefix (Object : in out Optional_Tree) is
+      --  If Object, the array or container of a loop, is a qualified
+      --  expression, then replace it with the name of a constant
+      begin
+         if Not_Null (Object)
+           and then Tree_Ptr_Of (Object).all in Invocation.Tree
+           and then Invocation."="
+             (Invocation.Tree (Tree_Ptr_Of (Object).all).Kind,
+              Invocation.Class_Aggregate)
+           and then Not_Null
+             (Invocation.Tree (Tree_Ptr_Of (Object).all).Prefix)
+         then
+            Declare_Object
+              ("P@1",
+               Fresh_Copy (Invocation.Tree (Tree_Ptr_Of (Object).all).Prefix),
+               Object, Is_Var => False);
+            Object := Id ("P@1", Find_Source_Pos (Object));
+         end if;
+      end Declare_Prefix;
+
+      function Is_Definite return Boolean is
+      --  Return True if an array can have accumulators as components
+        (not Is_Class_Wide
+         and then not
+           (Is_Array (Its_Type) and then Find
+              ((if Reducer_Op = null then Its_Type
+                else Param_Subtype (Reducer_Op, 1)), "First_1") = null)
+         and then
+           (not Has_Discriminants (Its_Type)
+            or else Has_Default_Discriminants (Its_Type)));
+
+      procedure Reduce_In_Parallel (T : in out For_Loop_Construct.Tree) is
+      --  Append
+      --
+      --     N@1 : Integer := Max_Chunks (Chunk_Spec);
+      --     T@1 : array (1 .. N@1) of Accum@1;
+      --     U@1 : array (1 .. N@1) of Integer@1;
+      --     for C@1 in 1 .. N@1 loop U@1 (C@1) := 0; end loop;
+      --     parallel (C@1 in 1 .. N@1) for ... loop
+      --        if U@1 (C@1) = 1 then T@1 (C@1) := Reducer (T@1 (C@1), E);
+      --        else T@1 (C@1) := E; U@1 (C@1) := 1; end if;
+      --     end loop;
+      --     for C@1 in 1 .. N@1 loop
+      --        if U@1 (C@1) = 1 then
+      --           A@1 := Reducer (A@1, T@1 (C@1));
+      --        end if;
+      --     end loop;
+      --
+      --  The parser has made the declarations of T@1 and U@1, which are in
+      --  T.Prologue.  Their names end with the source position, not with 1.
+         Where : constant Position := Find_Source_Pos (Optional (T));
+
+         Label : constant String :=
+           Strings.To_String (Symbols.Label_At (Where, "@"));
+         --  The end of the names in the declarations made by the parser
+         New_Label : constant String :=
+           Strings.To_String (Symbols.Generate_Unique_Label (Where, "@R"));
+         --  What replaces it.  Types that are parameters of other types are
+         --  sometimes compared by name, so another reduction, or another
+         --  instance of the same generic unit, needs other names.
+
+         function Unique (Name : String) return String is
+           (Name (Name'First .. Name'Last - 1) & New_Label);
+
+         procedure Rename (Name : in out Identifier.Tree) is
+            Str : constant String := Strings.To_String (Name.Str);
+            At_Pos : constant Natural :=
+              Ada.Strings.Fixed.Index (Str, Label);
+         begin
+            if At_Pos > 0 then
+               Name.Str := Strings.String_Lookup
+                 (Str (Str'First .. At_Pos - 1) & New_Label
+                  & Str (At_Pos + Label'Length .. Str'Last));
+            end if;
+         end Rename;
+
+         procedure Rename_All (OT : Optional_Tree) is
+         begin
+            if Is_Null (OT) then
+               return;
+            end if;
+            declare
+               Item : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+            begin
+               if Item in Identifier.Tree then
+                  Rename (Identifier.Tree (Item));
+               elsif Item in Obj_Decl.Tree then
+                  Rename (Obj_Decl.Tree (Item).Name);
+                  Rename_All (Obj_Decl.Tree (Item).Obj_Type);
+                  Rename_All (Obj_Decl.Tree (Item).Obj_Value);
+               elsif Item in Type_Decl.Tree then
+                  Rename_All (Type_Decl.Tree (Item).Name);
+                  Rename_All (Type_Decl.Tree (Item).Type_Definition);
+               else
+                  for I in 1 .. Num_Operands (Item) loop
+                     Rename_All (Nth_Operand (Item, I));
+                  end loop;
+               end if;
+            end;
+         end Rename_All;
+
+         function Partial (Name : String) return Optional_Tree is
+           (Invocation.Make
+              (Kind => Invocation.General_Invocation,
+               Prefix => Id (Unique (Name), Where),
+               Operands => Lists.Make ((1 => Id ("C@1", Where))),
+               Source_Pos => Where));
+
+         function Chunks return Optional_Tree is
+            Result : constant Optional_Tree := Iterator.Make
+              (Kind => Iterator.Set_Iterator,
+               Name => Id ("C@1", Where),
+               Is_Ref => False,
+               Obj_Type => Standard_Integer (Where),
+               Obj_Value => Interval
+                 (Number (1, Where), Id (Unique ("N@"), Where), Where));
+         begin
+            Iterator.Add_Direction (Result, For_Loop_Construct.Forward_Str);
+            return Result;
+         end Chunks;
+
+         function Set_Used (Value : Natural) return Optional_Tree is
+           (Assign_Stmt.Make
+              (Assign_Operator => Assign_Stmt.Assign_Op,
+               LHS => Partial ("U@"), RHS => Number (Value, Where)));
+
+         function If_Used (Then_Part, Else_Part : Optional_Tree)
+           return Optional_Tree is
+           (Conditional.Make
+              (Source_Pos => Where,
+               Kind => Conditional.If_Stmt,
+               Cond => Binary.Make
+                 (Binary.Equal_Op, Partial ("U@"), Number (1, Where),
+                  Source_Pos => Where),
+               Then_Part => Then_Part,
+               Else_Part => Else_Part));
+
+         procedure Declare_Alias (Name : String; Mark : Optional_Tree) is
+         begin
+            Lists.Append (Prologue, Type_Decl.Make
+              (Name => Id (Unique (Name), Where), Is_New_Type => False,
+               Type_Definition => Mark));
+         end Declare_Alias;
+
+         Iter : constant Optional_Tree := Lists.Nth_Element (T.Iterators, 1);
+         Result : Optional_Tree;
+      begin
+         Declare_Object
+           (Unique ("N@"), Standard_Integer (Where),
+            (if Is_Null (T.Chunk_Spec) then Number (Default_Max_Chunks, Where)
+             else Max_Chunks (T.Chunk_Spec)), Is_Var => True);
+         --  A constant might be evaluated before the program starts, and
+         --  Max_Chunks can raise an exception
+         Declare_Alias ("Accum@", Fresh_Copy (Mark));
+         Declare_Alias ("Integer@", Standard_Integer (Where));
+         for I in 1 .. Lists.Length (T.Prologue) loop
+            declare
+               Item : constant Optional_Tree := Fresh_Copy
+                 (Lists.Nth_Element (T.Prologue, I));
+            begin
+               Rename_All (Item);
+               Lists.Append (Prologue, Item);
+            end;
+         end loop;
+         Lists.Append
+           (Prologue, Make_Loop (Chunks, Null_Optional_Tree, Set_Used (0)));
+
+         Result := For_Loop_Construct.Make
+           (Source_Pos => Where,
+            Kind => For_Loop_Construct.For_Loop_Statement,
+            Iterators => Lists.Make ((1 => Iter)),
+            Filter => Lists.Empty_List,
+            Loop_Body => If_Used
+              (Combine (Fresh_Copy (T.Loop_Body), Into => Partial ("T@")),
+               Instances.Sequence (Lists.Make
+                 ((Assign_Stmt.Make
+                     (Assign_Operator => Assign_Stmt.Assign_Op,
+                      LHS => Partial ("T@"), RHS => T.Loop_Body),
+                   Set_Used (1))))),
+            Direction => For_Loop_Construct.Concurrent_Str,
+            End_With_Values => Null_Optional_Tree,
+            Check_Label => False,
+            Label => Null_Optional_Tree);
+         For_Loop_Construct.Tree (Tree_Ptr_Of (Result).all).Filter := T.Filter;
+         For_Loop_Construct.Tree (Tree_Ptr_Of (Result).all).Chunk_Spec :=
+           Chunks;
+         Lists.Append (Prologue, Result);
+         Lists.Append
+           (Prologue, Make_Loop
+              (Chunks, Null_Optional_Tree,
+               If_Used (Combine (Partial ("T@")), Null_Optional_Tree)));
+      end Reduce_In_Parallel;
+
       procedure Reduce_Value_Sequence is
          Items : constant Lists.List := Invocation.Tree
            (Tree_Ptr_Of (Parts.Prefix).all).Operands;
@@ -11417,9 +11738,21 @@ package body PSC.Trees.Semantics.Strict_Ada is
                      T.Loop_Body);
                return;
             end if;
-            Lists.Append (Prologue, Make_Loop
-              (Lists.Nth_Element (T.Iterators, 1), T.Filter,
-               Combine (T.Loop_Body)));
+            if Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, 1)).all in
+              Iterator.Tree
+            then
+               Declare_Prefix (Iterator.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (T.Iterators, 1)).all).Obj_Value);
+            end if;
+            if Strings."=" (T.Direction, For_Loop_Construct.Concurrent_Str)
+              and then Is_Definite
+            then
+               Reduce_In_Parallel (T);
+            else
+               Lists.Append (Prologue, Make_Loop
+                 (Lists.Nth_Element (T.Iterators, 1), T.Filter,
+                  Combine (T.Loop_Body)));
+            end if;
          end;
       end Reduce_Value_Sequence;
 
@@ -11428,18 +11761,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Object : Optional_Tree := Fresh_Copy (Parts.Prefix);
          Iter : Optional_Tree;
       begin
-         if Tree_Ptr_Of (Object).all in Invocation.Tree
-           and then Invocation."="
-             (Invocation.Tree (Tree_Ptr_Of (Object).all).Kind,
-              Invocation.Class_Aggregate)
-         then
-            --  A qualified expression
-            Declare_Object
-              ("P@1",
-               Fresh_Copy (Invocation.Tree (Tree_Ptr_Of (Object).all).Prefix),
-               Object, Is_Var => False);
-            Object := Id ("P@1", Find_Source_Pos (Object));
-         end if;
+         Declare_Prefix (Object);
          Iter := Iterator.Make
            (Kind => Iterator.Each_Value,
             Name => Id ("E@1", Find_Source_Pos (Object)),

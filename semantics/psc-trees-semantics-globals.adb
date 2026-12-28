@@ -1651,6 +1651,8 @@ package body PSC.Trees.Semantics.Globals is
       --  The innermost parallel construct
       Is_Exempt : Boolean := False;
       --  True for an operand of a subprogram with the aspect Parallel_Calls
+      Is_Element_Read : Boolean := False;
+      --  True for an access value that is only used to read what it designates
       Set    : Global_Set;
       From   : Region_Ptr;
       Where  : Optional_Tree := Null_Optional_Tree;
@@ -2052,6 +2054,26 @@ package body PSC.Trees.Semantics.Globals is
       end if;
    end Is_Array_Element;
 
+   function Hidden_Loop_Param (Index : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+   --  Return the parameter K@ that Strict_Ada uses in the index when it
+   --  expands "for X of A", or null.  Each value of it is another component.
+      Result : Sym_Ptr;
+   begin
+      if Is_Null (Index) then
+         return null;
+      elsif Tree_Ptr_Of (Index).all in Identifier.Tree then
+         return (if Image (Index) = "K@" then Resolved_Sym (Index, From)
+                 else null);
+      end if;
+      for I in 1 .. Num_Operands (Tree_Ptr_Of (Index).all) loop
+         Result := Hidden_Loop_Param
+           (Nth_Operand (Tree_Ptr_Of (Index).all, I), From);
+         exit when Result /= null;
+      end loop;
+      return Result;
+   end Hidden_Loop_Param;
+
    procedure Find_Object
      (Name : Optional_Tree; C : Context; Result : in out Item;
       Found : out Boolean; Depth : Natural := 0)
@@ -2147,7 +2169,10 @@ package body PSC.Trees.Semantics.Globals is
                        (Index, C.From, Element.Index, Element.Is_Known);
                      if not Element.Is_Known then
                         Element.Index := 0;
-                        Element.Index_Sym := Resolved_Sym (Index, C.From);
+                        Element.Index_Sym := Hidden_Loop_Param (Index, C.From);
+                        if Element.Index_Sym = null then
+                           Element.Index_Sym := Resolved_Sym (Index, C.From);
+                        end if;
                      end if;
                      Result.Path.Append (Element);
                   end;
@@ -2377,6 +2402,18 @@ package body PSC.Trees.Semantics.Globals is
            (Strict_Ada.Is_Record (Strict_Ada.Declared_Type (Sym))
             or else Strict_Ada.Is_Array (Strict_Ada.Declared_Type (Sym))
             or else Is_Unit_Type (Strict_Ada.Declared_Type (Sym))));
+
+      function Is_Reading_Element return Boolean is
+      --  Return True for C (I) if C has the aspect Variable_Indexing and the
+      --  element is only read.  The function for constants would do.
+        (C.Is_Element_Read and then Callee /= null
+         and then Callee.Associated_Symbol /= null
+         and then not Lists.Is_Empty (Inputs)
+         and then Formal_Type (Callee, Lists.Nth_Element (Inputs, 1)) /= null
+         and then Lower (Strict_Ada.Aspect_Name
+           (Formal_Type (Callee, Lists.Nth_Element (Inputs, 1)),
+            "Variable_Indexing")) =
+              Lower (Sym_Name (Callee.Associated_Symbol)));
    begin
       Note_Call (Callee, C);
       if Decl /= null and then Not_Null (Decl.Definition)
@@ -2474,8 +2511,10 @@ package body PSC.Trees.Semantics.Globals is
                    (Param_Decl.Param_Is_Var
                       (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind)
                     or else (Callee /= null
-                             and then Is_Updated_Through (Callee, Formal)));
+                             and then Is_Updated_Through (Callee, Formal)))
+                 and then not (I = 1 and then Is_Reading_Element);
             begin
+               Inner.Is_Element_Read := False;
                Inner.Is_Exempt := Is_Parallel_Call
                  and then (Updates or else Is_Composite
                              (Formal_Type (Callee, Formal)));
@@ -2664,7 +2703,12 @@ package body PSC.Trees.Semantics.Globals is
                  or else not Static.Is_Access_Type (Resolved_Type (Tree))
                  or else not Static.Is_Constant_Access (Resolved_Type (Tree)));
          elsif Is_Call (Tree, "deref") then
-            Walk (Lists.Nth_Element (T.Operands, 1), D);
+            declare
+               Inner : Context := D;
+            begin
+               Inner.Is_Element_Read := not Updates;
+               Walk (Lists.Nth_Element (T.Operands, 1), Inner);
+            end;
          elsif Sem /= null and then Sem.all in Replaced_Call_Info'Class
            and then Not_Null (Replaced_Call_Ptr (Sem).Replacement)
          then
@@ -2893,7 +2937,7 @@ package body PSC.Trees.Semantics.Globals is
          Is_Nonblocking => not Allows_Blocking (Op_Sem, Explicit_Only => True),
          Is_Parallel => False,
          Construct => null,
-         Is_Exempt => False,
+         Is_Exempt => False, Is_Element_Read => False,
          Where => Null_Optional_Tree);
       Is_Checked_Assertion : constant Boolean :=
         not Allows_Everything (Set) or else C.Is_Nonblocking;
@@ -3489,7 +3533,7 @@ package body PSC.Trees.Semantics.Globals is
           Construct =>
             (if Construct.Policy.Checks = No_Conflicts then null
              else Construct'Unchecked_Access),
-          Is_Exempt => False,
+          Is_Exempt => False, Is_Element_Read => False,
           Set    => Set_For (Op_Sem, Explicit_Only => True),
           From   => (if Op_Sem.Body_Region /= null then Op_Sem.Body_Region
                      else Region_Of (Op_Sem)),

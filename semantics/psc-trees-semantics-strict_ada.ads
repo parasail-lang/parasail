@@ -494,6 +494,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  the first pass over T.  A parallel loop with a chunk specification
    --  becomes a loop over the chunks, with a loop inside.
 
+   function Aspect_Name (Sym : Symbols.Sym_Ptr; Aspect : String)
+     return String;
+   --  Return the name that is the value of the aspect of type Sym or of an
+   --  ancestor of it, or an empty string if there is none
+
    function Standard_Integer (Pos : Source_Positions.Source_Position)
      return Optional_Tree;
    --  Return the name of the predefined type

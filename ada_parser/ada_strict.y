@@ -77,6 +77,7 @@
 %with PSC.Messages;
 %with PSC.Trees;
 %with PSC.Strings;
+%with PSC.Symbols;
 %with PSC.Source_Positions;
 %with PSC.Trees.Lists;
 %with PSC.Trees.Param_Decl;
@@ -2037,6 +2038,10 @@ name :
                    "@wide_width" | "@wide_wide_width"
                  then Id_Tree ("@Width", $2.Source_Pos) else $3.Tree),
               Source_Pos => $2.Source_Pos));
+           if Lower (Id_Str ($3.Tree)) = "@parallel_reduce" then
+              $$ := (One_Tree, Parallel_Reduction ($$.Tree));
+              Note_Parallel ($2, $2.Source_Pos);
+           end if;
         end if;
     }
   | container_aggregate PRIME attribute_id {
@@ -2308,6 +2313,22 @@ assoc :
            Loop_Body =>
              (if Is_Null ($4.Tree) then $6.Tree
               else Reference.Make (Key => $4.Tree, Referent => $6.Tree))));
+    }
+  | PARALLEL_kw opt_chunks opt_aspects FOR_kw iterator opt_filter opt_key
+      REFERS_TO assoc_value {
+        --  Only in a value sequence (RM 4.5.10)
+        Check_Not_Procedural ($5.Tree);
+        Check_Is_Forward ($5.Tree);
+        $$ := (One_Tree, For_Loop_Construct.Make
+          (Source_Pos => $4.Source_Pos,
+           Kind => For_Loop_Construct.Container_Comprehension,
+           Iterators => Lists.Make ((1 => $5.Tree)),
+           Filter => $6.List,
+           Loop_Body =>
+             (if Is_Null ($7.Tree) then $9.Tree
+              else Reference.Make (Key => $7.Tree, Referent => $9.Tree))));
+        Make_Parallel_Sequence ($$.Tree, $2.Tree);
+        Note_Parallel ($1, $4.Source_Pos, $5.Tree);
     }
   | FOR_kw id IN_kw opt_REVERSE_kw OTHERS_kw REFERS_TO assoc_value {
         --  Check_Delta and Expand_Container_Aggregate reject this
@@ -6804,7 +6825,14 @@ package body Ada_Strict_Parser is
                Value : constant Optional_Tree := For_Loop_Construct.Tree
                  (Tree_Ptr_Of (Item).all).Loop_Body;
             begin
-               if not Is_Bracketed and then Not_Null (Value)
+               if not Is_Bracketed and then PSC.Strings."="
+                 (For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all).Direction,
+                  For_Loop_Construct.Concurrent_Str)
+               then
+                  Complain ("""parallel"" is permitted only in the value "
+                            & "sequence of a reduction, which has brackets",
+                            Find_Source_Pos (Item));
+               elsif not Is_Bracketed and then Not_Null (Value)
                  and then Tree_Ptr_Of (Value).all in Reference.Tree
                then
                   Complain ("""use"" is permitted only in a container "
@@ -7433,6 +7461,77 @@ package body Ada_Strict_Parser is
          T.Chunk_Spec := Chunks;
       end if;
    end Set_Chunks;
+
+   procedure Make_Parallel_Sequence (Sequence, Chunks : Optional_Tree) is
+   --  Sequence is the loop of a value sequence.  Make it parallel, and
+   --  declare the objects that Strict_Ada.Expand_Reduction needs.  It
+   --  declares N@ and the subtypes Accum@ and Integer@ in front of them.
+   --  All of the names end with the source position, because a type descriptor
+   --  is found by the name of its type.
+      T : For_Loop_Construct.Tree renames
+        For_Loop_Construct.Tree (Tree_Ptr_Of (Sequence).all);
+      Pos : constant Src_Pos := Find_Source_Pos (Sequence);
+
+      function Unique (Name : String) return Optional_Tree is
+        (Id_Tree (PSC.Strings.To_String
+           (PSC.Symbols.Label_At (Pos, Name)), Pos));
+
+      procedure Declare_Partial (Name : String; Comp, Value : Optional_Tree) is
+         Names : constant Lists.List :=
+           Lists.Make ((1 => Unique (Name)));
+      begin
+         Append_List (T.Prologue, With_Object_Type
+           (Names,
+            (Type_Def, Array_Def,
+             Def_List => Lists.Make ((1 => Binary.Make
+               (Operator => Binary.Closed_Interval_Op,
+                Left_Operand => Id_Tree ("1", Pos),
+                Right_Operand => Unique ("N@"),
+                Source_Pos => Pos))),
+             Def_Tree => Comp, Def_Pos => Pos, others => <>),
+            Make_Objects
+              (Names, (others => False), Null_Optional_Tree, Value,
+               Lists.Empty_List)));
+      end Declare_Partial;
+   begin
+      T.Direction := For_Loop_Construct.Concurrent_Str;
+      if Not_Null (Chunks) and then Tree_Ptr_Of (Chunks).all in Iterator.Tree
+      then
+         Complain ("a value sequence cannot have a chunk parameter",
+                   Find_Source_Pos (Chunks));
+      else
+         T.Chunk_Spec := Chunks;
+      end if;
+      Declare_Partial ("T@", Unique ("Accum@"), Null_Optional_Tree);
+      Declare_Partial
+        ("U@", Unique ("Integer@"), Null_Optional_Tree);
+   end Make_Parallel_Sequence;
+
+   function Parallel_Reduction (Attribute : Optional_Tree)
+     return Optional_Tree is
+   --  Change X'Parallel_Reduce to [parallel for E@1 of X => E@1]'Reduce
+      T : Property.Tree renames Property.Tree (Tree_Ptr_Of (Attribute).all);
+      Pos : constant Src_Pos := T.Source_Pos;
+      Iter : constant Optional_Tree := Make_Iterator
+        (Id_Tree ("E@1", Pos), False, Null_Optional_Tree, T.Operand,
+         Iterator.Each_Value);
+      Sequence : constant Optional_Tree := For_Loop_Construct.Make
+        (Source_Pos => Pos,
+         Kind => For_Loop_Construct.Container_Comprehension,
+         Iterators => Lists.Make ((1 => Iter)),
+         Filter => Lists.Empty_List,
+         Loop_Body => Id_Tree ("E@1", Pos));
+   begin
+      Make_Parallel_Sequence (Sequence, Null_Optional_Tree);
+      return Property.Make
+        (Operand => Invocation.Make
+           (Kind => Invocation.Container_Aggregate,
+            Prefix => Null_Optional_Tree,
+            Operands => Lists.Make ((1 => Sequence)),
+            Source_Pos => Pos),
+         Property_Id => Id_Tree ("@Reduce", Pos),
+         Source_Pos => Pos);
+   end Parallel_Reduction;
 
    function Make_Block (Decls : Lists.List; Statements : Optional_Tree;
      Pos : Src_Pos) return Optional_Tree;

@@ -2,6 +2,22 @@
  3
  3
 Exit status 0
+*** parallel_form.adb
+ 10 2 3
+ 1 10 3
+ 10 5 15
+ 5 10 9
+ 102 313 1004
+ 42 2121 3
+ 36 1 2
+ 45
+ 4 9
+ 15
+ 0 5
+ 13
+No chunks
+My_Error
+Exit status 0
 *** places.adb
  6 9
  6 3
@@ -16,4 +32,10 @@ abcd
 TRUE
  49
 assertion
+Exit status 0
+*** slices.adb
+ 6 7 30 20 1 20 30 a-*def 8 9 4 5*d
+axxxef 1
+axyyef 2
+axyyef 3
 Exit status 0

@@ -698,6 +698,15 @@ with the `.a2x` dialect too.
 * When searching a directory, a file with syntax errors is reported if its name
   matches any name used in the program, even a local variable's.
 
+* An array object in a declare expression of a generic unit, whose component type
+  is a formal private type, and whose aggregate calls a formal function that
+  returns that type: `(declare A : constant array (1 .. N) of Element :=
+  (others => Make (N)); begin ...)`. The instance fails with "stack overflow",
+  which is really a bad address, if the actual type is a record. A block
+  statement works, and so does calling the function first. The type of the array
+  has the same name in the template and in the instance, and types that are
+  parameters of other types are sometimes compared by name (`Equiv_Tree`).
+
 ## The ACATS
 
 * **Only 4.2 is run since 2026-12-26** (decision of the user), since 2.6 is

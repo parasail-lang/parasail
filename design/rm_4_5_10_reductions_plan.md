@@ -109,3 +109,40 @@ operator these are the base types.
 * An older bug: a loop in the default value of a parameter failed if two calls used the default
   ("Fix_Up_Exits found uninitialized location"). It affected container aggregates too. The fix is
   in `dynamic.adb`.
+
+**Step 2** (2026-12-27). C45A002 and C45A003 pass.
+
+* `[parallel for ...]` is an alternative of an association in the grammar. The
+  parser also changes `X'Parallel_Reduce` to
+  `[parallel for E of X => E]'Reduce`, which RM 4.5.10(32) gives as its meaning.
+* `Expand_Reduction` makes an array of partial results, one for each chunk, with
+  a flag that tells whether the chunk has had a value. The first value of a chunk
+  starts its partial result, so the initial value is used only once. The partial
+  results are combined in the order of the chunks. The loop is a parallel loop
+  with a chunk parameter (5.5), so the checks for conflicts and blocking apply
+  to it without further work.
+* If the accumulator cannot be a component of an array (it is class-wide, or an
+  unconstrained array or discriminated type), then the reduction is sequential.
+* The declarations get new names each time. Two reductions in one procedure, or
+  in two instances of one generic unit, had types with the same names, and the
+  second one got the type descriptor of the first.
+* The number of chunks is a variable and not a constant: a call of `Max_Chunks`
+  with a literal was evaluated before the program started, where nothing could
+  handle the exception.
+
+Bugs found on the way, in other features:
+
+* Conflict checks: `for X of A` with chunks was reported as a conflict, and
+  `C (I)` counted as an update of a container with `Variable_Indexing` even if
+  the element was only read.
+* `for X of A (L .. H)`: `X` was not a variable, and with chunks the bounds were
+  evaluated for each element. It is now a loop over the indexes.
+* `[...]'Reduce ("+", 1 + 2)` had no candidate for its type (step 1).
+* `psc-trees-semantics-dynamic.adb`: a parallel loop in an operand of a call
+  failed an assertion. A declare expression now has its own state of the master,
+  and `Call_Is_Slow` gives the same answer in both passes: in strict Ada it
+  counted calls as slow only when code was generated.
+
+C45A002 called subprograms without the aspect `Nonblocking`, and C45A003 used
+`Big (C)` for a global vector, which the default policy does not allow. The tests
+were wrong and have been corrected.

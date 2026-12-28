@@ -313,6 +313,12 @@ package PSC.Symbols is
      return Str_Array;
    --  Return array of strings corresponding to import clause
 
+   function Label_At
+     (Pos : Source_Positions.Source_Position; Preceding : String)
+      return Strings.U_String;
+   --  Return Preceding & "LLLL_CCCC", which is the same for each call with
+   --  the same parameters
+
    function Generate_Unique_Label
      (Pos : Source_Positions.Source_Position;
       Preceding : String;

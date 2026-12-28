@@ -1541,6 +1541,17 @@ package body PSC.Symbols is
    Num_Duplicate_Labels : Natural := 0;
    --  Used to make the results of Generate_Unique_Label different
 
+   function Label_At
+     (Pos : Source_Positions.Source_Position; Preceding : String)
+      return Strings.U_String is
+      Line : constant String := Source_Positions.Line_Number'Image (Pos.Line);
+      Col : constant String := Source_Positions.Column_Number'Image (Pos.Col);
+   begin
+      return Strings.String_Lookup
+        (Preceding & Line (Line'First + 1 .. Line'Last) & '_'
+         & Col (Col'First + 1 .. Col'Last));
+   end Label_At;
+
    function Generate_Unique_Label
      (Pos : Source_Positions.Source_Position;
       Preceding : String;

@@ -514,9 +514,13 @@ package body PSC.Trees.Semantics.Dynamic is
       return Slow_Call_Enum'Max (Left, Right);
    end Combine_Sequential_Computations;
 
-   function Call_Is_Slow (Comp_Sem : Computation_Sem_Ptr) return Boolean is
+   function Call_Is_Slow
+     (Comp_Sem : Computation_Sem_Ptr;
+      Is_Sequential : Boolean := False) return Boolean is
    --  Return True if node is a call for which it is worth
    --  spawning a separate pico-thread.
+   --  Is_Sequential is True in a language whose expressions are sequential;
+   --  the Pre_Cg pass clears Insert_Implicit_Parallel_Calls there.
 
    --  NOTE: At the moment, this is when the call is *not* an "import"
    --       or when the call might involve queuing.
@@ -526,7 +530,8 @@ package body PSC.Trees.Semantics.Dynamic is
       return Comp_Sem /= null
         and then Comp_Sem.Op_Sem /= null
         and then ((not Follow_Op_Equiv (Comp_Sem.Op_Sem).Is_Import
-                     and then Insert_Implicit_Parallel_Calls)
+                     and then Insert_Implicit_Parallel_Calls
+                     and then not Is_Sequential)
           or else (Comp_Sem.all in Call_Semantic_Info'Class
             and then Call_Sem_Ptr (Comp_Sem).Might_Be_Queued));
    end Call_Is_Slow;
@@ -11098,7 +11103,10 @@ package body PSC.Trees.Semantics.Dynamic is
 
       Op_Sem : constant Operation_Sem_Ptr := Call_Sem.Op_Sem;
       Is_Slow_Call : constant Boolean :=
-        Call_Is_Slow (Computation_Sem_Ptr (Call_Sem));
+        Call_Is_Slow
+          (Computation_Sem_Ptr (Call_Sem),
+           Is_Sequential => Visitor.Decl_Region /= null
+             and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region));
       Routine_Sym : Symbols.Sym_Ptr := null;
       Num_Inputs : Natural := 0;
       Num_Outputs : Natural := 0;
@@ -20253,6 +20261,8 @@ package body PSC.Trees.Semantics.Dynamic is
       Make_Poly : constant Boolean := Visitor.Create_Polymorphic_Obj;
       Own_Temps : constant Boolean := Visitor.Finalizable_Temp_Offset = 0;
       New_Results : constant New_Result_Info := Visitor.New_Results;
+      Orig_Master_In_Use : constant Boolean := Visitor.Master_In_Use;
+      Orig_Is_Leftmost : constant Boolean := Visitor.Is_Leftmost;
       Scope : Scope_State;
       Item : Optional_Tree;
    begin
@@ -20260,6 +20270,11 @@ package body PSC.Trees.Semantics.Dynamic is
       if Visitor.Gen_Parallel_Invocations_Only then
          return;
       end if;
+
+      --  Nothing in here has been started when the operands of an enclosing
+      --  call were visited to generate its parallel invocations
+      Visitor.Master_In_Use := False;
+      Visitor.Is_Leftmost := False;
 
       Visitor.Target_Object := Null_Object_Locator;
       Visitor.Dest_Name := Strings.Null_U_String_Index;
@@ -20342,6 +20357,8 @@ package body PSC.Trees.Semantics.Dynamic is
          Finish_Scope (Visitor, Scope, Construct => Sem.Definition);
       end if;
 
+      Visitor.Master_In_Use := Orig_Master_In_Use;
+      Visitor.Is_Leftmost := Orig_Is_Leftmost;
       Visitor.Decl_Region := Orig_Region;
       Visitor.Target_VM_Info := Orig_VM_Info;
       if not Is_Lvalue then

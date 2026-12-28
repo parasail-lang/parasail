@@ -445,12 +445,14 @@ package body PSC.Trees.For_Loop_Construct is
                Adjusted_N := Adjusted_N - 1;
                if Adjusted_N = 0 then
                   T.End_With_Values := New_Operand;
+                  return;
                end if;
             end if;
             if Not_Null (T.Chunk_Spec) then
                Adjusted_N := Adjusted_N - 1;
                if Adjusted_N = 0 then
                   T.Chunk_Spec := New_Operand;
+                  return;
                end if;
             end if;
             T.Prologue :=

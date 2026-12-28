@@ -24,6 +24,10 @@ FALSE
  4
 Program_Error
 Exit status 0
+*** default_policy.adb
+ 6
+ 2 2 4 4 4
+Exit status 0
 *** val_of_modular.adb
  3
  4
