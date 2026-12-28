@@ -565,6 +565,7 @@ package body PSC.Trees.Semantics.Instances is
          Operands => Args,
          Source_Pos => Pos);
       Op.Op_Equiv := Null_Optional_Tree;
+      Op.Is_Renaming_As_Body := True;
       if Lists.Is_Empty (Op.Operation_Outputs) then
          Op.Statements := Call;
       else

@@ -157,6 +157,7 @@ compilation : unit_list context_clause ;
 unit_list : { null; }
   | unit_list context_clause library_item {
         Complain_About_Packages;
+        Complain_About_Class_Contracts;
         Check_All_Gotos;
         Add_Units ($3.List, Imports => $2.List);
     }
@@ -1007,12 +1008,14 @@ plain_subprogram_item :
   | subprogram_spec opt_aspects IS_kw ABSTRACT_kw opt_aspects ';' {
         No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
+        No_Specific_Contract ($5.List, "an abstract subprogram");
         Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Is_Abstract := True;
         $$ := Declare_Operation ($1, $5.List);
     }
   | subprogram_spec opt_aspects IS_kw NULL_kw opt_aspects ';' {
         No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
+        No_Specific_Contract ($5.List, "a null procedure");
         declare
            Checks : constant Lists.List :=
              With_Param_Checks ($1.Tree, Lists.Empty_List);
@@ -3355,6 +3358,9 @@ package body Ada_Strict_Parser is
          Find_Source_Pos (Reference.Tree
            (Tree_Ptr_Of (Aspect).all).Key)));
 
+   procedure Note_Class_Contract (Pos : PSC.Source_Positions.Source_Position);
+   --  Pre'Class or Post'Class is given at Pos
+
    procedure Check_Aspects
      (Aspects : Lists.List; Kind : PSC.Ada_Aspects.Entity_Kind) is
    --  Report the aspects in the specification for an entity that are not
@@ -3407,6 +3413,16 @@ package body Ada_Strict_Parser is
                   when Fine =>
                      null;
                end case;
+               if Lower (Mark) in "pre" | "post" and then Is_Class_Mark (Key)
+                 and then Status_Of (Mark, Kind) /= Not_Allowed
+               then
+                  if Kind in A_Subprogram then
+                     Note_Class_Contract (Pos);
+                  else
+                     Complain ("the aspect """ & Mark & "'Class"" cannot be "
+                               & "specified for " & Image (Kind), Pos);
+                  end if;
+               end if;
                if Status_Of (Mark, Kind) not in Unknown | Not_Allowed then
                   if Has_No_Definition (Lists.Nth_Element (Aspects, I))
                     and then not Is_Boolean (Mark)
@@ -3432,6 +3448,27 @@ package body Ada_Strict_Parser is
          end;
       end loop;
    end Check_Aspects;
+
+   procedure No_Specific_Contract (Aspects : Lists.List; Where : String) is
+   --  Report the aspects Pre and Post, RM 6.1.1 (9/3)
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Key : Optional_Tree renames Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key;
+         begin
+            if Lower (Id_Str (Key)) in "pre" | "post"
+              and then not Is_Class_Mark (Key)
+              and then not Semantics.Globals.Is_In_Library
+                (Find_Source_Pos (Key))
+            then
+               Complain ("the aspect """ & Id_Str (Key) & """ cannot be "
+                         & "specified for " & Where & ", only """
+                         & Id_Str (Key) & "'Class""", Find_Source_Pos (Key));
+            end if;
+         end;
+      end loop;
+   end No_Specific_Contract;
 
    procedure No_Aspects_Here (Aspects : Lists.List) is
    --  Report the aspects before "is", for a declaration where they are only
@@ -6940,6 +6977,8 @@ package body Ada_Strict_Parser is
       Private_Part := New_Private;
    end Complete_Private_Types;
 
+   procedure Allow_Class_Contracts (Items, Tagged_Types : Lists.List);
+
    procedure Add_Checked_Operations (Visible_Part, Private_Part : in out Lists.List)
    is
    --  For each operation S with the aspect Pre'Class, declare S@Checked.  The
@@ -7090,6 +7129,8 @@ package body Ada_Strict_Parser is
       Note_Tagged_Types (Visible_Part);
       Note_Tagged_Types (Private_Part);
       if not Lists.Is_Empty (Tagged_Types) then
+         Allow_Class_Contracts (Visible_Part, Tagged_Types);
+         Allow_Class_Contracts (Private_Part, Tagged_Types);
          Add_To (Visible_Part);
          Add_To (Private_Part);
       end if;
@@ -10131,9 +10172,11 @@ package body Ada_Strict_Parser is
      (Return_Mark, Label_Mark, Body_Mark, Entry_Mark, Accept_Mark,
       Terminate_Mark, Raise_Mark, Handler_Mark, Others_Mark, Component_Mark,
       Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark,
-      Policy_Mark, Partial_Mark, Invariant_Mark);
+      Policy_Mark, Partial_Mark, Invariant_Mark, Contract_Mark);
    --  Partial_Mark is for the partial view of a type, and Invariant_Mark for
-   --  one with the aspect Type_Invariant.  Package_Mark is for a package with the aspect Global
+   --  one with the aspect Type_Invariant.  Package_Mark is for a package with
+   --  the aspect Global.  Contract_Mark is for Pre'Class and Post'Class, and
+   --  removed if they are given for a primitive operation of a tagged type.
 
    type Mark_Info is record
       Kind : Mark_Kind;
@@ -10387,6 +10430,86 @@ package body Ada_Strict_Parser is
       end loop;
       Remove_After (Kind, Start);
    end Complain_After;
+
+   procedure Note_Class_Contract
+     (Pos : PSC.Source_Positions.Source_Position) is
+   begin
+      Mark (Contract_Mark, Pos);
+   end Note_Class_Contract;
+
+   procedure Allow_Class_Contracts (Items, Tagged_Types : Lists.List) is
+   --  Remove the marks for the class-wide contracts of those of Items that are
+   --  primitive operations of one of the types
+      function Is_Tagged (Param : Optional_Tree) return Boolean is
+         Mark : Optional_Tree :=
+           (if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+            then Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type
+            else Null_Optional_Tree);
+      begin
+         if Is_Null (Mark) then
+            return False;
+         elsif Tree_Ptr_Of (Mark).all in Qualified_Name.Tree
+           and then Tree_Ptr_Of (Qualified_Name.Tree
+             (Tree_Ptr_Of (Mark).all).Prefix).all in Invocation.Tree
+           and then Lists.Length (Invocation.Tree (Tree_Ptr_Of
+             (Qualified_Name.Tree (Tree_Ptr_Of (Mark).all).Prefix).all)
+                .Operands) = 1
+         then
+            --  See Access_To
+            Mark := Lists.Nth_Element (Invocation.Tree (Tree_Ptr_Of
+              (Qualified_Name.Tree (Tree_Ptr_Of (Mark).all).Prefix).all)
+                 .Operands, 1);
+         end if;
+         return
+           (for some I in 1 .. Lists.Length (Tagged_Types) =>
+              Lower (Subtree_Image (Lists.Nth_Element (Tagged_Types, I))) =
+                Lower (Subtree_Image (Mark)));
+      end Is_Tagged;
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         if Not_Null (Lists.Nth_Element (Items, I))
+           and then Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all in
+             Operation.Tree
+         then
+            declare
+               Op : Operation.Tree renames Operation.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all);
+            begin
+               if (for some J in 1 .. Lists.Length (Op.Operation_Inputs) =>
+                     Is_Tagged (Lists.Nth_Element (Op.Operation_Inputs, J)))
+                 or else
+                   (for some J in 1 .. Lists.Length (Op.Operation_Outputs) =>
+                      Is_Tagged (Lists.Nth_Element (Op.Operation_Outputs, J)))
+               then
+                  for J in 1 .. Lists.Length (Op.Aspects) loop
+                     for K in reverse 1 .. Marks.Last_Index loop
+                        if Marks (K).Kind = Contract_Mark
+                          and then PSC.Source_Positions."="
+                            (Marks (K).Pos, Find_Source_Pos (Reference.Tree
+                               (Tree_Ptr_Of (Lists.Nth_Element
+                                  (Op.Aspects, J)).all).Key))
+                        then
+                           Marks.Delete (K);
+                        end if;
+                     end loop;
+                  end loop;
+               end if;
+            end;
+         end if;
+      end loop;
+   end Allow_Class_Contracts;
+
+   procedure Complain_About_Class_Contracts is
+   begin
+      for I in reverse 1 .. Marks.Last_Index loop
+         if Marks (I).Kind = Contract_Mark then
+            Complain ("a class-wide precondition or postcondition is only "
+                      & "allowed in the declaration of a primitive operation "
+                      & "of a tagged type", Marks (I).Pos);
+            Marks.Delete (I);
+         end if;
+      end loop;
+   end Complain_About_Class_Contracts;
 
    procedure Complain_About_Packages is
    --  Report the aspect Global of the packages that aren't library units

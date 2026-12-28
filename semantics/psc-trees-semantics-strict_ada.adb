@@ -10121,6 +10121,42 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return True;
    end Can_Have_Class_Contract;
 
+   function Is_Completion (Op : Operation.Tree) return Boolean is
+      Op_Sym : constant Sym_Ptr :=
+        (if Op.Sem_Info = null then null
+         else Sem_Ptr (Op.Sem_Info).Associated_Symbol);
+      Other : Sym_Ptr;
+
+      function Same_Types (Left, Right : Lists.List) return Boolean is
+        (Lists.Length (Left) = Lists.Length (Right)
+         and then (for all I in 1 .. Lists.Length (Left) =>
+           Ada.Characters.Handling.To_Lower
+             (Subtree_Image (Param_Type (Lists.Nth_Element (Left, I)))) =
+           Ada.Characters.Handling.To_Lower
+             (Subtree_Image (Param_Type (Lists.Nth_Element (Right, I))))));
+   begin
+      if not Op.Is_Def or else Op_Sym = null then
+         return False;
+      end if;
+      Other := Lookup_In_Region (Op_Sym.Enclosing_Region, Op_Sym.Str);
+      while Other /= null loop
+         if Other /= Op_Sym and then Other.Kind = Operation_Sym_Kind
+           and then Not_Null (Other.Definition)
+           and then Tree_Ptr_Of (Other.Definition).all in Operation.Tree
+           and then not Operation.Tree
+             (Tree_Ptr_Of (Other.Definition).all).Is_Def
+           and then Same_Types
+             (Operation.Tree
+                (Tree_Ptr_Of (Other.Definition).all).Operation_Inputs,
+              Op.Operation_Inputs)
+         then
+            return True;
+         end if;
+         Other := Next_Homonym_In_Region (Other);
+      end loop;
+      return False;
+   end Is_Completion;
+
    Checked_Suffix : constant String := "@Checked";
 
    function Original_Of (Checked : Sym_Ptr) return Sym_Ptr is
@@ -10224,6 +10260,50 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else Reference_To (Found, From, Find_Source_Pos (Name)));
    end Checked_Operation;
 
+   procedure Find_Class_Contracts
+     (Op_Sym : Sym_Ptr; Is_Post : Boolean; Sources : out Sym_List;
+      Has_True : out Boolean) is
+   --  Return the operations whose aspect Pre'Class or Post'Class applies to
+   --  Op_Sym.  Has_True is set if the expression True applies as well, since
+   --  the aspect is not given for an operation that Op_Sym overrides, nor for
+   --  those which that one overrides; RM 6.1.1 (18).
+      Result : Sym_List;
+      Is_Trivial : Boolean := False;
+
+      function Is_Given (Sym : Sym_Ptr) return Boolean is
+         Found : Boolean := Not_Null (Class_Expression (Sym, Is_Post));
+         procedure Check (Old : Sym_Ptr) is
+         begin
+            Found := Found or else Not_Null (Class_Expression (Old, Is_Post));
+         end Check;
+      begin
+         if not Found then
+            Visit_Overridden (Sym, Check'Access);
+         end if;
+         return Found;
+      end Is_Given;
+
+      procedure Add (Sym : Sym_Ptr) is
+         Expr : constant Optional_Tree := Class_Expression (Sym, Is_Post);
+      begin
+         if Not_Null (Expr) then
+            if not Result.Contains (Sym) then
+               Result.Append (Sym);
+            end if;
+            Is_Trivial := Is_Trivial
+              or else Ada.Characters.Handling.To_Lower (Subtree_Image (Expr))
+                in "true" | "#true";
+         elsif not Is_Given (Sym) then
+            Is_Trivial := True;
+         end if;
+      end Add;
+   begin
+      Add (Op_Sym);
+      Visit_Overridden (Op_Sym, Add'Access);
+      Sources := Result;
+      Has_True := Is_Trivial;
+   end Find_Class_Contracts;
+
    function Class_Contract
      (Op : Operation.Tree; Op_Region : Region_Ptr; Is_Post : Boolean)
       return Optional_Tree
@@ -10232,7 +10312,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (if Op.Sem_Info = null then null
          else Sem_Ptr (Op.Sem_Info).Associated_Symbol);
       Result : Optional_Tree;
-      Seen : Sym_List;
+      Seen, Sources : Sym_List;
+      Has_True : Boolean;
 
       procedure Add (Test : Optional_Tree) is
       begin
@@ -10270,6 +10351,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
       if Op_Sym = null then
          return Null_Optional_Tree;
+      end if;
+      if not Is_Post then
+         Find_Class_Contracts (Op_Sym, Is_Post, Sources, Has_True);
+         if Has_True then
+            --  A precondition holds if one of the expressions is True
+            return Null_Optional_Tree;
+         end if;
       end if;
       Result := Class_Expression (Op_Sym, Is_Post);
       if Not_Null (Result) then
@@ -10364,7 +10452,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
    procedure Report_Late_Errors is
    begin
       for Next of Late_Errors loop
-         Sem_Error (Next.Tree, Strings.To_String (Next.Text));
+         if Subtree_Image (Next.Tree) in "Pre@Class" | "Post@Class" then
+            --  The name of an aspect, which the user has not written like that
+            Sem_Error (Strings.To_String (Next.Text),
+                       Src_Pos => Find_Source_Pos (Next.Tree));
+         else
+            Sem_Error (Next.Tree, Strings.To_String (Next.Text));
+         end if;
       end loop;
       Late_Errors.Clear;
    end Report_Late_Errors;
@@ -10530,6 +10624,476 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end;
       end loop;
    end Check_Inherited_Private;
+
+   procedure Check_Class_Contracts (Decls : Lists.List; From : Region_Ptr) is
+
+      function Place_Of (Tree : Optional_Tree) return Optional_Tree is
+      --  Return Tree, or the instantiation if it is within an instance
+         Next : Region_Ptr := From;
+         Unit : Optional_Tree;
+      begin
+         for I in 1 .. Max_Chain loop
+            exit when Next = null;
+            Unit := Package_Tree (Next);
+            if Not_Null (Unit)
+              and then Not_Null
+                (Module.Tree (Tree_Ptr_Of (Unit).all).Instance_Of)
+              and then not Module.Tree (Tree_Ptr_Of (Unit).all).Is_Sample
+            then
+               return Module.Tree (Tree_Ptr_Of (Unit).all).Instance_Of;
+            end if;
+            Next := Next.Enclosing_Region;
+         end loop;
+         return Tree;
+      end Place_Of;
+
+      function Same_Contracts (Left, Right : Sym_Ptr) return Boolean is
+      --  Return True if the same class-wide preconditions apply to both
+         Left_List, Right_List : Sym_List;
+         Left_True, Right_True : Boolean;
+      begin
+         Find_Class_Contracts (Left, False, Left_List, Left_True);
+         Find_Class_Contracts (Right, False, Right_List, Right_True);
+         return Left_True = Right_True
+           and then (for all S of Left_List => Right_List.Contains (S))
+           and then (for all S of Right_List => Left_List.Contains (S));
+      end Same_Contracts;
+
+      procedure Check_Precondition (Op_Sym : Sym_Ptr; Aspect : Optional_Tree)
+      is
+      --  RM 6.1.1 (17.1/4)
+         Overrides, Is_Given : Boolean := False;
+
+         procedure Check (Old : Sym_Ptr) is
+         begin
+            Overrides := True;
+            Is_Given := Is_Given
+              or else Not_Null (Class_Expression (Old, Is_Post => False));
+         end Check;
+      begin
+         Visit_Overridden (Op_Sym, Check'Access);
+         if Overrides and then not Is_Given then
+            Late_Errors.Append
+              ((Place_Of (Aspect), Strings.String_Lookup
+                 ("Pre'Class has no effect here, since the operation "
+                  & "overrides one without a class-wide precondition")));
+         end if;
+      end Check_Precondition;
+
+      procedure Check_Renaming 
+        (Op_Sym : Sym_Ptr; Op : Operation.Tree; Name : Optional_Tree) is
+      --  RM 6.1.1 (17/3)
+         Renamed : Sym_Ptr;
+
+         procedure Check (Old : Sym_Ptr) is
+         begin
+            if Renamed /= null and then not Same_Contracts (Renamed, Old) then
+               Late_Errors.Append
+                 ((Place_Of (Name), Strings.String_Lookup
+                    ("A renaming cannot override an operation if other "
+                     & "class-wide preconditions apply to "
+                     & Sym_Name (Renamed))));
+               Renamed := null;
+            end if;
+         end Check;
+      begin
+         if Tree_Ptr_Of (Name).all not in Identifier.Tree then
+            return;
+         end if;
+         Renamed := Name_Symbol (Name, From);
+         while Renamed /= null loop
+            exit when Renamed /= Op_Sym
+              and then Renamed.Kind = Operation_Sym_Kind
+              and then Not_Null (Renamed.Definition)
+              and then Tree_Ptr_Of (Renamed.Definition).all in Operation.Tree
+              and then Lists.Length (Operation.Tree
+                (Tree_Ptr_Of (Renamed.Definition).all).Operation_Inputs) =
+                  Lists.Length (Op.Operation_Inputs)
+              and then (for some I in 1 .. Lists.Length (Op.Operation_Inputs)
+                =>
+                  Is_For (Renamed, Type_Symbol
+                    (Param_Type (Lists.Nth_Element (Op.Operation_Inputs, I)),
+                     From)));
+            Renamed := Next_Homonym_In_Region (Renamed);
+         end loop;
+         if Renamed /= null then
+            Visit_Overridden (Op_Sym, Check'Access);
+         end if;
+      end Check_Renaming;
+
+      procedure Check_Expression
+        (Expr : Optional_Tree; Op_Sym : Sym_Ptr; Op : Operation.Tree) is
+      --  Within the expression, the parameters of the tagged type T are of a
+      --  notional type derived from T.  It has the primitive operations of T
+      --  but not the other ones, RM 6.1.1 (7).
+
+         function Tagged_Type (Mark : Optional_Tree) return Sym_Ptr is
+         --  Return the type if it is a tagged type declared next to Op_Sym
+            Sym : constant Sym_Ptr :=
+              (if Is_Null (Mark) then null
+               else Declared_Type (Type_Symbol (Mark, From)));
+         begin
+            return
+              (if Sym = null or else Sym.Enclosing_Region = null
+                 or else Sym.Enclosing_Region.Syms /=
+                   Op_Sym.Enclosing_Region.Syms
+                 or else not Has_Module (Sym, Must_Be_Tagged => True)
+               then null else Sym);
+         end Tagged_Type;
+
+         function Param_Of (Name : Optional_Tree) return Sym_Ptr is
+         --  If Name is that of a parameter of a tagged type, then return the
+         --  type
+         begin
+            if Is_Null (Name)
+              or else Tree_Ptr_Of (Name).all not in Identifier.Tree
+            then
+               return null;
+            end if;
+            for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+               declare
+                  Param : constant Optional_Tree :=
+                    Lists.Nth_Element (Op.Operation_Inputs, I);
+               begin
+                  if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+                    and then Subtree_Image
+                      (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Name) =
+                        Subtree_Image (Name)
+                  then
+                     return Tagged_Type (Param_Type (Param));
+                  end if;
+               end;
+            end loop;
+            return null;
+         end Param_Of;
+
+         function Other_Of (Name : Optional_Tree) return Sym_Ptr is
+         --  If Name denotes something else that is of a tagged type T or of
+         --  T'Class, then return T
+            Sym : Sym_Ptr;
+            Its_Type : Sym_Ptr;
+         begin
+            if Is_Null (Name) or else Param_Of (Name) /= null then
+               return null;
+            elsif Tree_Ptr_Of (Name).all in Selection.Tree
+              or else Tree_Ptr_Of (Name).all in Identifier.Tree
+            then
+               Sym := Name_Symbol (Name, From);
+               if Sym /= null and then Sym.Kind = Operation_Sym_Kind
+                 and then Sym.Enclosing_Region.Syms /=
+                   Op_Sym.Enclosing_Region.Syms
+                 and then Not_Null (Sym.Definition)
+                 and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
+                 and then not Lists.Is_Empty (Operation.Tree
+                   (Tree_Ptr_Of (Sym.Definition).all).Operation_Outputs)
+               then
+                  declare
+                     Output : constant Optional_Tree := Lists.Nth_Element
+                       (Operation.Tree
+                          (Tree_Ptr_Of (Sym.Definition).all)
+                             .Operation_Outputs, 1);
+                     Mark : constant Optional_Tree :=
+                       (if Tree_Ptr_Of (Output).all in Param_Decl.Tree
+                        then Param_Type (Output) else Output);
+                  begin
+                     return Tagged_Type
+                       (if Not_Null (Mark) and then Not_Null (Class_Mark (Mark))
+                        then Class_Mark (Mark) else Mark);
+                  end;
+               elsif Sym /= null
+                 and then Sym.Kind in Operation_Sym_Kind | Type_Sym_Kind
+                   | Module_Sym_Kind
+               then
+                  return null;
+               end if;
+            elsif Tree_Ptr_Of (Name).all not in Invocation.Tree
+              or else Is_Null
+                (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix)
+              or else Subtree_Image
+                (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix) /=
+                   """deref"""
+            then
+               return null;
+            end if;
+            Its_Type := Declared_Type (Extended_Type (Name, From));
+            return
+              (if Its_Type = null or else Its_Type.Enclosing_Region = null
+                 or else Its_Type.Enclosing_Region.Syms /=
+                   Op_Sym.Enclosing_Region.Syms
+                 or else not Has_Module (Its_Type, Must_Be_Tagged => True)
+               then null else Its_Type);
+         end Other_Of;
+
+         procedure Report (Where : Optional_Tree; What : String) is
+         begin
+            Late_Errors.Append
+              ((Place_Of (Where), Strings.String_Lookup
+                 (What & " in a class-wide precondition or postcondition, "
+                  & "which also applies to descendants of the type")));
+         end Report;
+
+         procedure Check_Call (Call : Invocation.Tree) is
+            Func : Sym_Ptr;
+            Actual : Optional_Tree;
+
+            function Is_For_Type
+              (Its_Type : Sym_Ptr; I : Positive; Is_Primitive : Boolean)
+               return Boolean is
+            --  Return True if parameter I of Func is of the type or of an
+            --  ancestor of it, and whether Func is a primitive operation of
+            --  that one is as given by Is_Primitive
+               Inputs : constant Lists.List := Operation.Tree
+                 (Tree_Ptr_Of (Func.Definition).all).Operation_Inputs;
+               Formal, Next : Sym_Ptr;
+            begin
+               if I > Lists.Length (Inputs)
+                 or else Is_Null (Param_Type (Lists.Nth_Element (Inputs, I)))
+                 or else Not_Null (Class_Mark
+                   (Param_Type (Lists.Nth_Element (Inputs, I))))
+               then
+                  return False;
+               end if;
+               Formal := Declared_Type (Type_Symbol
+                 (Param_Type (Lists.Nth_Element (Inputs, I)),
+                  Func.Enclosing_Region));
+               Next := Its_Type;
+               for J in 1 .. Max_Chain loop
+                  exit when Next = null or else Next = Formal;
+                  Next := Declared_Type (Record_Parent (Next));
+               end loop;
+               return Next /= null and then Next.Enclosing_Region /= null
+                 and then
+                   (Next.Enclosing_Region.Syms = Func.Enclosing_Region.Syms)
+                      = Is_Primitive;
+            end Is_For_Type;
+         begin
+            if Tree_Ptr_Of (Call.Prefix).all not in Identifier.Tree
+              and then Tree_Ptr_Of (Call.Prefix).all not in Selection.Tree
+            then
+               return;
+            end if;
+            Func := Name_Symbol (Call.Prefix, From);
+            if Func = null or else Func.Kind /= Operation_Sym_Kind
+              or else Is_Null (Func.Definition)
+              or else Tree_Ptr_Of (Func.Definition).all not in Operation.Tree
+            then
+               return;
+            end if;
+            for I in 1 .. Lists.Length (Call.Operands) loop
+               Actual := Lists.Nth_Element (Call.Operands, I);
+               if Param_Of (Actual) /= null
+                 and then Is_For_Type
+                   (Param_Of (Actual), I, Is_Primitive => False)
+               then
+                  Report (Call.Prefix, Sym_Name (Func) & " cannot be called "
+                          & "with " & Subtree_Image (Actual)
+                          & " since it is not a primitive operation,");
+                  exit;
+               elsif Other_Of (Actual) /= null
+                 and then Is_For_Type
+                   (Other_Of (Actual), I, Is_Primitive => True)
+               then
+                  Report (Actual, "Only the parameters can be operands of the "
+                          & "primitive operation " & Sym_Name (Func));
+                  exit;
+               end if;
+            end loop;
+         end Check_Call;
+      begin
+         if Is_Null (Expr) then
+            return;
+         elsif Tree_Ptr_Of (Expr).all in Invocation.Tree then
+            declare
+               Call : Invocation.Tree renames
+                 Invocation.Tree (Tree_Ptr_Of (Expr).all);
+            begin
+               if Call.Kind in
+                 Invocation.Operation_Call | Invocation.General_Invocation
+               then
+                  Check_Call (Call);
+               end if;
+               for I in 1 .. Lists.Length (Call.Operands) loop
+                  Check_Expression
+                    (Lists.Nth_Element (Call.Operands, I), Op_Sym, Op);
+               end loop;
+            end;
+         elsif Tree_Ptr_Of (Expr).all in Binary.Tree then
+            declare
+               Left : Optional_Tree renames
+                 Binary.Tree (Tree_Ptr_Of (Expr).all).Left_Operand;
+               Right : Optional_Tree renames
+                 Binary.Tree (Tree_Ptr_Of (Expr).all).Right_Operand;
+            begin
+               if Param_Of (Left) /= null
+                 and then Param_Of (Left) = Other_Of (Right)
+               then
+                  Report (Right, Subtree_Image (Left) & " cannot be combined "
+                          & "with another object");
+               elsif Param_Of (Right) /= null
+                 and then Param_Of (Right) = Other_Of (Left)
+               then
+                  Report (Left, Subtree_Image (Right) & " cannot be combined "
+                          & "with another object");
+               end if;
+               Check_Expression (Left, Op_Sym, Op);
+               Check_Expression (Right, Op_Sym, Op);
+            end;
+         elsif Tree_Ptr_Of (Expr).all in Unary.Tree then
+            Check_Expression
+              (Unary.Tree (Tree_Ptr_Of (Expr).all).Operand, Op_Sym, Op);
+         end if;
+      end Check_Expression;
+
+      procedure Check_Type (Its_Type : Sym_Ptr) is
+      --  Report the operations that must be overridden because their
+      --  preconditions differ, RM 6.1.1 (10 .. 16)
+
+         function Operation_Of (Sym, Like : Sym_Ptr) return Sym_Ptr is
+         --  Return the operation of Sym with the same name and number of
+         --  parameters as Like, if any
+            Result : Sym_Ptr := Lookup_In_Region
+              (Sym.Enclosing_Region, Like.Str);
+         begin
+            while Result /= null loop
+               exit when Is_For (Result, Sym)
+                 and then Lists.Length (Operation.Tree
+                   (Tree_Ptr_Of (Result.Definition).all).Operation_Inputs) =
+                     Lists.Length (Operation.Tree
+                       (Tree_Ptr_Of (Like.Definition).all).Operation_Inputs);
+               Result := Next_Homonym_In_Region (Result);
+            end loop;
+            return Result;
+         end Operation_Of;
+
+         procedure Check_Operation (P2 : Sym_Ptr) is
+            Next : Sym_Ptr := Declared_Type (Record_Parent (Its_Type));
+            P1 : Sym_Ptr;
+            List_1, List_2 : Sym_List;
+            Has_True : Boolean;
+         begin
+            if Operation_Of (Its_Type, P2) /= null then
+               return;
+            end if;
+            for I in 1 .. Max_Chain loop
+               exit when Next = null or else Next.Enclosing_Region = null;
+               P1 := Operation_Of (Next, P2);
+               exit when P1 /= null;
+               Next := Declared_Type (Record_Parent (Next));
+            end loop;
+            if P1 = null or else Operation.Tree
+              (Tree_Ptr_Of (P1.Definition).all).Is_Abstract
+            then
+               return;
+            end if;
+            Find_Class_Contracts (P1, False, List_1, Has_True);
+            if Has_True then
+               return;
+            end if;
+            Find_Class_Contracts (P2, False, List_2, Has_True);
+            if (for some S of List_2 => not List_1.Contains (S)) then
+               Late_Errors.Append
+                 ((Place_Of (Its_Type.Definition), Strings.String_Lookup
+                    ("The operation " & Sym_Name (P2) & " must be overridden, "
+                     & "since the parent type and the interface have "
+                     & "different class-wide preconditions")));
+            end if;
+         end Check_Operation;
+
+         Mod_Tree : constant Optional_Tree := Module_Of (Its_Type);
+      begin
+         if Is_Null (Mod_Tree)
+           or else Module.Tree (Tree_Ptr_Of (Mod_Tree).all).Is_Abstract
+           or else Record_Parent (Its_Type) = null
+         then
+            return;
+         end if;
+         declare
+            Progenitors : constant Lists.List := Module.Tree
+              (Tree_Ptr_Of (Mod_Tree).all).Implements_Interfaces;
+            Item : Optional_Tree;
+            Sym, Op_Sym : Sym_Ptr;
+         begin
+            for I in 1 .. Lists.Length (Progenitors) loop
+               Item := Lists.Nth_Element (Progenitors, I);
+               Sym := Declared_Type (Type_Symbol
+                 ((if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+                   then Param_Type (Item) else Item),
+                  Its_Type.Enclosing_Region));
+               if Sym /= null and then Sym.Enclosing_Region /= null then
+                  for J in 1 .. Num_Symbols_In_Region (Sym.Enclosing_Region)
+                  loop
+                     Op_Sym := Nth_Symbol_In_Region (Sym.Enclosing_Region, J);
+                     if Is_For (Op_Sym, Sym)
+                       and then (for all C of Sym_Name (Op_Sym) => C /= '@')
+                     then
+                        Check_Operation (Op_Sym);
+                     end if;
+                  end loop;
+               end if;
+            end loop;
+         end;
+      end Check_Type;
+   begin
+      if not PSC.Ada_Aspects.Has_Class_Contracts then
+         return;
+      end if;
+      for I in 1 .. Lists.Length (Decls) loop
+         declare
+            Decl : constant Optional_Tree := Lists.Nth_Element (Decls, I);
+            Sym : Sym_Ptr;
+         begin
+            if Is_Null (Decl) then
+               null;
+            elsif Tree_Ptr_Of (Decl).all in Operation.Tree then
+               declare
+                  Op : Operation.Tree renames
+                    Operation.Tree (Tree_Ptr_Of (Decl).all);
+               begin
+                  Sym :=
+                    (if Op.Sem_Info = null then null
+                     else Sem_Ptr (Op.Sem_Info).Associated_Symbol);
+                  if Sym = null
+                    or else (for some C of Subtree_Image (Op.Name) => C = '@')
+                  then
+                     null;
+                  elsif Not_Null (Op.Op_Equiv) then
+                     Check_Renaming (Sym, Op, Op.Op_Equiv);
+                  elsif Op.Is_Renaming_As_Body then
+                     Check_Renaming
+                       (Sym, Op, Invocation.Tree (Tree_Ptr_Of
+                          (if Lists.Is_Empty (Op.Operation_Outputs)
+                           then Op.Statements
+                           else Lists.Nth_Element (Invocation.Tree
+                             (Tree_Ptr_Of (Op.Statements).all).Operands, 1))
+                                .all).Prefix);
+                  else
+                     for J in 1 .. Lists.Length (Op.Aspects) loop
+                        declare
+                           Aspect : Reference.Tree renames Reference.Tree
+                             (Tree_Ptr_Of
+                                (Lists.Nth_Element (Op.Aspects, J)).all);
+                           Key : constant String := Subtree_Image (Aspect.Key);
+                        begin
+                           if Key = "Pre@Class" then
+                              Check_Precondition (Sym, Aspect.Key);
+                           end if;
+                           if Key in "Pre@Class" | "Post@Class" then
+                              Check_Expression (Aspect.Referent, Sym, Op);
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+               end;
+            elsif Tree_Ptr_Of (Decl).all in Type_Decl.Tree then
+               Sym := Type_Symbol
+                 (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name, From);
+               if Sym /= null and then Declared_Type (Sym) = Sym then
+                  Check_Type (Sym);
+               end if;
+            end if;
+         end;
+      end loop;
+   end Check_Class_Contracts;
 
    function Inherited_Null_Procedures
      (Decls : Lists.List; From : Region_Ptr) return Lists.List

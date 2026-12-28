@@ -82,6 +82,9 @@ package PSC.Trees.Operation is
       Has_Class_Contracts : Boolean := False;
       --  True if the class-wide preconditions and postconditions that apply
       --  to the operation have been added
+      Is_Renaming_As_Body : Boolean := False;
+      --  True if this is a renaming that has been changed to a body that
+      --  calls the other subprogram
       Has_Exit_Mark : Boolean := False;
       --  True once the postcondition is complete, with At_Exit if necessary
       Is_Import : Boolean := False;

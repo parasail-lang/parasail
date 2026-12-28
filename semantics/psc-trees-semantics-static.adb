@@ -3570,6 +3570,14 @@ package body PSC.Trees.Semantics.Static is
             Visit (T.Block_Body, Visitor);
             Strict_Ada.Check_Inherited_Private
               (Unit.Module_Exports, Pkg_Region);
+            Strict_Ada.Check_Class_Contracts
+              (Unit.Module_Exports, Pkg_Region);
+            if Is_Null (Unit.Instance_Of) or else Unit.Is_Sample then
+               --  Nothing overrides in the private part of an instance unless
+               --  it does in the generic unit
+               Strict_Ada.Check_Class_Contracts
+                 (Unit.Module_Implements, Pkg_Region);
+            end if;
             declare
                New_Decls : constant Lists.List :=
                  Strict_Ada.Inherited_Null_Procedures
@@ -4316,6 +4324,15 @@ package body PSC.Trees.Semantics.Static is
             Add_Null_Procedures (T.Module_Exports);
             First_Pass_List (Mod_Region, T.Module_New_Exports);
             First_Pass_List (Mod_Region, T.Module_Implements);
+            if T.Is_Interface and then not T.Treat_As_Type
+              and then Symbols.Is_Strict_Ada_Region (Mod_Region)
+            then
+               Strict_Ada.Check_Class_Contracts (T.Module_Exports, Mod_Region);
+               if Is_Null (T.Instance_Of) or else T.Is_Sample then
+                  Strict_Ada.Check_Class_Contracts
+                    (T.Module_Implements, Mod_Region);
+               end if;
+            end if;
             if T.Is_Interface and then Not_Null (T.Instance_Of)
               and then Not_Null (T.Subprogram)
             then
@@ -25720,6 +25737,24 @@ package body PSC.Trees.Semantics.Static is
                end;
             end loop;
          end;
+      end if;
+
+      if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region) then
+         for I in 1 .. Lists.Length (T.Aspects) loop
+            declare
+               Key : constant Optional_Tree := Reference.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (T.Aspects, I)).all).Key;
+            begin
+               if Ada.Characters.Handling.To_Lower (Subtree_Image (Key)) in
+                   "pre" | "post"
+                 and then Strict_Ada.Is_Completion (T)
+               then
+                  Sem_Error
+                    (Key, "The aspect must be given in the declaration of the "
+                     & "subprogram, not in its body");
+               end if;
+            end;
+         end loop;
       end if;
 
       if PSC.Ada_Aspects.Has_Class_Contracts and then not T.Has_Exit_Mark

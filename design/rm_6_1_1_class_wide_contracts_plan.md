@@ -84,7 +84,24 @@ so they can denote something that is declared later (`Strict_Ada.In_Contract`).
     type. This had never worked. The call now has the class-wide type, and
     this interpretation is preferred (`Is_Dispatching_Function` in
     `psc-trees-semantics-static.adb`). Test `tagged/controlling_results.adb`.
+- Step 3: B611002 to B611007, B611017 and B611019 pass. Test
+  `testsuite/Ada2Y/class_wide_contract_errors`; GNAT reports the same errors.
+  - The parser checks where the aspects are allowed (9, and 13.1.1 (16)): it
+    marks each class-wide aspect, and `Declare_Package` removes the marks of
+    primitive operations of tagged types (`Allow_Class_Contracts`).
+  - `Strict_Ada.Check_Class_Contracts` checks the other rules (7, 10 to 17.2)
+    when the declarations of a package have been seen. Errors in an instance
+    are reported at the instantiation.
+  - `Strict_Ada.Find_Class_Contracts` returns the operations whose expression
+    applies. If the expression `True` applies implicitly (18), then there is
+    nothing to check for `Pre'Class`.
+  - `Pre` and `Post` on a body that completes a declaration are errors
+    (`Strict_Ada.Is_Completion`).
+  - Aspects after `is separate` were put after the text of the subunit; they now
+    go before the "is" (`Merge_Region` in `ada_strict_subunits.adb`).
 - Not done:
+  - B611018: a call `Op (T (X))` where the inherited `Op` is abstract because of
+    (15) is not reported. B611016 needs synchronized interfaces.
   - Operators with `Pre'Class`: a dispatching call checks only the precondition
     of the body. The same is true if the controlling operand is of an anonymous
     access type.

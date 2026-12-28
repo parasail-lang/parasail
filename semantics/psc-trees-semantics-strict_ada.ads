@@ -812,6 +812,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  return T (T'Class (Operand)'Old), which keeps the tag and all components
    --  of the actual parameter, else a null tree
 
+   function Is_Completion (Op : Operation.Tree) return Boolean;
+   --  Return True if Op is a body, and there is another declaration of it
+
    function Can_Have_Class_Contract (Op : Operation.Tree) return Boolean;
    --  Return True if Op has a body and might be a primitive operation, and is
    --  not the body of an operation that has a separate declaration
@@ -826,6 +829,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  If a dispatching call of Name with an operand of type Its_Type'Class has
    --  to check a class-wide precondition, then return the name of the
    --  operation to be called instead, Name@Checked, else a null tree
+
+   procedure Check_Class_Contracts
+     (Decls : Lists.List; From : Symbols.Region_Ptr);
+   --  Check the rules for Pre'Class and Post'Class of the operations and types
+   --  declared by Decls in the specification of a package, RM 6.1.1 (7 .. 17)
 
    function Class_Contract
      (Op : Operation.Tree; Op_Region : Symbols.Region_Ptr;

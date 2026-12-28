@@ -1,0 +1,40 @@
+*** expressions.adb
+expressions.adb:41:42: Error: The aspect must be given in the declaration of the subprogram, not in its body:
+expressions.adb:41:42: Info:   Pre
+expressions.adb:41:49: Warning: Preconditions should appear on spec so are visible to caller
+expressions.adb:22:34: Error: Is_Good cannot be called with Obj since it is not a primitive operation, in a class-wide precondition or postcondition, which also applies to descendants of the type:
+expressions.adb:22:34: Info:   Nested.Is_Good
+expressions.adb:24:42: Error: Only the parameters can be operands of the primitive operation Is_OK in a class-wide precondition or postcondition, which also applies to descendants of the type:
+expressions.adb:24:42: Info:   Nested.Make
+expressions.adb:26:42: Error: Obj cannot be combined with another object in a class-wide precondition or postcondition, which also applies to descendants of the type:
+expressions.adb:26:42: Info:   "deref"(Global)
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** overriding_rules.adb
+overriding_rules.adb:27:14: Error: Pre'Class has no effect here, since the operation overrides one without a class-wide precondition
+overriding_rules.adb:33:61: Error: A renaming cannot override an operation if other class-wide preconditions apply to Other:
+overriding_rules.adb:33:61: Info:   Other
+overriding_rules.adb:40:12: Error: The operation Use_It must be overridden, since the parent type and the interface have different class-wide preconditions:
+overriding_rules.adb:40:12: Info:   Bad is new Parent
+   and Settable with record ...
+overriding_rules.adb:45:14: Error: Pre'Class has no effect here, since the operation overrides one without a class-wide precondition
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** places.adb
+places.adb:17:14: Error: the aspect "Pre" cannot be specified for a null procedure, only "Pre'Class"
+places.adb:18:48: Error: the aspect "Post" cannot be specified for a null procedure, only "Post'Class"
+places.adb:26:43: Error: the aspect "Pre'Class" cannot be specified for a protected subprogram
+places.adb:27:40: Error: the aspect "Post'Class" cannot be specified for an entry
+places.adb:34:14: Error: the aspect "Post" cannot be specified for an abstract subprogram, only "Post'Class"
+places.adb:38:44: Error: a class-wide precondition or postcondition is only allowed in the declaration of a primitive operation of a tagged type
+places.adb:22:17: Error: a class-wide precondition or postcondition is only allowed in the declaration of a primitive operation of a tagged type
+places.adb:15:14: Error: a class-wide precondition or postcondition is only allowed in the declaration of a primitive operation of a tagged type
+places.adb:13:14: Error: a class-wide precondition or postcondition is only allowed in the declaration of a primitive operation of a tagged type
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1

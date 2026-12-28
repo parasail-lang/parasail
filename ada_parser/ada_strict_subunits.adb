@@ -428,6 +428,37 @@ package body Ada_Strict_Subunits is
       Copied : Natural := First - 1;
       Scanner : Unit_End_Scanner;
       Is_End, Found : Boolean;
+      Last_Is : Natural := 0;
+      --  The place of the last "is"
+
+      function End_Of_Aspects (After : Token) return Natural is
+      --  Return the place before the semicolon that ends the aspects after
+      --  "separate", or 0 if there are none
+         Next : Token := Next_Token (Text.all, After);
+         Parens : Integer := 0;
+      begin
+         if Next.Kind /= Word
+           or else Lower (Text (Next.First .. Next.Last)) /= "with"
+         then
+            return 0;
+         end if;
+         loop
+            Next := Next_Token (Text.all, Next);
+            if Next.Kind = End_Of_Text or else Next.First > Last then
+               return 0;
+            elsif Next.Kind = Symbol then
+               case Text (Next.First) is
+                  when '(' | '[' => Parens := Parens + 1;
+                  when ')' | ']' => Parens := Parens - 1;
+                  when ';' =>
+                     if Parens <= 0 then
+                        return Next.First - 1;
+                     end if;
+                  when others => null;
+               end case;
+            end if;
+         end loop;
+      end End_Of_Aspects;
    begin
       loop
          T := Next_Token (Text.all, T);
@@ -439,16 +470,37 @@ package body Ada_Strict_Subunits is
             Merge_Subunit_Text : declare
                Name : constant String :=
                  Unit_Name & "." & To_String (Scanner.Header_Name);
+               Aspects_Last : constant Natural := End_Of_Aspects (T);
+               Old_Merged : constant Unbounded_String :=
+                 (if Aspects_Last = 0 then Null_Unbounded_String else Merged);
             begin
-               Copy (Text.all, Copied + 1, T.First - 1);
-               Copied := T.First - 1;
+               if Aspects_Last > 0 then
+                  --  The aspects belong before the "is" of a body
+                  Copy (Text.all, Copied + 1, Last_Is - 1);
+                  Add_Position (File, Text.all, T.Last + 1);
+                  Copy (Text.all, T.Last + 1, Aspects_Last);
+                  Append (Merged, " ");
+                  Add_Position (File, Text.all, Last_Is);
+                  Append (Merged, "is ");
+               else
+                  Copy (Text.all, Copied + 1, T.First - 1);
+                  Copied := T.First - 1;
+               end if;
                Merge_Subunit (Name, File, Found);
-               if Found then
+               if Found and then Aspects_Last > 0 then
+                  Copied := Aspects_Last;
+                  Add_Position (File, Text.all, Aspects_Last + 1);
+               elsif Aspects_Last > 0 then
+                  Merged := Old_Merged;
+               elsif Found then
                   --  Go on after "separate"
                   Copied := T.Last;
                   Add_Position (File, Text.all, T.Last + 1);
                end if;
             end Merge_Subunit_Text;
+         end if;
+         if T.Kind = Word and then Lower (Text (T.First .. T.Last)) = "is" then
+            Last_Is := T.First;
          end if;
          Advance (Scanner, Text.all, T, Is_End);
       end loop;
