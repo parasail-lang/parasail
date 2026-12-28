@@ -44,13 +44,16 @@ never needs the network.
 * The parser calls it for new syntax, and the semantic phase for what only it can recognize.
 * If the status is `Std`, nothing is reported.
 * If the status is lower than the level that the user requires, it is an error, and the exit
-  status is 1. Otherwise it is an info message.
+  status is 1. Otherwise it is a warning.
+* The first warning of a run is followed by a line that tells how to turn the
+  warnings off.
 * By default only the first use of each AI is reported; with a flag, every use.
 * An AI that is not in the table is a mistake in the compiler: an internal error, not silence.
 
 For example (the status is invented):
 
-    main.adb:12:9: Info: optional objects are not yet standard Ada (AI22-0152-1, status Proto)
+    main.adb:12:9: Warning: optional objects are not yet standard Ada (AI22-0152-1, status Proto)
+    main.adb:12:9: Info: use -allow-status proto to turn off warnings of this kind
     main.adb:12:9: Error: optional objects (AI22-0152-1) have status Proto, but ARG is required
 
 ## 5. Flags (names to be decided)
@@ -58,6 +61,7 @@ For example (the status is invented):
 | Flag | Meaning |
 |---|---|
 | `-require-status proto\|arg\|wg9\|std` | the lowest level that is allowed; `proto` is the default, which allows everything |
+| `-allow-status proto\|arg\|wg9` | no warnings for AIs that have at least this status; `proto` turns off all of them |
 | `-all-ai-uses` | report every use, not only the first of each AI |
 
 They would be handled in `PSC.Syntax`, next to `-share` and `-all-errors`.
@@ -86,8 +90,8 @@ They would be handled in `PSC.Syntax`, next to `-share` and `-all-errors`.
 4. From then on, each plan for a feature that comes from an AI names it, and its step adds the
    table entry and the call.
 
-## 8. Questions for the user
+## 8. Decisions
 
-* Should the default be to allow everything with an info message, as above, or to require a
-  level?
-* Is one required level enough, or should single AIs be allowed by name as well?
+* 2026-12-28, by the user: all features that are implemented are allowed by default, but
+  with a warning. The first one includes instructions on how to turn the warning off.
+* Open: is one level enough, or should single AIs be allowed by name as well?

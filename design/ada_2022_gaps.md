@@ -1,70 +1,80 @@
-# Ada 2022 features that strict Ada does not support
+# Ada 2022 features in strict Ada: what is done, and what remains
 
-Survey of 2026-12-27, at 22c91f0. It was made with 164 small programs, one for
+The survey of 2026-12-27, at 22c91f0, was made with 164 small programs, one for
 each feature, run with `a2xi`, and with GNAT 15.1.2 where GNAT knows the
-feature. Only the interpreter was tried, not `a2xc.csh`. It does not cover every
-rule of the RM. When a feature is done, move its line to "Done" at the end.
+feature. It does not cover every rule of the RM. The gaps in sections 2 and 3 were
+tried again on 2026-12-28, at 594ea74, and the note was rearranged then.
 
-## Plans and tests
+Everything in section 1 is on the branch `stt/ada2022` only, except for the first
+five rows, which are on `stt/work` as well. Only the interpreter was tried for the
+others, not `a2xc.csh`: that waits for finalization in compiled code.
 
-Each feature has a plan here, named after the subclause of the RM and the
-feature, and tests in a directory with the same subclause in the repository
-`~/Documents/AdaRapGroup/ACATS_2Y`:
+## 1. Implemented since the survey
 
-| Feature | RM | Plan (`design/`) | Tests (`ACATS_2Y/`) |
-|---|---|---|---|
-| Delta aggregates | 4.3.4 | `rm_4_3_4_delta_aggregates_plan.md` | `Tests_RM_4_3_4` |
-| Declare expressions | 4.5.9 | `rm_4_5_9_declare_expressions_plan.md` | `Tests_RM_4_5_9` |
-| Atomic operations | C.6.1 to C.6.5 | `rm_c_6_atomic_operations_plan.md` | `Tests_RM_C_6` |
-| Big numbers | A.5.5 to A.5.7 | `rm_a_5_big_numbers_plan.md` | `Tests_RM_A_5` |
-| Container aggregates | 4.3.5 | `rm_4_3_5_container_aggregates_plan.md` | `Tests_RM_4_3_5` |
-| Iterated array components | 4.3.3 | `rm_4_3_3_iterated_components_plan.md` | `Tests_RM_4_3_3` |
-| User-defined literals | 4.2.1 | `rm_4_2_1_user_defined_literals_plan.md` | `Tests_RM_4_2_1` |
-| Image attributes, text buffers | 4.10, A.4.12 | `rm_4_10_image_attributes_plan.md` | `Tests_RM_4_10`, `Tests_RM_A_4_12` |
-| Nonblocking | 9.5 | `rm_9_5_nonblocking_plan.md` | `Tests_RM_9_5` |
-| Conflict checks | 9.10.1 | `rm_9_10_1_conflict_checks_plan.md` | `Tests_RM_9_10_1` |
-| Parallel loops | 5.5, 5.5.1, 5.5.2 | `rm_5_5_parallel_loops_plan.md` | `Tests_RM_5_5` |
-| Reductions | 4.5.10 | `rm_4_5_10_reductions_plan.md` | `Tests_RM_4_5_10` |
+Each feature has a plan here in `design/`, named after the subclause of the RM and
+the feature, and tests in a directory with the same subclause in the repository
+`~/Documents/AdaRapGroup/ACATS_2Y`. The plans tell what is not covered.
+
+| Feature | RM | Plan | Tests | Notes |
+|---|---|---|---|---|
+| Declare expressions | 4.5.9 | `rm_4_5_9_declare_expressions_plan.md` | `Tests_RM_4_5_9` | also renaming of a function result, a conversion, and a slice of a constant (8.5.1) |
+| Delta aggregates | 4.3.4 | `rm_4_3_4_delta_aggregates_plan.md` | `Tests_RM_4_3_4` | records and arrays |
+| Atomic operations | C.6.1 to C.6.5 | `rm_c_6_atomic_operations_plan.md` | `Tests_RM_C_6` | |
+| User-defined literals | 4.2.1 | `rm_4_2_1_user_defined_literals_plan.md` | `Tests_RM_4_2_1` | |
+| Big numbers | A.5.5 to A.5.7 | `rm_a_5_big_numbers_plan.md` | `Tests_RM_A_5` | |
+| Predicates | 3.2.4 | `rm_3_2_4_predicates_plan.md` | see the plan | older than Ada 2022, but found by the survey |
+| Container aggregates | 4.3.5 | `rm_4_3_5_container_aggregates_plan.md` | `Tests_RM_4_3_5` | user-defined types and the containers of the library |
+| Iterated array components | 4.3.3 | `rm_4_3_3_iterated_components_plan.md` | `Tests_RM_4_3_3` | several choices, `others`, iterators |
+| `'Image` and `Put_Image` | 4.10, A.4.12 | `rm_4_10_image_attributes_plan.md` | `Tests_RM_4_10`, `Tests_RM_A_4_12` | also `Ada.Strings.Text_Buffers`, `UTF_Encoding`, `S'Mod` |
+| `Nonblocking` | 9.5 | `rm_9_5_nonblocking_plan.md` | `Tests_RM_9_5` | also in the run-time library |
+| Conflict checks | 9.10.1 | `rm_9_10_1_conflict_checks_plan.md` | `Tests_RM_9_10_1` | the default policy rejects programs that were accepted before |
+| Parallel loops | 5.5, 5.5.1, 5.5.2 | `rm_5_5_parallel_loops_plan.md` | `Tests_RM_5_5` | chunk specifications, chunk parameters, `Parallel_Iterator` |
+| Reductions | 4.5.10 | `rm_4_5_10_reductions_plan.md` | `Tests_RM_4_5_10` | arrays, containers, value sequences, also in parallel; a limited accumulator is not reported |
 
 Two older plans have other names: `procedural_iterators_plan.md` goes with
 `Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
 
-## Rejected at compile time
+## 2. Remaining, in a proposed order
 
-| Area | What fails |
-|---|---|
-| Renaming | `M renames Named_Number;`, and a renaming of a slice of a variable outside a declare expression ("Not yet supported") |
-| Conditional expressions | `(if B then Square'(...) else Oblong'(...))` where `Shape'Class` is expected: the branches have different specific types |
-| Static expression functions | As the bound of a type. In a named number or a case choice they work |
-| Generic formals | `type T is private or use Integer` |
-| Nonreturning functions | A body with `return raise ...`; the expression function works |
-| Attributes | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` |
-| Conventions | `C_Variadic_n` |
+What is accepted and silently has no effect comes first, then what programs are most
+likely to use, then the rest by size. The order is a proposal, for the user to change.
 
-## Accepted, but without effect
+| | Feature | RM | Today | Size |
+|---|---|---|---|---|
+| 1 | Report aspects that are unknown or have no effect | 13.1.1 | silent; being worked on, since the user asked for it first | small |
+| 2 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms | 6.1.1 | silently not checked | medium |
+| 3 | `Default_Initial_Condition` | 7.3.3 | silently not checked | small |
+| 4 | `Stable_Properties` | 7.3.4 | silently not checked | medium |
+| 5 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
+| 6 | Renaming of a named number, and of a slice of a variable | 8.5.1 | error; the slice "Not yet supported" | medium |
+| 7 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
+| 8 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
+| 9 | Containers: `Stable`, `Tampering_With_Cursors_Prohibited`, operations with both a container and a cursor | A.18 | missing | medium |
+| 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
+| 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
+| 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the bounded containers and `Ada.Directories` are missing too | medium |
+| 13 | `C_Variadic_n` | B.3 | convention not known | small |
 
-These are worse, since nothing tells the user.
+Of the gaps older than Ada 2022 (section 4), these matter most:
 
-* `Pre` and `Post` of an access-to-subprogram type, and `Pre` of a formal
-  subprogram (`Pre` of a subprogram and `Post` of a generic one do work).
-* `Default_Initial_Condition` and `Stable_Properties`.
-* `Object_Size` of a subtype.
-* **An unknown aspect**, such as `Bogus_Aspect => 3`, is accepted, which hides
-  every gap of this kind. A warning for each aspect that has no effect would
-  be the best remedy.
+| | Feature | Why |
+|---|---|---|
+| A | `Type_Invariant` | silently not checked; the user considers it less important |
+| B | Finalization of the result in `F (X).C` | silently wrong |
+| C | Assignment to a component of a variant that does not exist | silently wrong |
+| D | Synchronized interfaces, quantified expressions over containers | error; three of our own tests need the interfaces |
+| E | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers | often used |
 
-`X.all'Old` in the dependent expression of a postcondition is evaluated on entry
-even if the condition, known on entry, is False, and can raise
-`Constraint_Error`. That is our reading of 6.1.1; GNAT rejects the test program.
+## 3. Details
 
-## Missing in the library
+* `Object_Size` of a subtype is accepted and gives the value that was specified, but
+  has no other effect.
+* A nonreturning function works now, also with a body that has `return raise ...`.
+* `X.all'Old` in the dependent expression of a postcondition is evaluated on entry
+  even if the condition, known on entry, is False, and can raise
+  `Constraint_Error`. That is our reading of 6.1.1; GNAT rejects the test program.
 
-* `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names`.
-* In the containers: the nested package `Stable`,
-  `Tampering_With_Cursors_Prohibited`, and the operations with both a container
-  and a cursor.
-
-## Found on the way, older than Ada 2022
+## 4. Found on the way, older than Ada 2022
 
 * `Type_Invariant` is never checked; it needs a plan. `Static_Predicate` and
   `Dynamic_Predicate` are checked since 2026-12-27; what is still missing is listed in
@@ -76,8 +86,6 @@ even if the condition, known on entry, is False, and can raise
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram.
-* `N := L`, where N is a stand-alone variable of an anonymous access type, raises
-  `Storage_Error` when code is generated.
 * An aspect before `is null`, `procedure P with A is null;`, is accepted.
 * C452A01 of the ACATS gets as far as an unhandled exception in `Finish_Global_Constants` of
   the dynamic phase, and then the process hangs.
@@ -102,36 +110,17 @@ even if the condition, known on entry, is False, and can raise
 * For a formal type T, `T'Base'Last` is the same as `T'Last`.
 * Named numbers and static expressions of type universal_real are 64-bit floats, not
   exact: with `Tenth : constant := 0.1;`, `Tenth + 0.2 = 0.3` is False.
-* Missing units: the bounded containers, `Indefinite_Holders`, `Ada.Command_Line`,
-  `Ada.Wide_Text_IO`, `Ada.Calendar.Formatting`, `Ada.Directories`, `System.Multiprocessors`, `System.Storage_Pools.Subpools`.
+* Missing units: the bounded containers, `Indefinite_Holders`, the queue containers,
+  `Ada.Command_Line`, `Ada.Directories`, `Ada.Wide_Text_IO`, `Ada.Text_IO.Editing`,
+  `Ada.Calendar.Arithmetic` and `.Formatting`, `Ada.Locales`, `Ada.Execution_Time`,
+  `Ada.Dispatching`, `Ada.Real_Time.Timing_Events`, `Ada.Synchronous_Barriers`,
+  `Ada.Task_Termination`, `Ada.Numerics.Generic_Real_Arrays`, `System.Multiprocessors`,
+  `System.Storage_Pools.Subpools`.
 
-## What works
+## 5. What worked already at the time of the survey
 
 `@`; `[...]` for arrays, also empty; `for I in` components; `'Reduce` over arrays
 and ranges, with filters; filters in loops over arrays and ranges; `parallel` loops
 and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
-
-## Done
-
-* Declare expressions (4.5.9), 2026-12-27, and with them the renaming of a
-  function result, a conversion and a slice of a constant (8.5.1).
-* Delta aggregates (4.3.4), 2026-12-27, for records and arrays.
-* `System.Atomic_Operations.*` (C.6.1 to C.6.5), 2026-12-27.
-* User-defined literals (4.2.1), 2026-12-27.
-* `Ada.Numerics.Big_Numbers.*` (A.5.5 to A.5.7), 2026-12-27.
-* Predicates (3.2.4), 2026-12-27; not a gap of Ada 2022, but found by the survey.
-* Container aggregates (4.3.5), 2026-12-27, for user-defined types and the containers of
-  the library.
-* Iterated array components (4.3.3), 2026-12-27: several choices, `others` and iterators.
-  The survey's filters over containers (`for E of Vector when ...`) work as well.
-* Image attributes of all types, `Put_Image`, `Ada.Strings.Text_Buffers`, `UTF_Encoding` and
-  `S'Mod` (4.10, A.4.12), 2026-12-27.
-* `Nonblocking` (9.5), 2026-12-27, also in the run-time library.
-* `Conflict_Check_Policy` and `Parallel_Calls` (9.10.1), 2026-12-27. The default policy makes
-  programs illegal that were accepted before; the plan tells what is not checked.
-* Parallel loops (5.5 to 5.5.2), 2026-12-27: chunk specifications, chunk parameters and
-  `Parallel_Iterator`.
-* Reductions (4.5.10), 2026-12-27, over arrays, containers and value sequences, also in
-  parallel. An accumulator of a limited type is not reported.
