@@ -229,7 +229,8 @@ package body PSC.Syntax is
      (Flag = "-debug" or else Flag = "-listing" or else Flag = "-servers"
         or else Flag = "-parcalls" or else Flag = "-parloops"
         or else Flag = "-lang" or else Flag = "-language"
-        or else Flag = "-I" or else Flag = "-share");
+        or else Flag = "-I" or else Flag = "-share"
+        or else Flag = "-assertions");
    --  Return True if Flag is followed on the command line by a value
 
    function Is_Standard_Library_File
@@ -950,6 +951,18 @@ package body PSC.Syntax is
          end;
       end if;
 
+      --  Flags for the parser also concern the files named before them
+      PSC.Ada_Aspects.Ignore_Assertions := False;
+      PSC.Ada_Aspects.Warnings_Off := False;
+      for I in 1 .. Arg_Count loop
+         exit when Is_Command_Flag (Argument (I));
+         if Argument (I) = "-no-aspect-warnings" then
+            PSC.Ada_Aspects.Warnings_Off := True;
+         elsif Argument (I) = "-assertions" and then I < Arg_Count then
+            PSC.Ada_Aspects.Ignore_Assertions := Argument (I + 1) = "ignore";
+         end if;
+      end loop;
+
       --  See whether a "-command" has been given.
       --  If so, eliminate extraneous output.
       for I in 1 .. Arg_Count loop
@@ -1294,7 +1307,21 @@ package body PSC.Syntax is
                   PSC.Trees.Semantics.Report_All_Errors := True;
 
                elsif Command_Arg = "-no-aspect-warnings" then
-                  PSC.Ada_Aspects.Warnings_Off := True;
+                  null;  --  Was used before the files were read
+
+               elsif Command_Arg = "-assertions" then
+                  Arg_Index := Arg_Index + 1;
+                  if Arg_Index > Arg_Count
+                    or else Argument (Arg_Index) not in "check" | "ignore"
+                  then
+                     Put_Line (Standard_Error,
+                       "Fatal error: -assertions must be followed by check " &
+                       "or ignore.");
+                     Total_Errors := Total_Errors + 1;
+                     Usage_Errors := Usage_Errors + 1;
+                     return;  --  quit now  --
+                  end if;
+                  --  The value was used before the files were read
 
                elsif Command_Arg = "-fold-case" then
                   Fold_Case := True;

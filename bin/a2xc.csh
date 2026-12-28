@@ -30,7 +30,7 @@ if ("$#argv" == 0) then
 endif
 
 # a ':' following a letter means that letter takes an argument
-set argv = `getopt "o:O:cm:gikb:lvwdhtxspaun:I:" $*`
+set argv = `getopt "o:O:cm:gikb:lvwdhtxspaAun:I:" $*`
 if ("$status" != 0) then
    set exit_stat = 2
    goto print_help
@@ -43,6 +43,7 @@ set front_flags = (-fold-case)   # flags for the front end
 set optim = 0
 set link = 1
 set checks = 1
+set assertions = ignore
 set use_interpreter = 0
 set keep = 0
 set bootstrap = 0
@@ -107,6 +108,9 @@ while ("$1" != "--")
       case "-a":
          set checks = 1
          breaksw
+      case "-A":
+         set assertions = check
+         breaksw
       case "-u":
          set checks = 0
          breaksw
@@ -161,7 +165,7 @@ endif
 #  Automatic parallelization of calls makes most programs, the compiler
 #  included, slower, so it is used only if requested.
 if ("$parcalls" == "") set parcalls = "off"
-set front_flags = ($front_flags -parcalls $parcalls)
+set front_flags = ($front_flags -parcalls $parcalls -assertions $assertions)
 
 # what to load to run the compiler
 set compiler_srcs = ($lib/reflection.psi $lib/reflection.psl \
@@ -381,6 +385,9 @@ echo "  -c             Compile only the files named, do not link"
 echo "  -I <dir>       Search this directory for other units"
 echo "  -On            Optimization level, where n is in 0 .. 3."
 echo "  -a             Include run-time checks even when optimizing (the default)."
+echo "  -A             Check assertions (Assert, Pre, Post, predicates, invariants),"
+echo "                 unless a pragma Assertion_Policy says otherwise.  Without"
+echo "                 this flag they are ignored, except in the library."
 echo "  -u             Unchecked: with -O1 or more, leave out run-time checks."
 echo "  -n0            Turn off implicit inlining."
 echo "  -n1            Turn on implicit inlining of small routines."

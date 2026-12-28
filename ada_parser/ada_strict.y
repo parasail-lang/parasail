@@ -3482,9 +3482,11 @@ package body Ada_Strict_Parser is
    Policies : Policy_Vectors.Vector;
    --  The pragmas Assertion_Policy of the regions that surround this place
 
-   function Is_Ignored (Aspect : String) return Boolean is
-   --  Return True if the assertions of this kind are not checked here,
-   --  RM 11.4.2 (10)
+   function Is_Ignored
+     (Aspect : String; Pos : PSC.Source_Positions.Source_Position)
+      return Boolean is
+   --  Return True if the assertions of this kind are not checked at Pos,
+   --  which is the current place, RM 11.4.2 (10)
    begin
       for P of reverse Policies loop
          if PSC.Strings."=" (P.Aspect, PSC.Strings.Null_U_String)
@@ -3493,13 +3495,14 @@ package body Ada_Strict_Parser is
             return P.Is_Ignored;
          end if;
       end loop;
-      return False;
+      return PSC.Ada_Aspects.Ignore_Assertions
+        and then not Semantics.Globals.Is_In_Library (Pos);
    end Is_Ignored;
 
    function Unless_Ignored
      (Aspect : String; Value : Optional_Tree) return Optional_Tree is
    --  Return Value, or an expression that does not evaluate it
-     (if not Is_Ignored (Aspect) then Value
+     (if not Is_Ignored (Aspect, Find_Source_Pos (Value)) then Value
       else Binary.Make
         (Operator => Binary.Or_Else_Op,
          Left_Operand => Id_Tree ("#True", Find_Source_Pos (Value)),
@@ -5723,7 +5726,8 @@ package body Ada_Strict_Parser is
          begin
             if Mark in "static_predicate" | "dynamic_predicate" then
                Is_Static := Is_Static and then Mark = "static_predicate";
-               Is_Checked := Is_Checked or else not Is_Ignored (Mark);
+               Is_Checked := Is_Checked
+                 or else not Is_Ignored (Mark, Pos);
                Predicate :=
                  (if Is_Null (Predicate) then In_Predicate (Aspect.Referent)
                   else Binary.Make

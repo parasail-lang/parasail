@@ -61,6 +61,9 @@ psli main.psl -I ../lib_dir -command main
 - `-no-aspect-warnings` turns off the warnings for aspects in strict Ada that are not
   known or have no effect. The table is in `semantics/psc-ada_aspects.adb`: change it when
   an aspect is implemented.
+- `-assertions check|ignore` sets the `Assertion_Policy` that holds where no pragma gives one;
+  the default is `check` for the interpreter, and `ignore` for `a2xc.csh`, unless `-A` is given.
+  Units of the library always check theirs.
 - `-share none|library|all|report` says which instances of generic units in strict
   Ada call one shared copy of the body, if that is possible; the default is
   `none`. `report` is `all` with a list. `A2XI_SHARE` in the environment sets the

@@ -54,7 +54,7 @@ def compare(job):
         return label, 'skipped', 'exit status %s with the interpreter' % status
     #  Here the warnings are in the output; those of the compiler are in "log"
     expected = re.sub(r'.*: Warning: .*\n', '', expected)
-    status, log = run([ROOT + '/bin/a2xc.csh', '-O' + optim, '-o',
+    status, log = run([ROOT + '/bin/a2xc.csh', '-A', '-O' + optim, '-o',
                        work + '/x.exe', base], work, 600)
     if status != 0:
         return label, 'not compiled', log.strip()[-300:]

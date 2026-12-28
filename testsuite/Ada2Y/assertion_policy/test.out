@@ -1,0 +1,29 @@
+*** 
+Assert: checked
+precondition: checked
+predicate: checked
+precondition, policy Check: checked
+precondition, policy Ignore: no check
+library: Constraint_Error
+Exit status 0
+*** -assertions check
+Assert: checked
+precondition: checked
+predicate: checked
+precondition, policy Check: checked
+precondition, policy Ignore: no check
+library: Constraint_Error
+Exit status 0
+*** -assertions ignore
+Assert: no check
+precondition: no check
+predicate: no check
+precondition, policy Check: checked
+precondition, policy Ignore: no check
+library: Constraint_Error
+Exit status 0
+*** -assertions maybe
+Fatal error: -assertions must be followed by check or ignore.
+---- All done ----
+
+Exit status 2

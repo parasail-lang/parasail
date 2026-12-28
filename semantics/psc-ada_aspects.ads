@@ -61,6 +61,11 @@ package PSC.Ada_Aspects is
    function Hint (Aspect : String) return String;
    --  Return "; did you mean XXX?" if Aspect resembles a known aspect, else ""
 
+   Ignore_Assertions : Boolean := False;
+   --  Set by "-assertions ignore".  True means that the assertion policy is
+   --  Ignore where no pragma Assertion_Policy applies.  This does not concern
+   --  the units of the library, as their assertions are part of what they do.
+
    Warnings_Off : Boolean := False;
    --  True for the flag "-no-aspect-warnings"
 
