@@ -1,0 +1,47 @@
+*** kinds.adb
+ 12 13 TRUE
+GREEN
+BLUE
+ 0 5
+ 1 6
+ 0 7
+ 1 8
+Exit status 0
+*** mixed.adb
+ 1 1
+ 2 4
+ 3 4
+ 13 TRUE
+Exit status 0
+*** numbers.adb
+I:99
+I:007
+I:1_000
+I:12E+3
+I:16#FF#
+R:2#1.01#E2
+R:3.140_0
+I:1208925819614629174706176
+Q:1/3
+I:1
+-I:5
+(I:007+I:1)
+(I:1+I:007)
+I:6
+I:1
+R:2.5
+I:0
+I:1
+I:2
+R:3.5
+I:8
+R:1.0
+I:77
+Exit status 0
+*** strings.adb
+ 3 97
+ 0 0
+ 8 115
+ 4 120
+ 3 121
+Exit status 0

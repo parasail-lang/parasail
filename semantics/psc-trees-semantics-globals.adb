@@ -16,6 +16,7 @@
 ------------------------------------------------------------------------------
 
 with Ada.Characters.Handling;
+with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Containers.Vectors;
 with Ada.Environment_Variables;
@@ -31,6 +32,7 @@ with PSC.Trees.Block_Stmt;
 with PSC.Trees.For_Loop_Construct;
 with PSC.Trees.Identifier;
 with PSC.Trees.Invocation;
+with PSC.Trees.Iterator;
 with PSC.Trees.Module;
 with PSC.Trees.Operation;
 with PSC.Trees.Param_Decl;
@@ -60,6 +62,8 @@ package body PSC.Trees.Semantics.Globals is
       Index : Long_Long_Integer := 0;
       Is_Known : Boolean := True;
       --  False for an index that is not static
+      Index_Sym : Sym_Ptr := null;
+      --  What such an index denotes, if it is a name
    end record;
    package Paths is new Ada.Containers.Vectors (Positive, Path_Element);
 
@@ -1586,6 +1590,48 @@ package body PSC.Trees.Semantics.Globals is
 
    ---------------------------- Bodies ----------------------------
 
+   ------------------- Conflict checks (RM 9.10.1) -------------------
+
+   function Position_Key (Pos : Source_Positions.Source_Position)
+     return String is (Pos.File'Image & Pos.Line'Image & Pos.Col'Image);
+
+   type Construct_Policy is record
+      Start    : Source_Positions.Source_Position :=
+        Source_Positions.Null_Source_Position;
+      Iterable : Source_Positions.Source_Position :=
+        Source_Positions.Null_Source_Position;
+      --  Where V is in "for X of V loop".  V is evaluated once, but the loop
+      --  might have been translated so that it is used in the body.
+      Checks   : Conflict_Checks := No_Conflicts;
+   end record;
+
+   package Policy_Maps is new Ada.Containers.Indefinite_Hashed_Maps
+     (String, Construct_Policy, Ada.Strings.Hash, "=");
+   Policies : Policy_Maps.Map;
+
+   type Thread_Reference is record
+      Element : Item;
+      Where   : Optional_Tree;
+      Thread  : Positive;
+      --  Which of the branches of a parallel block it is in
+   end record;
+   package Reference_Vectors is new Ada.Containers.Vectors
+     (Positive, Thread_Reference);
+
+   type Construct_Info;
+   type Construct_Ptr is access all Construct_Info;
+   type Construct_Info is limited record
+      Policy     : Construct_Policy;
+      Is_Loop    : Boolean := False;
+      Iterators  : Lists.List := Lists.Empty_List;
+      Thread     : Positive := 1;
+      Outer      : Construct_Ptr := null;
+      --  The parallel construct around this one
+      References : Reference_Vectors.Vector;
+      --  The references so far to variables that are global to the construct
+   end record;
+   --  A parallel construct
+
    type Context is record
       Op_Sem : Operation_Sem_Ptr;
       --  What is being checked, or null for the initial value of an object
@@ -1593,6 +1639,10 @@ package body PSC.Trees.Semantics.Globals is
       --  True in a nonblocking region (RM 9.5)
       Is_Parallel : Boolean := False;
       --  True in a parallel construct, which is such a region
+      Construct : Construct_Ptr := null;
+      --  The innermost parallel construct
+      Is_Exempt : Boolean := False;
+      --  True for an operand of a subprogram with the aspect Parallel_Calls
       Set    : Global_Set;
       From   : Region_Ptr;
       Where  : Optional_Tree := Null_Optional_Tree;
@@ -1687,9 +1737,194 @@ package body PSC.Trees.Semantics.Globals is
       end if;
    end Check_No_Task;
 
+   function Not_Exempt (C : Context) return Context is
+   begin
+      return Result : Context := C do
+         Result.Is_Exempt := False;
+      end return;
+   end Not_Exempt;
+
+   procedure Set_Policy
+     (Pos, Start, Iterable : Source_Positions.Source_Position;
+      Checks : Conflict_Checks) is
+   begin
+      Policies.Include (Position_Key (Pos), (Start, Iterable, Checks));
+   end Set_Policy;
+
+   function Policy_Of (OT : Optional_Tree) return Construct_Policy is
+      Key : constant String := Position_Key (Find_Source_Pos (OT));
+   begin
+      return
+        (if Policies.Contains (Key) then Policies (Key)
+         else (others => <>));
+   end Policy_Of;
+
+   function Is_Global (Sym : Sym_Ptr; To : Construct_Info) return Boolean is
+   --  Return True if Sym, which is visible in the construct, is declared
+   --  outside of it, and therefore before it or in another file
+      use type Source_Positions.Line_Number;
+      use type Source_Positions.Column_Number;
+      use type Strings.U_String_Index;
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Sym.Definition);
+      Start : Source_Positions.Source_Position renames To.Policy.Start;
+   begin
+      return Pos.File /= Start.File or else Pos.Line < Start.Line
+        or else (Pos.Line = Start.Line and then Pos.Col < Start.Col);
+   end Is_Global;
+
+   function Is_Declared_Variable (Sym : Sym_Ptr) return Boolean is
+     (if Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree
+      then Param_Decl.Param_Is_Var
+        (Param_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Kind)
+      else Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Var);
+
+   procedure Note_Reference
+     (Element : Item; C : Context; Where : Optional_Tree)
+   is
+   --  Keep the reference, if it is to a variable that is global to the
+   --  parallel constructs around it
+      Next : Construct_Ptr := C.Construct;
+   begin
+      if C.Is_Exempt or else Next = null or else Is_Hidden (Element.Sym)
+        or else not Is_Declared_Variable (Element.Sym)
+      then
+         return;
+      end if;
+      while Next /= null loop
+         if Next.Policy.Checks /= No_Conflicts
+           and then Is_Global (Element.Sym, Next.all)
+           and then Position_Key (Find_Source_Pos (Where)) /=
+             Position_Key (Next.Policy.Iterable)
+         then
+            Next.References.Append
+              ((Element, (if Not_Null (C.Where) then C.Where else Where),
+                Next.Thread));
+         end if;
+         Next := Next.Outer;
+      end loop;
+   end Note_Reference;
+
+   function Has_Loop_Param (Path : Paths.Vector; Construct : Construct_Info)
+     return Boolean is
+   --  Return True if an index in the path is the parameter of the loop
+     (for some Element of Path =>
+        Element.Index_Sym /= null
+        and then Not_Null (Element.Index_Sym.Definition)
+        and then
+          (for some I in 1 .. Lists.Length (Construct.Iterators) =>
+             Tree_Ptr_Of (Element.Index_Sym.Definition) =
+               Tree_Ptr_Of (Lists.Nth_Element (Construct.Iterators, I))));
+
+   function Same_Object
+     (Left, Right : Item; Construct : Construct_Info) return Boolean
+   is
+   --  Return True if Left and Right are known to denote the same object, or
+   --  one of them a part of the other, in different threads of the construct
+   --  (RM 6.4.1)
+
+      function Same_Element (Left, Right : Path_Element) return Boolean is
+        (if Left.Index_Sym /= null
+         then Right.Index_Sym /= null
+           and then Is_Object (Left.Index_Sym)
+           and then Is_Global (Left.Index_Sym, Construct)
+           and then not Is_Declared_Variable (Left.Index_Sym)
+           and then Same_Entity (Left.Index_Sym, Right.Index_Sym)
+         else Left.Is_Known and then Right.Is_Known
+           and then Left.Index = Right.Index
+           and then Strings."=" (Left.Name, Right.Name));
+   begin
+      return Same_Entity (Left.Sym, Right.Sym)
+        and then
+          (for all I in 1 .. Integer'Min
+             (Left.Path.Last_Index, Right.Path.Last_Index) =>
+               Same_Element (Left.Path (I), Right.Path (I)));
+   end Same_Object;
+
+   procedure Check_Conflicts (Construct : Construct_Info) is
+   --  Check the references in a parallel construct that is complete
+      References : Reference_Vectors.Vector renames Construct.References;
+
+      function Is_Synchronized (R : Thread_Reference) return Boolean is
+        (Is_Synchronized (R.Element.Sym, R.Element.Path));
+
+      function Is_Protected_By (Left, Right : Thread_Reference; By : Item)
+        return Boolean is
+      --  Return True if the threads of Left and Right both refer to the
+      --  synchronized object By, and update it if they update the object
+        ((for some R of References =>
+            R.Thread = Left.Thread
+              and then (R.Element.Updates or else not Left.Element.Updates)
+              and then Same_Object (R.Element, By, Construct))
+         and then
+           (for some R of References =>
+              R.Thread = Right.Thread
+                and then (R.Element.Updates or else not Right.Element.Updates)
+                and then Same_Object (R.Element, By, Construct)));
+
+      function Conflict (Left, Right : Thread_Reference) return Boolean is
+        ((Left.Element.Updates or else Right.Element.Updates)
+         and then Same_Object (Left.Element, Right.Element, Construct)
+         and then not Is_Synchronized (Left)
+         and then not Is_Synchronized (Right)
+         and then not
+           (Has_Aspect (Left.Element.Sym.Definition, "volatile")
+            and then
+              (for some R of References =>
+                 Is_Synchronized (R)
+                   and then Is_Protected_By (Left, Right, R.Element))));
+
+      function Is_Shared (R : Thread_Reference) return Boolean is
+        (not Is_Synchronized (R)
+         and then not Has_Loop_Param (R.Element.Path, Construct));
+   begin
+      for I in 1 .. References.Last_Index loop
+         declare
+            R : Thread_Reference renames References (I);
+            How : constant String :=
+              (if R.Element.Updates then " is updated" else " is read");
+         begin
+            if Construct.Policy.Checks = All_Conflicts then
+               if Is_Shared (R) then
+                  Report
+                    (R.Where, Image (R.Element) & How
+                     & " in a parallel construct, but it is declared outside "
+                     & "of it and is not synchronized; pragma "
+                     & "Conflict_Check_Policy can allow that");
+               end if;
+            elsif Construct.Is_Loop then
+               if R.Element.Updates and then Conflict (R, R) then
+                  Report
+                    (R.Where, Image (R.Element) & How & " in each iteration "
+                     & "of a parallel loop, but it is not synchronized");
+               end if;
+            else
+               for J in 1 .. I - 1 loop
+                  if References (J).Thread /= R.Thread
+                    and then Conflict (References (J), R)
+                  then
+                     Report
+                       (R.Where, Image (R.Element) & How
+                        & " here, and it"
+                        & (if References (J).Element.Updates
+                           then " is updated" else " is read")
+                        & " in another branch of the parallel block, at line"
+                        & Find_Source_Pos (References (J).Where).Line'Image
+                        & ", but it is not synchronized");
+                     exit;
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+   end Check_Conflicts;
+
    procedure Walk (OT : Optional_Tree; C : Context; Updates : Boolean := False);
    --  Check the references in OT.  Updates says whether the object that OT
    --  denotes, if it does, might be updated.
+
+   function Has_Parallel_Calls (Op_Sem : Operation_Sem_Ptr) return Boolean;
+   --  Return True if the aspect is True for the subprogram
 
    procedure Walk_List (List : Lists.List; C : Context) is
    begin
@@ -1751,8 +1986,18 @@ package body PSC.Trees.Semantics.Globals is
             end if;
             if Is_Object (Sym) then
                if Not_Null (Renamed_Object (Sym)) then
-                  Find_Object
-                    (Renamed_Object (Sym), C, Result, Found, Depth + 1);
+                  declare
+                     Inner : Context := C;
+                  begin
+                     if C.Construct /= null
+                       and then Is_Global (Sym, C.Construct.all)
+                     then
+                        --  The name of the object has been evaluated there
+                        Inner.Construct := null;
+                     end if;
+                     Find_Object
+                       (Renamed_Object (Sym), Inner, Result, Found, Depth + 1);
+                  end;
                else
                   Result.Kind := One_Object;
                   Result.Sym := Sym;
@@ -1805,9 +2050,13 @@ package body PSC.Trees.Semantics.Globals is
                        Lists.Nth_Element (Operands, I);
                      Element : Path_Element;
                   begin
-                     Walk (Index, C);
+                     Walk (Index, Not_Exempt (C));
                      Strict_Ada.Evaluate
                        (Index, C.From, Element.Index, Element.Is_Known);
+                     if not Element.Is_Known then
+                        Element.Index := 0;
+                        Element.Index_Sym := Resolved_Sym (Index, C.From);
+                     end if;
                      Result.Path.Append (Element);
                   end;
                end loop;
@@ -2023,6 +2272,16 @@ package body PSC.Trees.Semantics.Globals is
       Target : Sym_Ptr;
       Name : constant Optional_Tree :=
         (if Is_Null (T.Prefix) then Call else T.Prefix);
+      Is_Parallel_Call : constant Boolean :=
+        C.Construct /= null and then Callee /= null
+        and then Has_Parallel_Calls (Callee);
+
+      function Is_Composite (Sym : Sym_Ptr) return Boolean is
+        (Sym /= null
+         and then
+           (Strict_Ada.Is_Record (Strict_Ada.Declared_Type (Sym))
+            or else Strict_Ada.Is_Array (Strict_Ada.Declared_Type (Sym))
+            or else Is_Unit_Type (Strict_Ada.Declared_Type (Sym))));
    begin
       if Decl /= null and then Not_Null (Decl.Definition)
         and then Op_Tree (Decl).all in Operation.Tree
@@ -2108,17 +2367,24 @@ package body PSC.Trees.Semantics.Globals is
                Check_Access_Value
                  (Actual, Formal_Type (Callee, Formal), C.From);
             end if;
-            Walk
-              (Actual,
-               (if Is_Null (C.Where) and then Is_Default (Actual, Call, Callee)
-                then With_Place (C, Call) else C),
-               Updates => Not_Null (Formal)
+            declare
+               Inner : Context :=
+                 (if Is_Null (C.Where)
+                    and then Is_Default (Actual, Call, Callee)
+                  then With_Place (C, Call) else C);
+               Updates : constant Boolean := Not_Null (Formal)
                  and then Tree_Ptr_Of (Formal).all in Param_Decl.Tree
                  and then
                    (Param_Decl.Param_Is_Var
                       (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind)
                     or else (Callee /= null
-                             and then Is_Updated_Through (Callee, Formal))));
+                             and then Is_Updated_Through (Callee, Formal)));
+            begin
+               Inner.Is_Exempt := Is_Parallel_Call
+                 and then (Updates or else Is_Composite
+                             (Formal_Type (Callee, Formal)));
+               Walk (Actual, Inner, Updates);
+            end;
          end;
       end loop;
    end Walk_Call;
@@ -2207,6 +2473,46 @@ package body PSC.Trees.Semantics.Globals is
          else False);
    end Is_Parallel;
 
+   function Is_Bound (OT : Optional_Tree) return Boolean is
+   --  Return True for an attribute that doesn't read the object, such as
+   --  A'Length.  When A'Last (2) has been resolved, it is
+   --  "@Last" ("indexing" (A, "@First" (A))).
+
+      function Is_Bound_Name (Name : String) return Boolean is
+        (Name in "@first" | "@last" | "@length" | "@range" | "@size"
+           | "@class" | "@result" | "@alignment" | "@address" | "@tag"
+             | "@constrained");
+
+      function Is_Plain (Prefix : Optional_Tree) return Boolean is
+      --  Return True if there is no call in the prefix of the attribute
+        (Not_Null (Prefix)
+         and then
+           (Tree_Ptr_Of (Prefix).all in Identifier.Tree | Qualified_Name.Tree
+            or else
+              (Tree_Ptr_Of (Prefix).all in Selection.Tree
+               and then Is_Plain
+                 (Selection.Tree (Tree_Ptr_Of (Prefix).all).Prefix))
+            or else
+              (Is_Call (Prefix, "indexing")
+               and then Is_Plain (First_Operand (Prefix))
+               and then Is_Bound (Lists.Nth_Element
+                 (Invocation.Tree (Tree_Ptr_Of (Prefix).all).Operands, 2)))));
+   begin
+      return Not_Null (OT)
+        and then
+          (if Tree_Ptr_Of (OT).all in Property.Tree
+           then Is_Bound_Name (Lower (Image
+             (Property.Tree (Tree_Ptr_Of (OT).all).Property_Id)))
+           elsif Tree_Ptr_Of (OT).all in Invocation.Tree
+             and then Is_Id (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix)
+             and then Lists.Length
+               (Invocation.Tree (Tree_Ptr_Of (OT).all).Operands) = 1
+           then Is_Bound_Name (Lower (Image
+                  (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix)))
+             and then Is_Plain (First_Operand (OT))
+           else False);
+   end Is_Bound;
+
    procedure Walk (OT : Optional_Tree; C : Context; Updates : Boolean := False)
    is
       Tree : constant Optional_Tree := Resolved_Tree (OT);
@@ -2219,6 +2525,7 @@ package body PSC.Trees.Semantics.Globals is
          Find_Object (Tree, C, Element, Found);
          if Found then
             Check_Reference (Element, C, OT);
+            Note_Reference (Element, C, OT);
          elsif Is_Checked (C)
            and then Op_Of (Resolved_Sym (Tree, C.From)) /= null
          then
@@ -2242,6 +2549,7 @@ package body PSC.Trees.Semantics.Globals is
          Sem : constant Sem_Ptr :=
            (if T.Sem_Info = null then null
             else Underlying_Sem_Info (Sem_Ptr (T.Sem_Info)));
+         D : constant Context := Not_Exempt (C);
       begin
          if Is_Array_Element (T) then
             Walk_Name;
@@ -2254,12 +2562,12 @@ package body PSC.Trees.Semantics.Globals is
                return;
             end if;
             Walk
-              (Lists.Nth_Element (T.Operands, 1), C,
+              (Lists.Nth_Element (T.Operands, 1), D,
                Updates => Resolved_Type (Tree) = null
                  or else not Static.Is_Access_Type (Resolved_Type (Tree))
                  or else not Static.Is_Constant_Access (Resolved_Type (Tree)));
          elsif Is_Call (Tree, "deref") then
-            Walk (Lists.Nth_Element (T.Operands, 1), C);
+            Walk (Lists.Nth_Element (T.Operands, 1), D);
          elsif Sem /= null and then Sem.all in Replaced_Call_Info'Class
            and then Not_Null (Replaced_Call_Ptr (Sem).Replacement)
          then
@@ -2267,7 +2575,7 @@ package body PSC.Trees.Semantics.Globals is
          elsif Sem /= null and then Sem.all in Call_Semantic_Info'Class then
             Walk_Call
               (Tree, T, Call_Sem_Ptr (Sem).Op_Sem,
-               Is_Dispatching (Call_Sem_Ptr (Sem), T), C);
+               Is_Dispatching (Call_Sem_Ptr (Sem), T), D);
          elsif T.Kind = Invocation.Type_Conversion then
             Check_Conversion (Tree, C.From);
             for I in 1 .. Lists.Length (T.Operands) loop
@@ -2280,12 +2588,12 @@ package body PSC.Trees.Semantics.Globals is
             --  Not resolved
             Check_Conversion (Tree, C.From);
             Walk_Call
-              (Tree, T, Op_Of (Resolved_Sym (T.Prefix, C.From)), False, C);
+              (Tree, T, Op_Of (Resolved_Sym (T.Prefix, C.From)), False, D);
             if Is_Object (Resolved_Sym (T.Prefix, C.From)) then
-               Walk (T.Prefix, C, Updates);
+               Walk (T.Prefix, D, Updates);
             end if;
          else
-            Walk_List (T.Operands, C);
+            Walk_List (T.Operands, D);
          end if;
       end Walk_Invocation;
 
@@ -2305,18 +2613,78 @@ package body PSC.Trees.Semantics.Globals is
          end if;
          Walk_Operands (T);
       end Walk_Operator;
-   begin
-      if Is_Null (Tree) then
-         return;
-      elsif not C.Is_Parallel and then Is_Parallel (Tree) then
-         declare
-            Inner : Context := C;
+
+      procedure Walk_Parallel is
+      --  Tree is a parallel loop or block, or the body of a loop with a
+      --  procedural iterator
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Tree).all;
+         Construct : aliased Construct_Info;
+         Around, Inner : Context := C;
+
+         procedure Walk_Branches (OT : Optional_Tree) is
+            T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
          begin
-            Inner.Is_Nonblocking := True;
-            Inner.Is_Parallel := True;
-            Walk (OT, Inner, Updates);
+            if T in Binary.Tree
+              and then Binary."="
+                (Binary.Tree (T).Operator, Binary.Parallel_Stmt_Op)
+            then
+               Walk_Branches (Binary.Tree (T).Left_Operand);
+               Construct.Thread := Construct.Thread + 1;
+               Walk (Binary.Tree (T).Right_Operand, Inner);
+            else
+               Walk (OT, Inner);
+            end if;
+         end Walk_Branches;
+      begin
+         Around.Is_Nonblocking := True;
+         Around.Is_Parallel := True;
+         Inner := Around;
+         Construct.Policy := Policy_Of (Tree);
+         Construct.Outer := C.Construct;
+         Inner.Construct := Construct'Unchecked_Access;
+         if T in For_Loop_Construct.Tree then
+            Construct.Is_Loop := True;
+            Construct.Iterators := For_Loop_Construct.Tree (T).Iterators;
+            --  They are evaluated once, by the thread around the loop
+            Walk_List (Construct.Iterators, Around);
+            Walk (For_Loop_Construct.Tree (T).Filter, Inner);
+            Walk (For_Loop_Construct.Tree (T).Loop_Body, Inner);
+         elsif T in Operation.Tree then
+            Construct.Is_Loop := True;
+            Walk (Operation.Tree (T).Statements, Inner);
+         else
+            Walk_Branches (Tree);
+         end if;
+         Check_Conflicts (Construct);
+      end Walk_Parallel;
+   begin
+      if Is_Null (Tree) or else Is_Bound (OT) then
+         return;
+      elsif Tree_Ptr_Of (Tree).all in Operation.Tree
+        and then Operation.Tree (Tree_Ptr_Of (Tree).all).Loop_Is_Parallel
+      then
+         Walk_Parallel;
+         return;
+      elsif Is_Parallel (Tree) then
+         if Tree_Ptr_Of (Tree).all not in Invocation.Tree then
+            Walk_Parallel;
             return;
-         end;
+         elsif not C.Is_Parallel then
+            declare
+               Inner : Context := C;
+            begin
+               Inner.Is_Nonblocking := True;
+               Inner.Is_Parallel := True;
+               Walk (OT, Inner, Updates);
+               return;
+            end;
+         end if;
+      elsif C.Is_Exempt
+        and then Tree_Ptr_Of (Tree).all not in Invocation.Tree
+          | Identifier.Tree | Selection.Tree | Qualified_Name.Tree
+      then
+         Walk (OT, Not_Exempt (C), Updates);
+         return;
       end if;
       if C.Is_Nonblocking and then Is_Call (OT, "new_object") then
          Check_No_Task (Allocated_Type (OT, C.From), C, OT);
@@ -2385,12 +2753,7 @@ package body PSC.Trees.Semantics.Globals is
                Walk (Block_Stmt.Tree (T).Block_Body, Inner);
             end;
          elsif T in Property.Tree then
-            --  An attribute
-            if Lower (Image (Property.Tree (T).Property_Id)) not in
-              "@first" | "@last" | "@length" | "@range" | "@size" | "@class"
-                | "@result"
-                | "@alignment" | "@address" | "@tag" | "@constrained"
-            then
+            if not Is_Bound (Tree) then
                Walk (Property.Tree (T).Operand, C);
             end if;
          elsif T in Type_Decl.Tree | Param_Decl.Tree then
@@ -2420,6 +2783,8 @@ package body PSC.Trees.Semantics.Globals is
         (Op_Sem => Op_Sem, Set => Set, From => Region_Of (Op_Sem),
          Is_Nonblocking => not Allows_Blocking (Op_Sem, Explicit_Only => True),
          Is_Parallel => False,
+         Construct => null,
+         Is_Exempt => False,
          Where => Null_Optional_Tree);
       Is_Checked_Assertion : constant Boolean :=
         not Allows_Everything (Set) or else C.Is_Nonblocking;
@@ -2698,7 +3063,6 @@ package body PSC.Trees.Semantics.Globals is
    --  Parallel_Calls
 
    function Has_Parallel_Calls (Op_Sem : Operation_Sem_Ptr) return Boolean is
-   --  Return True if the aspect is True for the subprogram
       Next : Operation_Sem_Ptr := Op_Sem;
       Result : Boolean := False;
 
@@ -2721,6 +3085,9 @@ package body PSC.Trees.Semantics.Globals is
             elsif Next_Equivalent (Next) = null then
                if Next.Associated_Symbol /= null
                  and then Is_In_Strict_Ada (Next)
+                 and then Tree_Ptr_Of (Next.Associated_Symbol.Definition).all
+                   in Operation.Tree
+                 --  Not a parameter of an access-to-subprogram type
                  and then not Is_Hidden (Next.Associated_Symbol)
                then
                   Strict_Ada.Visit_Overridden
@@ -3005,6 +3372,8 @@ package body PSC.Trees.Semantics.Globals is
           Is_Nonblocking => not Allows_Blocking
             (Op_Sem, Explicit_Only => True),
           Is_Parallel => False,
+          Construct => null,
+          Is_Exempt => False,
           Set    => Set_For (Op_Sem, Explicit_Only => True),
           From   => (if Op_Sem.Body_Region /= null then Op_Sem.Body_Region
                      else Region_Of (Op_Sem)),

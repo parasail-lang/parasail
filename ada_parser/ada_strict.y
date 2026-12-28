@@ -1853,7 +1853,11 @@ loop_statement :
         $$ := (One_Tree, Make_For_Loop
                  ($5.Tree, $6.List, Sequence ($8.List), $4,
                   Is_Parallel => True));
-        Note_Parallel ($1);
+        Note_Parallel ($1, $4.Source_Pos, $5.Tree);
+        if Is_Procedural ($5.Tree) then
+           Note_Parallel ($1, Find_Source_Pos
+             (Reference.Tree (Tree_Ptr_Of ($5.Tree).all).Key));
+        end if;
     }
   ;
 
@@ -1934,7 +1938,7 @@ block_statement :
 
 parallel_block :
     PARALLEL_kw opt_chunks DO_kw parallel_arms END_kw DO_kw {
-        Note_Parallel ($1);
+        Note_Parallel ($1, Find_Source_Pos ($4.Tree));
         $$ := (One_Tree, Block_Stmt.Make
           (Source_Pos => $1.Source_Pos,
            Block_Body => $4.Tree,
@@ -3218,6 +3222,10 @@ package body Ada_Strict_Parser is
      (Positive, Conflict_Policy_Info);
    Conflict_Policies : Conflict_Policy_Vectors.Vector;
    --  The pragmas of the regions that surround this place
+
+   function Policy_Here return Conflict_Policy is
+     (if Conflict_Policies.Is_Empty then (others => <>)
+      else Conflict_Policies.Last_Element.Policy);
 
    Last_Conflict_Policy : Src_Pos :=
      PSC.Source_Positions.Null_Source_Position;
@@ -6019,11 +6027,23 @@ package body Ada_Strict_Parser is
       end if;
    end Note_Global;
 
-   procedure Note_Parallel (Token : YYSType) is
-   --  Have the calls in parallel constructs checked
+   procedure Note_Parallel
+     (Token : YYSType; Pos : Src_Pos;
+      Iter : Optional_Tree := Null_Optional_Tree) is
+   --  Have a parallel construct checked, which starts with Token.  The tree
+   --  for it has position Pos, and Iter is the iterator of a loop.
    begin
       if not Semantics.Globals.Is_In_Library (Token.Source_Pos) then
          Semantics.Globals.Is_Used := True;
+         Semantics.Globals.Set_Policy
+           (Pos, Start => Token.Source_Pos,
+            Iterable =>
+              (if Not_Null (Iter)
+                 and then Tree_Ptr_Of (Iter).all in Iterator.Tree
+               then Find_Source_Pos
+                 (Iterator.Tree (Tree_Ptr_Of (Iter).all).Obj_Value)
+               else PSC.Source_Positions.Null_Source_Position),
+            Checks => Policy_Here.In_Parallel);
       end if;
    end Note_Parallel;
 

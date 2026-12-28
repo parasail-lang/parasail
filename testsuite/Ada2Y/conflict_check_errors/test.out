@@ -1,3 +1,30 @@
+*** all_parallel.adb
+all_parallel.adb:55:10: Error: D (...) is updated in a parallel construct, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+all_parallel.adb:58:39: Error: One.Level is read in a parallel construct, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+all_parallel.adb:59:23: Error: Level is read in a parallel construct, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+all_parallel.adb:60:7: Error: D (...) is updated in a parallel construct, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+all_parallel.adb:65:10: Error: H (...) ( 1) is updated in a parallel construct, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1
+*** known_parallel.adb
+known_parallel.adb:33:7: Error: D (...) is updated in each iteration of a parallel loop, but it is not synchronized
+known_parallel.adb:34:7: Error: D ( 1) is updated in each iteration of a parallel loop, but it is not synchronized
+known_parallel.adb:36:9: Error: P.Items is updated in each iteration of a parallel loop, but it is not synchronized
+known_parallel.adb:41:7: Error: A is updated in each iteration of a parallel loop, but it is not synchronized
+known_parallel.adb:49:20: Error: P.Left is read here, and it is updated in another branch of the parallel block, at line 44, but it is not synchronized
+known_parallel.adb:53:22: Error: D ( 1) is read here, and it is updated in another branch of the parallel block, at line 46, but it is not synchronized
+known_parallel.adb:54:7: Error: B is updated here, and it is updated in another branch of the parallel block, at line 47, but it is not synchronized
+known_parallel.adb:55:7: Error: P is updated here, and it is updated in another branch of the parallel block, at line 44, but it is not synchronized
+known_parallel.adb:55:19: Error: D is read here, and it is updated in another branch of the parallel block, at line 46, but it is not synchronized
+known_parallel.adb:56:7: Error: C is updated here, and it is updated in another branch of the parallel block, at line 51, but it is not synchronized
+known_parallel.adb:71:12: Error: V is read here, and it is updated in another branch of the parallel block, at line 68, but it is not synchronized
+known_parallel.adb:79:10: Error: A is updated in each iteration of a parallel loop, but it is not synchronized
+ 12 semantic errors found
+---- All done ----
+
+Exit status 1
 *** policies.adb
 policies.adb:70:14: Error: The conflict check policy must be one for all checks, or one for Parallel and one for Tasking
 policies.adb:72:37: Error: This is not the name of a conflict check policy

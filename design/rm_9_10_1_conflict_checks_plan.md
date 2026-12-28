@@ -63,3 +63,18 @@ regions around a construct, like those of `Assertion_Policy`; nothing uses them 
 with the aspect `Parallel_Calls` it makes a hidden function `T@Parallel`, as for `Nonblocking`,
 and the semantic phase checks the primitive subprograms when it comes to that. For an access
 type the aspect is only checked to be static.
+
+**Step 2** is done. The parser records the policy, the start and the iterable name of each
+parallel construct by its position (`Set_Policy`), so that no tree has a new component. The
+visitor collects references for each construct around them, since a variable can be global to
+the inner one only. The name in "for X of V loop" and the bounds of a loop are evaluated once,
+and `A'Length` or `A'Last (2)` reads nothing.
+
+* The default policy is a strict one: programs with parallel constructs that only read a global
+  variable are illegal without the pragma. The message mentions the pragma.
+* The index in `Data (N)` is not a loop parameter in the sense of 20/7 if the loop has a
+  procedural iterator, so the default policy rejects that, too.
+* An object designated by an access value is not checked, only the access value itself.
+* A pragma in a package specification does not apply to the body or to subunits.
+* The warnings about data races of ParaSail are not given in strict Ada any more; they did not
+  know about protected objects.

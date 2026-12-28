@@ -489,6 +489,15 @@ package body PSC.Object_Access is
       Dump_All (Access_Table);
    end Dump_Access_Table;
 
+   function Is_In_Strict_Ada
+     (Pos : Source_Positions.Source_Position) return Boolean is
+   --  Return True for a position in strict Ada, which has its own rules for
+   --  conflicts, see PSC.Trees.Semantics.Globals.  Calls do not evaluate
+   --  their operands in parallel.
+     (Languages.Language in Languages.Ada202x
+      and then Ada.Strings.Fixed.Index
+        (Source_Positions.Image (Pos), ".a2") = 0);
+
    procedure Check_For_Conflicts
      (Overall : Tree_Tables.Hash_Table;
       Addition : Tree_Tables.Hash_Table;
@@ -499,13 +508,8 @@ package body PSC.Object_Access is
       procedure Report_Conflict
         (Existing_Component, New_Component : Access_Tree)
       is
-         Position : constant String :=
-           Source_Positions.Image (New_Component.Source_Pos);
       begin
-         if Languages.Language in Languages.Ada202x
-           and then Ada.Strings.Fixed.Index (Position, ".a2") = 0
-         then
-            --  Calls in strict Ada do not evaluate their operands in parallel
+         if Is_In_Strict_Ada (New_Component.Source_Pos) then
             return;
          end if;
          Trees.Semantics.Sem_Warning
@@ -1231,7 +1235,9 @@ package body PSC.Object_Access is
 
       begin  --  Check_One_Obj
 
-         if not Obj_Enclosed_By (Obj, Loop_Region) then
+         if not Obj_Enclosed_By (Obj, Loop_Region)
+           and then not Is_In_Strict_Ada (Obj.Source_Pos)
+         then
             if not Indexed_By_Loop_Var (Obj, Loop_Region) then
                Trees.Semantics.Sem_Warning
                  ("Data Race in loop " & Kind_Of_Access & " " &

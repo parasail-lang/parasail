@@ -65,6 +65,13 @@ package PSC.Trees.Semantics.Globals is
    --  The policy that a pragma Conflict_Check_Policy gives, or the default
    --  (RM 9.10.1)
 
+   procedure Set_Policy
+     (Pos, Start, Iterable : Source_Positions.Source_Position;
+      Checks : Conflict_Checks);
+   --  Have the parallel construct checked whose tree has position Pos.  Its
+   --  first token is at Start.  Iterable is the position of the name or range
+   --  in the iterator of a loop.
+
    procedure Add_Defaults
      (Aspects : in out Lists.List; From : Symbols.Region_Ptr);
    --  Aspects are those of an instance of a generic unit that is declared in

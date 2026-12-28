@@ -1,6 +1,8 @@
 --  A parallel loop with a procedural iterator
 with Ada.Text_IO; use Ada.Text_IO;
 procedure Parallel_Loop is
+   pragma Conflict_Check_Policy (Known_Conflict_Checks);
+   --  The default policy does not allow Squares (I) with this kind of loop
 
    subtype Index is Integer range 1 .. 20;
    type Flags is array (Index) of Integer;
