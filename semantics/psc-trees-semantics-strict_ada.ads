@@ -65,6 +65,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    --                         for the attribute.  A record type also has operations with the
    --                         names @stream_read, and so on, which the
    --                         interpreter finds in its module.
+   --    T@Put_Image (Buffer, Arg)
+   --                         Calls the procedure that the user has specified
+   --    T@Image_Text (Arg)   What this procedure writes, as a Univ_String
    --    T@c@position, T@c@first_bit, T@c@last_bit
    --                         Value given by a component clause for C
    --
@@ -138,6 +141,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  If Hidden_Name is that of the hidden constant for one of these aspects,
    --  then check that the type may have it, and that there is a function with
    --  the right profile
+
+   procedure Check_Put_Image_Aspect
+     (Hidden_Name : String; From : Symbols.Region_Ptr; Pos : Position);
+   --  If Hidden_Name is T@Put_Image_Name, then check that there is a suitable
+   --  procedure
 
    procedure Check_Aggregate_Aspect
      (Hidden_Name : String; From : Symbols.Region_Ptr; Pos : Position);
@@ -250,6 +258,10 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Is_In_Predicate (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden function for a predicate
+
+   function Can_Refer_Ahead (Region : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Region is within a hidden operation for an aspect that
+   --  can refer to a subprogram that is declared later
 
    function Satisfies_Predicates
      (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
@@ -518,6 +530,12 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return an expression of type Univ_String for the image of Operand,
    --  of type Sym.  Is_Access is for an access-to-object type, whose Sym can
    --  be null.  Level makes the names in nested images unique.  See design/rm_4_10_image_attributes_plan.md.
+
+   function Put_Image_Call
+     (Name : Optional_Tree; Operands : Lists.List;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  If Name is T'Put_Image, then return the equivalent of a call of it,
+   --  else null
 
    function Image_String
      (Id_Str : String; Text : Optional_Tree; Pos : Position)

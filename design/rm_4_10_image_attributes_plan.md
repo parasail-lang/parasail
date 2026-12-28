@@ -1,7 +1,7 @@
 # Plan: image attributes and `Put_Image` (RM 4.10, A.4.12)
 
-Started 2026-12-27. Objectives and tests: `ACATS_2Y/Tests_RM_4_10` (B4A0001, C4A0001 to
-C4A0005) and `ACATS_2Y/Tests_RM_A_4_12` (CXA4040, CXA4041).
+Started 2026-12-27. Objectives and tests: `ACATS_2Y/Tests_RM_4_10` (B4A0001, C4A0002 to
+C4A0006) and `ACATS_2Y/Tests_RM_A_4_12` (CXA4040, CXA4041).
 
 ## 1. Situation
 
@@ -93,7 +93,7 @@ nonabstract procedure with the two parameters.
 
 1. `Ada.Strings.UTF_Encoding` with its children, and `Ada.Strings.Text_Buffers` with
    `Unbounded` and `Bounded`. (CXA4040, CXA4041)
-2. `'Wide_Image` and `'Wide_Wide_Image`; images of access types. (C4A0001)
+2. `'Wide_Image` and `'Wide_Wide_Image`; images of access types. (C4A0006)
 3. Default images of arrays and records. (C4A0002)
 4. `Put_Image`: specified, called, composed; the rules. (C4A0003, B4A0001)
 5. Class-wide types, extensions, tasks and protected types. (C4A0004)

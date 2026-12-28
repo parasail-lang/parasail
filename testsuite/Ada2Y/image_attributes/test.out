@@ -85,3 +85,16 @@ NULLNULLNULLNULL
 (ACCESS FALSE(ACCESS  3
 TRUE
 Exit status 0
+*** user_defined.adb
+< 1>
+< 8>
+:-):-( 3g
+***
+(NAME => < 1>, WEIGHT =>  5g, HIDDEN => ***, FEELS => :-()
+[ 1g => < 1>,  2g => < 1>]
+< 6>
+{< 1>}{ 42}{(NAME => < 1>, WEIGHT =>  5g, HIDDEN => ***, FEELS => :-()}
+< 1>< 5>(NAME => < 1>, WEIGHT =>  5g, HIDDEN => ***, FEELS => :-()[ 2g => < 3>]FALSE
+
+   -7g
+Exit status 0

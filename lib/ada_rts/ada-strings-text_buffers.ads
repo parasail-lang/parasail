@@ -57,4 +57,28 @@ private
       --  True if there is a character on the current line
    end record;
 
+   --  Used for 'Image of a type with a specified Put_Image.  See
+   --  Declare_Put_Image in ada_parser/ada_strict.y.
+
+   subtype Univ_String is A2X.Core.Univ_String.Univ_String;
+
+   type Image_Buffer is new Root_Buffer_Type with record
+      Text : Univ_String := Standard."to_univ" (String'(""));
+   end record;
+   overriding procedure Put
+     (Buffer : in out Image_Buffer; Item : in String);
+   overriding procedure Wide_Put
+     (Buffer : in out Image_Buffer; Item : in Wide_String);
+   overriding procedure Wide_Wide_Put
+     (Buffer : in out Image_Buffer; Item : in Wide_Wide_String);
+   overriding procedure Put_UTF_8
+     (Buffer : in out Image_Buffer; Item : in UTF_Encoding.UTF_8_String);
+   overriding procedure Wide_Put_UTF_16
+     (Buffer : in out Image_Buffer;
+      Item   : in UTF_Encoding.UTF_16_Wide_String);
+   overriding procedure New_Line (Buffer : in out Image_Buffer);
+
+   function Image_Text (Buffer : Image_Buffer) return Univ_String is
+     (Buffer.Text);
+
 end Ada.Strings.Text_Buffers;

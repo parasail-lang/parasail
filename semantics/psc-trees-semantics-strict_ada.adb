@@ -209,7 +209,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             declare
                Former : constant Position := Set_Use_Position
                  (if Is_Strict_Ada_Region (From)
-                    and then not Is_In_Predicate (From)
+                    and then not Can_Refer_Ahead (From)
                   then Identifier.Tree (T).Source_Pos
                   else Source_Positions.Null_Source_Position);
             begin
@@ -3215,33 +3215,102 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Id => Id (Op_Name, Pos)),
          Operands, Pos));
 
+   function Image_Owner (Sym : Sym_Ptr) return Sym_Ptr is
+   --  If the image of an object of type Sym is that of a type with a
+   --  specified Put_Image, then return that type, else null.  It is Sym or
+   --  a subtype of it, or the parent of an untagged type or null extension.
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Hidden (Next, "Put_Image") /= null then
+            return Next;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return null;
+   end Image_Owner;
+
+   function Converted
+     (Operand : Optional_Tree; Sym, Target : Sym_Ptr; From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+   --  Return Operand, of type Sym, converted to Target, an ancestor
+     (if Declared_Type (Sym) = Declared_Type (Target) then Operand
+      else Call
+        (Reference_To (Target, From, Pos),
+         Lists.Make
+           ((1 => (if Is_Aggregate (Operand)
+                   then Qualified
+                     (Reference_To (Sym, From, Pos), Operand, Pos)
+                   else Operand))), Pos));
+
    function Image_Call
      (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
       Pos : Position) return Optional_Tree
    is
-   --  Return a call of the function given by the aspect Image_Function of
-   --  type Sym or an ancestor, or null if there is none
+   --  Return a call that returns what the user's Put_Image writes, or a call
+   --  of the function given by the aspect Image_Function, for type Sym or an
+   --  ancestor.  Return null if there is no such aspect.
+      Owner : Sym_Ptr := (if Sym = null then null else Image_Owner (Sym));
       Name  : constant String :=
-        (if Sym = null then "" else Aspect_Name (Sym, "Image_Function"));
-      Owner : constant Sym_Ptr :=
-        (if Name = "" then null else Aspect_Owner (Sym, "Image_Function"));
-      Func  : constant Sym_Ptr :=
-        (if Owner = null then null else Operation_Of (Owner, Name));
+        (if Sym = null or else Owner /= null then ""
+         else Aspect_Name (Sym, "Image_Function"));
+      Func  : Sym_Ptr := null;
    begin
+      if Owner /= null then
+         Func := Hidden (Owner, "Image_Text");
+      elsif Name /= "" then
+         Owner := Aspect_Owner (Sym, "Image_Function");
+         Func := Operation_Of (Owner, Name);
+      end if;
       return
         (if Func = null then Null_Optional_Tree
          else Call
            (Reference_To (Func, From, Pos),
-            Lists.Make
-              ((1 =>
-                  (if Owner = Sym then Operand
-                   else Invocation.Make
-                     (Kind => Invocation.General_Invocation,
-                      Prefix => Reference_To (Owner, From, Pos),
-                      Operands => Lists.Make ((1 => Operand)),
-                      Source_Pos => Pos)))),
+            Lists.Make ((1 => Converted (Operand, Sym, Owner, From, Pos))),
             Pos));
    end Image_Call;
+
+   function Put_Image_Call
+     (Name : Optional_Tree; Operands : Lists.List; From : Region_Ptr;
+      Pos : Position) return Optional_Tree
+   is
+      Sym, Owner : Sym_Ptr;
+   begin
+      if Tree_Ptr_Of (Name).all not in Property.Tree
+        or else To_Lower (Sym_Name (Identifier.Tree (Tree_Ptr_Of
+          (Property.Tree (Tree_Ptr_Of (Name).all).Property_Id).all))) /=
+            "@put_image"
+        or else Lists.Length (Operands) /= 2
+      then
+         return Null_Optional_Tree;
+      end if;
+      Sym := Type_Symbol
+        (Property.Tree (Tree_Ptr_Of (Name).all).Operand, From);
+      if Sym = null then
+         return Null_Optional_Tree;
+      end if;
+      Owner := Image_Owner (Sym);
+      if Owner /= null then
+         return Call
+           (Reference_To (Hidden (Owner, "Put_Image"), From, Pos),
+            Lists.Make
+              ((Lists.Nth_Element (Operands, 1),
+                Converted
+                  (Lists.Nth_Element (Operands, 2), Sym, Owner, From, Pos))),
+            Pos);
+      end if;
+      return Call
+        (Selection.Make
+           (Prefix => Lists.Nth_Element (Operands, 1),
+            Selector => Id ("Wide_Wide_Put", Pos)),
+         Lists.Make
+           ((1 => Image_String
+               ("@Wide_Wide_Image",
+                Image_Text
+                  (Sym, Lists.Nth_Element (Operands, 2), From, Pos), Pos))),
+         Pos);
+   end Put_Image_Call;
 
    function Is_Access_To_Subprogram (Sym : Sym_Ptr) return Boolean is
       Its_Type : constant Sym_Ptr :=
@@ -3555,7 +3624,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Is_Bound : Boolean := False;
    begin
       if Not_Null (Result) then
-         return Core_Call ("Ada_Image", Lists.Make ((1 => Result)), Pos);
+         return
+           (if Image_Owner (Sym) /= null then Result
+            else Core_Call ("Ada_Image", Lists.Make ((1 => Result)), Pos));
       elsif Is_Access then
          return Call
            (Id ("""access_image""", Pos), Lists.Make ((1 => Operand)), Pos);
@@ -6869,6 +6940,25 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return False;
    end Is_In_Predicate;
 
+   function Can_Refer_Ahead (Region : Region_Ptr) return Boolean is
+      Next : Region_Ptr := Region;
+   begin
+      while Next /= null and then Next.Associated_Symbol /= null loop
+         declare
+            Name : constant String := Sym_Name (Next.Associated_Symbol);
+         begin
+            if Ada.Strings.Fixed.Index (Name, "@Put_Image") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@stream_") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@class_stream_") > 0
+            then
+               return True;
+            end if;
+         end;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return Is_In_Predicate (Region);
+   end Can_Refer_Ahead;
+
    function Has_Predicate
      (Sym : Sym_Ptr; For_Check : Boolean := False) return Boolean is
      (Sym /= null and then not Predicate_Owners (Sym, For_Check).Is_Empty);
@@ -9262,6 +9352,67 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Op := null;
       Owner := null;
    end Find_Aggregate_Op;
+
+   procedure Check_Put_Image_Aspect
+     (Hidden_Name : String; From : Region_Ptr; Pos : Position) is
+      Marker : constant String := "@Put_Image_Name";
+      Sym, Op : Sym_Ptr;
+
+      function Fits (Op : Sym_Ptr) return Boolean is
+      --  Return True if Op is a procedure with the right parameters
+      begin
+         if Op.Kind /= Operation_Sym_Kind or else Is_Null (Op.Definition)
+           or else Tree_Ptr_Of (Op.Definition).all not in Operation.Tree
+         then
+            return False;
+         end if;
+         declare
+            T : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
+
+            function Param (N : Positive) return Param_Decl.Tree is
+              (Param_Decl.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (T.Operation_Inputs, N)).all));
+         begin
+            return Lists.Is_Empty (T.Operation_Outputs)
+              and then Lists.Length (T.Operation_Inputs) = 2
+              and then Param_Decl.Param_Is_Var (Param (1).Kind)
+              and then not Param_Decl.Param_Is_Var (Param (2).Kind)
+              and then Param_Subtype (Op, 1) /= null
+              and then Sym_Name (Declared_Type (Param_Subtype (Op, 1))) =
+                "Root_Buffer_Type"
+              and then Have_Same_Type (Param_Subtype (Op, 2), Sym);
+         end;
+      end Fits;
+   begin
+      if Ada.Strings.Fixed.Tail (Hidden_Name, Marker'Length) /= Marker then
+         return;
+      end if;
+      Sym := Type_Symbol
+        (Id (Hidden_Name
+               (Hidden_Name'First .. Hidden_Name'Last - Marker'Length), Pos),
+         From);
+      if Sym = null then
+         return;
+      end if;
+      Op := Lookup_In_Region
+        (Sym.Enclosing_Region,
+         Strings.String_Lookup (Aspect_Name (Sym, "Put_Image_Name")));
+      if Op = null then
+         --  Declared elsewhere, or not at all
+         return;
+      end if;
+      while Op /= null loop
+         if Fits (Op) then
+            return;
+         end if;
+         Op := Next_Homonym_In_Region (Op);
+      end loop;
+      Legality_Error
+        ("Put_Image must denote a procedure with an ""in out"" parameter of "
+         & "type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "
+         & """in"" parameter of type " & Sym_Name (Sym), Pos);
+   end Check_Put_Image_Aspect;
 
    procedure Check_Aggregate_Aspect
      (Hidden_Name : String; From : Region_Ptr; Pos : Position) is

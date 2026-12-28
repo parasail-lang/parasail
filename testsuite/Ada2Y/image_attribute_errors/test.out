@@ -1,0 +1,25 @@
+*** profiles.adb
+profiles.adb:29:14: Error: Put_Image cannot be specified for an interface type
+profiles.adb:14:31: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Mode_Out
+profiles.adb:19:30: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Mode_In
+profiles.adb:25:27: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Func
+profiles.adb:36:34: Error: the prefix of an image attribute must not be of a universal real type:
+profiles.adb:36:34: Info:   Rate'Image
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** types.adb
+types.adb:10:26: Error: use of Put_Good not resolved:
+types.adb:10:26: Info:   Put_Good(Buffer, Arg)
+types.adb:10:26: Info: operation name "indexing" has no interpretation
+types.adb:10:26: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Bad
+types.adb:14:27: Error: use of Put_Text not resolved:
+types.adb:14:27: Info:   Put_Text(Buffer, Arg)
+types.adb:14:27: Info: operation name "indexing" has no interpretation
+types.adb:14:27: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Text
+types.adb:17:24: Error: "Put_Missing" is not visible
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1

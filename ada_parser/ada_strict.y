@@ -4438,8 +4438,108 @@ package body Ada_Strict_Parser is
       end if;
    end Declare_Stream_Op;
 
+   function As_Class_Aggregate (Item : YYSType) return Optional_Tree;
+
+   procedure Declare_Put_Image
+     (Name, Value : Optional_Tree; To : in out Lists.List) is
+   --  Handle "for Name'Put_Image use Value;".  Name@Put_Image calls the
+   --  procedure.  Name@Image_Text returns what it writes.  The constant
+   --  Name@Put_Image_Name is for the check of the procedure's profile.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+
+      function Local (Id : String) return Optional_Tree is
+        (Id_Tree (Id, Pos));
+
+      function Of_Buffers (Id : String) return Optional_Tree is
+        (Selection.Make
+           (Prefix => Selection.Make
+              (Prefix => Selection.Make
+                 (Prefix => Local ("Ada"), Selector => Local ("Strings")),
+               Selector => Local ("Text_Buffers")),
+            Selector => Local (Id)));
+
+      function Arg return Optional_Tree is
+        (Make_Parameter
+           (Local ("Arg"), Param_Decl.Default_Param, Copy_Tree (Name),
+            Null_Optional_Tree));
+
+      function Call_Of (Prefix : Optional_Tree; Args : Lists.List)
+        return Optional_Tree is
+        (Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Prefix,
+            Operands => Args,
+            Source_Pos => Pos));
+
+      Put : constant Optional_Tree := Make_Operation
+        (Hidden (Name, "Put_Image"), Operation.Procedure_Operation,
+         Lists.Make
+           ((Make_Parameter
+               (Local ("Buffer"), Param_Decl.Ref_Var_Param,
+                Qualifier.Qualify
+                  (Qualifiers =>
+                     (Qualifier.Is_Polymorphic => True, others => False),
+                   Operand => Of_Buffers ("Root_Buffer_Type")),
+                Null_Optional_Tree),
+             Arg)),
+         Null_Optional_Tree);
+      Text : constant Optional_Tree := Make_Operation
+        (Hidden (Name, "Image_Text"), Operation.Function_Operation,
+         Lists.Make ((1 => Arg)),
+         Qualified_Name.Make
+           (Prefix => Core_Name ("Univ_String", Pos),
+            Id => Local ("Univ_String")));
+      Put_Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Put).all);
+      Text_Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Text).all);
+   begin
+      Put_Op.Is_Def := True;
+      Put_Op.Statements := Call_Of
+        (Copy_Tree (Value), Lists.Make ((Local ("Buffer"), Local ("Arg"))));
+      Text_Op.Is_Def := True;
+      Text_Op.Is_Expression_Function := True;
+      Text_Op.Statements := As_Class_Aggregate
+        ((One_Tree, For_Loop_Construct.Make_Declare
+           (Prologue => Lists.Make
+              ((Obj_Decl.Make
+                  (Name => Identifier.Tree
+                     (Tree_Ptr_Of (Local ("@Buffer")).all),
+                   Is_Var => True,
+                   Is_Const => False,
+                   Is_Ref => False,
+                   Is_Optional => False,
+                   Obj_Type => Of_Buffers ("Image_Buffer"),
+                   Obj_Value => Make_Attribute
+                     (Of_Buffers ("Image_Buffer"), "Default")),
+                Call_Of
+                  (Hidden (Name, "Put_Image"),
+                   Lists.Make ((Local ("@Buffer"), Local ("Arg")))))),
+            Value => Call_Of
+              (Of_Buffers ("Image_Text"),
+               Lists.Make ((1 => Local ("@Buffer")))),
+            Source_Pos => Pos)));
+      Lists.Append (To, Put);
+      Lists.Append (To, Text);
+      Lists.Append (To, Obj_Decl.Make
+        (Name => Identifier.Tree (Tree_Of (Hidden (Name, "Put_Image_Name"))),
+         Is_Var => False,
+         Is_Const => True,
+         Is_Ref => False,
+         Is_Optional => False,
+         Obj_Type => Selection.Make
+           (Prefix => Local ("Standard"), Selector => Local ("String")),
+         Obj_Value => Local
+           ('"' & Id_Str
+              (if Tree_Of (Value) in Selection.Tree
+               then Selection.Tree (Tree_Of (Value)).Selector
+               else Value) & '"')));
+   end Declare_Put_Image;
+
    function Stream_Ops_Last (Items : Lists.List) return Lists.List is
-   --  Return Items with those made by Declare_Stream_Op moved to the end,
+   --  Return Items with those made by Declare_Stream_Op and
+   --  Declare_Put_Image moved to the end,
    --  since an aspect like "Read => Get" can name a subprogram that is
    --  declared after the type
       Result : Lists.List;
@@ -4447,9 +4547,16 @@ package body Ada_Strict_Parser is
       function Is_Stream_Op (Item : Optional_Tree) return Boolean is
         (Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
          and then Is_Id (Operation.Tree (Tree_Ptr_Of (Item).all).Name)
-         and then Ada.Strings.Fixed.Index
-           (Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name),
-            "stream_") > 1);
+         and then
+           (Ada.Strings.Fixed.Index
+              (Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name),
+               "stream_") > 1
+            or else Ada.Strings.Fixed.Index
+              (Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name),
+               "@Put_Image") > 1
+            or else Ada.Strings.Fixed.Index
+              (Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name),
+               "@Image_Text") > 1));
    begin
       for Want_Stream_Op in Boolean loop
          for I in 1 .. Lists.Length (Items) loop
@@ -4489,6 +4596,8 @@ package body Ada_Strict_Parser is
             elsif Attr = "@external_tag" then
                Declare_Attribute
                  (Item, "external_tag", "String", Value, Result);
+            elsif Attr = "@put_image" then
+               Declare_Put_Image (Item, Value, Result);
             elsif Attr in "@read" | "@write" | "@input" | "@output" then
                Declare_Stream_Op
                  (Item, False, Attr (Attr'First + 1 .. Attr'Last), Value,
@@ -4591,8 +4700,6 @@ package body Ada_Strict_Parser is
          Source_Pos => Pos);
       return Result;
    end Default_Function;
-
-   function As_Class_Aggregate (Item : YYSType) return Optional_Tree;
 
    procedure Declare_Fits (Name : Optional_Tree; To : in out Lists.List) is
    --  Declare Name@Checked_Access (V), which returns V, or raises
@@ -5223,6 +5330,8 @@ package body Ada_Strict_Parser is
             elsif Mark = "external_tag" then
                Declare_Attribute
                  (Name, "external_tag", "String", Aspect.Referent, Result);
+            elsif Mark = "put_image" then
+               Declare_Put_Image (Name, Aspect.Referent, Result);
             elsif Mark in "read" | "write" | "input" | "output" then
                Declare_Stream_Op (Name, False, Mark, Aspect.Referent, Result);
             elsif Mark = "aggregate" then
@@ -5347,6 +5456,23 @@ package body Ada_Strict_Parser is
            (Result,
             (if Def.Def_Kind = Array_Def then Lists.Length (Result) else 1)),
          Assertions_Of (Aspects));
+      if Def.Def_Kind = Interface_Def then
+         for I in 1 .. Lists.Length (Aspects) loop
+            declare
+               Aspect : constant Optional_Tree := Lists.Nth_Element (Aspects, I);
+            begin
+               if Tree_Of (Aspect) in Reference.Tree
+                 and then Lower (Id_Str
+                   (Reference.Tree (Tree_Of (Aspect)).Key)) = "put_image"
+               then
+                  Complain
+                    ("Put_Image cannot be specified for an interface type",
+                     Find_Source_Pos (Aspect));
+                  return Result;
+               end if;
+            end;
+         end loop;
+      end if;
       Append_List (Result, Aspect_Entities (Name, Aspects));
       return Result;
    end Make_Type;

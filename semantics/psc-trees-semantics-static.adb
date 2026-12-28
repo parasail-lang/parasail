@@ -19338,7 +19338,7 @@ package body PSC.Trees.Semantics.Static is
 
       Former := Set_Use_Position
         (if Sym_Name (T) (Sym_Name (T)'First) = '!'
-           or else Strict_Ada.Is_In_Predicate (Decl_Region)
+           or else Strict_Ada.Can_Refer_Ahead (Decl_Region)
          then Source_Positions.Null_Source_Position
          else T.Source_Pos);
       --  A name that starts with '!' is that of an actual parameter, whereas
@@ -26240,6 +26240,10 @@ package body PSC.Trees.Semantics.Static is
                     (Sym_Name (New_Obj), Visitor.Decl_Region,
                      (if Is_Null (T.Obj_Value) then New_Obj.Source_Pos
                       else Find_Source_Pos (T.Obj_Value)));
+                  Strict_Ada.Check_Put_Image_Aspect
+                    (Sym_Name (New_Obj), Visitor.Decl_Region,
+                     (if Is_Null (T.Obj_Value) then New_Obj.Source_Pos
+                      else Find_Source_Pos (T.Obj_Value)));
                end if;
 
                --  Analyze the type
@@ -31034,10 +31038,15 @@ package body PSC.Trees.Semantics.Static is
         and then T.Kind in Operation_Call | General_Invocation
       then
          declare
-            Stream_Call : constant Optional_Tree :=
+            Stream_Call : Optional_Tree :=
               Strict_Ada.Stream_Attribute
                 (T.Prefix, T.Operands, Visitor.Decl_Region, T.Source_Pos);
          begin
+            if Is_Null (Stream_Call) then
+               Stream_Call := Strict_Ada.Put_Image_Call
+                 (T.Prefix, T.Operands, Visitor.Decl_Region,
+                  Find_Source_Pos (T.Prefix));
+            end if;
             if Not_Null (Stream_Call) then
                T.Kind := Operation_Call;
                T.Prefix :=
