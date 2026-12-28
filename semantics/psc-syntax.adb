@@ -186,6 +186,10 @@ package body PSC.Syntax is
          & "Reversible_Iterator Convention Import External_Name Link_Name "
          & "Pre Post Precondition Postcondition Standard Interfaces "
          & "Next Previous "
+         & "Strings Text_Buffers Root_Buffer_Type Image_Buffer Image_Text "
+         & "Wide_Wide_Put Until_Time Unchecked_Conversion "
+         & "Parallel_Iterator Parallel_Reversible_Iterator Chunk_Count "
+         & "Split_Into_Chunks "
          & "A2X_Put_Bytes A2X_Get_Bytes A2X_Put_Tag A2X_Get_Tag"))
       loop
          Note_Spelling (Strings.To_String (Name));

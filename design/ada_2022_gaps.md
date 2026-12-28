@@ -96,8 +96,8 @@ of them.
 * Pragmas that are not known, or that have no effect, are ignored silently.
 * `Pre'Class` and `Post'Class` are inherited and checked since 2026-12-28; the few cases that
   are missing are listed in `rm_6_1_1_class_wide_contracts_plan.md`.
-* Components by their simple name in an invariant or a predicate of a record type
-  (`Dynamic_Predicate => C'Length = N`); `T.N` works.
+* Components that an extension inherits, by their simple name in an invariant or a
+  predicate (`T.C` works).
 * An `in out` or `out` parameter of a scalar type keeps its new value in the caller if the call
   raises an exception (6.4.1; found 2026-12-28).
 * An assignment to a component of a variant that does not exist does not raise

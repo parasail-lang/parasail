@@ -26,6 +26,15 @@ dispatching call, bad: exception
 6 ok
 6 raised
 7 ok 0
+*** component_names.adb
+Good_Span: passed
+Bad_Span: failed check
+Good_Fill: passed
+Bad_Fill: failed check
+Good_Shape: passed
+Bad_Shape: failed check
+Good_Child: passed
+Bad_Child: failed check
 *** constants_and_streams.adb
  0 0
 constant: exception

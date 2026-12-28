@@ -442,6 +442,9 @@ type_declaration :
         then
            No_Global ($6.List);
         end if;
+        if $5.Def_Kind in Record_Def | Private_Def then
+           Bind_Components ($2.Tree, $3, $5.Def_List, $6.List);
+        end if;
         $$ := (One_List, Make_Type ($2.Tree, $3, $5, $6.List));
         Declare_Invariants
           ($2.Tree, $6.List,
@@ -458,6 +461,10 @@ type_declaration :
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
         Check_Aspects ($6.Def_Aspects, A_Type);
         No_Global ($6.Def_Aspects);
+        Bind_Components
+          ($2.Tree, $3,
+           (if $6.Def_Kind = Extension_Def then $6.Def_List
+            else Lists.Empty_List), $6.Def_Aspects);
         $$ := (One_List, Make_Derived ($2.Tree, $3, $5, $6));
         Append_List ($$.List, Aspect_Entities ($2.Tree, $6.Def_Aspects));
         if $6.Def_Kind = Extension_Def and then not $5.Def_Flags.Is_Synchronized
@@ -5727,6 +5734,92 @@ package body Ada_Strict_Parser is
          end if;
       end;
    end Set_Current_Instance;
+
+   procedure Bind_Components
+     (Name : Optional_Tree; Discriminants : YYSType;
+      Components, Aspects : Lists.List) is
+   --  The components of a type are directly visible in its aspects, RM
+   --  13.1.1 (12), so replace component C by Name.C in its predicates and
+   --  invariants.  Name is then replaced by the value that is tested.
+   --  Components that are inherited by an extension are not known here.
+      All_Components : Lists.List;
+
+      function Its_Name (Comp : Optional_Tree) return String is
+        (if Tree_Ptr_Of (Comp).all in Param_Decl.Tree
+         then Lower (Id_Str (Param_Decl.Tree (Tree_Ptr_Of (Comp).all).Name))
+         else Component_Name (Comp));
+
+      function Is_Component (Id : String) return Boolean is
+        (for some I in 1 .. Lists.Length (All_Components) =>
+           Its_Name (Lists.Nth_Element (All_Components, I)) = Id);
+
+      function Bound (OT : Optional_Tree) return Optional_Tree is
+      --  Return OT with the names of components replaced
+      begin
+         if Is_Null (OT) then
+            return OT;
+         end if;
+         declare
+            T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+         begin
+            if T in Identifier.Tree then
+               if Is_Component (Lower (Id_Str (OT))) then
+                  return Selection.Make
+                    (Prefix => Id_Tree (Id_Str (Name), Find_Source_Pos (OT)),
+                     Selector => OT);
+               end if;
+            elsif T in Selection.Tree then
+               Selection.Tree (T).Prefix :=
+                 Bound (Selection.Tree (T).Prefix);
+            elsif T in Property.Tree then
+               Property.Tree (T).Operand :=
+                 Bound (Property.Tree (T).Operand);
+            elsif T in Reference.Tree
+              and then Is_Id (Reference.Tree (T).Key)
+            then
+               --  The name of a parameter or component
+               Reference.Tree (T).Referent :=
+                 Bound (Reference.Tree (T).Referent);
+            else
+               for I in 1 .. Num_Operands (T) loop
+                  declare
+                     Operand : constant Optional_Tree := Nth_Operand (T, I);
+                     Result : constant Optional_Tree := Bound (Operand);
+                  begin
+                     if Not_Null (Operand)
+                       and then Tree_Ptr_Of (Result) /= Tree_Ptr_Of (Operand)
+                     then
+                        Set_Nth_Operand (T, I, Result);
+                     end if;
+                  end;
+               end loop;
+            end if;
+            return OT;
+         end;
+      end Bound;
+   begin
+      if Discriminants.Kind = One_List then
+         Append_List (All_Components, Discriminants.List);
+      end if;
+      Append_List (All_Components, Components);
+      if Lists.Is_Empty (All_Components) then
+         return;
+      end if;
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames
+              Reference.Tree
+                (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Lower (Id_Str (Aspect.Key)) in
+              "type_invariant" | "dynamic_predicate" | "static_predicate"
+                | "predicate"
+            then
+               Aspect.Referent := Bound (Aspect.Referent);
+            end if;
+         end;
+      end loop;
+   end Bind_Components;
 
    procedure Declare_Predicates
      (Name : Optional_Tree; Aspects : Lists.List; To : in out Lists.List) is

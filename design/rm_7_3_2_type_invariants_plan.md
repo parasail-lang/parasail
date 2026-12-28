@@ -266,9 +266,13 @@ and with it all of the tests for 7.3.2.
 - GNAT reports only extensions in a package of the body, not those in a package of
   the private part.
 
-**Not supported: components by their simple name** in an invariant or a predicate
-(`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).
-GNAT accepts this. `T.N` works.
+**Components by their simple name** in an invariant or a predicate, RM 13.1.1 (12):
+the parser replaces component `C` of type `T` by `T.C` (`Bind_Components`), before
+`T` is replaced by the value that is tested. Before, the name of an outer object
+won, or the interpreter failed with an internal error (ACATS CD11001). Not done:
+components that an extension inherits, which the parser does not know (`T.C`
+works), and an iterator with the same name as a component. Test
+`type_invariants/component_names.adb`.
 
 **Corrected: calls of functions that are generated later.** The level of an
 operation was only set when its code was generated. A call that was generated
@@ -282,3 +286,10 @@ assertion checks that the level is the same later on. Tests
 
 **A rare failure.** `user_defined_literals` once ended with "Large object has null
 region chunk". It did not happen again in 170 runs, with or without this work.
+
+**Full ACATS 4.2, 2026-12-28**, compared with the run after the reductions: 21 tests
+for this feature, contracts and finalization newly pass, and no test that passed
+fails now, except for tests that vary from run to run (C954017 times out now and
+then). Two crashes that the run showed are corrected: an aggregate qualified with a
+class-wide type (B430001, endless recursion), and CD11001. C371001 is no longer
+rejected, but a check of a discriminant is missing in it.

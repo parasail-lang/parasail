@@ -7,6 +7,12 @@ a=b, c
 TRUE 0
 FALSE
 Exit status 0
+*** lower_names.adb
+< 3>
+"text"
+ 1 2 1 2
+TRUE
+Exit status 0
 *** trees.adb
 TRUETRUEFALSE
     Ann 2

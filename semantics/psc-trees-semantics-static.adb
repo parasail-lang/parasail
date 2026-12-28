@@ -17079,7 +17079,7 @@ package body PSC.Trees.Semantics.Static is
                   Agg_Type : constant Type_Sem_Ptr :=
                     Resolved_Type (Agg_Tree.Prefix);
                begin
-                  if Agg_Type /= null then
+                  if Agg_Type /= null and then not Agg_Type.Is_Polymorphic then
                      if Debug_Second_Pass then
                         Put_Line
                           ("  class agg has prefix, recursing with " &

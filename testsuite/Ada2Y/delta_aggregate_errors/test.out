@@ -1,3 +1,10 @@
+*** class_wide_type.adb
+class_wide_type.adb:9:27: Error: does not resolve to T is record ...+:
+class_wide_type.adb:9:27: Info:   T+::(A => 1, B => 2)
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
 *** names.adb
 names.adb:19:10: Error: A delta aggregate for a record must have parentheses
 names.adb:20:23: Error: "D" is not a component of type Pair
