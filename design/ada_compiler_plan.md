@@ -14,13 +14,14 @@ Related notes:
 - `design/type_descriptor_sharing_plan.md`: one copy of each type descriptor;
   its steps 1 to 3 are done
 
-## 1. Where we are (2026-12-26)
+## 1. Where we are (2026-12-28)
 
-The compiler works for strict Ada, apart from finalization.  Of the 75 correct
-programs in `testsuite/Ada2Y` and `ada_examples`, 64 print the same when
-compiled with `-O2` as with the interpreter, and one more
-(`divide_and_conquer`) does so only sometimes.  The other ten, and that one,
-all use finalization, which compiled code leaves out; step 1 is about that.
+The compiler works for strict Ada.  Of the programs in `testsuite/Ada2Y` and
+`ada_examples` that are correct, 120 of 121 print the same when compiled with `-O2`
+as with the interpreter.  What is known not to work: tasks and protected objects
+of library packages (see the end of step 8 in `ada_finalization_plan.md`), and
+what the ACATS tests of chapter 7 showed (the same place).  Endless recursion is
+not always handled; see step 2.
 
     bin/a2xc.csh -O2 -b3                    # once: library and compiler
     bin/a2xc.csh -O2 -o prog main.adb       # compile and link a program
@@ -63,18 +64,12 @@ How the pieces fit:
 
 Each step ends with `compiled.py`, the regression suites, and an updated note.
 
-### Step 1: finalization (the largest gap)
+### Step 1: finalization (done)
 
-It is not only about controlled types: a task master is a controlled object,
-so without finalization a program does not wait for its tasks.  This is what
-makes `map_reduce`, `parallel_qsort`, `rendezvous` and others go wrong.
-
-The plan for this is in `ada_finalization_plan.md`, which also describes how the
-interpreter does it.  It replaces the outline that was here.  That outline said
-to finalize where the exception is caught, at the thread boundary; this cannot
-work, since the frames that hold the objects are gone by then.
-
-Done when all 75 programs agree, also when each is run 20 times.
+See `ada_finalization_plan.md` for the steps and the results, and
+`ada_exceptions_and_finalization.md` for how it works.  Left over: tasks and
+protected objects of library packages, which need to be created again when the
+program starts.
 
 ### Step 2: exceptions
 
@@ -82,7 +77,12 @@ Done when all 75 programs agree, also when each is run 20 times.
   compiled code does not know it.  Pass the position to the checks, or emit
   LLVM debug locations and find the line only when an exception is raised.
 - Make the messages of failed checks the same in both.
-- A stack check for compiled code (the interpreter has one for each call).
+- A stack check for compiled code (the interpreter has one for each call).  A
+  recursion that overflows the stack in compiled code itself, rather than in the
+  run-time, ends with an unhandled `Storage_Error`, or hangs if there are tasks.
+  The test `tasks/overflow_with_task` shows it.
+- Assignments to and from objects with aspect `Atomic` are ordinary stores and
+  loads in compiled code.
 - Linux: unwinding through LLVM frames has only been tried on macOS arm64.
   Functions probably need the `uwtable` attribute there; test early.
 
@@ -90,6 +90,9 @@ Done when all 75 programs agree, also when each is run 20 times.
 
 Add a mode to `testsuite/ACATS` that compiles and links each executable test.
 The goal is that no test passes when interpreted and fails when compiled.
+In chapter 7 that is so for all but 4 tests of 36.  A script that takes the
+arguments of `a2xi`, but compiles, links and runs, can be given to `run_acats.py`
+with `--interp`; nothing else was needed.
 Linking has to become faster first (step 4), since links are done one at a
 time.
 
@@ -106,7 +109,7 @@ time.
 - Linux: nothing has been run there yet.  Known differences: `flock` instead of
   `lockf` (the script tries both), and link names have no extra underscore
   (`semantics/psc-link_names-common.ads`).
-- Run `compiled.py` in CI once step 1 is done.
+- Run `compiled.py` in CI.
 
 ### Step 5: speed of the code, and of the compiler
 

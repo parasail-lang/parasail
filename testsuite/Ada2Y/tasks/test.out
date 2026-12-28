@@ -1,6 +1,11 @@
 *** divide_and_conquer.adb
 TRUE
 Exit status 0
+*** overflow_with_task.adb
+Storage_Error TRUE
+Storage_Error TRUE
+done
+Exit status 0
 *** rendezvous.adb
  60 1 1
 closed

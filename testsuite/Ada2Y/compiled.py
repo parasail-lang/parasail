@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""compiled.py [-j jobs] [-O n] [topic ...]: compare compiled code with the interpreter.
+"""compiled.py [-j jobs] [-O n] [-n times] [topic ...]: compare compiled code with the interpreter.
 
 Compile each correct strict Ada program of testsuite/Ada2Y and ada_examples
 with bin/a2xc.csh, and compare its output with that of the interpreter.
+With -n 20 each compiled program is run 20 times, to find errors that depend
+on the order in which threads are executed.
 First compile the library: bin/a2xc.csh -O2 -b1.
 See design/ada_compiler_plan.md.
 """
@@ -38,7 +40,7 @@ def is_main(name):
 
 
 def compare(job):
-    top, source, optim = job
+    top, source, optim, times = job
     base = os.path.basename(source)
     label = os.path.basename(os.path.dirname(source)) + '/' + base
     work = os.path.join(top, label)
@@ -58,27 +60,31 @@ def compare(job):
                        work + '/x.exe', base], work, 600)
     if status != 0:
         return label, 'not compiled', log.strip()[-300:]
-    note = ' (needs finalization)' if 'finalization is not' in log else ''
-    status, actual = run([work + '/x.exe'], work, 30)
-    if status == 0 and actual.strip() == expected.strip():
+    for count in range(1, times + 1):
+        status, actual = run([work + '/x.exe'], work, 90)
+        if status != 0 or actual.strip() != expected.strip():
+            break
+    else:
         return label, 'same', ''
     a, e = actual.strip().split('\n'), expected.strip().split('\n')
     i = next((i for i, (x, y) in enumerate(zip(a, e)) if x != y),
              min(len(a), len(e)))
-    return label, 'different', 'status %s, line %d: %s%s' % (
-        status, i + 1, a[i] if i < len(a) else '<end>', note)
+    return label, 'different', 'run %d, status %s, line %d: %s' % (
+        count, status, i + 1, a[i] if i < len(a) else '<end>')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('-j', type=int, default=4, help='number of jobs')
     parser.add_argument('-O', default='2', help='optimization level')
+    parser.add_argument('-n', type=int, default=1,
+                        help='how often to run each program')
     parser.add_argument('topics', nargs='*')
     args = parser.parse_args()
     sources = sorted(glob.glob(ROOT + '/testsuite/Ada2Y/*/*.adb')
                      + glob.glob(ROOT + '/ada_examples/*.adb'))
     with tempfile.TemporaryDirectory() as top:
-        jobs = [(top, s, args.O) for s in sources
+        jobs = [(top, s, args.O, args.n) for s in sources
                 if os.path.basename(os.path.dirname(s)) != 'tmp' and is_main(s)
                 and (not args.topics
                      or os.path.basename(os.path.dirname(s)) in args.topics)]

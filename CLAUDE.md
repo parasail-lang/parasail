@@ -118,13 +118,17 @@ Ada; `-h` lists the options. It needs LLVM's `llc` on the PATH.
 bin/a2xc.csh -O2 -b3                 # once: compile the libraries and the compiler
 bin/a2xc.csh -O2 -o prog main.adb    # compile and link a program
 python3 testsuite/Ada2Y/compiled.py  # compare compiled code with the interpreter
+python3 testsuite/Ada2Y/compiled.py -n 20  # the same, each program 20 times
 python3 testsuite/Ada2Y/descriptors.py  # check that files agree on type descriptors
 ```
 Redo `-b3` after changing `lib/aaa.*` or `lib/ada_rts`. After changing a type in
 `psc-interpreter.ads` that is streamed, or how it is streamed, the old compiler
-program is of no use: `make build_ada202x DEBUG=off`, then `bin/a2xc.csh -i -O2 -b3`. In compiled
-code, objects are finalized at normal exits and at the end of the program, but not
-yet when an exception leaves their scope (`design/ada_finalization_plan.md`). See `design/ada_compiler_plan.md`.
+program is of no use: `make build_ada202x DEBUG=off`, then `bin/a2xc.csh -i -O2 -b3`. The
+same holds after changing the components of a type in the sources of the compiler
+(`lib/compiler.ps?`, `lib/llvm_printer.ps?`). Compiled code finalizes objects as the
+interpreter does, also after exceptions (`design/ada_exceptions_and_finalization.md`).
+Tasks and protected objects of library packages do not work yet in compiled code.
+See `design/ada_compiler_plan.md`.
 
 ## Architecture
 

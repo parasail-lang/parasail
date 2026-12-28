@@ -67,7 +67,14 @@ runs and while the frame still exists. The order is the same everywhere:
    dropped, and the original one goes on;
 4. put back the current exception, and release the region.
 
-The interpreter does this in `Execute`. A compiled frame has to do it itself.
+The interpreter does this in `Execute`. A compiled frame that registers objects or
+starts threads has a landing pad, which calls `_psc_unwind_frame`; at a normal end
+it calls `_psc_finalize_frame`. Both do the same as the interpreter, with the same
+routines. A frame that only has a region is skipped, and the next landing pad, or
+the boundary of the thread, releases its region.
+
+After the objects of a frame come the allocated objects whose `Finalize` is
+declared in that frame, since it cannot be called any more later.
 
 ## 4. What was learned
 
@@ -81,6 +88,11 @@ About exceptions:
   region, the open master and the context have to be put back at the boundary.
 - *Releasing regions one at a time takes quadratic time* after a deep recursion
   fails. Release them in one pass.
+- *Handling a stack overflow needs stack*, about 1 MB is kept for it. The main
+  thread has another size than the servers (8 MB on macOS), which matters when a
+  block with a handler stays there.
+- *A landing pad costs nothing until there is an exception*, but every call in the
+  function has to become an `invoke`, or the exception passes it by.
 - *Known bug:* `return F (X);` in a block with a handler, in a function that has a
   handler too. If `F` raises an exception, the caller gets `Program_Error`:
   `Prepare_To_Exit_Parallel_Op` comes before the expression is evaluated.
@@ -99,5 +111,17 @@ About finalization:
 - *Library-level objects are elaborated by the compiler*, so the program needs a list
   of them, by name. Positions differ from one compilation to the next. And the
   compiler must not finalize them, or start tasks, when it is run itself.
-- *Tasks belong to a server as well as a frame.* A block with a handler can be
-  executed by another server than the frame around it, in compiled code.
+- *The compiler contains its own types.* After a change of the components of a type
+  in its sources, the old compiler program creates objects that are too small.
+  Build it with the interpreter first (`a2xc.csh -i`).
+- *Two operations can import one built-in* with different parameters, so each needs
+  a routine entry of its own.
+- *Tasks belong to a server as well as a frame.* So a block with a handler must be
+  executed by the same server as the frame around it, once there are tasks
+  (`Tasks_Are_Used`).
+- *An object must not outlive the frame of its `Finalize`.* That was the case for
+  allocated objects of local types. The interpreter hid it, because what was left
+  of the frame was often still there.
+- *Known difference:* a `Finalize` that raises an exception while another one is
+  being propagated is ignored. By RM 7.6.1(20) the result should be
+  `Program_Error`.

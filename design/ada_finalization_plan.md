@@ -600,12 +600,72 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    skipped. (`kinds` had the second problem above.) `descriptors.py`; all language
    suites; the compiler tests of ParaSail; 250 tests of ACATS 4.2 (seed 106950) and
    all of ACATS_2Y.
-8. **Finish.** Remove the warning from `a2xc.csh`, measure size and speed of the
-   code with and without landing pads, compile the ACATS tests of chapter 7
-   (C7*) and compare with the interpreter, update `CLAUDE.md` and the notes. Try
-   Linux, if there is a machine for it.
+8. **Finish. Done.** The warning in `a2xc.csh` is removed, and the notes are up to
+   date.
+   *Size and speed:* the code of an object file is 2 to 7 % larger with landing
+   pads (6 example programs that have them), and the same if no function needs one.
+   They cost no measurable time: 2,000,000 calls of a function with a controlled
+   object take 6.25 s with and without them (median of 7 runs, `-O2`, macOS arm64).
+   To compare, `invoke` was replaced by `call` in the generated LLVM file.
+   The object is what costs time, about 3 microseconds for each call: without
+   it the program takes 0.8 s. A profile shows locks, and trampolines for
+   nested subprograms in the run-time (`sys_icache_invalidate`). Neither has
+   been improved.
+   *Each program 20 times* (`compiled.py -n 20`): 117 of the 120 correct programs
+   were the same every time, on a busy machine. The others:
+   - `spin_lock` was wrong in 26 of 30 runs by itself. `Atomic_Clear` was an ordinary
+     store in compiled code, and another processor could see it before earlier
+     stores. It uses the atomic exchange now, and 60 of 60 runs are right.
+     An assignment to an object with aspect `Atomic` is still an ordinary store.
+   - `stack_overflow` takes 9 s, and once took more than the limit of 30 s, which is
+     90 s now. Each nested region goes through all enclosing regions to look for a
+     free chunk, so the time grows with the square of the depth; compiled code gets
+     much deeper than the interpreter before the stack is full. Not changed.
+   - `map_reduce` stopped once with "Large object has null region chunk", the race
+     described in section 4. It did not happen in 300 more runs.
 
-Done when all programs of `compiled.py` print the same as with the interpreter, 20 times each.
+   With these changes, all programs of these topics were right 20 times out of 20.
+   *ACATS, chapter 7, compiled with `-O1`:* 32 of the 36 tests that pass with the
+   interpreter pass compiled as well, and the others fail in the same way as with
+   the interpreter. Of the tests of finalization (C760 and C761) only C761001 is
+   different. The four have causes that have nothing to do with finalization:
+   - C761001: a task or protected object at library level; see below.
+   - C730A01 and C730A02: endless recursion (`Storage_Error`) in an operation that a
+     private extension of a generic formal type inherits.
+   - C730004: `llc` rejects the code, since two functions have the name
+     `c730004_0.c730004_2.file_dir$Init`.
+   *Linux* was not tried; there was no machine for it.
+   *Whole ACATS with the interpreter:* 17 of 2750 results were different. Repeated
+   by themselves, all were passed, better than before, or known to vary, except
+   CB1010C and CB1010D. These hung since step 7, which executes a block with a
+   handler on the server of its frame, here the main thread. The interpreter did
+   not check the stack of the main thread, only of the others, so that too little
+   was left to handle the exception. A program with a task could already hang
+   before. The size of that stack is now taken from the system
+   (`Record_Main_Stack`); CB1010A is passed as well, for the first time. New test:
+   `tasks/overflow_with_task`. After this correction: all language suites, all of C9 and
+   CB, 250 other tests (seed 193363), all of ACATS_2Y and all of `compiled.py` once
+   more. The whole of ACATS was not repeated.
+
+Done when all programs of `compiled.py` print the same as with the interpreter,
+20 times each. That is so, but for the rare race in `map_reduce` and the new
+`overflow_with_task`, which needs a stack check in compiled code (step 2 of
+`ada_compiler_plan.md`).
+
+### Not done: tasks and protected objects at library level, compiled
+
+The compiler elaborates library packages, so it also creates their tasks and
+protected objects. Only the *number* of such an object gets into the program,
+where nothing with that number exists. A call then raises `Program_Error` ("null
+task or protected object"). It is worse if the program has created another object
+that got the same number: then both share a lock and queues, without any message.
+Two files compiled separately can use the same number, too, so the numbers cannot
+simply be kept.
+
+The program would have to create these objects again when it starts, as it does now
+for the finalization of library-level objects: list all objects that contain a task
+or protected object, not only those with controlled parts; go through each value
+and give every such part a new number; and for a task, find its body by name.
 
 ### Risks
 
