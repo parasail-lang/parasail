@@ -10046,6 +10046,42 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end For_Descendant;
 
+   function Old_With_Tag
+     (Operand : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree
+   is
+      Param : constant Sym_Ptr :=
+        (if Tree_Ptr_Of (Operand).all in Identifier.Tree
+         then Name_Symbol (Operand, From) else null);
+      Its_Type : Sym_Ptr;
+   begin
+      if Param = null or else Is_Null (Param.Definition)
+        or else Tree_Ptr_Of (Param.Definition).all not in Param_Decl.Tree
+        or else Not_Null (Class_Mark (Param_Type (Param.Definition)))
+      then
+         return Null_Optional_Tree;
+      end if;
+      Its_Type := Declared_Type (Symbol_Type (Param));
+      if Its_Type = null
+        or else not Has_Module (Its_Type, Must_Be_Tagged => True)
+      then
+         return Null_Optional_Tree;
+      end if;
+      return Call
+        (Reference_To (Its_Type, From, Pos),
+         Lists.Make
+           ((1 => Property.Make
+               (Operand => Call
+                  (Qualifier.Qualify
+                     (Qualifiers =>
+                        (Qualifier.Is_Polymorphic => True, others => False),
+                      Operand => Reference_To (Its_Type, From, Pos)),
+                   Lists.Make ((1 => Unresolved_Copy (Operand))), Pos),
+                Property_Id => Id ("@Old", Pos),
+                Source_Pos => Pos))),
+         Pos);
+   end Old_With_Tag;
+
    function Can_Have_Class_Contract (Op : Operation.Tree) return Boolean is
       Op_Sym : Sym_Ptr;
       Other : Sym_Ptr;
@@ -10055,9 +10091,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
         or else Op.Is_Abstract or else Op.Is_Import
         or else Not_Null (Op.Op_Equiv)
         or else Lists.Is_Empty (Op.Operation_Inputs)
-        or else (for some C of Subtree_Image (Op.Name) => C = '@')
       then
          return False;
+      elsif (for some C of Subtree_Image (Op.Name) => C = '@') then
+         return Ada.Strings.Fixed.Index
+           (Subtree_Image (Op.Name), "@Checked") > 0;
       elsif Op.Place in Visible_Part | Private_Part or else not Op.Is_Def then
          return True;
       end if;
@@ -10083,11 +10121,114 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return True;
    end Can_Have_Class_Contract;
 
+   Checked_Suffix : constant String := "@Checked";
+
+   function Original_Of (Checked : Sym_Ptr) return Sym_Ptr is
+   --  Return the symbol of S if Checked is that of S@Checked
+      Name : constant String := Sym_Name (Checked);
+      Pos : constant Position := Checked.Source_Pos;
+      Result : Sym_Ptr := Lookup_In_Region
+        (Checked.Enclosing_Region, Strings.String_Lookup
+           (Name (Name'First .. Name'Last - Checked_Suffix'Length)));
+   begin
+      while Result /= null loop
+         exit when Result.Kind = Operation_Sym_Kind
+           and then Source_Positions."=" (Result.Source_Pos, Pos);
+         Result := Next_Homonym_In_Region (Result);
+      end loop;
+      return Result;
+   end Original_Of;
+
+   function Is_In_Checked_Operation (Region : Region_Ptr) return Boolean is
+      Next : Region_Ptr := Region;
+   begin
+      while Next /= null and then Next.Associated_Symbol /= null loop
+         if Ends_With (Next.Associated_Symbol, Checked_Suffix) then
+            return True;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_In_Checked_Operation;
+
+   function Num_Inputs (Op_Sym : Sym_Ptr) return Natural is
+     (Lists.Length (Operation.Tree
+        (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs));
+
+   function Checked_Operation
+     (Its_Type : Sym_Ptr; Name : Optional_Tree; Num_Args : Natural;
+      From : Region_Ptr) return Optional_Tree
+   is
+      Simple : constant Optional_Tree :=
+        (if Tree_Ptr_Of (Name).all in Selection.Tree
+         then Selection.Tree (Tree_Ptr_Of (Name).all).Selector else Name);
+      Checked : constant Strings.U_String :=
+        Strings.String_Lookup (Subtree_Image (Simple) & Checked_Suffix);
+
+      function Search (Sym : Sym_Ptr; Depth : Natural) return Sym_Ptr is
+         Result : Sym_Ptr;
+         Mod_Tree : Optional_Tree;
+      begin
+         if Sym = null or else Sym.Enclosing_Region = null
+           or else Depth > 20
+         then
+            return null;
+         end if;
+         Result := Lookup_In_Region (Sym.Enclosing_Region, Checked);
+         while Result /= null loop
+            if Result.Kind = Operation_Sym_Kind
+              and then Num_Inputs (Result) >= Num_Args
+              and then
+                (for some I in 1 .. Num_Inputs (Result) =>
+                   Declared_Type (Type_Symbol
+                     (Class_Mark (Param_Type (Lists.Nth_Element
+                        (Operation.Tree (Tree_Ptr_Of
+                           (Result.Definition).all).Operation_Inputs, I))),
+                      Result.Enclosing_Region)) = Sym)
+            then
+               return Result;
+            end if;
+            Result := Next_Homonym_In_Region (Result);
+         end loop;
+         Result := Search
+           (Declared_Type (Record_Parent (Sym)), Depth + 1);
+         Mod_Tree := Module_Of (Sym);
+         if Result = null and then Not_Null (Mod_Tree) then
+            declare
+               Progenitors : constant Lists.List := Module.Tree
+                 (Tree_Ptr_Of (Mod_Tree).all).Implements_Interfaces;
+               Item : Optional_Tree;
+            begin
+               for I in 1 .. Lists.Length (Progenitors) loop
+                  Item := Lists.Nth_Element (Progenitors, I);
+                  Result := Search
+                    (Declared_Type (Type_Symbol
+                       ((if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+                         then Param_Type (Item) else Item),
+                        Sym.Enclosing_Region)), Depth + 1);
+                  exit when Result /= null;
+               end loop;
+            end;
+         end if;
+         return Result;
+      end Search;
+
+      Found : Sym_Ptr;
+   begin
+      if Tree_Ptr_Of (Simple).all not in Identifier.Tree then
+         return Null_Optional_Tree;
+      end if;
+      Found := Search (Declared_Type (Its_Type), 0);
+      return
+        (if Found = null then Null_Optional_Tree
+         else Reference_To (Found, From, Find_Source_Pos (Name)));
+   end Checked_Operation;
+
    function Class_Contract
      (Op : Operation.Tree; Op_Region : Region_Ptr; Is_Post : Boolean)
       return Optional_Tree
    is
-      Op_Sym : constant Sym_Ptr :=
+      Op_Sym : Sym_Ptr :=
         (if Op.Sem_Info = null then null
          else Sem_Ptr (Op.Sem_Info).Associated_Symbol);
       Result : Optional_Tree;
@@ -10120,6 +10261,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Add_Inherited;
    begin
+      if Op_Sym /= null and then Ends_With (Op_Sym, Checked_Suffix) then
+         if Is_Post then
+            return Null_Optional_Tree;
+         end if;
+         --  Use the precondition of S for S@Checked
+         Op_Sym := Original_Of (Op_Sym);
+      end if;
       if Op_Sym = null then
          return Null_Optional_Tree;
       end if;

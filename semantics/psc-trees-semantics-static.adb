@@ -11414,6 +11414,36 @@ package body PSC.Trees.Semantics.Static is
         and then Strict_Ada.Has_User_Literals
           (Strict_Type_Symbol (Resolved_Type (Interp))));
 
+   function Is_Dispatching_Function (Interp : Optional_Tree) return Boolean is
+   --  Return True if Interp is a dispatching call in strict Ada, with a
+   --  controlling result, so that the result is class-wide
+      Sem : constant Sem_Ptr :=
+        Sem_Ptr (Underlying_Sem_Info (Without_Selectors (Interp)));
+   begin
+      return Calls_Primitive (Interp)
+        and then Call_Sem_Ptr (Sem).Polymorphic_Param_Index /= 0
+        and then Call_Sem_Ptr (Sem).Resolved_Type /= null
+        and then Call_Sem_Ptr (Sem).Resolved_Type.Is_Polymorphic;
+   end Is_Dispatching_Function;
+
+   function Calls_Same_Operation (Dispatching, Other : Optional_Tree)
+     return Boolean is
+   --  Return True if Other is a call like Dispatching, but of the operation as
+   --  it is declared in the package, which would not dispatch
+      Sem : constant Sem_Ptr :=
+        Sem_Ptr (Underlying_Sem_Info (Without_Selectors (Dispatching)));
+      Other_Sem : constant Sem_Ptr :=
+        Sem_Ptr (Underlying_Sem_Info (Without_Selectors (Other)));
+   begin
+      return Calls_Strict (Other) and then not Calls_Primitive (Other)
+        and then Strings."="
+          (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Str,
+           Call_Sem_Ptr (Other_Sem).Op_Sem.Associated_Symbol.Str)
+        and then Call_Sem_Ptr (Other_Sem).Resolved_Type /= null
+        and then U_Base_Type_Region (Call_Sem_Ptr (Other_Sem).Resolved_Type) =
+          U_Base_Type_Region (Call_Sem_Ptr (Sem).Resolved_Type);
+   end Calls_Same_Operation;
+
    function Compare_Interps
      (Prior_Interp : Optional_Tree; Prior_Is_Call_On_Generic : Boolean;
       Prior_Univ_Conversion_Count : Natural;
@@ -11486,6 +11516,14 @@ package body PSC.Trees.Semantics.Static is
             end if;
             return Prefer_New;
          end if;
+      elsif Is_Dispatching_Function (Prior_Interp)
+        and then Calls_Same_Operation (Prior_Interp, New_Interp)
+      then
+         return Prefer_Prior;
+      elsif Is_Dispatching_Function (New_Interp)
+        and then Calls_Same_Operation (New_Interp, Prior_Interp)
+      then
+         return Prefer_New;
       elsif Is_Polymorphic_Interp (Prior_Interp) /=
         Is_Polymorphic_Interp (New_Interp)
       then
@@ -16431,6 +16469,24 @@ package body PSC.Trees.Semantics.Static is
                               end if;
                            end;
                         end loop;
+
+                        if Interp_Sem.Polymorphic_Param_Index /= 0
+                          and then Interp_Sem.Op_Sem /= null
+                          and then Interp_Sem.Op_Sem.Associated_Symbol /= null
+                          and then Symbols.Is_Strict_Ada_Region
+                            (Interp_Sem.Op_Sem.Associated_Symbol
+                               .Enclosing_Region)
+                          and then Interp_Sem.Resolved_Type /= null
+                          and then not Interp_Sem.Resolved_Type.Is_Polymorphic
+                          and then U_Base_Type_Region
+                            (Interp_Sem.Resolved_Type) = Assoc_Type_Region
+                        then
+                           --  The result of a dispatching call is class-wide.
+                           Interp_Sem.Resolved_Type := Class_Wide_Type
+                             (Interp_Sem.Resolved_Type,
+                              Interp_Sem.Op_Sem.Associated_Symbol
+                                .Enclosing_Region);
+                        end if;
 
                         Set_Sem_Info (Invoc_Tree, Root_Sem_Ptr (Interp_Sem));
 
@@ -28683,6 +28739,17 @@ package body PSC.Trees.Semantics.Static is
          if Id_Str = "@Old" and then Is_Strict (Visitor) then
             --  X'Old has the type of X.  It has info of its own, for the place
             --  where the value is kept; see Property_Action in Dynamic.
+            declare
+               With_Tag : Optional_Tree := Strict_Ada.Old_With_Tag
+                 (T.Operand, Visitor.Decl_Region, T.Source_Pos);
+            begin
+               if Not_Null (With_Tag) then
+                  Visitor.Context := Context;
+                  Visit (With_Tag, Visitor);
+                  T.Sem_Info := Sem_Info (With_Tag);
+                  return;
+               end if;
+            end;
             Visitor.Context := Context;
             Second_Pass
               (Visitor.Decl_Region, T.Operand, Context => Operand_Context,
@@ -30774,7 +30841,8 @@ package body PSC.Trees.Semantics.Static is
                   Operand : constant Optional_Tree :=
                     Lists.Nth_Element (T.Operands, I);
                   Value : constant Optional_Tree :=
-                    (if Tree_Ptr_Of (Operand).all in Reference.Tree
+                    (if Not_Null (Operand)
+                       and then Tree_Ptr_Of (Operand).all in Reference.Tree
                      then Reference.Tree (Tree_Ptr_Of (Operand).all).Referent
                      else Operand);
                begin
@@ -30789,6 +30857,49 @@ package body PSC.Trees.Semantics.Static is
             end loop;
             return Result;
          end Has_Class_Wide_Operand;
+
+         function Checked_Op return Optional_Tree is
+         --  Return the operation to be called instead of T.Prefix if the call
+         --  dispatches and there is a class-wide precondition
+            Result : Optional_Tree;
+            procedure Check
+              (Assoc_Type_Region : Type_Region_Ptr; Interp : Optional_Tree) is
+               pragma Unreferenced (Assoc_Type_Region);
+               Interp_Type : constant Type_Sem_Ptr := Resolved_Type (Interp);
+            begin
+               if Is_Null (Result) and then Interp_Type /= null
+                 and then Interp_Type.Is_Polymorphic
+                 and then Interp_Type.Associated_Symbol /= null
+               then
+                  Result := Strict_Ada.Checked_Operation
+                    (Interp_Type.Associated_Symbol, T.Prefix,
+                     Lists.Length (T.Operands), Visitor.Decl_Region);
+               end if;
+            end Check;
+            procedure Check_Interps is new Interpretations.Iterate_Interps
+              (Check);
+         begin
+            for I in 1 .. Lists.Length (T.Operands) loop
+               declare
+                  Operand : constant Optional_Tree :=
+                    Lists.Nth_Element (T.Operands, I);
+                  Value : constant Optional_Tree :=
+                    (if Not_Null (Operand)
+                       and then Tree_Ptr_Of (Operand).all in Reference.Tree
+                     then Reference.Tree (Tree_Ptr_Of (Operand).all).Referent
+                     else Operand);
+               begin
+                  if Not_Null (Value) and then Sem_Info (Value) /= null
+                    and then Sem_Info (Value).all in
+                      Operand_Semantic_Info'Class
+                  then
+                     Check_Interps
+                       (Operand_Sem_Ptr (Sem_Info (Value)).Interps);
+                  end if;
+               end;
+            end loop;
+            return Result;
+         end Checked_Op;
 
          Is_Inherited_Op : Boolean := False;
          --  True for a call Pkg.Op (...) in strict Ada, where Op might belong
@@ -31409,6 +31520,36 @@ package body PSC.Trees.Semantics.Static is
             Second_Pass_List
               (Visitor.Decl_Region, T.Operands,
                Context => Call_Operand_Context);
+
+            if PSC.Ada_Aspects.Has_Class_Contracts and then Is_Strict (Visitor)
+              and then Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
+              and then Has_Class_Wide_Operand
+              and then not Strict_Ada.Is_In_Checked_Operation
+                (Visitor.Decl_Region)
+            then
+               declare
+                  Checked : constant Optional_Tree := Checked_Op;
+                  Equiv : Optional_Tree;
+               begin
+                  if Not_Null (Checked) then
+                     Equiv := Strict_Ada.Unresolved_Copy (Optional (T'Access));
+                     Invocation.Tree (Tree_Ptr_Of (Equiv).all).Prefix :=
+                       Checked;
+                     Visitor.Context := Call_Context;
+                     Handle_Operation_Call
+                       (Invocation.Tree (Tree_Ptr_Of (Equiv).all),
+                        Ignore_Indexing);
+                     if Sem_Info (Equiv) /= null
+                       and then Interpretations.Has_Interp
+                         (Call_Sem_Ptr (Sem_Info (Equiv)).Interps)
+                     then
+                        T.Sem_Info := Sem_Info (Equiv);
+                        return;  ----  all done  ----
+                     end if;
+                     Visitor.Context := Call_Operand_Context;
+                  end if;
+               end;
+            end if;
 
             if Might_Dispatch and then Not_Null (Expanded_Name)
               and then not Has_Class_Wide_Operand

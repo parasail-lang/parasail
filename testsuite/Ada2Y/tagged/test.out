@@ -7,6 +7,32 @@
  2016
  10
 Exit status 0
+*** controlling_results.adb
+number 1, number 2
+number 7 2 4
+number 4, number
+number 2, number 1
+number 8, number 3
+number 2
+TRUE
+marked * 1, marked + 11
+marked , 61 11 31
+marked , 31, marked ,
+marked + 11, marked * 1
+marked , 162, marked + 112
+marked + 11
+mark ,
+TRUE
+number 2, marked + 11
+marked + 11, marked , 21
+marked - 71 21 41
+marked - 41, marked -
+marked , 21, marked + 11
+marked - 182, marked , 132
+marked , 21
+mark -
+TRUE
+Exit status 0
 *** dispatching.adb
 woof on 3 dog named Rex
 woof! 1 on 3 dog aged 1 named Rex
@@ -40,4 +66,3 @@ Exit status 0
 *** redispatching.adb
  103 103 103 103 103 103
 Exit status 0
-

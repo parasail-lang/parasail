@@ -3,6 +3,50 @@ Error: -run must be followed by the name of an operation, because counters.adb h
 ---- All done ----
 
 Exit status 2
+*** dispatching_calls.adb
+FALSE 4 gives 4
+ Filled 8
+  the tag is that of Large: FALSE
+FALSE 11 fails 0
+ Filled fails
+  the tag is that of Large: FALSE
+TRUE 11 fails 1
+ Filled fails
+  the tag is that of Large: TRUE
+TRUE 13 fails 0
+ Filled fails
+  the tag is that of Large: TRUE
+TRUE 21 fails 0
+ Filled fails
+  the tag is that of Large: TRUE
+TRUE 99 fails 0
+ Filled fails
+  the tag is that of Large: TRUE
+Large 13 fails
+Large 21 fails
+Large 99 fails
+named 6
+named fails
+named 6
+named fails
+two operands FALSE
+  the tag is that of Large: FALSE
+two operands fail
+Exit status 0
+*** dispatching_to_interfaces.adb
+push fails 0 0
+pushed 1
+pushed 2
+push fails 3 2
+popped
+popped
+pop fails 0
+push fails 666 1
+popped
+pop fails 0
+ 0
+no top
+Exit status 0
 *** inherited_expressions.adb
 counter 4 gives 5
 counter 49 gives 50

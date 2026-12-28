@@ -6940,6 +6940,161 @@ package body Ada_Strict_Parser is
       Private_Part := New_Private;
    end Complete_Private_Types;
 
+   procedure Add_Checked_Operations (Visible_Part, Private_Part : in out Lists.List)
+   is
+   --  For each operation S with the aspect Pre'Class, declare S@Checked.  The
+   --  tagged types of the package become class-wide in its parameters, and it
+   --  calls S.  Dispatching calls of S are changed to calls of it, which
+   --  check the precondition of S.  See "Dispatching calls" in
+   --  design/rm_6_1_1_class_wide_contracts_plan.md.
+      Tagged_Types : Lists.List;
+
+      function Is_Operation (Item : Optional_Tree) return Boolean is
+        (Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
+         and then Is_Id (Operation.Tree (Tree_Ptr_Of (Item).all).Name));
+
+      procedure Note_Tagged_Types (Items : Lists.List) is
+      --  Each tagged type has an operation "@Class_Image"
+      begin
+         for I in 1 .. Lists.Length (Items) loop
+            if Is_Operation (Lists.Nth_Element (Items, I)) then
+               declare
+                  Op : Operation.Tree renames Operation.Tree
+                    (Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all);
+               begin
+                  if Id_Str (Op.Name) = "@Class_Image" then
+                     Lists.Append
+                       (Tagged_Types, Param_Decl.Tree (Tree_Ptr_Of
+                          (Lists.Nth_Element (Op.Operation_Inputs, 1)).all)
+                             .Param_Type);
+                  end if;
+               end;
+            end if;
+         end loop;
+      end Note_Tagged_Types;
+
+      function Class_Wide (Mark : Optional_Tree) return Optional_Tree is
+      --  Return a copy of Mark, or T'Class if it is a tagged type T
+      begin
+         if Is_Id (Mark)
+           and then (for some I in 1 .. Lists.Length (Tagged_Types) =>
+             Lower (Id_Str (Lists.Nth_Element (Tagged_Types, I))) =
+               Lower (Id_Str (Mark)))
+         then
+            return Qualifier.Qualify
+              (Qualifiers =>
+                 (Qualifier.Is_Polymorphic => True, others => False),
+               Operand => Copy_Tree (Mark));
+         else
+            return Copy_Tree (Mark);
+         end if;
+      end Class_Wide;
+
+      function With_Class_Wide (Params : Lists.List) return Lists.List is
+         Result : Lists.List;
+         Param  : Optional_Tree;
+      begin
+         for I in 1 .. Lists.Length (Params) loop
+            Param := Copy_Tree (Lists.Nth_Element (Params, I));
+            if Tree_Ptr_Of (Param).all in Param_Decl.Tree then
+               Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type :=
+                 Class_Wide
+                   (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Param_Type);
+            end if;
+            Lists.Append (Result, Param);
+         end loop;
+         return Result;
+      end With_Class_Wide;
+
+      function Is_Precondition (Aspect : Optional_Tree) return Boolean is
+        (Id_Str (Reference.Tree (Tree_Ptr_Of (Aspect).all).Key) =
+           "Pre@Class");
+
+      procedure Add_To (Items : in out Lists.List) is
+         Actuals, Kept : Lists.List;
+      begin
+         for I in 1 .. Lists.Length (Items) loop
+            if Is_Operation (Lists.Nth_Element (Items, I)) then
+               declare
+                  Op : Operation.Tree renames Operation.Tree
+                    (Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all);
+                  Pos : constant PSC.Source_Positions.Source_Position :=
+                    Find_Source_Pos (Op.Name);
+                  Item, Call : Optional_Tree;
+               begin
+                  if Id_Str (Op.Name) (1) /= '"'
+                    and then (for some J in 1 .. Lists.Length (Op.Aspects) =>
+                      Is_Precondition (Lists.Nth_Element (Op.Aspects, J)))
+                  then
+                     Actuals := Lists.Empty_List;
+                     Kept := Lists.Empty_List;
+                     for J in 1 .. Lists.Length (Op.Operation_Inputs) loop
+                        Lists.Append
+                          (Actuals, Copy_Tree (Param_Decl.Tree (Tree_Ptr_Of
+                             (Lists.Nth_Element
+                                (Op.Operation_Inputs, J)).all).Name));
+                     end loop;
+                     for J in 1 .. Lists.Length (Op.Aspects) loop
+                        if (for all C of Id_Str (Reference.Tree (Tree_Ptr_Of
+                          (Lists.Nth_Element (Op.Aspects, J)).all).Key) =>
+                              C /= '@')
+                          and then Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+                            (Lists.Nth_Element (Op.Aspects, J)).all).Key))
+                              not in "pre" | "post"
+                        then
+                           Lists.Append
+                             (Kept, Lists.Nth_Element (Op.Aspects, J));
+                        end if;
+                     end loop;
+                     Item := Operation.Make
+                       (Name => Hidden (Op.Name, "Checked"),
+                        Operation_Kind => Op.Operation_Kind,
+                        Operation_Inputs =>
+                          With_Class_Wide (Op.Operation_Inputs),
+                        Operation_Outputs =>
+                          With_Class_Wide (Op.Operation_Outputs),
+                        Preconditions => Null_Optional_Tree,
+                        Postconditions => Null_Optional_Tree);
+                     Call := Invocation.Make
+                       (Kind => Invocation.Operation_Call,
+                        Prefix => Copy_Tree (Op.Name),
+                        Operands => Actuals,
+                        Source_Pos => Pos);
+                     declare
+                        Checked : Operation.Tree renames
+                          Operation.Tree (Tree_Ptr_Of (Item).all);
+                     begin
+                        Checked.Is_Def := True;
+                        Checked.Aspects := Kept;
+                        if Lists.Is_Empty (Op.Operation_Outputs) then
+                           Checked.Statements := Call;
+                        else
+                           Checked.Is_Expression_Function := True;
+                           Checked.Statements := Invocation.Make
+                             (Kind => Invocation.Class_Aggregate,
+                              Prefix => Null_Optional_Tree,
+                              Operands => Lists.Make ((1 => Call)),
+                              Source_Pos => Pos);
+                        end if;
+                     end;
+                     Lists.Append (Items, Item);
+                  end if;
+               end;
+            end if;
+         end loop;
+      end Add_To;
+   begin
+      if not PSC.Ada_Aspects.Has_Class_Contracts then
+         return;
+      end if;
+      Note_Tagged_Types (Visible_Part);
+      Note_Tagged_Types (Private_Part);
+      if not Lists.Is_Empty (Tagged_Types) then
+         Add_To (Visible_Part);
+         Add_To (Private_Part);
+      end if;
+   end Add_Checked_Operations;
+
    function Declare_Package
      (Name : Optional_Tree; Visible_Part, Private_Part : Lists.List)
       return YYSType is
@@ -6959,6 +7114,7 @@ package body Ada_Strict_Parser is
          end loop;
       end Set_Place;
    begin
+      Add_Checked_Operations (Exports, Implements);
       Set_Place (Exports, PSC.Trees.Visible_Part);
       Set_Place (Implements, PSC.Trees.Private_Part);
       Complete_Private_Types (Exports, Implements);

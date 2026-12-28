@@ -72,3 +72,22 @@ so they can denote something that is declared later (`Strict_Ada.In_Contract`).
 - C611A01 to C611A04 needed calls `X.Op (...)` where the first parameter of `Op`
   is of type A'Class and A is declared in another library package
   (`Strict_Ada.Class_Wide_Operation`).
+- Step 2: C611A03, C611A04 and C611B01 to C611B03 pass.
+  - `S@Checked` is made at the end of the package (`Add_Checked_Operations` in
+    `ada_strict.y`). A tagged type is known by its hidden operation
+    `@Class_Image`. `Strict_Ada.Checked_Operation` finds it for a call.
+  - The type of `X'Old`, where X is a parameter of a tagged type T, has to be
+    T, but the tag is that of the actual parameter. It is expanded to
+    `T (T'Class (X)'Old)` (`Strict_Ada.Old_With_Tag`).
+  - Dispatching calls of functions with a controlling result returned garbage:
+    the interpreter returned a class-wide object, but the call had the specific
+    type. This had never worked. The call now has the class-wide type, and
+    this interpretation is preferred (`Is_Dispatching_Function` in
+    `psc-trees-semantics-static.adb`). Test `tagged/controlling_results.adb`.
+- Not done:
+  - Operators with `Pre'Class`: a dispatching call checks only the precondition
+    of the body. The same is true if the controlling operand is of an anonymous
+    access type.
+  - An operation that is inherited without being overridden, while a function
+    used in its class-wide postcondition is overridden: the function of the
+    parent is called. By RM 6.1.1(39) it should be the new one.

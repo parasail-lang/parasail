@@ -805,9 +805,27 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  parameter is of type A'Class, then return the expanded name of the
    --  subprogram, else a null tree
 
+   function Old_With_Tag
+     (Operand : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  If Operand is the name of a parameter of a specific tagged type T, then
+   --  return T (T'Class (Operand)'Old), which keeps the tag and all components
+   --  of the actual parameter, else a null tree
+
    function Can_Have_Class_Contract (Op : Operation.Tree) return Boolean;
    --  Return True if Op has a body and might be a primitive operation, and is
    --  not the body of an operation that has a separate declaration
+
+   function Is_In_Checked_Operation (Region : Symbols.Region_Ptr)
+     return Boolean;
+   --  Return True if Region is within an operation S@Checked
+
+   function Checked_Operation
+     (Its_Type : Symbols.Sym_Ptr; Name : Optional_Tree; Num_Args : Natural;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  If a dispatching call of Name with an operand of type Its_Type'Class has
+   --  to check a class-wide precondition, then return the name of the
+   --  operation to be called instead, Name@Checked, else a null tree
 
    function Class_Contract
      (Op : Operation.Tree; Op_Region : Symbols.Region_Ptr;
