@@ -101,3 +101,10 @@ nonabstract procedure with the two parameters.
 
 After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample. Compiled code is not
 checked until the finalization work is done.
+
+## 8. Progress
+
+All six steps were done on 2026-12-27. The full ACATS shows no regression: 12 more C tests pass
+or get further, and the tests B34005* to B34008B miss one more error each, since they are of
+Ada 83 and `T'Image` of a composite type is legal now. `X'Tag` was wrong for an object seen as
+one of an interface type, which was found by step 5 and is corrected.
