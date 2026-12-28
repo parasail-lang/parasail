@@ -823,6 +823,12 @@ class PSC::LLVM_Top_Level_Op<> is
    //  function currently being compiled
    var Current_Subprogram_MD : String := "";
 
+   //  Whether the current LLVM function has a landing pad, whether it has a
+   //  storage region, and how many calls have been turned into an "invoke"
+   var Has_Landing_Pad : Bool := #false;
+   var Landing_Pad_Has_Rgn : Bool := #false;
+   var Num_Invokes : Int := 0;
+
    //  A debug metadata node with Source Position of current PSVM Instruction
    var Current_Source_Position_MD : String := "";
 
@@ -943,11 +949,24 @@ class PSC::LLVM_Top_Level_Op<> is
          Debug_Link := " !dbg " | Node_Name;
       end if
 
+      P.Has_Landing_Pad := Block_Node in P.Needs_Landing_Pad;
+      P.Landing_Pad_Has_Rgn := Uses_Rgn;
+      P.Num_Invokes := 0;
+      if P.Has_Landing_Pad then
+         P.Declare("__gnat_personality_v0",
+                   "i32 @__gnat_personality_v0(...)");
+         P.Declare("_psc_unwind_frame",
+                   "void @_psc_unwind_frame(i64*, i64*, i1)");
+      end if
+      const Personality := (P.Has_Landing_Pad?
+        " personality i8* bitcast (i32 (...)* @__gnat_personality_v0 to i8*)":
+        "");
+
       const Def : String := "define" | Visibility | 
            (Func_Profile not null? Func_Profile :
              Return | " @" | Name |
                "(i64* %_Context, i64* %_Param_Area, i64* %_Static_Link)") |
-           Debug_Link | " {\n";
+           Personality | Debug_Link | " {\n";
       var Result : ZVector<String> := Create(1, Def);
 
       func Add(S : String) is
@@ -999,6 +1018,21 @@ class PSC::LLVM_Top_Level_Op<> is
       end if
       return Result;
    end func Begin_Func_Or_Nested_Block
+
+   //  Return the code that comes at the end of the current LLVM function, for
+   //  an exception that leaves it, if it needs any.
+   func Landing_Pad(P : LLVM_Top_Level_Op) -> String is
+      if not P.Has_Landing_Pad then
+         return "";
+      end if
+      const Ind := P.Fn_Indent * " ";
+      return "\n_unwind:\n" |
+        Ind | "%_excep = landingpad { i8*, i32 } cleanup\n" |
+        Ind | "call void @_psc_unwind_frame(i64* %_Context, " |
+          "i64* %_Local_Area, i1 " | (P.Landing_Pad_Has_Rgn? "1": "0") |
+          ")\n" |
+        Ind | "resume { i8*, i32 } %_excep\n";
+   end func Landing_Pad
 
    //  Return the block info of the block that, the PSVM index, I is in
    //  If not in a block, return null
@@ -1080,7 +1114,32 @@ class PSC::LLVM_Top_Level_Op<> is
          Print ("--- Add_Instr before computing To_Add in ")
          Println (P.Fn_Name)
       end if
-      const To_Add := P.Indent | Instr | MD | '\n';
+      var To_Add := P.Indent | Instr | MD | '\n';
+      if P.Has_Landing_Pad and then not Contains (Instr, "@llvm.") then
+         //  A call becomes an "invoke", so that an exception goes to the
+         //  landing pad.  That ends the basic block.
+         const Call := "call ";
+         var Pos : Int := 0;
+         if |Instr| > |Call| and then Instr[1 .. |Call|] == Call then
+            Pos := 1;
+         elsif Contains (Instr, " = call ") then
+            //  The name of the result contains no space
+            for I in 1 .. |Instr| forward loop
+               if Instr[I] == ' ' then
+                  Pos := I + 3;
+                  exit loop;
+               end if
+            end loop
+         end if
+         if Pos > 0 then
+            P.Num_Invokes += 1;
+            const Next := "_invoked" | P.Num_Invokes;
+            To_Add := P.Indent | (Pos == 1? "": Instr[1 ..< Pos]) |
+              "invoke " | Instr[Pos + |Call| .. |Instr|] |
+              " to label %" | Next | " unwind label %_unwind" | MD | '\n' |
+              Next | ":\n";
+         end if
+      end if
       if Verbose_Debug then
          Print ("--- Add_Instr ")
          Print (P.Fn_Name)
@@ -1230,7 +1289,8 @@ class PSC::LLVM_Top_Level_Op<> is
       P.LLVM[P.Header_Index_In_LLVM] |= "\n";
 
       P.Indent := "";
-      P.LLVM[|P.LLVM| - 1] |= "}\n\n";
+      const End_Of_Func : String := Landing_Pad (P) | "}\n\n";
+      P.LLVM[|P.LLVM| - 1] |= End_Of_Func;
       P.Fn_Name := "";
 
       for Loc in P.Labels loop // TBD: concurrent loop
@@ -1406,7 +1466,8 @@ class PSC::LLVM_Top_Level_Op<> is
       P.LLVM[P.Header_Index_In_LLVM] |= "\n";
 
       //  End_Nested_Block (or end function body)
-      P.Buffer |= "}\n\n";
+      const End_Of_Func : String := Landing_Pad (P) | "}\n\n";
+      P.Buffer |= End_Of_Func;
 
       //  Begin a new Nested Block
       if CBI.Uses_Stg_Rgn then

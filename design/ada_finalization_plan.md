@@ -387,8 +387,8 @@ Why this one:
 
 In the compiler, all instructions pass through `Add_Instr` in
 `lib/llvm_printer.psl`, so `call` can be changed to `invoke` in that one place.
-The generated code has no `phi` instructions, so splitting a block is safe.
-Functions known not to raise can remain calls.
+A new block starts after each `invoke`. The few `phi` instructions refer to blocks
+without calls, so splitting is safe. Calls of LLVM intrinsics remain calls.
 
 One landing pad for each frame is enough, also with many components: the stack
 knows which parts are done. But more frames need one than before. Every `T@Init`
@@ -398,8 +398,15 @@ result is only passed on.
 **Which frames get a landing pad:** those that register an object, start threads,
 or have a region. The last kind is by far the most common. It could be left to
 the boundary instead: note region and open master when a thread or handler
-starts, and release every region above it when an exception arrives. I propose
-that, with landing pads only for the first two kinds.
+starts, and release every region above it when an exception arrives. That is what
+was done, with landing pads only for the first two kinds, and only in Ada files.
+The compiler collects them in `Needs_Landing_Pad`, when it looks through the
+instructions of a routine for nested blocks.
+
+`_psc_unwind_frame` (`Unwind_Compiled_Frame`) first releases the regions of the
+frames without a landing pad that the exception has skipped, so that the region of
+its own frame is the current one again. An additional parameter says whether the
+frame has a region.
 
 Implemented (step 4) in `Call_Compiled_Routine`, through which every call from the
 run-time to compiled code goes: threads, handlers, calls through a descriptor or
@@ -414,10 +421,31 @@ frame has an open master, nobody has waited for its threads, so its region and
 those around it are taken off the list but not used again. With the landing pads
 of step 6 this should not occur any more.
 
-Since step 5 the frames that an exception skips have entries on the finalization
-stack. `Call_Compiled_Routine` notes its height too, and `Forget_Above` drops the
-entries above it *without* finalizing the objects, whose memory is gone. So after
-an exception such an object is never finalized, until step 6 does it in time.
+`Call_Compiled_Routine` notes the height of the finalization stack too, and
+`Forget_Above` drops the entries above it, without finalizing the objects, whose
+memory is gone. All frames with entries have a landing pad, so there should be
+nothing left to drop.
+
+### Allocated objects whose type is local to a subprogram
+
+An allocated object used to be finalized at the end of the program. If its
+`Finalize` is declared in a subprogram, that is too late: the frame it refers to
+is gone. In compiled code this crashed, and the interpreter called `Finalize` with
+a frame that was no longer valid, or did not call it at all.
+
+Elaborating an operation of a type in a subprogram already recorded its frame
+(`Routine.Enclosing_Frame`). `Note_Enclosing_Frame` now also makes an entry in
+`Type_Frames` if the operation is a `Finalize`. When such a frame is left, normally
+or by an exception, `Finalize_Frame` finalizes its own objects and then the
+allocated objects that need a `Finalize` of that frame, last one first. Then it
+puts back the frame of an outer call of the same subprogram, if there is one. A
+program without such a type pays for one test of a counter for each frame.
+
+This is close to RM 7.6.1(11), which has the collection finalized where the access
+type is declared. Two differences remain: an access type local to a subprogram,
+whose designated type is not, still keeps its objects until the end of the program;
+and objects declared before the access type should be finalized after the
+collection, not before it.
 
 ### Library-level objects and the end of the program
 
@@ -530,10 +558,22 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    - `a2xc.csh` looks for the comment "Lifetime_Op omitted" to warn about
      finalization. The compiler no longer writes it, so there is no warning about
      objects that are not finalized after an exception. Step 8 removes the test.
-6. **Landing pads.**
-   *Checks:* `cleanup`, `leaving`, the tests of step 2, and new ones: a `Finalize`
-   that raises, recursion, a handler in a `Finalize`, abort of a task that has
-   controlled objects.
+6. **Landing pads. Done.** See "Leaving a frame by an exception" and "Allocated
+   objects whose type is local to a subprogram" in section 3. The second was not
+   planned; `assignments` and `copies` failed without it.
+   *Checked:* `cleanup`, `leaving`, `lifetimes` and all tests of step 2 give the
+   same output compiled as interpreted, among them `aborts`, where a task is
+   aborted while it initializes an object. New tests: `exceptions/unwinding.adb`
+   (recursion, a handler in between, a failed check, a `Finalize` that raises, a
+   handler in a `Finalize`) and `library_finalization/local_collections.adb`; both
+   do the same with GNAT. The other checks were made together with those of step 7.
+   *Building the compiler:* a change to the components of a type in the sources of
+   the compiler, such as `LLVM_Top_Level_Op`, needs `a2xc.csh -i -O2 -b2` first.
+   The old compiler program has a type of that name itself, and uses its own
+   descriptor for the new one, so objects are created too small.
+   *Found, not corrected:* if a `Finalize` raises an exception while another one is
+   being propagated, the original one goes on, in the interpreter and in compiled
+   code. By RM 7.6.1(20) it should be replaced by `Program_Error`, as with GNAT.
 7. **Tasks.** Task bodies, accept statements and protected operations in compiled
    code, with exceptions and abort.
    *Checks:* `dining_philosophers`, `map_reduce`, `parallel_qsort`, `pipeline`,

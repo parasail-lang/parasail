@@ -281,7 +281,8 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   largest generation marks an alias of a declared object, which cannot be freed.
 * Heap cells are in `psc-interpreter-heap`. Objects of a local access type live
   until the program ends; they are finalized then, not when the type goes out of
-  scope.
+  scope, unless their `Finalize` is declared in a subprogram: then they are
+  finalized when it is left.
 * A value of an access-to-subprogram type is called through `Target_Value`.
   Comparing two of them (`F = G`) is not supported.
 * `Z.all := (others => 'x')` is not supported when the designated type is

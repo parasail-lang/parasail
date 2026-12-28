@@ -355,6 +355,15 @@ class PSC::Translate is
       return #false;
    end func Is_Strict_Ada_File_Name
 
+   func Is_Ada_File_Name(Name : Univ_String) -> Bool is
+      //  Whether the file is in strict Ada or in the dialect that its library
+      //  uses, rather than in ParaSail
+      return Is_Strict_Ada_File_Name (Name) or else
+        (|Name| > 4 and then
+          (Name[|Name| - 3 .. |Name|] == ".a2i" or else
+           Name[|Name| - 3 .. |Name|] == ".a2x"));
+   end func Is_Ada_File_Name
+
    func Is_Ada_Library_File(Name : Univ_String) -> Bool is
       //  Whether the file belongs to the run-time library of strict Ada
       const Dir := "/ada_rts/";
@@ -5653,6 +5662,15 @@ class PSC::Translate is
                      Walk_Nested_Block
                        (I + Instr.Parallel_Code_Block().Pc_Offset + 1)
                   end if
+                  if Is_Ada_File_Name (File(Instr.Source_Pos())) then
+                     //  Threads must not outlive the frame
+                     TLO.Needs_Landing_Pad |= Cur_Node;
+                  end if
+
+               [#Start_Parallel_Call_Op] =>
+                  if Is_Ada_File_Name (File(Instr.Source_Pos())) then
+                     TLO.Needs_Landing_Pad |= Cur_Node;
+                  end if
 
                [#Check_Nested_Block_Op] =>
                   //  Recurse with nested block
@@ -5669,6 +5687,15 @@ class PSC::Translate is
                [#Lifetime_Op] =>
                   //  Something might have to be finalized at the end
                   TLO.Has_Lifetime_Ops |= Cur_Node;
+                  TLO.Needs_Landing_Pad |= Cur_Node;
+
+               [#Store_Operation_Desc_Op] =>
+                  if Is_Null_Locator(Instr.Destination()) then
+                     //  This can be a Finalize operation.  Then the allocated
+                     //  objects that need it are finalized at the end.
+                     TLO.Has_Lifetime_Ops |= Cur_Node;
+                     TLO.Needs_Landing_Pad |= Cur_Node;
+                  end if
 
                [..] =>
                   null
