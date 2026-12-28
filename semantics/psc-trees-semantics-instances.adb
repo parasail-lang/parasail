@@ -1448,14 +1448,36 @@ package body PSC.Trees.Semantics.Instances is
             else Null_Optional_Tree);
       end Name;
 
+      function Has_Suffix (Str, Suffix : String) return Boolean is
+        (Ada.Strings.Fixed.Tail (Str, Suffix'Length) = Suffix);
+
+      function Uses_Default_Of (I, J : Positive) return Boolean is
+      --  Return True if J is the function T@Init of a type T that is used by
+      --  I, which is such a function of another type
+        ((Has_Suffix (Name (J), "@Init")
+          and then
+            (Has_Suffix (Name (I), "@Init")
+             or else Has_Suffix (Name (I), "@Extend"))
+          and then Used (I).Contains
+            (Name (J) (Name (J)'First .. Name (J)'Last - 5))
+          and then Ada.Strings.Fixed.Index
+            (Name (I), Name (J) (Name (J)'First .. Name (J)'Last - 4)) /= 1)
+        or else
+          --  The T@Init of an extension calls its T@Extend
+          (Has_Suffix (Name (I), "@Init")
+           and then Name (J) =
+             Name (I) (Name (I)'First .. Name (I)'Last - 4) & "Extend"));
+
       function Is_Blocked (I : Positive) return Boolean is
       --  Return True if I uses a type that is still to come, or something
       --  before it that is waiting for such a type
         (for some J in 1 .. Num =>
            J /= I and then not Is_Done (J)
-             and then (J < I or else Is_Type_Or_Object (J))
-             and then Name (J) /= "" and then Name (J) /= Name (I)
-             and then Used (I).Contains (Name (J)));
+             and then
+               (((J < I or else Is_Type_Or_Object (J))
+                 and then Name (J) /= "" and then Name (J) /= Name (I)
+                 and then Used (I).Contains (Name (J)))
+                or else Uses_Default_Of (I, J)));
 
       Found : Boolean;
    begin
@@ -1464,6 +1486,13 @@ package body PSC.Trees.Semantics.Instances is
             return;
          end if;
          Add_Names (Decl (I), Used (I));
+         if Has_Suffix (Name (I), "@Init")
+           and then Tree_Ptr_Of (Decl (I)).all in Operation.Tree
+         then
+            Add_Names
+              (Operation.Tree (Tree_Ptr_Of (Decl (I)).all).Statements,
+               Used (I));
+         end if;
          if Tree_Ptr_Of (Decl (I)).all in Type_Decl.Tree
            and then
              (Used (I).Contains ("Access_Values")

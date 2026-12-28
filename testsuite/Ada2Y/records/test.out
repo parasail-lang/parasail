@@ -23,6 +23,10 @@ Exit status 0
  12TRUE
 A 5S 6
 Exit status 0
+*** private_components.adb
+ 3 7
+ 7 3 7
+Exit status 0
 *** record_basics.adb
  6 2 9 6 abc 0
 TRUE FALSE
