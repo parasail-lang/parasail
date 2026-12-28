@@ -243,8 +243,6 @@ foreach i ($srcs)
       set exit_stat = 1
       goto clean_up
    endif
-   grep -q "Lifetime_Op omitted" "$i.ll"
-   if ($status == 0) echo "${i}: Warning: finalization is not supported in compiled code yet"
    if ($chatty == 1) echo llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
    llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
    set exit_stat = $status
