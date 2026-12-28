@@ -528,4 +528,11 @@ package body Ada.Strings.Wide_Unbounded is
       return Unbounded_Wide_String is
      (New_Value (Wide_Fixed."*" (Left, To_Wide_String (Right))));
 
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Unbounded_Wide_String) is
+   begin
+      Wide_String'Put_Image (Buffer, To_Wide_String (Arg));
+   end Put_Image;
+
 end Ada.Strings.Wide_Unbounded;

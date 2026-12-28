@@ -23162,7 +23162,11 @@ package body PSC.Trees.Semantics.Static is
            and then not Is_Local_Package
              (Op_Sem.Associated_Symbol.Enclosing_Region)
            and then not Is_Used_By_Streams
-             (Sym_Name (Op_Sem.Associated_Symbol)));
+             (Sym_Name (Op_Sem.Associated_Symbol))
+           and then Sym_Name (Op_Sem.Associated_Symbol) /= "@Class_Image");
+      --  Other operations of a type that is not declared in a package are
+      --  primitive only if they override an inherited one.
+      --  "@Class_Image" is for the images of class-wide types.
 
       Is_Property_Def : constant Boolean :=
         Not_Null (Op_Tree.Name)
@@ -31056,6 +31060,29 @@ package body PSC.Trees.Semantics.Static is
         and then T.Kind in Operation_Call | General_Invocation
       then
          declare
+            function Is_Universal (Value : Optional_Tree) return Boolean is
+               Its_Type : Type_Sem_Ptr;
+               Operand  : Optional_Tree := Value;
+            begin
+               Visitor.Context := Operand_Context;
+               Visit (Operand, Visitor);
+               Visitor.Context := Context;
+               Its_Type := Resolved_Type (Value);
+               if Its_Type = null and then Sem_Info (Value) /= null
+                 and then Sem_Info (Value).all in Operand_Semantic_Info'Class
+                 and then Interpretations.Has_Interp
+                   (Operand_Sem_Ptr (Sem_Info (Value)).Interps)
+               then
+                  Its_Type := Resolved_Type (Interpretations.First_Interp
+                    (Operand_Sem_Ptr (Sem_Info (Value)).Interps));
+               end if;
+               return Is_Universal_Integer (Value)
+                 or else
+                   (Its_Type /= null
+                    and then Its_Type.U_Base_Type =
+                      Univ_Types (Integer_Literal).U_Base_Type);
+            end Is_Universal;
+
             Stream_Call : Optional_Tree :=
               Strict_Ada.Stream_Attribute
                 (T.Prefix, T.Operands, Visitor.Decl_Region, T.Source_Pos);
@@ -31064,6 +31091,11 @@ package body PSC.Trees.Semantics.Static is
                Stream_Call := Strict_Ada.Put_Image_Call
                  (T.Prefix, T.Operands, Visitor.Decl_Region,
                   Find_Source_Pos (T.Prefix));
+            end if;
+            if Is_Null (Stream_Call) then
+               Stream_Call := Strict_Ada.Mod_Attribute
+                 (T.Prefix, T.Operands, Visitor.Decl_Region,
+                  Find_Source_Pos (T.Prefix), Is_Universal'Access);
             end if;
             if Not_Null (Stream_Call) then
                T.Kind := Operation_Call;

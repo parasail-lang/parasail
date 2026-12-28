@@ -519,6 +519,13 @@ package body Ada.Strings.Bounded is
          Drop  : in Truncation := Error) return Bounded_String is
         (New_Value (Fixed."*" (Count, To_String (Item)), Drop));
 
+      procedure Put_Image
+        (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+         Arg    : in Bounded_String) is
+      begin
+         String'Put_Image (Buffer, To_String (Arg));
+      end Put_Image;
+
    end Generic_Bounded_Length;
 
 end Ada.Strings.Bounded;

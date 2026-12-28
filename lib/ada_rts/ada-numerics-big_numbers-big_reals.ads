@@ -4,9 +4,9 @@
 --  PSC.Rationals.  That gives infinity when dividing by zero, so this package
 --  checks for zero first.
 --
---  TBD: The aspect Put_Image needs Ada.Strings.Text_Buffers.  Instead,
---       Image_Function, which is specific to this implementation, gives the
---       function for 'Image.
+--  Instead of Put_Image, Image_Function, which is specific to this
+--  implementation, gives the function for 'Image and 'Put_Image.  It avoids
+--  the dependence on Ada.Strings.Text_Buffers.
 
 with Ada.Numerics.Big_Numbers.Big_Integers;
 

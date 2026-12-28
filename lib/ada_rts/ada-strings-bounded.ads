@@ -1,6 +1,7 @@
 --  Ada.Strings.Bounded (RM A.4.4)
 
 with Ada.Strings.Maps;
+with Ada.Strings.Text_Buffers;
 package Ada.Strings.Bounded
   with Global => in out synchronized
 is
@@ -305,7 +306,11 @@ is
          Data : String (1 .. Max_Length) := (others => ASCII.NUL);
          --  The unused part is all nulls, so that the predefined equality
          --  works
-      end record;
+      end record
+        with Put_Image => Put_Image;
+      procedure Put_Image
+        (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+         Arg    : in Bounded_String);
 
       Null_Bounded_String : constant Bounded_String :=
         (Last => 0, Data => (others => ASCII.NUL));

@@ -2,6 +2,7 @@
 --  T'Identity and E'Caller are the numbers used by
 --  interpreter/psc-interpreter-tasking.adb.
 
+private with Ada.Strings.Text_Buffers;
 package Ada.Task_Identification
   with Global => in out synchronized
 is
@@ -22,6 +23,9 @@ is
    function Activation_Is_Complete (T : Task_Id) return Boolean;
 
 private
-   type Task_Id is new Integer;
+   type Task_Id is new Integer with Put_Image => Put_Image;
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Task_Id);
    Null_Task_Id : constant Task_Id := 0;
 end Ada.Task_Identification;

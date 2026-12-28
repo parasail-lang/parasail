@@ -3,6 +3,7 @@
 with Ada.Finalization;
 with Ada.Streams;
 with Ada.Strings.Maps;
+with Ada.Strings.Text_Buffers;
 package Ada.Strings.Unbounded
   with Global => in out synchronized
 is
@@ -270,6 +271,11 @@ private
       Item   : in Unbounded_String);
    for Unbounded_String'Read use Read_Text;
    for Unbounded_String'Write use Write_Text;
+
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Unbounded_String);
+   for Unbounded_String'Put_Image use Put_Image;
 
    Null_Unbounded_String : constant Unbounded_String :=
      (Ada.Finalization.Controlled with Data => null, Last => 0);

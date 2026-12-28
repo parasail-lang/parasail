@@ -425,4 +425,23 @@ package body Ada.Containers.Hashed_Sets is
    function Next (Object : Iterator; Position : Cursor) return Cursor is
      (Next (Position));
 
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Set)
+   is
+      Position : Cursor := First (Arg);
+      Is_First : Boolean := True;
+   begin
+      Buffer.Put ("[");
+      while Has_Element (Position) loop
+         if not Is_First then
+            Buffer.Put (", ");
+         end if;
+         Is_First := False;
+         Element_Type'Put_Image (Buffer, Element (Position));
+         Position := Next (Position);
+      end loop;
+      Buffer.Put ("]");
+   end Put_Image;
+
 end Ada.Containers.Hashed_Sets;

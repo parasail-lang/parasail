@@ -47,6 +47,14 @@ Next (9) is out of range
 not a Clock
 TRUETRUETRUE
 Exit status 0
+*** mod_attribute.adb
+ 23 19
+ 23 1
+ 21 5
+ 23
+ 255 4294967295
+ 18446744073709551615 15
+Exit status 0
 *** reals.adb
    0.333
   32.000

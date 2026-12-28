@@ -59,6 +59,9 @@ procedure Classes is
       Put_Line (S'Image);
    end Show;
 
+   function Ends_In (S : String) return String is
+     (S (S'Last - 13 .. S'Last));
+
    type Shape_Ref is access all Shape'Class;
 
    protected type Counter (Step : Integer) is
@@ -144,5 +147,22 @@ begin
       --  The number of the task is not always the same
       Put_Line (Text (1 .. 6) & "..."
                 & Text (Text'Last - 16 .. Text'Last));
+   end;
+
+   --  A clause that is not in a package
+   declare
+      type Local is tagged record
+         A : Integer := 1;
+      end record;
+      procedure Put_Local
+        (Buffer : in out Root_Buffer_Type'Class; X : Local) is
+      begin
+         Buffer.Put ("local" & X.A'Image);
+      end Put_Local;
+      for Local'Put_Image use Put_Local;
+      X : Local;
+   begin
+      Put_Line (X'Image);
+      Put_Line (Ends_In (Local'Class (X)'Image));
    end;
 end Classes;

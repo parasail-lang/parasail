@@ -4,9 +4,9 @@
 --  PSC.Univ_Integers.  A result with more than about 4,670 decimal digits
 --  raises Storage_Error.
 --
---  TBD: The aspect Put_Image needs Ada.Strings.Text_Buffers.  Instead,
---       Image_Function, which is specific to this implementation, gives the
---       function for 'Image.
+--  Instead of Put_Image, Image_Function, which is specific to this
+--  implementation, gives the function for 'Image and 'Put_Image.  It avoids
+--  the dependence on Ada.Strings.Text_Buffers.
 
 package Ada.Numerics.Big_Numbers.Big_Integers
   with Global => in out synchronized

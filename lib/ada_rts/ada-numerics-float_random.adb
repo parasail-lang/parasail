@@ -37,4 +37,11 @@ package body Ada.Numerics.Float_Random is
    function Value (Coded_State : String) return State is
      ((Value => Numbers.State_Type'Value (Coded_State)));
 
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in State) is
+   begin
+      Buffer.Put (Image (Arg));
+   end Put_Image;
+
 end Ada.Numerics.Float_Random;

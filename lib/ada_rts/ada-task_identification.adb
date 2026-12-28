@@ -50,4 +50,11 @@ package body Ada.Task_Identification is
       return Is_Active (Integer (T));
    end Activation_Is_Complete;
 
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Task_Id) is
+   begin
+      Buffer.Put (Image (Arg));
+   end Put_Image;
+
 end Ada.Task_Identification;

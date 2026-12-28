@@ -1,6 +1,7 @@
 --  Ada.Numerics.Float_Random (RM A.5.2)
 
 private with Ada.Numerics.Random_Numbers;
+private with Ada.Strings.Text_Buffers;
 
 package Ada.Numerics.Float_Random
   with Global => in out synchronized
@@ -38,7 +39,11 @@ private
    --  A record, so that State does not match a literal
    type State is record
       Value : Ada.Numerics.Random_Numbers.State_Type := 1;
-   end record;
+   end record
+     with Put_Image => Put_Image;
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in State);
 
    type State_Access is access State;
 

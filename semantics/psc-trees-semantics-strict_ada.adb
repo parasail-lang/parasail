@@ -3352,6 +3352,46 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Property.Tree (Tree_Ptr_Of (Name).all).Operand)
       else Null_Optional_Tree);
 
+   function Mod_Attribute
+     (Name : Optional_Tree; Operands : Lists.List; From : Region_Ptr;
+      Pos : Position;
+      Is_Universal : not null access function (Value : Optional_Tree)
+        return Boolean) return Optional_Tree
+   is
+      Sym : Sym_Ptr;
+      Value : Optional_Tree;
+   begin
+      if Tree_Ptr_Of (Name).all not in Property.Tree
+        or else Ada.Characters.Handling.To_Lower
+          (Sym_Name (Identifier.Tree (Tree_Ptr_Of
+             (Property.Tree (Tree_Ptr_Of (Name).all).Property_Id).all))) /=
+               "@mod"
+        or else Lists.Length (Operands) /= 1
+      then
+         return Null_Optional_Tree;
+      end if;
+      Sym := Type_Symbol
+        (Property.Tree (Tree_Ptr_Of (Name).all).Operand, From);
+      if Sym = null then
+         return Null_Optional_Tree;
+      end if;
+      Value := Lists.Nth_Element (Operands, 1);
+      if not Is_Universal (Value) then
+         Value := Call
+           (Id ("""to_univ""", Pos), Lists.Make ((1 => Value)), Pos);
+      end if;
+      return Call
+        (Member (Sym, """from_univ""", From, Pos),
+         Lists.Make
+           ((1 => Core_Call
+              ("Mod_Value",
+               Lists.Make
+                 ((Value, Property.Make
+                     (Operand => Reference_To (Sym, From, Pos),
+                      Property_Id => Id ("@Modulus", Pos),
+                      Source_Pos => Pos))), Pos))), Pos);
+   end Mod_Attribute;
+
    function Put_Image_Call
      (Name : Optional_Tree; Operands : Lists.List; From : Region_Ptr;
       Pos : Position) return Optional_Tree

@@ -5073,6 +5073,8 @@ package A2X.Core.Attributes is
       -- Return ", Name => Value"
     function Record_Image(Components : Univ_String) return Univ_String
       -- Components are results of Component_Image, joined together
+    function Mod_Value(Value, Modulus : Univ_Integer) return Univ_Integer
+      -- For the attribute Mod of a modular type
     function Task_Image(Id : Standard.Integer; Discriminants : Univ_String)
       return Univ_String
       -- Return "(TASK id with Discriminants)"
@@ -5199,6 +5201,10 @@ package body A2X.Core.Attributes is
         return (if |Components| = 0 then "(NULL RECORD)"
                 else "(" & Components[3 .. |Components|] & ")")
     end Record_Image
+
+    function Mod_Value(Value, Modulus : Univ_Integer) return Univ_Integer is
+        return Value mod Modulus
+    end Mod_Value
 
     function Task_Image(Id : Standard.Integer; Discriminants : Univ_String)
       return Univ_String is

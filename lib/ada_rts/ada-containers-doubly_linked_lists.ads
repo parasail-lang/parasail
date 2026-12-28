@@ -7,6 +7,7 @@
 
 with Ada.Finalization;
 with Ada.Iterator_Interfaces;
+with Ada.Strings.Text_Buffers;
 
 generic
    type Element_Type (<>) is private;
@@ -177,7 +178,11 @@ private
 
    type List is new Ada.Finalization.Controlled with record
       Data : Data_Access;  --  Null for an empty list
-   end record;
+   end record
+     with Put_Image => Put_Image;
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in List);
    overriding procedure Adjust (Container : in out List);
    overriding procedure Finalize (Container : in out List);
 

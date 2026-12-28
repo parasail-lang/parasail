@@ -2,6 +2,7 @@
 --  Ada.Strings.Wide_Bounded (RM A.4.4)
 
 with Ada.Strings.Wide_Maps;
+with Ada.Strings.Text_Buffers;
 package Ada.Strings.Wide_Bounded
   with Global => in out synchronized
 is
@@ -306,7 +307,11 @@ is
          Data : Wide_String (1 .. Max_Length) := (others => Wide_Character'Val (0));
          --  The unused part is all nulls, so that the predefined equality
          --  works
-      end record;
+      end record
+        with Put_Image => Put_Image;
+      procedure Put_Image
+        (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+         Arg    : in Bounded_Wide_String);
 
       Null_Bounded_Wide_String : constant Bounded_Wide_String :=
         (Last => 0, Data => (others => Wide_Character'Val (0)));

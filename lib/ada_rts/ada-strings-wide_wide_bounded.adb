@@ -520,6 +520,13 @@ package body Ada.Strings.Wide_Wide_Bounded is
          Drop  : in Truncation := Error) return Bounded_Wide_Wide_String is
         (New_Value (Wide_Wide_Fixed."*" (Count, To_Wide_Wide_String (Item)), Drop));
 
+      procedure Put_Image
+        (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+         Arg    : in Bounded_Wide_Wide_String) is
+      begin
+         Wide_Wide_String'Put_Image (Buffer, To_Wide_Wide_String (Arg));
+      end Put_Image;
+
    end Generic_Bounded_Length;
 
 end Ada.Strings.Wide_Wide_Bounded;

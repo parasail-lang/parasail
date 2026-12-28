@@ -9,6 +9,7 @@
 
 with Ada.Finalization;
 with Ada.Iterator_Interfaces;
+with Ada.Strings.Text_Buffers;
 
 generic
    type Element_Type (<>) is private;
@@ -208,7 +209,11 @@ private
 
    type Tree is new Ada.Finalization.Controlled with record
       Data : Data_Access;
-   end record;
+   end record
+     with Put_Image => Put_Image;
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Tree);
    overriding procedure Initialize (Container : in out Tree);
    overriding procedure Adjust (Container : in out Tree);
    overriding procedure Finalize (Container : in out Tree);

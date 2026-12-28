@@ -562,7 +562,7 @@ end {unit};
 
 
 def widen(text, prefix):
-    text = re.sub(r'\bAda\.Strings\.(\w)',
+    text = re.sub(r'\bAda\.Strings\.(?!Text_Buffers)(\w)',
                   lambda m: 'Ada.Strings.' + prefix + m.group(1), text)
     text = re.sub(r'(?<!Ada\.Strings\.)\bMaps\.', prefix + 'Maps.', text)
     text = re.sub(r'(?<![.\w])Fixed\.', prefix + 'Fixed.', text)

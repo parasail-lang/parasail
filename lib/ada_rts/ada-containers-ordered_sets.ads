@@ -8,6 +8,7 @@
 with Ada.Containers.Ordered_Trees;
 with Ada.Finalization;
 with Ada.Iterator_Interfaces;
+with Ada.Strings.Text_Buffers;
 
 generic
    type Element_Type (<>) is private;
@@ -146,7 +147,11 @@ private
 
    type Set is new Ada.Finalization.Controlled with record
       Data : Implementation.Table_Access;
-   end record;
+   end record
+     with Put_Image => Put_Image;
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Set);
    overriding procedure Adjust (Container : in out Set);
    overriding procedure Finalize (Container : in out Set);
 

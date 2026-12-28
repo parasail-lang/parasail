@@ -4,6 +4,7 @@
 with Ada.Finalization;
 with Ada.Streams;
 with Ada.Strings.Wide_Maps;
+with Ada.Strings.Text_Buffers;
 package Ada.Strings.Wide_Unbounded
   with Global => in out synchronized
 is
@@ -271,6 +272,11 @@ private
       Item   : in Unbounded_Wide_String);
    for Unbounded_Wide_String'Read use Read_Text;
    for Unbounded_Wide_String'Write use Write_Text;
+
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Unbounded_Wide_String);
+   for Unbounded_Wide_String'Put_Image use Put_Image;
 
    Null_Unbounded_Wide_String : constant Unbounded_Wide_String :=
      (Ada.Finalization.Controlled with Data => null, Last => 0);

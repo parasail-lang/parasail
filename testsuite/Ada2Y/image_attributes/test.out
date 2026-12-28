@@ -41,6 +41,8 @@ label 8
 (PROTECTED with IS_SET => TRUE)
 (C => (PROTECTED with STEP =>  5, COUNT =>  0, LAST => (ID =>  1, RADIUS =>  2)), N => (PROTECTED NULL RECORD))
 (TASK ... with RANK =>  6)
+local 1
+.LOCAL'local 1
 Exit status 0
 *** composites.adb
 (A =>  3, B => GREEN)
@@ -85,6 +87,24 @@ Exit status 0
  945
 '?'
 Exit status 0
+*** library_types.adb
+[ 1 => "one",  2 => "two"]
+[GREEN, RED][]
+[AMBER =>  5]
+["a" => [], "x" => [RED]]
+[[ 1,  11,  12],  2]
+(NAME => "say ""hi""", CODES => [ 1,  3])
+"abc""wide"
+ 12 0.250
+TRUETRUETRUE
+[ 1 => "two"] 7
+Exit status 0
+*** local_classes.adb
+LOCAL_CLASSES.R'(A =>  1)
+LOCAL_CLASSES.E'(A =>  1, B =>  2)
+LOCAL_CLASSES.BLOCK_15_4.L'(A =>  1, C =>  3)
+LOCAL_CLASSES.BLOCK_15_4.M'(A =>  1, D =>  4)
+Exit status 0
 *** scalars.adb
  345-1 3
 DARK_GREEN'x'
@@ -103,6 +123,7 @@ NUL'z'NELSOFT_HYPHENDEL
 NULLNULLNULLNULL
 (ACCESS FALSE(ACCESS  3
 TRUE
+ 9223372036854775807-9223372036854775807
 Exit status 0
 *** user_defined.adb
 < 1>

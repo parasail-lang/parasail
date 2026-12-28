@@ -749,4 +749,36 @@ package body Ada.Containers.Multiway_Trees is
       Position := Previous_Sibling (Position);
    end Previous_Sibling;
 
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Tree)
+   is
+
+      procedure Put_Children (Parent : Cursor; Is_First : Boolean) is
+      --  A node with children is displayed as [element, child, ...]
+         Child       : Cursor := First_Child (Parent);
+         Needs_Comma : Boolean := not Is_First;
+      begin
+         while Has_Element (Child) loop
+            if Needs_Comma then
+               Buffer.Put (", ");
+            end if;
+            Needs_Comma := True;
+            if Is_Leaf (Child) then
+               Element_Type'Put_Image (Buffer, Element (Child));
+            else
+               Buffer.Put ("[");
+               Element_Type'Put_Image (Buffer, Element (Child));
+               Put_Children (Child, Is_First => False);
+               Buffer.Put ("]");
+            end if;
+            Child := Next_Sibling (Child);
+         end loop;
+      end Put_Children;
+   begin
+      Buffer.Put ("[");
+      Put_Children (Root (Arg), Is_First => True);
+      Buffer.Put ("]");
+   end Put_Image;
+
 end Ada.Containers.Multiway_Trees;

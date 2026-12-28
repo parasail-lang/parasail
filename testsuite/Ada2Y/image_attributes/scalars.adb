@@ -83,4 +83,5 @@ begin
      & A'Image (1 .. 8) & L.all'Image);
    M2 := L;
    Put_Line (Boolean'Image (Link'Image (L) = M2'Image));
+   Put_Line (Integer'Base'Last'Image & Natural'Base'First'Image);
 end Scalars;

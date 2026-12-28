@@ -278,6 +278,7 @@ decl_part : {
   | decl_part decl_item {
         $$ := $1;
         Append_List ($$.List, $2.List);
+        Move_Class_Image ($$.List, First => Lists.Length ($1.List) + 1);
         Defer_Constraints ($$.List, First => Lists.Length ($1.List) + 1);
         if Incomplete_Seen then
            Defer_Access_Types ($$.List);
@@ -3536,26 +3537,42 @@ package body Ada_Strict_Parser is
          return Name;
       end if;
       declare
-         Outer : Property.Tree renames
-           Property.Tree (Tree_Ptr_Of (Prop).all);
-         Attr : constant String := Lower (Id_Str (Outer.Property_Id));
-      begin
-         if Tree_Ptr_Of (Outer.Operand).all in Property.Tree
-           and then Lower (Id_Str (Property.Tree
-             (Tree_Ptr_Of (Outer.Operand).all).Property_Id)) = "@base"
-         then
-            --  T'Base'First is T'Base_First, and all other attributes that
-            --  are defined for T'Base are the same as for T
-            Outer.Operand :=
-              Property.Tree (Tree_Ptr_Of (Outer.Operand).all).Operand;
-            if Attr = "@first" then
-               Outer.Property_Id := Id_Tree ("@Base_First", Pos);
-            elsif Attr = "@last" then
-               Outer.Property_Id := Id_Tree ("@Base_Last", Pos);
-            elsif Attr = "@width" then
-               Outer.Property_Id := Id_Tree ("@Base_Width", Pos);
+         procedure Resolve_Base (Attribute : Optional_Tree) is
+         --  Replace T'Base'First by T'Base_First, also as the prefix of
+         --  another attribute, such as T'Base'First'Image.  All other
+         --  attributes that are defined for T'Base are the same as for T.
+         begin
+            if Tree_Ptr_Of (Attribute).all not in Property.Tree
+              or else Is_Null
+                (Property.Tree (Tree_Ptr_Of (Attribute).all).Operand)
+            then
+               return;
             end if;
-         end if;
+            declare
+               Outer : Property.Tree renames
+                 Property.Tree (Tree_Ptr_Of (Attribute).all);
+               Attr : constant String := Lower (Id_Str (Outer.Property_Id));
+            begin
+               if Tree_Ptr_Of (Outer.Operand).all in Property.Tree
+                 and then Lower (Id_Str (Property.Tree
+                   (Tree_Ptr_Of (Outer.Operand).all).Property_Id)) = "@base"
+               then
+                  Outer.Operand :=
+                    Property.Tree (Tree_Ptr_Of (Outer.Operand).all).Operand;
+                  if Attr = "@first" then
+                     Outer.Property_Id := Id_Tree ("@Base_First", Pos);
+                  elsif Attr = "@last" then
+                     Outer.Property_Id := Id_Tree ("@Base_Last", Pos);
+                  elsif Attr = "@width" then
+                     Outer.Property_Id := Id_Tree ("@Base_Width", Pos);
+                  end if;
+               else
+                  Resolve_Base (Outer.Operand);
+               end if;
+            end;
+         end Resolve_Base;
+      begin
+         Resolve_Base (Prop);
       end;
       declare
          Attr : constant String := Lower
@@ -4574,6 +4591,56 @@ package body Ada_Strict_Parser is
                then Selection.Tree (Tree_Of (Value)).Selector
                else Value) & '"')));
    end Declare_Put_Image;
+
+   procedure Move_Class_Image (Items : in out Lists.List; First : Positive) is
+   --  If the items from First on are those of "for T'Put_Image use ...", then
+   --  move the body made by Declare_Class_Image for T after them, since it
+   --  refers to them
+
+      function Name_Of (Item : Optional_Tree) return String is
+        (if Not_Null (Item) and then Tree_Ptr_Of (Item).all in Operation.Tree
+           and then Operation.Tree (Tree_Ptr_Of (Item).all).Is_Def
+           and then Is_Id (Operation.Tree (Tree_Ptr_Of (Item).all).Name)
+         then Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name) else "");
+
+      Suffix : constant String := "@Put_Image";
+      Length : constant Natural := Lists.Length (Items);
+      Found  : Natural := 0;
+      Result : Lists.List;
+   begin
+      for I in First .. Length loop
+         declare
+            Name : constant String := Name_Of (Lists.Nth_Element (Items, I));
+         begin
+            if Name'Length > Suffix'Length
+              and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) =
+                Suffix
+            then
+               for J in 1 .. First - 1 loop
+                  if Name_Of (Lists.Nth_Element (Items, J)) = "@Class_Image"
+                    and then Lower (Subtree_Image (Param_Decl.Tree
+                      (Tree_Ptr_Of (Lists.Nth_Element (Operation.Tree
+                         (Tree_Ptr_Of (Lists.Nth_Element (Items, J)).all)
+                         .Operation_Inputs, 1)).all).Param_Type)) =
+                      Lower (Name (Name'First .. Name'Last - Suffix'Length))
+                  then
+                     Found := J;
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+      if Found = 0 then
+         return;
+      end if;
+      for I in 1 .. Length loop
+         if I /= Found then
+            Lists.Append (Result, Lists.Nth_Element (Items, I));
+         end if;
+      end loop;
+      Lists.Append (Result, Lists.Nth_Element (Items, Found));
+      Items := Result;
+   end Move_Class_Image;
 
    function Stream_Ops_Last (Items : Lists.List) return Lists.List is
    --  Return Items with those made by Declare_Stream_Op and

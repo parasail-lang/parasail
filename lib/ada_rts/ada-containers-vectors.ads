@@ -7,6 +7,7 @@
 
 with Ada.Finalization;
 with Ada.Iterator_Interfaces;
+with Ada.Strings.Text_Buffers;
 
 generic
    type Index_Type is range <>;
@@ -251,7 +252,11 @@ private
 
    type Vector is new Ada.Finalization.Controlled with record
       Data : Data_Access;  --  Null for an empty vector
-   end record;
+   end record
+     with Put_Image => Put_Image;
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in Vector);
    overriding procedure Adjust (Container : in out Vector);
    overriding procedure Finalize (Container : in out Vector);
 

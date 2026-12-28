@@ -600,4 +600,23 @@ package body Ada.Containers.Doubly_Linked_Lists is
 
    end Generic_Sorting;
 
+   procedure Put_Image
+     (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
+      Arg    : in List)
+   is
+      Position : Cursor := First (Arg);
+      Is_First : Boolean := True;
+   begin
+      Buffer.Put ("[");
+      while Has_Element (Position) loop
+         if not Is_First then
+            Buffer.Put (", ");
+         end if;
+         Is_First := False;
+         Element_Type'Put_Image (Buffer, Element (Position));
+         Position := Next (Position);
+      end loop;
+      Buffer.Put ("]");
+   end Put_Image;
+
 end Ada.Containers.Doubly_Linked_Lists;

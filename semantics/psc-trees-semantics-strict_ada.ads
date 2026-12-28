@@ -540,6 +540,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Class_Prefix (Name : Optional_Tree) return Optional_Tree;
    --  If Name is T'Class'Attribute, then return T, else null
 
+   function Mod_Attribute
+     (Name : Optional_Tree; Operands : Lists.List;
+      From : Symbols.Region_Ptr; Pos : Position;
+      Is_Universal : not null access function (Value : Optional_Tree)
+        return Boolean) return Optional_Tree;
+   --  If Name is T'Mod, then return the value of the call of it, else null.
+   --  Is_Universal tells whether an operand is of type universal_integer.
+
    function Put_Image_Call
      (Name : Optional_Tree; Operands : Lists.List;
       From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
