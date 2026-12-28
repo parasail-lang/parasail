@@ -511,6 +511,8 @@ package body PSC.Interpreter is
                                                Integer_Address'Last;
          Stack_Base : System.Storage_Elements.Integer_Address := 0;
          --  Where the stack of the server starts, or 0 if that is not known
+         Stack_Size : System.Storage_Elements.Integer_Address :=
+           Server_Stack_Size;
          Stack_Is_Used_Up : Boolean := False;
          --  True after Storage_Error was raised, until there is room again
 
@@ -18904,7 +18906,7 @@ package body PSC.Interpreter is
         and then Info.Stack_Base > To_Integer (Stack_Check_Obj'Address)
       then
          if Info.Stack_Base - To_Integer (Stack_Check_Obj'Address)
-           <= Server_Stack_Size - Stack_Reserve
+           <= Info.Stack_Size - Stack_Reserve
          then
             Info.Stack_Is_Used_Up := False;
          elsif not Info.Stack_Is_Used_Up then
@@ -23531,6 +23533,40 @@ package body PSC.Interpreter is
 
    Thread_Servers_Started : Boolean := False;
 
+   procedure Record_Main_Stack;
+   --  Record where the stack of the main thread starts, and its size, which
+   --  the operating system decides
+
+   procedure Record_Main_Stack is
+      use System.Storage_Elements;
+      use Interfaces;
+
+      type Resource_Limit is record
+         Current, Maximum : Unsigned_64 := 0;
+      end record with Convention => C;
+
+      function Get_Resource_Limit
+        (Resource : Interfaces.C.int; Limit : out Resource_Limit)
+        return Interfaces.C.int
+        with Import, Convention => C, External_Name => "getrlimit";
+
+      Stack_Resource : constant := 3;
+      --  RLIMIT_STACK, on macOS and on Linux
+      Limit : aliased Resource_Limit;
+      Info  : Server_Info renames
+        Server_Info_Array (Main_Thread_Server_Index);
+      use type Interfaces.C.int;
+   begin
+      if Get_Resource_Limit (Stack_Resource, Limit) = 0
+        and then Limit.Current > 2 * Stack_Reserve
+      then
+         --  The limit can be "infinity"
+         Info.Stack_Size := Integer_Address
+           (Unsigned_64'Min (Limit.Current, Server_Stack_Size));
+         Info.Stack_Base := To_Integer (Limit'Address);
+      end if;
+   end Record_Main_Stack;
+
    procedure Start_Up_Thread_Servers is
    --  Start up the default number of thread servers
       Server_Creator_Instance : Server_Creator_Ptr;
@@ -23543,6 +23579,8 @@ package body PSC.Interpreter is
 
       --  Prevent multiple executions
       Thread_Servers_Started := True;
+
+      Record_Main_Stack;
 
       --  Start up delay server
       Delay_Server_Instance := new Delay_Server;
