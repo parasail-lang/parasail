@@ -1,0 +1,66 @@
+*** aggregates.adb
+aggregates.adb:6:19: Error: "parallel" is permitted only in the value sequence of a reduction, which has brackets
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** reductions.adb
+reductions.adb:21:20: Error: a value sequence cannot have a chunk parameter
+reductions.adb:19:39: Error: "reverse" is not permitted in a value sequence:
+reductions.adb:19:39: Info:   [for I in 1 .. 4 reverse => I]'Reduce(Digit, 0)
+reductions.adb:19:39: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:19:39: Error: Cannot resolve type:
+reductions.adb:20:37: Error: "use" is not permitted in a value sequence:
+reductions.adb:20:37: Info:   [for I in 1 .. 4 forward, I => I]'Reduce(Digit, 0)
+reductions.adb:20:37: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:20:37: Error: Cannot resolve type:
+reductions.adb:22:10: Error: N is not an array or an iterable container:
+reductions.adb:22:10: Info:   N'Reduce(Digit, 0)
+reductions.adb:22:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:22:10: Error: Cannot resolve type:
+reductions.adb:23:10: Error: N is not an array or an iterable container:
+reductions.adb:23:10: Info:   [for each E@1 of N forward concurrent => E@1]'Reduce(Digit, 0)
+reductions.adb:23:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:23:10: Error: Cannot resolve type:
+reductions.adb:24:10: Error: A reduction needs two parameters, Reducer and Initial_Value:
+reductions.adb:24:10: Info:   A'Reduce(Digit)
+reductions.adb:24:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:24:10: Error: Cannot resolve type:
+reductions.adb:25:10: Error: A reduction needs two parameters, Reducer and Initial_Value:
+reductions.adb:25:10: Info:   A'Reduce(Reducer => Digit, Initial => 0)
+reductions.adb:25:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:25:10: Error: Cannot resolve type:
+reductions.adb:26:10: Error: Three cannot be a reducer.  It must be a function with two parameters that returns the type of the first one, or a procedure with the modes "in out" and "in":
+reductions.adb:26:10: Info:   A'Reduce(Three, 0)
+reductions.adb:26:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:26:10: Error: Cannot resolve type:
+reductions.adb:27:10: Error: Look cannot be a reducer.  It must be a function with two parameters that returns the type of the first one, or a procedure with the modes "in out" and "in":
+reductions.adb:27:10: Info:   A'Reduce(Look, 0)
+reductions.adb:27:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:27:10: Error: Cannot resolve type:
+reductions.adb:28:10: Error: The reducer must be the name of a subprogram, but N is not:
+reductions.adb:28:10: Info:   A'Reduce(N, 0)
+reductions.adb:28:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:28:10: Error: Cannot resolve type:
+reductions.adb:29:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:29:10: Info:   A'Reduce(To_Float, 0)
+reductions.adb:29:19: Error: use of To_Float not resolved:
+reductions.adb:29:19: Info:   To_Float(A@1, E@1)
+reductions.adb:29:19: Info: operation name "indexing" has no interpretation
+reductions.adb:29:19: Error: Cannot resolve type:
+reductions.adb:29:10: Error: Cannot resolve type:
+reductions.adb:30:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:30:10: Info:   A'Reduce(Digit, 'x')
+reductions.adb:30:26: Error: not resolved:
+reductions.adb:30:26: Info:   'x'
+reductions.adb:30:26: Info: operand's type (Univ_Character<>.)Univ_Character<> does not match param type ((Core<>.)Integers<>.)Integer<>
+reductions.adb:30:10: Error: Cannot resolve type:
+reductions.adb:31:10: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+reductions.adb:31:10: Info:   [for each E@1 of A forward concurrent => E@1]'Reduce(Add_Small, 0)
+reductions.adb:31:10: Info: The parameters of the reducer Add_Small must have the same subtype in a parallel reduction
+reductions.adb:31:10: Error: Cannot resolve type:
+reductions.adb:32:28: Error: This call of Blocks might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+ 38 semantic errors found
+---- All done ----
+
+Exit status 1

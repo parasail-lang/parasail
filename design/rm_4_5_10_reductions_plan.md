@@ -146,3 +146,33 @@ Bugs found on the way, in other features:
 C45A002 called subprograms without the aspect `Nonblocking`, and C45A003 used
 `Big (C)` for a global vector, which the default policy does not allow. The tests
 were wrong and have been corrected.
+
+**Step 3** (2026-12-27). 22 of the 23 errors in B45A001 are reported, with no
+other messages on correct lines.
+
+* `Reduction_Problem` checks what does not depend on the type of the
+  accumulator: the parameters, `use` and `reverse` in a value sequence, the
+  prefix, and whether the reducer is a subprogram with a suitable profile
+  (`Has_Reducer_Profile`). `Visit_Reducers` ignores the subprograms that do not
+  have such a profile, so another one with the same name can still be chosen.
+* For a parallel reduction `Statically_Match` compares the subtypes of the two
+  parameters. It only says "no" if the types or their predicates differ, or the
+  static bounds do; bounds that are not static are not compared with others that
+  are not static.
+* A reduction that cannot be resolved was tried again as an indexing, which led
+  to an internal error (a tag check). It is not tried any more.
+* The reason why a reduction does not fit is now shown when it is an operand.
+* Not reported: the limited type of the accumulator (line 177). The parser does
+  not pass on that a type is limited, because the engine would then pass small
+  objects by value (see `Is_Limited => False` in `ada_strict.y`). The expansion
+  assigns the accumulator, so this waits until limited types are tracked.
+* One mistake is often followed by "does not resolve to ..." and "Cannot resolve
+  type" for the same place.
+
+B45A001 was wrong in two respects and has been corrected: the reducers that are
+called in parallel need the aspect `Nonblocking`, and the mark for the chunk
+count 2.0 covered only the first line of an expression that has two. (GNAT cannot
+confirm this part of the test, since it does not know the parallel form.)
+
+**Step 4.** `testsuite/Ada2Y/reductions` has the correct programs and
+`reduction_errors` those with mistakes.

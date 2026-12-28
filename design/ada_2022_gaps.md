@@ -23,6 +23,8 @@ feature, and tests in a directory with the same subclause in the repository
 | Image attributes, text buffers | 4.10, A.4.12 | `rm_4_10_image_attributes_plan.md` | `Tests_RM_4_10`, `Tests_RM_A_4_12` |
 | Nonblocking | 9.5 | `rm_9_5_nonblocking_plan.md` | `Tests_RM_9_5` |
 | Conflict checks | 9.10.1 | `rm_9_10_1_conflict_checks_plan.md` | `Tests_RM_9_10_1` |
+| Parallel loops | 5.5, 5.5.1, 5.5.2 | `rm_5_5_parallel_loops_plan.md` | `Tests_RM_5_5` |
+| Reductions | 4.5.10 | `rm_4_5_10_reductions_plan.md` | `Tests_RM_4_5_10` |
 
 Two older plans have other names: `procedural_iterators_plan.md` goes with
 `Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
@@ -31,8 +33,6 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 
 | Area | What fails |
 |---|---|
-| Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container; plan: `rm_4_5_10_reductions_plan.md` |
-| Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body; plan: `rm_5_5_parallel_loops_plan.md` |
 | Renaming | `M renames Named_Number;`, and a renaming of a slice of a variable outside a declare expression ("Not yet supported") |
 | Conditional expressions | `(if B then Square'(...) else Oblong'(...))` where `Shape'Class` is expected: the branches have different specific types |
 | Static expression functions | As the bound of a type. In a named number or a case choice they work |
@@ -48,7 +48,6 @@ These are worse, since nothing tells the user.
 * `Pre` and `Post` of an access-to-subprogram type, and `Pre` of a formal
   subprogram (`Pre` of a subprogram and `Post` of a generic one do work).
 * `Default_Initial_Condition` and `Stable_Properties`.
-* The number of chunks, `parallel (3)`.
 * `Object_Size` of a subtype.
 * **An unknown aspect**, such as `Bogus_Aspect => 3`, is accepted, which hides
   every gap of this kind. A warning for each aspect that has no effect would
@@ -64,7 +63,6 @@ even if the condition, known on entry, is False, and can raise
 * In the containers: the nested package `Stable`,
   `Tampering_With_Cursors_Prohibited`, and the operations with both a container
   and a cursor.
-* `Parallel_Iterator` in `Ada.Iterator_Interfaces`.
 
 ## Found on the way, older than Ada 2022
 
@@ -133,3 +131,7 @@ parameters; `Discrete_Random.Random` with bounds.
 * `Nonblocking` (9.5), 2026-12-27, also in the run-time library.
 * `Conflict_Check_Policy` and `Parallel_Calls` (9.10.1), 2026-12-27. The default policy makes
   programs illegal that were accepted before; the plan tells what is not checked.
+* Parallel loops (5.5 to 5.5.2), 2026-12-27: chunk specifications, chunk parameters and
+  `Parallel_Iterator`.
+* Reductions (4.5.10), 2026-12-27, over arrays, containers and value sequences, also in
+  parallel. An accumulator of a limited type is not reported.

@@ -11301,13 +11301,64 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Invocation.Tree (Tree_Ptr_Of (Prefix).all).Kind,
          Invocation.Container_Aggregate));
 
+   function Has_Reducer_Profile (Op : Sym_Ptr) return Boolean is
+   --  Return True for a function (A : T; V : V_Type) return T or a procedure
+   --  (A : in out T; V : in V_Type), RM 4.5.10 (11/5 to 13/6)
+      Def : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
+
+      function Is_Updated (N : Positive) return Boolean is
+         Param : constant Optional_Tree :=
+           Lists.Nth_Element (Def.Operation_Inputs, N);
+      begin
+         return Not_Null (Param)
+           and then Tree_Ptr_Of (Param).all in Param_Decl.Tree
+           and then Param_Decl.Param_Is_Var
+             (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Kind);
+      end Is_Updated;
+   begin
+      return Lists.Length (Def.Operation_Inputs) = 2
+        and then not Is_Updated (2)
+        and then
+          (if Lists.Is_Empty (Def.Operation_Outputs) then Is_Updated (1)
+           else not Is_Updated (1)
+             and then
+               (Result_Type (Op) = null
+                or else Have_Same_Type
+                  (Result_Type (Op), Param_Subtype (Op, 1))));
+   end Has_Reducer_Profile;
+
+   function Statically_Match (Left, Right : Sym_Ptr) return Boolean is
+   --  Return False if two subtypes are known not to match statically
+   --  (RM 4.9.1)
+   begin
+      if Left = Right or else Left = null or else Right = null then
+         return True;
+      elsif not Have_Same_Type (Left, Right)
+        or else Has_Predicate (Left) /= Has_Predicate (Right)
+      then
+         return False;
+      elsif not Is_Scalar (Left) then
+         return True;
+      end if;
+      declare
+         Left_Values : constant Static_Subtype := Static_Values (Left);
+         Right_Values : constant Static_Subtype := Static_Values (Right);
+      begin
+         return Left_Values.Is_Known = Right_Values.Is_Known
+           and then
+             (not Left_Values.Is_Known
+              or else Value_Ranges."=" (Left_Values.Values, Right_Values.Values));
+      end;
+   end Statically_Match;
+
    procedure Visit_Reducers
      (Reducer : Optional_Tree; From : Region_Ptr;
       Action : not null access procedure
         (Op : Sym_Ptr; Is_Procedure : Boolean; Done : in out Boolean))
    is
    --  Call Action for each subprogram that Reducer might denote, if it has
-   --  two parameters.  Reducer is the name of a subprogram.
+   --  the profile of a reducer.  Reducer is the name of a subprogram.
       Is_Selected : constant Boolean :=
         Tree_Ptr_Of (Reducer).all not in Identifier.Tree;
       Next : Sym_Ptr := Name_Symbol (Reducer, From);
@@ -11317,8 +11368,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Next.Kind = Operation_Sym_Kind
            and then Not_Null (Next.Definition)
            and then Tree_Ptr_Of (Next.Definition).all in Operation.Tree
-           and then Lists.Length (Operation.Tree
-             (Tree_Ptr_Of (Next.Definition).all).Operation_Inputs) = 2
+           and then Has_Reducer_Profile (Next)
          then
             Action
               (Next,
@@ -11351,6 +11401,105 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Inherited (Its_Type, "Iterator_Element");
       end if;
    end Element_Type;
+
+   function Reduction_Problem
+     (Attribute : Optional_Tree; From : Region_Ptr) return String
+   is
+      T : Invocation.Tree renames
+        Invocation.Tree (Tree_Ptr_Of (Attribute).all);
+      Parts : constant Reduction_Parts := Get_Reduction_Parts (Attribute);
+      Sym : Sym_Ptr;
+      Found : Boolean := False;
+
+      procedure Note_Reducer
+        (Op : Sym_Ptr; Is_Procedure : Boolean; Done : in out Boolean) is
+         pragma Unreferenced (Op, Is_Procedure);
+      begin
+         Found := True;
+         Done := True;
+      end Note_Reducer;
+
+      function Prefix_Problem (Prefix : Optional_Tree) return String is
+        (if Extended_Type (Prefix, From) /= null
+           and then Element_Type (Prefix, From) = null
+         then Subtree_Image (Prefix)
+           & " is not an array or an iterable container"
+         else "");
+
+      function Sequence_Problem return String is
+      --  Check a value sequence, RM 4.5.10 (7/5)
+         Items : constant Lists.List := Invocation.Tree
+           (Tree_Ptr_Of (Parts.Prefix).all).Operands;
+         Item : constant Optional_Tree :=
+           (if Lists.Length (Items) = 1 then Lists.Nth_Element (Items, 1)
+            else Null_Optional_Tree);
+      begin
+         if Is_Null (Item)
+           or else Tree_Ptr_Of (Item).all not in For_Loop_Construct.Tree
+         then
+            return "A value sequence must have exactly one iterator";
+         end if;
+         declare
+            Seq : For_Loop_Construct.Tree renames
+              For_Loop_Construct.Tree (Tree_Ptr_Of (Item).all);
+            Iter : constant Optional_Tree :=
+              Lists.Nth_Element (Seq.Iterators, 1);
+         begin
+            return
+              (if Not_Null (Seq.Loop_Body)
+                 and then Tree_Ptr_Of (Seq.Loop_Body).all in Reference.Tree
+               then """use"" is not permitted in a value sequence"
+               elsif Not_Null (Iter)
+                 and then Tree_Ptr_Of (Iter).all in Iterator.Tree
+                 and then Strings."="
+                   (Iterator.Tree (Tree_Ptr_Of (Iter).all).Direction,
+                    For_Loop_Construct.Reverse_Str)
+               then """reverse"" is not permitted in a value sequence"
+               elsif Not_Null (Iter)
+                 and then Tree_Ptr_Of (Iter).all in Iterator.Tree
+                 and then Subtree_Image
+                   (Iterator.Tree (Tree_Ptr_Of (Iter).all).Name) = "E@1"
+               then Prefix_Problem  --  Made for X'Parallel_Reduce
+                 (Iterator.Tree (Tree_Ptr_Of (Iter).all).Obj_Value)
+               else "");
+         end;
+      end Sequence_Problem;
+   begin
+      if Lists.Length (T.Operands) /= 2 or else Is_Null (Parts.Reducer)
+        or else Is_Null (Parts.Initial_Value)
+      then
+         return "A reduction needs two parameters, Reducer and Initial_Value";
+      elsif Is_Value_Sequence (Parts.Prefix) then
+         if Sequence_Problem /= "" then
+            return Sequence_Problem;
+         end if;
+      elsif Prefix_Problem (Parts.Prefix) /= "" then
+         return Prefix_Problem (Parts.Prefix);
+      end if;
+
+      if Tree_Ptr_Of (Parts.Reducer).all in Property.Tree then
+         return "";
+      elsif Tree_Ptr_Of (Parts.Reducer).all not in
+        Identifier.Tree | Selection.Tree | Qualified_Name.Tree
+      then
+         return "The reducer must be the name of a subprogram";
+      elsif Subtree_Image (Parts.Reducer) (1) = '"' then
+         return "";
+      end if;
+      Sym := Name_Symbol (Parts.Reducer, From);
+      if Sym = null then
+         return "";
+      elsif Sym.Kind /= Operation_Sym_Kind then
+         return "The reducer must be the name of a subprogram, but "
+           & Subtree_Image (Parts.Reducer) & " is not";
+      end if;
+      Visit_Reducers (Parts.Reducer, From, Note_Reducer'Access);
+      return
+        (if Found then ""
+         else Subtree_Image (Parts.Reducer) & " cannot be a reducer.  It must "
+           & "be a function with two parameters that returns the type of the "
+           & "first one, or a procedure with the modes ""in out"" and ""in""");
+   end Reduction_Problem;
 
    function Reduction_Types
      (Attribute : Optional_Tree; From : Region_Ptr) return Symbol_Array
@@ -11745,6 +11894,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (Lists.Nth_Element (T.Iterators, 1)).all).Obj_Value);
             end if;
             if Strings."=" (T.Direction, For_Loop_Construct.Concurrent_Str)
+              and then Reducer_Op /= null
+              and then not Statically_Match
+                (Param_Subtype (Reducer_Op, 1), Param_Subtype (Reducer_Op, 2))
+            then
+               --  RM 4.5.10 (17/6, 18/6)
+               Fail ("The parameters of the reducer "
+                     & Subtree_Image (Reducer) & " must have the same "
+                     & "subtype in a parallel reduction", Null_Optional_Tree);
+               return;
+            elsif Strings."="
+                (T.Direction, For_Loop_Construct.Concurrent_Str)
               and then Is_Definite
             then
                Reduce_In_Parallel (T);

@@ -747,6 +747,11 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    type Symbol_Array is array (Positive range <>) of Symbols.Sym_Ptr;
 
+   function Reduction_Problem
+     (Attribute : Optional_Tree; From : Symbols.Region_Ptr) return String;
+   --  Return a message if X'Reduce (R, I) breaks a rule that does not depend
+   --  on the type of the accumulator, else an empty string
+
    function Reduction_Types
      (Attribute : Optional_Tree; From : Symbols.Region_Ptr)
       return Symbol_Array;

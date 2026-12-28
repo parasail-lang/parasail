@@ -12788,7 +12788,17 @@ package body PSC.Trees.Semantics.Static is
                   when Container_Indexing | Module_Instantiation
                     | Is_Function_Of | Tuple_Type_Definition
                     | General_Invocation | Type_Conversion =>
-                     null;  --  Fall through to produce fall-back message
+                     if Sem_Info (Opnd_Interp) /= null
+                       and then Sem_Info (Opnd_Interp).all in
+                         Container_Aggregate_Semantic_Info
+                     then
+                        --  A reduction
+                        Create_Container_Agg_Interp
+                          (Container_Agg_Sem_Ptr (Sem_Info (Opnd_Interp)),
+                           Param_Type, Diagnose => True);
+                        return;
+                     end if;
+                     --  Fall through to produce fall-back message
                end case;
             end;
          end if;
@@ -16668,6 +16678,11 @@ package body PSC.Trees.Semantics.Static is
          Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
 
       if Extension_Marker (Agg_Sem.Definition) = "@Reduce" then
+         if Strict_Ada.Reduction_Problem
+           (Reduction_Of (Agg_Sem.Definition), Agg_Sem.Decl_Region) /= ""
+         then
+            return;  --  It has been reported
+         end if;
          Strict_Ada.Expand_Reduction
            (Target_Type.Associated_Symbol,
             Is_Class_Wide => Target_Type.Is_Polymorphic,
@@ -30668,12 +30683,22 @@ package body PSC.Trees.Semantics.Static is
                   begin
                      Visit (Equiv, Visitor);
                      Agg_Sem := Container_Agg_Sem_Ptr (Sem_Info (Equiv));
-                     for Sym of Strict_Ada.Reduction_Types
-                       (Reduction_Of (Equiv), Visitor.Decl_Region)
-                     loop
-                        Add_Reduction_Interp (Agg_Sem, Sym);
-                     end loop;
                      T.Sem_Info := Root_Sem_Ptr (Agg_Sem);
+                     declare
+                        Problem : constant String :=
+                          Strict_Ada.Reduction_Problem
+                            (Reduction_Of (Equiv), Visitor.Decl_Region);
+                     begin
+                        if Problem /= "" then
+                           Sem_Error (T, Problem);
+                        else
+                           for Sym of Strict_Ada.Reduction_Types
+                             (Reduction_Of (Equiv), Visitor.Decl_Region)
+                           loop
+                              Add_Reduction_Interp (Agg_Sem, Sym);
+                           end loop;
+                        end if;
+                     end;
                   end;
 
                elsif Is_Reduction and then Lists.Length (T.Operands) /= 2 then
@@ -31093,6 +31118,8 @@ package body PSC.Trees.Semantics.Static is
            (T.Sem_Info = null
             or else
             (T.Sem_Info.all in Operand_Semantic_Info'Class
+             and then T.Sem_Info.all not in Container_Aggregate_Semantic_Info
+               --  A reduction
              and then not Interpretations.Has_Interp
                (Operand_Sem_Ptr (T.Sem_Info).Interps)))
            and then Tree_Ptr_Of (Optional (T'Access)) /= Being_Tried
