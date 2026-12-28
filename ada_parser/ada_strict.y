@@ -986,11 +986,13 @@ plain_subprogram_item :
         $$ := Declare_Operation ($1, $2.List);
     }
   | subprogram_spec opt_aspects IS_kw ABSTRACT_kw opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
         Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Is_Abstract := True;
         $$ := Declare_Operation ($1, $5.List);
     }
   | subprogram_spec opt_aspects IS_kw NULL_kw opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
         declare
            Checks : constant Lists.List :=
@@ -1003,22 +1005,26 @@ plain_subprogram_item :
         end;
     }
   | subprogram_spec opt_aspects IS_kw SEPARATE_kw opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
         Mark (Body_Mark, $4.Source_Pos);
         No_Subunit ($4);
         $$ := (One_List, Lists.Empty_List);
     }
   | subprogram_spec opt_aspects IS_kw parenthesized opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
   | subprogram_spec opt_aspects IS_kw container_aggregate opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, Subprogram_Kind);
         $$ := Define_Operation ($1, As_Class_Aggregate ($4), $5.List,
                                 Is_Expression => True);
     }
   | subprogram_spec opt_aspects RENAMES_kw name opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, A_Renaming);
         $$ := (One_List, Lists.Make ((1 => Semantics.Instances.Operator_Renaming
           ($1.Tree, As_Operator ($4).Tree))));
@@ -1045,6 +1051,7 @@ plain_subprogram_item :
               $3), $2.List);
     }
   | subprogram_spec opt_aspects IS_kw NEW_kw name opt_aspects ';' {
+        No_Aspects_Here ($2.List);
         Check_Aspects ($6.List, An_Instance);
         --  This is for procedures.  For a function there is no "return".
         $$ := Instantiate_Subprogram
@@ -1084,10 +1091,12 @@ package_item :
         Remove_After (Pure_Mark, $1.Source_Pos);
     }
   | PACKAGE_kw designator opt_aspects IS_kw NEW_kw name opt_aspects ';' {
+        No_Aspects_Here ($3.List);
         Check_Aspects ($7.List, An_Instance);
         $$ := Instantiate_Package ($2.Tree, $6);
     }
   | PACKAGE_kw designator opt_aspects RENAMES_kw name opt_aspects ';' {
+        No_Aspects_Here ($3.List);
         Check_Aspects ($6.List, A_Renaming);
         $$ := Rename_Unit ($2.Tree, $5.Tree);
     }
@@ -1106,6 +1115,7 @@ package_item :
     }
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw SEPARATE_kw
       opt_aspects ';' {
+        No_Aspects_Here ($4.List);
         Check_Aspects ($7.List, A_Body);
         Mark (Body_Mark, $1.Source_Pos);
         No_Subunit ($6);
@@ -1546,6 +1556,8 @@ aspect_mark :
                         Find_Source_Pos ($3.Tree));
            end if;
            $$.Tree := Id_Tree ("Global'Class", Find_Source_Pos ($1.Tree));
+        else
+           Note_Class_Mark ($1.Tree, $3.Tree);
         end if;
     }
   ;
@@ -3251,6 +3263,30 @@ package body Ada_Strict_Parser is
    function Subprogram_Kind return PSC.Ada_Aspects.Entity_Kind is
      (if In_Protected then A_Protected_Subprogram else A_Subprogram);
 
+   package Position_Vectors is new Ada.Containers.Vectors
+     (Positive, PSC.Source_Positions.Source_Position,
+      PSC.Source_Positions."=");
+   Class_Marks : Position_Vectors.Vector;
+   --  The places of the aspects given as X'Class; the trees do not have the
+   --  'Class
+
+   function Is_Class_Mark (Key : Optional_Tree) return Boolean is
+     (Class_Marks.Contains (Find_Source_Pos (Key)));
+
+   procedure Note_Class_Mark (Mark, Class : Optional_Tree) is
+   --  The aspect Mark is followed by 'Class
+   begin
+      if Lower (Id_Str (Class)) /= "class"
+        or else Lower (Id_Str (Mark)) not in
+          "pre" | "post" | "type_invariant" | "stable_properties"
+            | "read" | "write" | "input" | "output"
+      then
+         Complain ("there is no aspect """ & Id_Str (Mark) & "'"
+                   & Id_Str (Class) & """", Find_Source_Pos (Mark));
+      end if;
+      Class_Marks.Append (Find_Source_Pos (Mark));
+   end Note_Class_Mark;
+
    package Delta_Maps is new Ada.Containers.Indefinite_Ordered_Maps
      (String, Optional_Tree);
    Deltas : Delta_Maps.Map;
@@ -3285,6 +3321,18 @@ package body Ada_Strict_Parser is
      (Is_Id (Reference.Tree (Tree_Ptr_Of (Aspect).all).Referent)
       and then Lower (Id_Str (Reference.Tree
         (Tree_Ptr_Of (Aspect).all).Referent)) in "false" | "#false");
+
+   function Has_No_Definition (Aspect : Optional_Tree) return Boolean is
+   --  Return True for an aspect without "=>"; its value is #True at the place
+   --  of the name
+     (Is_Id (Reference.Tree (Tree_Ptr_Of (Aspect).all).Referent)
+      and then Id_Str (Reference.Tree
+        (Tree_Ptr_Of (Aspect).all).Referent) = "#True"
+      and then PSC.Source_Positions."="
+        (Find_Source_Pos (Reference.Tree
+           (Tree_Ptr_Of (Aspect).all).Referent),
+         Find_Source_Pos (Reference.Tree
+           (Tree_Ptr_Of (Aspect).all).Key)));
 
    procedure Check_Aspects
      (Aspects : Lists.List; Kind : PSC.Ada_Aspects.Entity_Kind) is
@@ -3332,13 +3380,48 @@ package body Ada_Strict_Parser is
                         Not_Yet
                           ("the aspect " & Mark, (One_Tree, Key));
                      end if;
-                  when Not_Allowed | Fine =>
+                  when Not_Allowed =>
+                     Complain ("the aspect """ & Mark & """ cannot be "
+                               & "specified for " & Image (Kind), Pos);
+                  when Fine =>
                      null;
                end case;
+               if Status_Of (Mark, Kind) not in Unknown | Not_Allowed then
+                  if Has_No_Definition (Lists.Nth_Element (Aspects, I))
+                    and then not Is_Boolean (Mark)
+                  then
+                     Complain ("the aspect """ & Mark & """ needs a value, "
+                               & "since it is not a boolean aspect", Pos);
+                  end if;
+                  for J in 1 .. I - 1 loop
+                     if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+                       (Lists.Nth_Element (Aspects, J)).all).Key))
+                         = Lower (Name)
+                       and then Is_Class_Mark (Reference.Tree (Tree_Ptr_Of
+                         (Lists.Nth_Element (Aspects, J)).all).Key)
+                           = Is_Class_Mark (Key)
+                     then
+                        Complain ("the aspect """ & Mark
+                                  & """ is given twice", Pos);
+                        exit;
+                     end if;
+                  end loop;
+               end if;
             end if;
          end;
       end loop;
    end Check_Aspects;
+
+   procedure No_Aspects_Here (Aspects : Lists.List) is
+   --  Report the aspects before "is", for a declaration where they are only
+   --  allowed at the end
+   begin
+      if not Lists.Is_Empty (Aspects) then
+         Complain ("the aspects of this declaration must be given at its end",
+                   Find_Source_Pos (Reference.Tree (Tree_Ptr_Of
+                     (Lists.Nth_Element (Aspects, 1)).all).Key));
+      end if;
+   end No_Aspects_Here;
 
    procedure Check_Clause (Name, Value : Optional_Tree) is
    --  The same for an attribute definition clause, for Name use ...;

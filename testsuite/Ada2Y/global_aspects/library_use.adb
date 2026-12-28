@@ -91,8 +91,8 @@ procedure Library_Use is
      (To_Unbounded_String
         (Ada.Strings.Fixed.Trim (Integer'Image (N), Ada.Strings.Left)));
 
-   procedure Roll with Global => (in out Gen, Total)
-     is null;
+   procedure Roll is null
+     with Global => (in out Gen, Total);
 
    procedure Throw with Global => (in out Gen, Total);
    procedure Throw is

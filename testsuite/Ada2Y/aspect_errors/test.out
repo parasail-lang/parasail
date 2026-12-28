@@ -1,0 +1,22 @@
+*** errors.adb
+errors.adb:3:50: Error: the aspect "Size" is given twice
+errors.adb:4:32: Error: the aspect "Default_Value" needs a value, since it is not a boolean aspect
+errors.adb:5:47: Error: the aspect "Pre" cannot be specified for a type
+errors.adb:6:26: Error: the aspect "Inline" cannot be specified for an object
+errors.adb:7:31: Error: the aspect "Volatile" cannot be specified for a renaming
+errors.adb:9:24: Error: the aspect "Pack" cannot be specified for a component
+errors.adb:12:27: Error: the aspects of this declaration must be given at its end
+errors.adb:14:11: Error: the aspects of this declaration must be given at its end
+errors.adb:15:37: Error: the aspect "Atomic" cannot be specified for a parameter
+errors.adb:17:23: Error: the aspect "Pack" cannot be specified for a package
+errors.adb:20:28: Error: the aspect "Pure" cannot be specified for a body
+errors.adb:25:33: Error: the aspect "Pack" cannot be specified for a formal type
+errors.adb:33:21: Error: the aspect "Inline" cannot be specified for a task
+errors.adb:44:34: Error: the aspect "Pre" is given twice
+errors.adb:45:39: Error: there is no aspect "Inline'Class"
+errors.adb:3:9: Error: Hiding of Count@size at line 3 not permitted:
+errors.adb:3:9: Info:   const Count@size : Standard.Integer := 32
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1

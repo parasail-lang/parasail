@@ -76,3 +76,35 @@ Regression tests: `testsuite/Ada2Y/aspect_warnings` and `aspect_errors`. The exp
 other tests can get new warnings, each of which has to be looked at. After the last step, besides
 a random sample: all ACATS tests that have an aspect specification or an attribute definition
 clause, since these are the ones that could be rejected wrongly.
+
+## 6. Notes
+
+**Step 1** (2026-12-28). BDC1004 is exact. In all of the ACATS the only aspect that is not known
+is the one that BD11001 invents, so the table is complete.
+
+**Step 2** (2026-12-28).
+
+* `Small` is not reported if it is written like the delta, since the engine uses the delta as the
+  small. For another value the numbers are wrong, and the warning says that it has no effect.
+* `Is_Harmless` in the table is for what may be ignored. Objects have `Size` only by a clause.
+* A subprogram within a protected unit is recognized by a flag that the grammar sets after
+  `protected`, before the name.
+
+**Step 3** (2026-12-28). BD11001 finds 11 of its 20 errors (3 before), and nine other B-tests of
+the ACATS find 54 more than before, without a wrong report. Not found in BD11001: aspects given
+again on the completion of a subprogram, `'Class` for entities that are not tagged, and names that
+mean something else at the end of the declarations.
+
+* Two programs of our own had aspects before `is null`. Such aspects had been dropped, so they were
+  not checked either.
+* `X'Class` counts as another aspect than `X`, and only `Pre`, `Post`, `Type_Invariant`,
+  `Stable_Properties`, `Global` and the stream attributes have it.
+* `Elaborate_Body` and the aspects for categorization are for any library unit, so also for
+  subprograms. That the unit is a library unit is not checked here.
+* `Storage_Pool` of an object (AI22-0164, not standard yet) gives the warning that it has no effect.
+* All files with aspects in the ACATS and in ACATS_2Y, 3162, were searched for the new errors on
+  lines that are not marked as errors; none remain. That found the first two points above.
+* Some mistakes give a second message for the same place from the later analysis.
+
+Pragmas are not covered: one that is not known, or without effect such as `Priority`, is still
+accepted silently (2.8(13) recommends a warning).

@@ -30,39 +30,42 @@ the feature, and tests in a directory with the same subclause in the repository
 | Conflict checks | 9.10.1 | `rm_9_10_1_conflict_checks_plan.md` | `Tests_RM_9_10_1` | the default policy rejects programs that were accepted before |
 | Parallel loops | 5.5, 5.5.1, 5.5.2 | `rm_5_5_parallel_loops_plan.md` | `Tests_RM_5_5` | chunk specifications, chunk parameters, `Parallel_Iterator` |
 | Reductions | 4.5.10 | `rm_4_5_10_reductions_plan.md` | `Tests_RM_4_5_10` | arrays, containers, value sequences, also in parallel; a limited accumulator is not reported |
+| Reports about aspects | 13.1.1, 13.12.1 | `rm_13_1_1_aspect_reports_plan.md` | `Tests_RM_13_12_1` | unknown aspects, those without effect, wrong entity; restriction `No_Unrecognized_Aspects` |
 
 Two older plans have other names: `procedural_iterators_plan.md` goes with
 `Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
 
 ## 2. Remaining, in order
 
-The order of 1 to 14 is the user's (2026-12-28): the reports about aspects, then five features that
-are older than Ada 2022 (2 to 7), then seven of Ada 2022. The others follow in the order that was
-proposed.
+The order of 1 to 13 is the user's (2026-12-28): five features that are older than Ada 2022 (1 to
+6), then seven of Ada 2022. The others follow in the order that was proposed. An aspect that has
+no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
+of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 1 | Report aspects that are unknown or have no effect | 13.1.1 | silent; being worked on, since the user asked for it first | small |
-| 2 | `Type_Invariant` (A) | 7.3.2 | silently not checked | large |
-| 3 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized | medium; concerns the files of the finalization work |
-| 4 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
-| 5 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
-| 6 | Quantified expressions over containers (D) | 4.5.8 | error | small |
-| 7 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
-| 8 | `Default_Initial_Condition` | 7.3.3 | silently not checked | small |
-| 9 | Containers: the nested package `Stable` | A.18 | missing | medium |
-| 10 | Containers: `Tampering_With_Cursors_Prohibited` | A.18 | missing | small |
-| 11 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
-| 12 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
-| 13 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (7) | medium |
-| 14 | `Stable_Properties` | 7.3.4 | silently not checked | medium |
-| 15 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms | 6.1.1 | silently not checked | medium |
-| 16 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
-| 17 | Renaming of a named number, and of a slice of a variable | 8.5.1 | error; the slice "Not yet supported" | medium |
-| 18 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
-| 19 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
-| 20 | `C_Variadic_n` | B.3 | convention not known | small |
-| 21 | Containers: operations with both a container and a cursor | A.18 | missing | small |
+| 1 | `Type_Invariant` (A) | 7.3.2 | not checked, with a warning | large |
+| 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized | medium; concerns the files of the finalization work |
+| 3 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
+| 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
+| 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
+| 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
+| 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
+| 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
+| 9 | Containers: `Tampering_With_Cursors_Prohibited` | A.18 | missing | small |
+| 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
+| 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
+| 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |
+| 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
+| 14 | `Pre` and `Post` of access-to-subprogram types, entries and protected subprograms, `Pre` of formal subprograms | 6.1.1 | not checked, with a warning | medium |
+| 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
+| 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
+| 17 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
+| 18 | Renaming of a named number, and of a slice of a variable | 8.5.1 | error; the slice "Not yet supported" | medium |
+| 19 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
+| 20 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
+| 21 | `C_Variadic_n` | B.3 | convention not known | small |
+| 22 | Containers: operations with both a container and a cursor | A.18 | missing | small |
 
 ## 3. Details
 
@@ -75,7 +78,7 @@ proposed.
 
 ## 4. Found on the way, older than Ada 2022
 
-* `Type_Invariant` is never checked; it needs a plan. `Static_Predicate` and
+* `Type_Invariant` is never checked (warning); it needs a plan. `Static_Predicate` and
   `Dynamic_Predicate` are checked since 2026-12-27; what is still missing is listed in
   `rm_3_2_4_predicates_plan.md`, section 6.
 * For a private type or a record type, no error is reported for a range constraint, the
@@ -85,12 +88,11 @@ proposed.
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram.
-* An aspect before `is null`, `procedure P with A is null;`, is accepted.
 * C452A01 of the ACATS gets as far as an unhandled exception in `Finish_Global_Constants` of
   the dynamic phase, and then the process hangs.
 * Synchronized interfaces, and quantified expressions over containers.
-* `pragma Import` is rejected, but the *aspect* `Import` is accepted, and the call
-  then overflows the stack.
+* `pragma Import` and the aspect `Import` are rejected as not supported.
+* Pragmas that are not known, or that have no effect, are ignored silently.
 * An assignment to a component of a variant that does not exist does not raise
   `Constraint_Error`. In a delta aggregate it does.
 * The components of a private type are visible outside its package.
