@@ -23,6 +23,25 @@ odd: Encoding_Error
 other mark: Encoding_Error
 empty:
 Exit status 0
+*** classes.adb
+CLASSES.SHAPES.CIRCLE'(ID =>  5, RADIUS =>  6)
+CLASSES.SHAPES.DOT'(ID =>  1, RADIUS =>  2)
+CLASSES.DOUBLE_CIRCLES.PAIR'(ID =>  1, RADIUS =>  2, OTHER => (ID =>  1, RADIUS =>  2))
+CLASSES.SHAPES.DOT'(ID =>  1, RADIUS =>  2)
+CLASSES.DOUBLE_CIRCLES.PAIR'(ID =>  1, RADIUS =>  2, OTHER => (ID =>  1, RADIUS =>  2))
+CLASSES.SHAPES.COLORED'(label 7 with COLOR => 'g')
+CLASSES.SHAPES.SAME'label 8
+CLASSES.SHAPES.EXTENDED'(SECRET => TRUE, MORE =>  4)
+CLASSES.SHAPES.DOT'(ID =>  1, RADIUS =>  2)
+(ID =>  1, RADIUS =>  2)
+label 8
+(label 7 with COLOR => 'g')
+(SECRET => TRUE, MORE =>  4)
+(PROTECTED with STEP =>  2, COUNT =>  2, LAST => (ID =>  1, RADIUS =>  2))
+(PROTECTED with IS_SET => TRUE)
+(C => (PROTECTED with STEP =>  5, COUNT =>  0, LAST => (ID =>  1, RADIUS =>  2)), N => (PROTECTED NULL RECORD))
+(TASK ... with RANK =>  6)
+Exit status 0
 *** composites.adb
 (A =>  3, B => GREEN)
 (A =>  3, B => GREEN)

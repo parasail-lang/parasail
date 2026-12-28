@@ -28107,9 +28107,15 @@ package body PSC.Trees.Semantics.Static is
                end if;
                Equiv := Strict_Ada.Image_String
                  (Id_Str,
-                  Strict_Ada.Image_Text
-                    (Sym, T.Operand, Visitor.Decl_Region, T.Source_Pos,
-                     Is_Access => Is_Access_Type (Its_Type)),
+                  (if Its_Type.Is_Polymorphic and then Sym /= null
+                     and then not Is_Access_Type (Its_Type)
+                   then Strict_Ada.Class_Image_Text
+                     (Sym, T.Operand, Visitor.Decl_Region, T.Source_Pos)
+                   else Strict_Ada.Image_Text
+                     (Sym, T.Operand, Visitor.Decl_Region, T.Source_Pos,
+                      Is_Access => Is_Access_Type (Its_Type),
+                      Is_Unlocked => Ada.Characters.Handling.To_Lower
+                        (Id_Str) = "@unlocked_text")),
                   T.Source_Pos);
                Visitor.Context := Context;
                Visit (Equiv, Visitor);
@@ -30309,13 +30315,25 @@ package body PSC.Trees.Semantics.Static is
                  Property.Tree (Tree_Ptr_Of (T.Prefix).all);
                Id_Str : constant String := Sym_Name
                  (Identifier.Tree (Tree_Ptr_Of (Prop.Property_Id).all));
+               Mark : constant Optional_Tree :=
+                 Strict_Ada.Class_Prefix (T.Prefix);
                Sym : constant Sym_Ptr := Strict_Ada.Type_Symbol
-                 (Prop.Operand, Visitor.Decl_Region);
+                 ((if Not_Null (Mark) then Mark else Prop.Operand),
+                  Visitor.Decl_Region);
                Equiv : Optional_Tree;
             begin
                if Strict_Ada.Is_Image_Attribute (Id_Str) then
                   Equiv :=
-                    (if Sym = null
+                    (if Sym /= null and then Not_Null (Mark)
+                     then
+                       --  T'Class'Image (X)
+                       Strict_Ada.Image_String
+                         (Id_Str,
+                          Strict_Ada.Class_Image_Text
+                            (Sym, Lists.Nth_Element (T.Operands, 1),
+                             Visitor.Decl_Region, T.Source_Pos),
+                          T.Source_Pos)
+                     elsif Sym = null
                      then
                        --  X'Image (I)
                        Invocation.Make

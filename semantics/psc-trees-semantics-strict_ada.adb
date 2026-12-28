@@ -3215,6 +3215,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Id => Id (Op_Name, Pos)),
          Operands, Pos));
 
+   function Num_Components (Sym : Sym_Ptr) return Natural;
+   --  Return the number of components of a record type, or 0 for null
+
    function Image_Owner (Sym : Sym_Ptr) return Sym_Ptr is
    --  If the image of an object of type Sym is that of a type with a
    --  specified Put_Image, then return that type, else null.  It is Sym or
@@ -3226,10 +3229,44 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Hidden (Next, "Put_Image") /= null then
             return Next;
          end if;
-         Next := Parent (Next);
+         if Parent (Next) /= null then
+            Next := Parent (Next);
+         elsif Num_Components (Record_Parent (Next)) = Num_Components (Next)
+         then
+            Next := Record_Parent (Next);
+         else
+            exit;
+         end if;
       end loop;
       return null;
    end Image_Owner;
+
+   function Image_Ancestor (Sym : Sym_Ptr) return Sym_Ptr is
+   --  Return the nearest ancestor of type extension Sym with a specified
+   --  Put_Image, or null
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Hidden (Next, "Put_Image") /= null then
+            return Next;
+         end if;
+         Next := Record_Parent (Next);
+      end loop;
+      return null;
+   end Image_Ancestor;
+
+   function Num_Components (Sym : Sym_Ptr) return Natural is
+      Result : Natural := 0;
+   begin
+      if Sym = null then
+         return 0;
+      end if;
+      while Nth_Component (Sym, Result + 1) /= null loop
+         Result := Result + 1;
+      end loop;
+      return Result;
+   end Num_Components;
 
    function Converted
      (Operand : Optional_Tree; Sym, Target : Sym_Ptr; From : Region_Ptr;
@@ -3271,6 +3308,50 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Pos));
    end Image_Call;
 
+   function Class_Image_Text
+     (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
+      Pos : Position) return Optional_Tree
+   is
+      Class : constant Optional_Tree := Qualifier.Qualify
+        (Qualifiers => (Qualifier.Is_Polymorphic => True, others => False),
+         Operand => Reference_To (Sym, From, Pos));
+
+      function Object return Optional_Tree is (Id ("@Class_Object", Pos));
+   begin
+      --  The object is needed twice, and might be of a specific type
+      return For_Loop_Construct.Make_Declare
+        (Prologue => Lists.Make
+           ((1 => Obj_Decl.Make
+               (Name => Identifier.Tree (Tree_Ptr_Of (Object).all),
+                Is_Var => False,
+                Is_Const => True,
+                Is_Ref => False,
+                Is_Optional => False,
+                Obj_Type => Class,
+                Obj_Value => Unresolved_Copy (Operand)))),
+         Value => Core_Call
+           ("Class_Image",
+            Lists.Make
+              ((Tag_Attribute (Sym, Object, From, Pos),
+                Call (Id ("@Class_Image", Pos),
+                      Lists.Make ((1 => Object)), Pos))), Pos),
+         Source_Pos => Pos);
+   end Class_Image_Text;
+
+   function Class_Prefix (Name : Optional_Tree) return Optional_Tree is
+     (if Tree_Ptr_Of (Name).all in Property.Tree
+        and then Is_Class_Wide
+          (Property.Tree (Tree_Ptr_Of (Name).all).Operand)
+      then Property.Tree (Tree_Ptr_Of (Property.Tree
+        (Tree_Ptr_Of (Name).all).Operand).all).Operand
+      elsif Tree_Ptr_Of (Name).all in Property.Tree
+        and then Tree_Ptr_Of
+          (Property.Tree (Tree_Ptr_Of (Name).all).Operand).all in
+             Qualifier.Tree
+      then Qualifier.Unqualified_Tree
+        (Property.Tree (Tree_Ptr_Of (Name).all).Operand)
+      else Null_Optional_Tree);
+
    function Put_Image_Call
      (Name : Optional_Tree; Operands : Lists.List; From : Region_Ptr;
       Pos : Position) return Optional_Tree
@@ -3284,6 +3365,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
         or else Lists.Length (Operands) /= 2
       then
          return Null_Optional_Tree;
+      end if;
+      if Not_Null (Class_Prefix (Name)) then
+         Sym := Type_Symbol (Class_Prefix (Name), From);
+         if Sym = null then
+            return Null_Optional_Tree;
+         end if;
+         return Call
+           (Selection.Make
+              (Prefix => Lists.Nth_Element (Operands, 1),
+               Selector => Id ("Wide_Wide_Put", Pos)),
+            Lists.Make
+              ((1 => Image_String
+                  ("@Wide_Wide_Image",
+                   Class_Image_Text
+                     (Sym, Lists.Nth_Element (Operands, 2), From, Pos),
+                   Pos))),
+            Pos);
       end if;
       Sym := Type_Symbol
         (Property.Tree (Tree_Ptr_Of (Name).all).Operand, From);
@@ -3533,9 +3631,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Components_Text
      (Sym : Sym_Ptr; Object : Optional_Tree; From : Region_Ptr;
-      Pos : Position; Level : Natural) return Optional_Tree is
+      Pos : Position; Level : Natural; First : Positive := 1)
+      return Optional_Tree is
    --  Return ", A => 1, B => 2" for the components of a record, or null if
-   --  it has none
+   --  it has none.  Omit those before the one with the index First.
       Result, Text : Optional_Tree;
       Num_Discriminants : Natural := 0;
       Discriminants : Lists.List;
@@ -3551,6 +3650,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
          and then Not_Null (Obj_Decl.Tree
            (Tree_Ptr_Of (Comp.Definition).all).Presence));
 
+      function Is_Internal (Comp : Sym_Ptr) return Boolean is
+      --  Return True for the additional components of tasks and protected
+      --  objects
+        (for some C of Sym_Name (Comp) => C = '@');
+
       Init : constant Sym_Ptr :=
         (if Has_Discriminants (Sym) then Find (Sym, "Constrain") else null);
    begin
@@ -3560,9 +3664,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Num_Discriminants := Lists.Length (Operation.Tree
            (Tree_Ptr_Of (Init.Definition).all).Operation_Inputs);
       end if;
-      for I in 1 .. Integer'Last loop
+      for I in First .. Integer'Last loop
          Comp := Nth_Component (Sym, I);
          exit when Comp = null;
+         if Is_Internal (Comp) then
+            goto Next_Component;
+         end if;
          Text :=
            (if Symbol_Type (Comp) = null
             then Property.Make
@@ -3600,9 +3707,50 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Else_Part => String_Literal ("", Pos));
          end if;
          Result := Join (Result, Text, Pos);
+         <<Next_Component>>
       end loop;
       return Result;
    end Components_Text;
+
+   function Concurrent_Component (Sym : Sym_Ptr; Name : String)
+     return Sym_Ptr is
+   --  Return the component Name of a record that represents a task or
+   --  protected object, or null.  See Declare_Concurrent in the parser.
+      Comp : Sym_Ptr;
+   begin
+      for I in 1 .. Integer'Last loop
+         Comp := Nth_Component (Sym, I);
+         exit when Comp = null or else Sym_Name (Comp) = Name;
+      end loop;
+      return Comp;
+   end Concurrent_Component;
+
+   function Ends_With (Sym : Sym_Ptr; Suffix : String) return Boolean;
+
+   function Protected_Image_Op (Sym : Sym_Ptr) return Sym_Ptr is
+   --  Return the function that returns the image of a protected object.  The
+   --  type of the single protected object X is X@Unit.
+      Next   : Sym_Ptr := Sym;
+      Suffix : constant String := "@Unit";
+      Result : Sym_Ptr;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         Result := Hidden (Next, "Op@image");
+         if Result = null and then Ends_With (Next, Suffix) then
+            Result := Lookup_In_Region
+              (Next.Enclosing_Region, Strings.String_Lookup
+                 (Sym_Name (Next)
+                    (1 .. Sym_Name (Next)'Length - Suffix'Length)
+                  & "@Op@image"));
+         end if;
+         if Result /= null then
+            return Result;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return null;
+   end Protected_Image_Op;
 
    function Is_Simple_Name (Name : Optional_Tree) return Boolean is
    --  Return True if Name can be evaluated several times
@@ -3614,15 +3762,22 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Image_Text
      (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
-      Pos : Position; Is_Access : Boolean := False; Level : Natural := 0)
-      return Optional_Tree
+      Pos : Position; Is_Access : Boolean := False; Level : Natural := 0;
+      Is_Unlocked : Boolean := False) return Optional_Tree
    is
       Result : Optional_Tree := Image_Call (Sym, Operand, From, Pos);
       Name   : constant String :=
         "@Object_" & Ada.Strings.Fixed.Trim (Level'Image, Ada.Strings.Left);
       Object : Optional_Tree := Operand;
+      Ancestor : Sym_Ptr;
       Is_Bound : Boolean := False;
    begin
+      if Sym /= null
+        and then Sym_Name (Declared_Type (Sym)) = "Univ_String"
+      then
+         --  A component of a type of the library
+         return Operand;
+      end if;
       if Not_Null (Result) then
          return
            (if Image_Owner (Sym) /= null then Result
@@ -3653,9 +3808,44 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Is_Array (Sym) then
             Result := Array_Text (Sym, Object, From, Pos, Level + 1);
          else
-            Result := Components_Text (Sym, Object, From, Pos, Level + 1);
+            if Concurrent_Component (Sym, "Lock@") /= null
+              and then not Is_Unlocked
+              and then Protected_Image_Op (Sym) /= null
+            then
+               return Call
+                 (Reference_To (Protected_Image_Op (Sym), From, Pos),
+                  Lists.Make ((1 => Operand)), Pos);
+            end if;
+            Ancestor := Image_Ancestor (Sym);
+            Result := Components_Text
+              (Sym, Object, From, Pos, Level + 1,
+               First => Num_Components (Ancestor) + 1);
             Result :=
-              (if Is_Null (Result) then String_Literal ("(NULL RECORD)", Pos)
+              (if Concurrent_Component (Sym, "Handle@") /= null
+               then Core_Call
+                 ("Task_Image",
+                  Lists.Make
+                    ((Selection.Make
+                        (Prefix => Unresolved_Copy (Object),
+                         Selector => Id ("Id@", Pos)),
+                      (if Is_Null (Result) then String_Literal ("", Pos)
+                       else Result))), Pos)
+               elsif Concurrent_Component (Sym, "Lock@") /= null
+               then Core_Call
+                 ("Protected_Image",
+                  Lists.Make
+                    ((1 => (if Is_Null (Result) then String_Literal ("", Pos)
+                            else Result))), Pos)
+               elsif Ancestor /= null then Core_Call
+                 ("Extension_Image",
+                  Lists.Make
+                    ((Image_Call (Ancestor,
+                        Converted
+                          (Unresolved_Copy (Object), Sym, Ancestor, From,
+                           Pos), From, Pos),
+                      Result)), Pos)
+               elsif Is_Null (Result)
+               then String_Literal ("(NULL RECORD)", Pos)
                else Core_Call
                  ("Record_Image", Lists.Make ((1 => Result)), Pos));
          end if;
@@ -3696,7 +3886,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Is_Image_Attribute (Id_Str : String) return Boolean is
      (Ada.Characters.Handling.To_Lower (Id_Str) in
-        "@image" | "@wide_image" | "@wide_wide_image" | "@image_text");
+        "@image" | "@wide_image" | "@wide_wide_image" | "@image_text"
+        | "@unlocked_text");
+   --  X'Image_Text returns the image as a Univ_String.  X'Unlocked_Text is
+   --  the same for a protected object without a protected action.
 
    function Image_String
      (Id_Str : String; Text : Optional_Tree; Pos : Position)
@@ -3706,7 +3899,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
         Ada.Characters.Handling.To_Lower (Id_Str);
    begin
       return
-        (if Attribute = "@image_text" then Text
+        (if Attribute in "@image_text" | "@unlocked_text" then Text
          else Call
            (Qualified_Name.Make
               (Prefix => Id ("Standard", Pos),

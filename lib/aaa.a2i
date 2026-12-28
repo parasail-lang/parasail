@@ -5073,6 +5073,16 @@ package A2X.Core.Attributes is
       -- Return ", Name => Value"
     function Record_Image(Components : Univ_String) return Univ_String
       -- Components are results of Component_Image, joined together
+    function Task_Image(Id : Standard.Integer; Discriminants : Univ_String)
+      return Univ_String
+      -- Return "(TASK id with Discriminants)"
+    function Protected_Image(Components : Univ_String) return Univ_String
+    function Extension_Image(Ancestor, Components : Univ_String)
+      return Univ_String
+      -- Return "(Ancestor with Components)"
+    function Class_Image(Tag : Tags.Tag; Image : Univ_String)
+      return Univ_String
+      -- Return the name of the type, "'", and the image of the object
     function Null_Array_Image(First, Last, Component : Univ_String)
       return Univ_String
       -- Return "[First .. Last => Component]"
@@ -5189,6 +5199,47 @@ package body A2X.Core.Attributes is
         return (if |Components| = 0 then "(NULL RECORD)"
                 else "(" & Components[3 .. |Components|] & ")")
     end Record_Image
+
+    function Task_Image(Id : Standard.Integer; Discriminants : Univ_String)
+      return Univ_String is
+        -- See also Ada.Task_Identification.Image
+        Name : constant Univ_String :=
+          (if Id = 1 then "main_task"
+           else "task_" & Univ_Integer'Image("to_univ"(Id)))
+        return "(TASK " & Name &
+          (if |Discriminants| = 0 then ""
+           else " with " & Discriminants[3 .. |Discriminants|]) & ")"
+    end Task_Image
+
+    function Protected_Image(Components : Univ_String)
+      return Univ_String is
+        return (if |Components| = 0 then "(PROTECTED NULL RECORD)"
+                else "(PROTECTED with " & Components[3 .. |Components|] & ")")
+    end Protected_Image
+
+    function Extension_Image(Ancestor, Components : Univ_String)
+      return Univ_String is
+        return "(" & Ancestor & " with " & Components[3 .. |Components|] & ")"
+    end Extension_Image
+
+    function Class_Image(Tag : Tags.Tag; Image : Univ_String)
+      return Univ_String is
+        Name : constant Univ_String :=
+          To_Upper(Tags.Name(Tags.To_Index(Tag)))
+        Prefix : constant Univ_String := "NULL TYPE."
+          -- The engine's prefix for names declared within a subprogram
+        Result : Univ_String := ""
+        for C of Name loop
+            if C /= '<' and then C /= '>' then
+                -- Omit the engine's "<>"
+                Result := Result & C
+            end if
+        end loop
+        if |Result| > |Prefix| and then Result[1 .. |Prefix|] = Prefix then
+            Result := Result[|Prefix| + 1 .. |Result|]
+        end if
+        return Result & "'" & Image
+    end Class_Image
 
     function Null_Array_Image(First, Last, Component : Univ_String)
       return Univ_String is

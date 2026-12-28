@@ -1543,14 +1543,19 @@ package body PSC.Interpreter.Ada202x_Builtins is
      (Context : in out Exec_Context;
       Params : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr) is
-      Obj : constant Word_Type := Fetch_Word (Params, 1);
+      Obj  : constant Word_Type := Fetch_Word (Params, 1);
+      Desc : Non_Op_Map_Type_Ptr;
    begin
       if Is_Large_Null (Obj) then
          Store_Word (Params, 0, 0);
       else
-         Store_Word
-           (Params, 0, Word_Type (Specific (Skip_Over_Op_Map
-              (Large_Obj_Type_Desc (Obj))).Index));
+         Desc := Skip_Over_Op_Map (Large_Obj_Type_Desc (Obj));
+         if Desc.Is_Polymorphic then
+            --  Use the type of the value.  The root type is the interface if
+            --  the object is seen as one with a different operation map.
+            Desc := Skip_Over_Op_Map (Desc.Components (1).Type_Desc);
+         end if;
+         Store_Word (Params, 0, Word_Type (Desc.Index));
       end if;
    end Tag_Of_Object;
 

@@ -14,6 +14,11 @@ Exit status 0
  110
  130
 Exit status 0
+*** interface_tags.adb
+INTERFACE_TAGS.P.E 2
+INTERFACE_TAGS.P.E 2
+INTERFACE_TAGS.P.E 2
+Exit status 0
 *** keeping_tags.adb
  4 3 2 1 2 1
  4 4 2

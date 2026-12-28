@@ -422,6 +422,10 @@ type_declaration :
         No_Global ($6.Def_Aspects);
         $$ := (One_List, Make_Derived ($2.Tree, $3, $5, $6));
         Append_List ($$.List, Aspect_Entities ($2.Tree, $6.Def_Aspects));
+        if $6.Def_Kind = Extension_Def and then not $5.Def_Flags.Is_Synchronized
+        then
+           Declare_Class_Image ($2.Tree, True, $$.List);
+        end if;
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
@@ -4440,6 +4444,40 @@ package body Ada_Strict_Parser is
 
    function As_Class_Aggregate (Item : YYSType) return Optional_Tree;
 
+   procedure Declare_Class_Image
+     (Name : Optional_Tree; Is_Body : Boolean; To : in out Lists.List) is
+   --  Declare a primitive operation of tagged type Name, which returns the
+   --  image of an object of this specific type.  The image of a class-wide
+   --  object is made by a dispatching call of it.  The declaration must be
+   --  next to the type, before any extension of it, and the body after the
+   --  aspects, which it can depend on.
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Result : constant Optional_Tree := Make_Operation
+        (Id_Tree ("@Class_Image", Pos), Operation.Function_Operation,
+         Lists.Make
+           ((1 => Make_Parameter
+               (Id_Tree ("Arg", Pos), Param_Decl.Default_Param,
+                Copy_Tree (Name), Null_Optional_Tree))),
+         Qualified_Name.Make
+           (Prefix => Core_Name ("Univ_String", Pos),
+            Id => Id_Tree ("Univ_String", Pos)));
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Result).all);
+   begin
+      if Is_Body then
+         Op.Is_Def := True;
+         Op.Is_Expression_Function := True;
+         Op.Statements := Invocation.Make
+           (Kind => Invocation.Class_Aggregate,
+            Prefix => Null_Optional_Tree,
+            Operands => Lists.Make
+              ((1 => Make_Attribute (Id_Tree ("Arg", Pos), "Image_Text"))),
+            Source_Pos => Pos);
+      end if;
+      Lists.Append (To, Result);
+   end Declare_Class_Image;
+
    procedure Declare_Put_Image
      (Name, Value : Optional_Tree; To : in out Lists.List) is
    --  Handle "for Name'Put_Image use Value;".  Name@Put_Image calls the
@@ -4556,7 +4594,12 @@ package body Ada_Strict_Parser is
                "@Put_Image") > 1
             or else Ada.Strings.Fixed.Index
               (Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name),
-               "@Image_Text") > 1));
+               "@Image_Text") > 1
+            or else
+              (Operation.Tree (Tree_Ptr_Of (Item).all).Is_Def
+               and then
+                 Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name) =
+                   "@Class_Image")));
    begin
       for Want_Stream_Op in Boolean loop
          for I in 1 .. Lists.Length (Items) loop
@@ -5451,6 +5494,11 @@ package body Ada_Strict_Parser is
                Declare_Alias (Hidden (Name, "Base"), Copy_Tree (Name), Result);
             end if;
       end case;
+      if (Def.Def_Kind = Record_Def and then Def.Def_Flags.Is_Tagged)
+        or else Def.Def_Kind = Interface_Def
+      then
+         Declare_Class_Image (Name, False, Result);
+      end if;
       Annotation.Add_Annotation
         (Lists.Nth_Element
            (Result,
@@ -5474,6 +5522,11 @@ package body Ada_Strict_Parser is
          end loop;
       end if;
       Append_List (Result, Aspect_Entities (Name, Aspects));
+      if (Def.Def_Kind = Record_Def and then Def.Def_Flags.Is_Tagged)
+        or else Def.Def_Kind = Interface_Def
+      then
+         Declare_Class_Image (Name, True, Result);
+      end if;
       return Result;
    end Make_Type;
 
@@ -5532,6 +5585,7 @@ package body Ada_Strict_Parser is
                     (Name, Discriminants.List, Tail.Def_List, Result,
                      Parent => Head.Def_Tree);
                end if;
+               Declare_Class_Image (Name, False, Result);
             end if;
          end return;
       end if;
@@ -8305,6 +8359,36 @@ package body Ada_Strict_Parser is
             end if;
          end;
       end loop;
+
+      if not Is_Task then
+         --  A protected function that returns the image
+         declare
+            Image : constant Optional_Tree := Make_Operation
+              (Id_Tree ("image", Pos), Operation.Function_Operation,
+               Lists.Empty_List,
+               Qualified_Name.Make
+                 (Prefix => Core_Name ("Univ_String", Pos),
+                  Id => Id_Tree ("Univ_String", Pos)));
+            Position : constant Positive := Lists.Length (Result) + 1;
+         begin
+            Declare_Protected_Operation
+              (Unit, Unit_Type,
+               Operation.Tree (Tree_Ptr_Of (Image).all), Result);
+            declare
+               Op : Operation.Tree renames Operation.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Result, Position)).all);
+            begin
+               Op.Is_Def := True;
+               Op.Is_Expression_Function := True;
+               Op.Statements := Invocation.Make
+                 (Kind => Invocation.Class_Aggregate,
+                  Prefix => Null_Optional_Tree,
+                  Operands => Lists.Make
+                    ((1 => Make_Attribute (Self_Name (Pos), "Unlocked_Text"))),
+                  Source_Pos => Pos);
+            end;
+         end;
+      end if;
 
       if not Is_Type then
          Lists.Append (Result, Obj_Decl.Make
