@@ -6267,12 +6267,34 @@ package body Ada_Strict_Parser is
 
    -------------- Subprograms and packages --------------
 
+   function Is_Class_Contract (Aspect : Optional_Tree) return Boolean is
+   --  Return True for Pre'Class and Post'Class
+      Key : constant Optional_Tree :=
+        Reference.Tree (Tree_Ptr_Of (Aspect).all).Key;
+   begin
+      return Lower (Id_Str (Key)) in "pre" | "post"
+        and then Is_Class_Mark (Key);
+   end Is_Class_Contract;
+
    function Semantic_Aspects (Aspects : Lists.List) return Lists.List is
    --  Return the aspects that are checked by the semantic phase
       Result : Lists.List;
    begin
       for I in 1 .. Lists.Length (Aspects) loop
-         if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+         if Is_Class_Contract (Lists.Nth_Element (Aspects, I)) then
+            declare
+               Aspect : Reference.Tree renames Reference.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+            begin
+               PSC.Ada_Aspects.Has_Class_Contracts := True;
+               Lists.Append (Result, Reference.Make
+                 (Key => Id_Tree
+                    ((if Lower (Id_Str (Aspect.Key)) = "pre"
+                      then "Pre@Class" else "Post@Class"),
+                     Find_Source_Pos (Aspect.Key)),
+                  Referent => Aspect.Referent));
+            end;
+         elsif Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
                | "global" | "global'class" | "use_formal" | "nonblocking"
@@ -6332,7 +6354,8 @@ package body Ada_Strict_Parser is
    end No_Nonblocking;
 
    function Assertions_Of (Aspects : Lists.List) return Lists.List is
-   --  Return the aspects other than Global.  Preconditions and postconditions
+   --  Return the aspects other than Global, Pre'Class and Post'Class, which
+   --  are handled by the semantic phase.  Preconditions and postconditions
    --  are not evaluated if the assertion policy is Ignore.
       Result : Lists.List;
    begin
@@ -6343,11 +6366,16 @@ package body Ada_Strict_Parser is
                  (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
                Mark : constant String := Lower (Id_Str (Aspect.Key));
             begin
-               if Mark in "pre" | "pre'class" | "post" | "post'class" then
-                  Aspect.Referent := Unless_Ignored (Mark, Aspect.Referent);
+               if Mark in "pre" | "post" and then Not_Null (Aspect.Referent)
+               then
+                  Aspect.Referent := Unless_Ignored
+                    ((if Is_Class_Mark (Aspect.Key) then Mark & "'class"
+                      else Mark), Aspect.Referent);
                end if;
             end;
-            Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+            if not Is_Class_Contract (Lists.Nth_Element (Aspects, I)) then
+               Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+            end if;
          end if;
       end loop;
       return Result;

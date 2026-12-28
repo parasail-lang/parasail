@@ -25666,6 +25666,28 @@ package body PSC.Trees.Semantics.Static is
          end;
       end if;
 
+      if PSC.Ada_Aspects.Has_Class_Contracts and then not T.Has_Exit_Mark
+        and then not T.Has_Class_Contracts
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Strict_Ada.Can_Have_Class_Contract (T)
+      then
+         T.Has_Class_Contracts := True;
+         for Is_Post in Boolean loop
+            declare
+               Test : constant Optional_Tree := Strict_Ada.Class_Contract
+                 (T, Op_Region, Is_Post);
+            begin
+               if Is_Null (Test) then
+                  null;
+               elsif Is_Post then
+                  Add_Test (Test, Op_Region, T.Postconditions);
+               else
+                  Add_Test (Test, Op_Region, T.Preconditions);
+               end if;
+            end;
+         end loop;
+      end if;
+
       if PSC.Ada_Aspects.Has_Invariants and then not T.Has_Exit_Mark
         and then not T.Has_Invariant_Checks
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)

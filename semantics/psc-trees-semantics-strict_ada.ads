@@ -805,6 +805,17 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  parameter is of type A'Class, then return the expanded name of the
    --  subprogram, else a null tree
 
+   function Can_Have_Class_Contract (Op : Operation.Tree) return Boolean;
+   --  Return True if Op has a body and might be a primitive operation, and is
+   --  not the body of an operation that has a separate declaration
+
+   function Class_Contract
+     (Op : Operation.Tree; Op_Region : Symbols.Region_Ptr;
+      Is_Post : Boolean) return Optional_Tree;
+   --  Return the class-wide precondition or postcondition of Op, from the aspects Pre'Class or Post'Class of Op and of
+   --  the operations it overrides.  See "Class-wide preconditions" in
+   --  design/rm_6_1_1_class_wide_contracts_plan.md.
+
    procedure Report_Late_Errors;
    --  Report the errors found by Check_Inherited_Private
 

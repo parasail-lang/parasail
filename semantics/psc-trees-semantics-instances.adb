@@ -94,6 +94,12 @@ package body PSC.Trees.Semantics.Instances is
             | """and""" | """or""" | """xor""" | """not""" | """abs"""
             | """mod""" | """rem""");
 
+   Renamer : Name_Changer := null;
+   --  Called for the names to be changed if not null; see Renamed_Copy
+
+   Local_Names : Lists.List;
+   --  The identifiers declared within the tree that Renamed_Copy copies
+
    function Marked (Str : Strings.U_String) return Strings.U_String is
    --  Put a '!' on the front of Str if it is an ordinary identifier, or an
    --  operator that needs it
@@ -108,6 +114,15 @@ package body PSC.Trees.Semantics.Instances is
         and then Ada.Characters.Handling.To_Lower (Name) not in
           "true" | "false"
       then
+         if Renamer /= null then
+            return
+              (if Name (Name'First) in '!' | '"'
+                 or else
+                   (for some I in 1 .. Lists.Length (Local_Names) =>
+                      Id_Str (Lists.Nth_Element (Local_Names, I)) = Name)
+               then Str
+               else Renamer (Str));
+         end if;
          return Strings.String_Lookup ('!' & Name);
       else
          return Str;
@@ -166,6 +181,17 @@ package body PSC.Trees.Semantics.Instances is
          elsif T in Obj_Decl.Tree and then Is_Null (Obj_Decl.Tree (T).Obj_Value)
          then
             Found_Uninitialized := True;
+         end if;
+         if Renamer /= null then
+            if T in Iterator.Tree then
+               Lists.Append (Local_Names, Iterator.Tree (T).Name);
+            elsif T in Obj_Decl.Tree then
+               Lists.Append
+                 (Local_Names,
+                  Identifier.Make (Obj_Decl.Tree (T).Name.Str));
+            elsif T in Param_Decl.Tree then
+               Lists.Append (Local_Names, Param_Decl.Tree (T).Name);
+            end if;
          end if;
          Copy (T.Pre_Annotation);
          Copy (T.Post_Annotation);
@@ -294,6 +320,21 @@ package body PSC.Trees.Semantics.Instances is
       end;
       return Result;
    end Deep_Copy;
+
+   function Renamed_Copy (OT : Optional_Tree; Rename : Name_Changer)
+     return Optional_Tree is
+      Result : Optional_Tree;
+   begin
+      Renamer := Rename;
+      Local_Names := Lists.Empty_List;
+      Result := Deep_Copy (OT, Mark => True);
+      Renamer := null;
+      return Result;
+   exception
+      when others =>
+         Renamer := null;
+         raise;
+   end Renamed_Copy;
 
    function Copy_Unanalyzed (OT : Optional_Tree) return Optional_Tree is
      (Deep_Copy (OT));

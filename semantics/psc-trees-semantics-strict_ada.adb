@@ -9918,6 +9918,219 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end loop;
    end Visit_Overridden;
 
+   function Class_Expression
+     (Old : Sym_Ptr; Is_Post : Boolean) return Optional_Tree is
+   --  Return the expression given for the aspect Pre'Class or Post'Class of
+   --  the operation Old, or a null tree
+      Aspects : constant Lists.List :=
+        Operation.Tree (Tree_Ptr_Of (Old.Definition).all).Aspects;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Subtree_Image (Aspect.Key) =
+              (if Is_Post then "Post@Class" else "Pre@Class")
+            then
+               return Aspect.Referent;
+            end if;
+         end;
+      end loop;
+      return Null_Optional_Tree;
+   end Class_Expression;
+
+   function For_Descendant
+     (Expr : Optional_Tree; Old : Sym_Ptr; Op : Operation.Tree;
+      Op_Region : Region_Ptr) return Optional_Tree
+   is
+   --  Return a copy of Expr, which belongs to a class-wide aspect of Old, for
+   --  Op, which overrides Old.  The names of the parameters become those of
+   --  Op.  Primitive functions of the type of Old keep their names, and are
+   --  found by the types of the parameters of Op.  Other names denote the
+   --  same as in Expr.
+      Old_Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Old.Definition).all);
+      Pos : constant Position := Find_Source_Pos (Expr);
+
+      function Name_Of (Params : Lists.List; I : Positive)
+        return Optional_Tree is
+        (if Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all in Param_Decl.Tree
+         then Param_Decl.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all).Name
+         else Null_Optional_Tree);
+
+      function Is_Primitive (Func : Sym_Ptr) return Boolean is
+      --  Return True if Func is a primitive operation of a type that is
+      --  declared next to Old and is the type of a parameter of Old
+         function Has_Type (List : Lists.List; Its_Type : Sym_Ptr)
+           return Boolean is
+           (for some I in 1 .. Lists.Length (List) =>
+              Not_Null (Param_Type (Lists.Nth_Element (List, I)))
+              and then
+                (Type_Symbol
+                   (Param_Type (Lists.Nth_Element (List, I)),
+                    Func.Enclosing_Region) = Its_Type
+                 or else Designated_By
+                   (Param_Type (Lists.Nth_Element (List, I)),
+                    Func.Enclosing_Region) = Its_Type));
+         Its_Type : Sym_Ptr;
+      begin
+         if Func.Enclosing_Region.Syms /= Old.Enclosing_Region.Syms
+           or else Is_Null (Func.Definition)
+           or else Tree_Ptr_Of (Func.Definition).all not in Operation.Tree
+         then
+            return False;
+         end if;
+         for I in 1 .. Lists.Length (Old_Op.Operation_Inputs) loop
+            Its_Type := Type_Symbol
+              (Param_Type (Lists.Nth_Element (Old_Op.Operation_Inputs, I)),
+               Old.Enclosing_Region);
+            if Its_Type /= null
+              and then Its_Type.Enclosing_Region.Syms =
+                Old.Enclosing_Region.Syms
+              and then
+                (Has_Type
+                   (Operation.Tree
+                      (Tree_Ptr_Of (Func.Definition).all).Operation_Inputs,
+                    Its_Type)
+                 or else Has_Type
+                   (Operation.Tree
+                      (Tree_Ptr_Of (Func.Definition).all).Operation_Outputs,
+                    Its_Type))
+            then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Is_Primitive;
+
+      function New_Name (Name : Strings.U_String) return Strings.U_String is
+         use type Strings.U_String_Index;
+         Sym, Next : Sym_Ptr;
+      begin
+         for I in 1 .. Lists.Length (Old_Op.Operation_Inputs) loop
+            if Subtree_Image (Name_Of (Old_Op.Operation_Inputs, I)) =
+              Strings.To_String (Name)
+            then
+               return Identifier.Tree
+                 (Tree_Ptr_Of (Name_Of (Op.Operation_Inputs, I)).all).Str;
+            end if;
+         end loop;
+         Sym := Name_Symbol
+           (Identifier.Make (Name, Pos), Old.Enclosing_Region);
+         if Sym = null then
+            return Name;
+         end if;
+         Next := Sym;
+         while Next /= null loop
+            if Next = Old
+              or else (Next.Kind = Operation_Sym_Kind
+                       and then Is_Primitive (Next))
+            then
+               return Name;
+            end if;
+            Next := Next_Homonym_In_Region (Next);
+         end loop;
+         return Identifier.Tree
+           (Tree_Ptr_Of (Reference_To (Sym, Op_Region, Pos)).all).Str;
+      end New_Name;
+
+      Was_In_Contract : constant Boolean := In_Contract;
+      Result : Optional_Tree;
+   begin
+      In_Contract := True;
+      Result := Instances.Renamed_Copy
+        (Expr, New_Name'Unrestricted_Access);
+      In_Contract := Was_In_Contract;
+      return Result;
+   end For_Descendant;
+
+   function Can_Have_Class_Contract (Op : Operation.Tree) return Boolean is
+      Op_Sym : Sym_Ptr;
+      Other : Sym_Ptr;
+   begin
+      if Op.Sem_Info = null or else Is_Null (Op.Name)
+        or else Tree_Ptr_Of (Op.Name).all not in Identifier.Tree
+        or else Op.Is_Abstract or else Op.Is_Import
+        or else Not_Null (Op.Op_Equiv)
+        or else Lists.Is_Empty (Op.Operation_Inputs)
+        or else (for some C of Subtree_Image (Op.Name) => C = '@')
+      then
+         return False;
+      elsif Op.Place in Visible_Part | Private_Part or else not Op.Is_Def then
+         return True;
+      end if;
+      Op_Sym := Sem_Ptr (Op.Sem_Info).Associated_Symbol;
+      if Op_Sym = null then
+         return False;
+      end if;
+      Other := Lookup_In_Region (Op_Sym.Enclosing_Region, Op_Sym.Str);
+      while Other /= null loop
+         if Other /= Op_Sym and then Other.Kind = Operation_Sym_Kind
+           and then Not_Null (Other.Definition)
+           and then Tree_Ptr_Of (Other.Definition).all in Operation.Tree
+           and then not Operation.Tree
+             (Tree_Ptr_Of (Other.Definition).all).Is_Def
+           and then Lists.Length (Operation.Tree
+             (Tree_Ptr_Of (Other.Definition).all).Operation_Inputs) =
+               Lists.Length (Op.Operation_Inputs)
+         then
+            return False;
+         end if;
+         Other := Next_Homonym_In_Region (Other);
+      end loop;
+      return True;
+   end Can_Have_Class_Contract;
+
+   function Class_Contract
+     (Op : Operation.Tree; Op_Region : Region_Ptr; Is_Post : Boolean)
+      return Optional_Tree
+   is
+      Op_Sym : constant Sym_Ptr :=
+        (if Op.Sem_Info = null then null
+         else Sem_Ptr (Op.Sem_Info).Associated_Symbol);
+      Result : Optional_Tree;
+      Seen : Sym_List;
+
+      procedure Add (Test : Optional_Tree) is
+      begin
+         if Is_Null (Result) then
+            Result := Test;
+         elsif Is_Post then
+            Result := Binary.Make
+              (Binary.And_Then_Op, Test, Result,
+               Source_Pos => Find_Source_Pos (Test));
+         else
+            Result := Binary.Make
+              (Binary.Or_Else_Op, Test, Result,
+               Source_Pos => Find_Source_Pos (Test));
+         end if;
+      end Add;
+
+      procedure Add_Inherited (Old : Sym_Ptr) is
+         Expr : Optional_Tree;
+      begin
+         if not Seen.Contains (Old) then
+            Seen.Append (Old);
+            Expr := Class_Expression (Old, Is_Post);
+            if Not_Null (Expr) then
+               Add (For_Descendant (Expr, Old, Op, Op_Region));
+            end if;
+         end if;
+      end Add_Inherited;
+   begin
+      if Op_Sym = null then
+         return Null_Optional_Tree;
+      end if;
+      Result := Class_Expression (Op_Sym, Is_Post);
+      if Not_Null (Result) then
+         Result := Instances.Deep_Copy (Result);
+      end if;
+      Visit_Overridden (Op_Sym, Add_Inherited'Access);
+      return Result;
+   end Class_Contract;
+
    function Class_Wide_Operation
      (Object, Selector : Optional_Tree; From : Region_Ptr)
       return Optional_Tree

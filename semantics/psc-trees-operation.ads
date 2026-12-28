@@ -79,6 +79,9 @@ package PSC.Trees.Operation is
       Is_Expression_Function : Boolean := False;
       Has_Invariant_Checks : Boolean := False;
       --  True if PSC.Trees.Semantics.Strict_Ada.Boundary_Test has given a test
+      Has_Class_Contracts : Boolean := False;
+      --  True if the class-wide preconditions and postconditions that apply
+      --  to the operation have been added
       Has_Exit_Mark : Boolean := False;
       --  True once the postcondition is complete, with At_Exit if necessary
       Is_Import : Boolean := False;

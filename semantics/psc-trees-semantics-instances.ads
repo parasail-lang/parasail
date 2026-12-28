@@ -43,6 +43,14 @@ package PSC.Trees.Semantics.Instances is
    --  Copy_Tree, this covers statements and declarations.  If Mark is True,
    --  put a '!' in front of each name that is directly visible.
 
+   type Name_Changer is access function (Name : Strings.U_String)
+     return Strings.U_String;
+
+   function Renamed_Copy (OT : Optional_Tree; Rename : Name_Changer)
+     return Optional_Tree;
+   --  Like Deep_Copy, but replace each identifier that is directly visible,
+   --  and not declared within OT, by the result of Rename
+
    type Name_Noter is access procedure (Name : String);
 
    procedure Note_Names (OT : Optional_Tree; Note : Name_Noter);

@@ -62,6 +62,9 @@ package PSC.Ada_Aspects is
    --  Return "; did you mean XXX?" if Aspect resembles a known aspect, else ""
 
    Ignore_Assertions : Boolean := False;
+   Has_Class_Contracts : Boolean := False;
+   --  True if Pre'Class or Post'Class has been specified
+
    Has_Invariants : Boolean := False;
    --  Whether some type has the aspect Type_Invariant
    --  Set by "-assertions ignore".  True means that the assertion policy is

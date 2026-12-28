@@ -1,0 +1,35 @@
+*** counters.adb
+Error: -run must be followed by the name of an operation, because counters.adb has no library-level procedure without parameters
+---- All done ----
+
+Exit status 2
+*** inherited_expressions.adb
+counter 4 gives 5
+counter 49 gives 50
+counter 50 fails
+counter 7 fails
+double 4 gives 9
+double 4 fails
+double 24 gives 49
+double 25 fails
+double 13 fails
+double 4 fails
+double 7 fails
+large 49 gives 50
+large 50 fails
+large 1000 gives 1001
+large 4 fails
+ 5
+ 5
+Total fails
+Exit status 0
+*** inherited_from_interfaces.adb
+disk 10
+disk 6 0 fails at 6
+disk 4 1 fails at 3
+large disk 10
+large disk 20
+large disk 11 0 fails at 11
+large disk 154
+large disk 3 0 fails at 3
+Exit status 0
