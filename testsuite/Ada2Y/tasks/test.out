@@ -1,5 +1,20 @@
+*** delays.adb
+TRUE
+TRUE
+timed out
+Exit status 0
 *** divide_and_conquer.adb
 TRUE
+Exit status 0
+*** failed_checks.adb
+Fail 1
+Fail_In_Body 2
+Fail_In_Barrier
+Divide
+Fail 3
+Fail_In_Body 4
+Fail_In_Barrier
+Divide
 Exit status 0
 *** overflow_with_task.adb
 Storage_Error TRUE

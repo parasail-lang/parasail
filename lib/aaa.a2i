@@ -5235,6 +5235,10 @@ package A2X.Core.Tasking is
     function New_Master return Handle;
     function New_Protected return Standard.Integer
       with Import, External_Name => #new_protected;
+    type Lock is private;
+      -- A protected object has a component of this type right after its number.
+      -- That is how Recreate_Parts recognizes it (see the package named above).
+    function New_Lock return Lock;
 
     function Mark return Standard.Integer
       with Import, External_Name => #task_mark;
@@ -5288,6 +5292,14 @@ package body A2X.Core.Tasking is
 
     function New_Master_Number return Standard.Integer
       with Import, External_Name => #new_task_master;
+
+    type Lock is record
+        Value : Standard.Integer;
+    end record;
+
+    function New_Lock return Lock is
+        return (Value => 0);
+    end New_Lock;
 
     function No_Handle return Handle is
         return (Value => 0);

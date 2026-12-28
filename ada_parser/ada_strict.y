@@ -7595,7 +7595,8 @@ package body Ada_Strict_Parser is
            ("Id@", Standard_Name ("Integer", Pos),
             Tasking_Call ("New_Protected", Lists.Empty_List, Pos));
          Add_Component
-           ("Lock@", Standard_Name ("Integer", Pos), Id_Tree ("0", Pos));
+           ("Lock@", Tasking_Name ("Lock", Pos),
+            Tasking_Call ("New_Lock", Lists.Empty_List, Pos));
       end if;
 
       for I in 1 .. Lists.Length (Items) loop

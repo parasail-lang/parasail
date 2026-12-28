@@ -1351,6 +1351,18 @@ package body PSC.Trees.Semantics.Translator is
       Static_Link : Non_Op_Map_Type_Ptr);
    pragma Export (Ada, Library_Object_Module, "_psc_library_object_module");
 
+   procedure Library_Task_Name
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Library_Task_Name, "_psc_library_task_name");
+
+   procedure Library_Task_Module
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   pragma Export (Ada, Library_Task_Module, "_psc_library_task_module");
+
    procedure Const_Is_Finalized
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -6402,6 +6414,43 @@ package body PSC.Trees.Semantics.Translator is
          (if Result = null then Null_Value else To_Word_Type (Result)));
    end Library_Object_Module;
 
+   procedure Library_Task_Name
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  func Library_Task_Name(N : Univ_Integer; Item : Univ_Integer)
+      --    -> optional Univ_String
+      --    is import(#library_task_name)
+      Name : constant Strings.U_String :=
+        Interpreter.Nth_Library_Task_Name
+          (Positive (Fetch_Word (Params, 1)),
+           Library_Task_Item'Val (Fetch_Word (Params, 2) - 1));
+      Target : constant Word_Type := Fetch_Word (Params, 0);
+   begin
+      Store_Word
+        (Params, 0,
+         (if Strings."=" (Name, Strings.Null_U_String)
+          then To_Univ_String_Null (Target)
+          else To_Univ_String_Word (Name, Target)));
+   end Library_Task_Name;
+
+   procedure Library_Task_Module
+     (Context : in out Exec_Context;
+      Params : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      --  func Library_Task_Module(N : Univ_Integer)
+      --    -> optional Type_Descriptor
+      --    is import(#library_task_module)
+      Result : constant Type_Descriptor_Ptr :=
+        Nth_Library_Task_Module (Positive (Fetch_Word (Params, 1)));
+   begin
+      Store_Word
+        (Params, 0,
+         (if Result = null then Null_Value else To_Word_Type (Result)));
+   end Library_Task_Module;
+
    procedure Const_Is_Finalized
      (Context : in out Exec_Context;
       Params : Word_Ptr;
@@ -8231,6 +8280,12 @@ begin  --  PSC.Trees.Semantics.Translator;
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#library_object_module"),
       Library_Object_Module'Access);
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#library_task_name"),
+      Library_Task_Name'Access);
+   Interpreter.Builtins.Register_Builtin
+     (Strings.String_Lookup ("#library_task_module"),
+      Library_Task_Module'Access);
    Interpreter.Builtins.Register_Builtin
      (Strings.String_Lookup ("#const_is_finalized"),
       Const_Is_Finalized'Access);

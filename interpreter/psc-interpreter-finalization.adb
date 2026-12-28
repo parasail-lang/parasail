@@ -78,6 +78,8 @@ package body PSC.Interpreter.Finalization is
 
    protected Permanent is
       procedure Add (Object : Word_Ptr; Named : Named_Object);
+      procedure Add_Name (Object : Word_Ptr; Named : Named_Object);
+      --  Only remember the name
       procedure Remove (Object : Word_Ptr);
       function Nth_Named (Index : Positive) return Named_Object;
       function Contains (Object : Word_Ptr) return Boolean;
@@ -93,6 +95,8 @@ package body PSC.Interpreter.Finalization is
       Objects : Object_Maps.Map;
       Numbers : Number_Maps.Map;
       Names   : Named_Vectors.Vector;
+      Others_Named : Number_Maps.Map;
+      --  The addresses given to Add_Name
    end Permanent;
 
    function To_Address (Ptr : Word_Ptr) return Word_Type is
@@ -112,11 +116,20 @@ package body PSC.Interpreter.Finalization is
          end if;
       end Add;
 
+      procedure Add_Name (Object : Word_Ptr; Named : Named_Object) is
+      begin
+         if not Others_Named.Contains (To_Address (Object)) then
+            Others_Named.Insert (To_Address (Object), 1);
+            Names.Append (Named);
+         end if;
+      end Add_Name;
+
       function Nth_Named (Index : Positive) return Named_Object is
         (if Index <= Names.Last_Index then Names (Index) else (others => <>));
 
       function Contains (Object : Word_Ptr) return Boolean is
-        (Numbers.Contains (To_Address (Object)));
+        (Numbers.Contains (To_Address (Object))
+         or else Others_Named.Contains (To_Address (Object)));
 
       procedure Remove (Object : Word_Ptr) is
          Pos : Number_Maps.Cursor := Numbers.Find (To_Address (Object));
@@ -830,13 +843,18 @@ package body PSC.Interpreter.Finalization is
       Name   : Strings.U_String := Strings.Null_U_String;
       Module : Type_Descriptor_Ptr := null)
    is
+      use type Strings.U_String;
       Value : constant Word_Type := Object.all;
    begin
-      if Value /= 0 and then not Is_Special_Large_Value (Value)
-        and then not Is_Large_Null (Value)
-        and then Value_Has_Finalization (Value)
+      if Value = 0 or else Is_Special_Large_Value (Value)
+        or else Is_Large_Null (Value)
       then
+         null;
+      elsif Value_Has_Finalization (Value) then
          Permanent.Add (Object, (Name, Module));
+      elsif Name /= Strings.Null_U_String and then Tasking.Has_Parts (Value)
+      then
+         Permanent.Add_Name (Object, (Name, Module));
       end if;
    end Register_Permanent;
 

@@ -183,7 +183,7 @@ package body PSC.Syntax is
          & "Iterator_Element Implicit_Dereference Forward_Iterator "
          & "Reversible_Iterator Convention Import External_Name Link_Name "
          & "Pre Post Precondition Postcondition Standard Interfaces "
-         & "Next Previous "
+         & "Next Previous Until_Time "
          & "A2X_Put_Bytes A2X_Get_Bytes A2X_Put_Tag A2X_Get_Tag"))
       loop
          Note_Spelling (Strings.To_String (Name));
@@ -1293,6 +1293,8 @@ package body PSC.Syntax is
 
                elsif Command_Arg = "-fold-case" then
                   Fold_Case := True;
+               elsif Command_Arg = "-compiling" then
+                  Interpreter.Is_Compiling := True;
 
                elsif Is_Command_Flag (Command_Arg) then
                   --  Rest of line is a command, which is executed

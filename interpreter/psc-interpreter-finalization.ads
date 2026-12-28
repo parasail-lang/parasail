@@ -115,7 +115,9 @@ private package PSC.Interpreter.Finalization is
       Name   : Strings.U_String := Strings.Null_U_String;
       Module : Type_Descriptor_Ptr := null);
    --  Finalize the object at the end of the program, unless Unregister is
-   --  called.  Do nothing if there is nothing to finalize in it.
+   --  called.  If there is nothing to finalize in it, then only remember its
+   --  name, provided that it has one and has tasks or protected objects as
+   --  parts.
 
    type Named_Object is record
       Name   : Strings.U_String := Strings.Null_U_String;
@@ -128,7 +130,7 @@ private package PSC.Interpreter.Finalization is
    --  fewer.
 
    function Is_Permanent (Object : Word_Ptr) return Boolean;
-   --  Return True if the object is registered
+   --  Return True if the object is registered, or if its name is remembered
 
    procedure Unregister (Object : Word_Ptr);
 

@@ -12,6 +12,11 @@ finalize 2
 count 9
 finalize 10
 Exit status 0
+*** constrained
+main 4
+finalize 5
+finalize 4
+Exit status 0
 *** exits
  1 inner 1 left 1c
  11; 12 end 10 10 21; 22 end 20 20 done 1
@@ -23,6 +28,11 @@ Exit status 0
  3 2 1 -> 4 4
  0 1 2 3 -> 3
 Exit status 0
+*** in_elaboration
+fails.adb:5:11: Runtime error: raised A2X.Core.Exceptions.Constraint_Error : divide by zero
+finalize 5
+finalize 4
+Exit status 3
 *** local_collections
 local 1 1 1
 local 3 5 1

@@ -39,7 +39,7 @@ endif
 # default values
 set exe = ""
 set flags = ()           # flags for the compiler
-set front_flags = (-fold-case)   # flags for the front end
+set front_flags = (-fold-case -compiling)   # flags for the front end
 set optim = 0
 set link = 1
 set checks = 1

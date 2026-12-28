@@ -17,11 +17,12 @@ Related notes:
 ## 1. Where we are (2026-12-28)
 
 The compiler works for strict Ada.  Of the programs in `testsuite/Ada2Y` and
-`ada_examples` that are correct, 120 of 121 print the same when compiled with `-O2`
-as with the interpreter.  What is known not to work: tasks and protected objects
-of library packages (see the end of step 8 in `ada_finalization_plan.md`), and
-what the ACATS tests of chapter 7 showed (the same place).  Endless recursion is
-not always handled; see step 2.
+`ada_examples` that are correct, 125 of 127 print the same when compiled with `-O2`
+as with the interpreter.  What is known not to work: elaboration of a library
+package that calls an entry of a library-level task (see "Tasks and protected
+objects at library level" in `ada_finalization_plan.md`), and what the ACATS
+tests of chapters 7 and 9 showed (the same place, and step 3).  Endless recursion
+is not always handled; see step 2.
 
     bin/a2xc.csh -O2 -b3                    # once: library and compiler
     bin/a2xc.csh -O2 -o prog main.adb       # compile and link a program
@@ -46,7 +47,8 @@ These are single runs, and include starting the program.
 How the pieces fit:
 
 - `a2xc.csh` runs the front end with `-fold-case`, so that names in object
-  files do not depend on how a user capitalizes them, and the compiler with
+  files do not depend on how a user capitalizes them, with `-compiling`, so that
+  library-level tasks are left to the program, and the compiler with
   `--closure=FILE`, so that the other units of the program are compiled too.
 - Each `.ll` file has an initialization routine that rebuilds strings, type
   descriptors and constants from streams, and registers compiled operations.
@@ -67,9 +69,8 @@ Each step ends with `compiled.py`, the regression suites, and an updated note.
 ### Step 1: finalization (done)
 
 See `ada_finalization_plan.md` for the steps and the results, and
-`ada_exceptions_and_finalization.md` for how it works.  Left over: tasks and
-protected objects of library packages, which need to be created again when the
-program starts.
+`ada_exceptions_and_finalization.md` for how it works.  Tasks and protected
+objects of library packages are created again when the program starts.
 
 ### Step 2: exceptions
 
@@ -90,7 +91,22 @@ program starts.
 
 Add a mode to `testsuite/ACATS` that compiles and links each executable test.
 The goal is that no test passes when interpreted and fails when compiled.
-In chapter 7 that is so for all but 4 tests of 36.  A script that takes the
+In chapter 7 that is so for all but 4 tests of 36.  In C9 (2026-12-28) it is so
+for all but these, which failed before library-level tasks worked, too:
+
+- C910002: a type declared in a task body or subprogram has one descriptor, with one
+  pointer to the enclosing frame.  If two tasks execute that body at the same time,
+  the operations of the type, here the body of a nested task type, may see the
+  objects of the wrong one.
+- C95082G: `Call_Through_Operation_Desc_Exported` can pass at most 5 parameters,
+  which is not enough for some accept bodies (`Too_Many_Inputs`).
+- C954013, C954016: a requeued call and `abort`; the program hangs.  Not examined.
+
+C940005, C940007, C954A02, C954A03, C960002, C974001 and C974013 end with "access
+check failed" in the front end (`Nth_Type_Area_Element`), with the interpreter as
+well.  They used to hang.
+
+A script that takes the
 arguments of `a2xi`, but compiles, links and runs, can be given to `run_acats.py`
 with `--interp`; nothing else was needed.
 Linking has to become faster first (step 4), since links are done one at a

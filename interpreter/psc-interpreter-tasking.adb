@@ -24,6 +24,7 @@
 -- S. Tucker Taft.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
 with Ada.Real_Time;
 with System.Storage_Elements;
@@ -305,6 +306,18 @@ package body PSC.Interpreter.Tasking is
    --  Return the select statement if the server executes its triggering
    --  statement
 
+   function Is_For_Program (Object : Object_Ptr) return Boolean is
+     (Is_Compiling and then Object.Is_Task and then Object.State = Created
+      and then Object.Frame = 0);
+   --  Return True if this is a library-level task that the compiler has
+   --  created while it elaborated a library package.  The program will create
+   --  it again and activate it; see Recreate_Parts.
+
+   procedure Check_Not_For_Program
+     (Context : in out Exec_Context; Object : Object_Ptr);
+   --  Raise Program_Error if Is_For_Program (Object).  The compiler would wait
+   --  forever for the task to accept a call.
+
    procedure Signal (Server : Server_Or_None);
 
    procedure Signal (Server : Server_Or_None) is
@@ -355,6 +368,17 @@ package body PSC.Interpreter.Tasking is
    begin
       Raise_Predefined_Exception (Context, Tasking_Failure, Msg);
    end Raise_Tasking_Error;
+
+   procedure Check_Not_For_Program
+     (Context : in out Exec_Context; Object : Object_Ptr) is
+   begin
+      if Is_For_Program (Object) then
+         Raise_Predefined_Exception
+           (Context, Program_Failure,
+            "the compiler elaborates library packages, and cannot call an "
+            & "entry of a library-level task");
+      end if;
+   end Check_Not_For_Program;
 
    ---------- Abort ----------
 
@@ -427,7 +451,8 @@ package body PSC.Interpreter.Tasking is
    procedure Run
      (Context : in out Exec_Context; Code : Word_Type;
       Args : in out Word_Array);
-   --  Call the operation with the given descriptor
+   --  Call the operation with the given descriptor.  Raised_In_Program is the
+   --  only exception that this propagates.
 
    procedure Run
      (Context : in out Exec_Context; Code : Word_Type;
@@ -442,6 +467,12 @@ package body PSC.Interpreter.Tasking is
       Call_Through_Operation_Desc_Exported
         (Shifted, Code, Copy (Copy'First)'Unchecked_Access);
       Args := Copy (Copy'First .. Copy'Last - 1);
+   exception
+      when Raised_In_Program =>
+         raise;
+      when E : others =>
+         --  A check has failed in compiled code
+         Raise_Failure_In_Program (Context, E);
    end Run;
 
    procedure Fail_Calls (Object : Object_Ptr);
@@ -835,7 +866,9 @@ package body PSC.Interpreter.Tasking is
                   end if;
                end loop;
             end;
-            List.Append (T);
+            if not Is_For_Program (T) then
+               List.Append (T);
+            end if;
          end if;
       end loop;
       Info (Me).Has_New := False;
@@ -858,6 +891,204 @@ package body PSC.Interpreter.Tasking is
          Activate (Context, List);
       end if;
    end Start_Main;
+
+   ---------- Library-level objects of compiled programs ----------
+
+   type Parts_Info is (Computing, Absent, Present);
+
+   package Parts_Maps is new Ada.Containers.Ordered_Maps
+     (Strings.U_String_Index, Parts_Info, Strings."<");
+   package Value_Maps is new Ada.Containers.Ordered_Maps
+     (Word_Type, Boolean);
+
+   Types_With_Parts : Parts_Maps.Map;
+   --  Indexed by the name of the type
+   Recreated : Value_Maps.Map;
+   --  The tasks and protected objects that have a new number
+
+   --  All of this is used only by the environment task, before it starts other
+   --  tasks.
+
+   Lock_Type_Name   : constant String := "A2X.Core.Tasking.Lock";
+   Handle_Type_Name : constant String := "A2X.Core.Tasking.Handle";
+
+   function Is_Named
+     (Type_Desc : Type_Descriptor_Ptr; Name : String) return Boolean is
+     (Type_Desc /= null
+      and then Strings.To_String
+        (Type_Descriptor_Ops.Skip_Over_Op_Map (Type_Desc).Name) = Name);
+
+   function Type_Has_Parts
+     (Type_Desc : Type_Descriptor_Ptr; Is_Outermost : Boolean := True)
+      return Boolean;
+   --  Return True if objects of the type might have parts that are tasks or
+   --  protected objects
+
+   function Type_Has_Parts
+     (Type_Desc : Type_Descriptor_Ptr; Is_Outermost : Boolean := True)
+      return Boolean
+   is
+      Actual : Non_Op_Map_Type_Ptr;
+      Name   : Strings.U_String_Index;
+      Result : Boolean := False;
+   begin
+      if Type_Desc = null then
+         return False;
+      elsif Is_Named (Type_Desc, Lock_Type_Name)
+        or else Is_Named (Type_Desc, Handle_Type_Name)
+      then
+         return True;
+      elsif Is_Small (Type_Desc) then
+         return False;
+      end if;
+      Actual := Type_Descriptor_Ops.Skip_Over_Op_Map (Type_Desc);
+      if Actual.Is_Polymorphic then
+         return True;
+      end if;
+      Name := Strings.Index (Actual.Name);
+      if Types_With_Parts.Contains (Name) then
+         return Types_With_Parts (Name) = Present;
+      end if;
+
+      Types_With_Parts.Insert (Name, Computing);
+      if Actual.Type_Kind = Basic_Array_Kind then
+         Result := Type_Has_Parts (Basic_Array_Comp_Type (Actual), False);
+      elsif Actual.Type_Kind = Normal_Kind and then Actual.Components /= null
+      then
+         Result := (for some Comp of Actual.Components.all =>
+                      not Comp.Is_By_Ref
+                        and then Type_Has_Parts (Comp.Type_Desc, False));
+      end if;
+      if Result then
+         Types_With_Parts (Name) := Present;
+      elsif Is_Outermost then
+         Types_With_Parts (Name) := Absent;
+      else
+         --  The answer might depend on one of the outer types
+         Types_With_Parts.Delete (Name);
+      end if;
+      return Result;
+   end Type_Has_Parts;
+
+   function Is_Object (Value : Word_Type) return Boolean is
+     (Value /= 0 and then not Is_Special_Large_Value (Value)
+      and then not Is_Large_Null (Value));
+
+   function Has_Parts (Value : Word_Type) return Boolean is
+     (Is_Object (Value)
+      and then Type_Has_Parts (Large_Obj_Type_Desc (Value)));
+
+   procedure Recreate_Parts
+     (Context : in out Exec_Context; Object : Word_Ptr)
+   is
+      Me        : constant Thread_Server_Index := Context.Server_Index;
+      Value     : constant Word_Type := Object.all;
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Num_Parts : Natural;
+      First     : Offset_Within_Area := Large_Obj_Header_Size;
+
+      function Nth_Part (I : Positive) return Word_Ptr is
+        (Virtual_To_Physical_Address
+           (Value + (First + Offset_Within_Area (I) - 1)));
+
+      procedure Recreate_Task (Id : Word_Ptr);
+      --  Object is a task whose number is in Id
+
+      procedure Recreate_Task (Id : Word_Ptr) is
+         Code : constant Word_Type := Library_Task_Body
+           (Context, Type_Desc.Name);
+         T : Object_Ptr;
+      begin
+         if Code = 0 then
+            --  There is no such body in the program
+            Id.all := 0;
+            return;
+         end if;
+         T := new Object_Info'
+           (Is_Task => True, Code => Code, Creator => Acting (Me),
+            Creator_Server => Me, others => <>);
+         Note_Use;
+         Monitor.Seize;
+         Id.all := New_Id (T);
+         Num_Created := Num_Created + Word_Type'(1);
+         T.Number := Num_Created;
+         Tasks.Append (T);
+         Monitor.Release;
+         T.Self := Copy_To_Global (Value, Me);
+      end Recreate_Task;
+   begin
+      if not Has_Parts (Value) or else Recreated.Contains (Value) then
+         return;
+      end if;
+      Recreated.Insert (Value, True);
+      Type_Desc := Type_Descriptor_Ops.Skip_Over_Op_Map
+        (Large_Obj_Type_Desc (Value));
+      if Type_Desc.Type_Kind = Basic_Array_Kind then
+         Num_Parts := Natural (Nth_Part (1).all);
+         First := First + 1;
+      elsif Type_Desc.Is_Polymorphic then
+         Num_Parts := 1;
+      else
+         Num_Parts := Type_Desc.Num_Components;
+      end if;
+
+      for I in 1 .. Num_Parts loop
+         if Type_Desc.Type_Kind = Basic_Array_Kind
+           or else Type_Desc.Is_Polymorphic
+         then
+            Recreate_Parts (Context, Nth_Part (I));
+         elsif Type_Desc.Components (I).Is_By_Ref then
+            null;
+         elsif I > 1
+           and then Is_Named
+             (Type_Desc.Components (I).Type_Desc, Lock_Type_Name)
+         then
+            --  The number of a protected object comes before Lock@
+            Monitor.Seize;
+            Nth_Part (I - 1).all := New_Id
+              (new Object_Info (Is_Task => False));
+            Monitor.Release;
+         elsif I > 1
+           and then Is_Named
+             (Type_Desc.Components (I).Type_Desc, Handle_Type_Name)
+         then
+            --  The number of a task comes before Handle@
+            Recreate_Task (Nth_Part (I - 1));
+         elsif not Is_Small (Type_Desc.Components (I).Type_Desc)
+           and then Type_Has_Parts (Type_Desc.Components (I).Type_Desc)
+         then
+            Recreate_Parts (Context, Nth_Part (I));
+         end if;
+      end loop;
+   end Recreate_Parts;
+
+   function Nth_Library_Task (Index : Positive) return Library_Task is
+      Seen  : Parts_Maps.Map;
+      Count : Natural := 0;
+   begin
+      for T of Tasks loop
+         if T.State = Created and then T.Frame = 0
+           and then Is_Object (T.Self)
+         then
+            declare
+               Type_Desc : constant Non_Op_Map_Type_Ptr :=
+                 Type_Descriptor_Ops.Skip_Over_Op_Map
+                   (Large_Obj_Type_Desc (T.Self));
+               Name : constant Strings.U_String_Index :=
+                 Strings.Index (Type_Desc.Name);
+            begin
+               if not Seen.Contains (Name) then
+                  Seen.Insert (Name, Present);
+                  Count := Count + 1;
+                  if Count = Index then
+                     return (Type_Desc, T.Code);
+                  end if;
+               end if;
+            end;
+         end if;
+      end loop;
+      return (others => <>);
+   end Nth_Library_Task;
 
    ---------- Protected actions ----------
 
@@ -1069,6 +1300,7 @@ package body PSC.Interpreter.Tasking is
       Call.Server := Me;
       loop
          Object := Call.Object;
+         Check_Not_For_Program (Context, Object);
          Call.State := Queued;
          Call.Is_Requeued := False;
          if Object.Is_Task then
@@ -1517,6 +1749,7 @@ package body PSC.Interpreter.Tasking is
          for T of Tasks loop
             if T.State = Created and then T.Creator_Server = Me
               and then T.Number > Mark
+              and then not Is_For_Program (T)
             then
                List.Append (T);
             end if;

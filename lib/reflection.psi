@@ -1116,14 +1116,29 @@ interface PSC::Reflection<> is
         func Nth_Library_Object(N : Univ_Integer) -> optional Univ_String
           is import(#nth_library_object)
           //  Return the full name of a library-level object of strict Ada
-          //  that is to be finalized at the end of the program, counting in
-          //  the order of elaboration, or null if there are fewer than N.
+          //  that is to be finalized at the end of the program, or that has
+          //  tasks or protected parts, counting in the order of elaboration,
+          //  or null if there are fewer than N.
 
         func Library_Object_Module(N : Univ_Integer)
           -> optional Type_Descriptor
           is import(#library_object_module)
           //  Return the type descriptor that has this object among its nested
           //  objects, or null if it is a global constant.
+
+        func Library_Task_Name(N : Univ_Integer; Item : Univ_Integer)
+          -> optional Univ_String
+          is import(#library_task_name)
+          //  For the Nth type of which there are library-level tasks: return
+          //  the name of the type descriptor (Item = 1), the module name and
+          //  operation name of the task body (2 and 3), and the name of the
+          //  type descriptor that is the static link of the body (4).
+          //  Return null if there are fewer than N such types.
+
+        func Library_Task_Module(N : Univ_Integer)
+          -> optional Type_Descriptor
+          is import(#library_task_module)
+          //  Return the type descriptor that is the static link of the body.
 
         func Nth_Interface_View_Type
           (Desc : Type_Descriptor; N : Univ_Integer)
@@ -1270,7 +1285,8 @@ interface PSC::Reflection<> is
         func Is_Finalized(Streamable_Value) -> Boolean
           is import(#const_is_finalized)
           //  Return #true if this is a library-level constant of strict Ada
-          //  that is to be finalized at the end of the program.
+          //  that is to be finalized at the end of the program, or that has
+          //  tasks or protected parts.
 
         //  For Streamable_Global
 
