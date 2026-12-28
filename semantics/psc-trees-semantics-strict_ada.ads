@@ -491,7 +491,15 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  If T is a loop over a container or an iterator (RM 5.5.2) then replace
    --  its body by a block with a loop that updates a cursor, and have T do
    --  that once, so that its label can still be used.  This is called before
-   --  the first pass over T.
+   --  the first pass over T.  A parallel loop with a chunk specification
+   --  becomes a loop over the chunks, with a loop inside.
+
+   function Max_Chunks (Count : Optional_Tree) return Optional_Tree;
+   --  Return Count as an integer, with a check that it is positive
+
+   function Chunk_Parameters (T : For_Loop_Construct.Tree) return Lists.List;
+   --  Return the declaration of the chunk parameter and the iterator, if T is
+   --  a loop over chunks made by Expand_Loop.  Otherwise it is empty.
 
    function Concurrent_Call
      (Name : Optional_Tree; Operands : Lists.List;

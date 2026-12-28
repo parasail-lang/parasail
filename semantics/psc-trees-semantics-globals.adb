@@ -2738,8 +2738,18 @@ package body PSC.Trees.Semantics.Globals is
          if T in For_Loop_Construct.Tree then
             Construct.Kind := Parallel_Loop;
             Construct.Iterators := For_Loop_Construct.Tree (T).Iterators;
-            --  They are evaluated once, by the thread around the loop
+            --  They are evaluated once, by the thread around the loop, as is
+            --  the prologue
+            Walk_List (For_Loop_Construct.Tree (T).Prologue, C);
             Walk_List (Construct.Iterators, Around);
+            declare
+               Params : constant Lists.List :=
+                 Strict_Ada.Chunk_Parameters (For_Loop_Construct.Tree (T));
+            begin
+               if not Lists.Is_Empty (Params) then
+                  Construct.Iterators := Params;
+               end if;
+            end;
             Walk (For_Loop_Construct.Tree (T).Filter, Inner);
             Walk (For_Loop_Construct.Tree (T).Loop_Body, Inner);
          elsif T in Operation.Tree then

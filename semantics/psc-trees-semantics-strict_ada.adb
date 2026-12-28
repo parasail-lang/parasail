@@ -5048,7 +5048,403 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Its_Type := null;
    end Get_Iterator_Type;
 
+   function Is_Integer_Literal (OT : Optional_Tree) return Boolean;
+
+   function Is_Signed_Integer (Sym : Sym_Ptr) return Boolean;
+
+   Chunk_Name : constant String := "K@Chunk";
+   --  The parameter of a loop over chunks
+
+   function Chunk_Support (Name : String; Args : Lists.List; Pos : Position)
+     return Optional_Tree is
+     (Call
+        (Qualified_Name.Make
+           (Prefix => Qualified_Name.Make
+              (Prefix => Qualified_Name.Make
+                 (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+               Id => Id ("Parallel_Loops", Pos)),
+            Id => Id (Name, Pos)),
+         Args, Pos));
+
+   function Standard_Integer (Pos : Position) return Optional_Tree is
+     (Selection.Make
+        (Prefix => Id ("Standard", Pos), Selector => Id ("Integer", Pos)));
+
+   function Max_Chunks (Count : Optional_Tree) return Optional_Tree is
+      Pos : constant Position := Find_Source_Pos (Count);
+   begin
+      return Chunk_Support
+        ("Max_Chunks",
+         Lists.Make ((1 => Call
+           (Property.Make
+              (Operand => Standard_Integer (Pos),
+               Property_Id => Id ("@Val", Pos), Source_Pos => Pos),
+            Lists.Make ((1 => Count)), Pos))), Pos);
+   end Max_Chunks;
+
+   function Bound_Type (Value : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+   --  Return the type of a bound of a range, if it can be told without
+   --  overload resolution.  This includes X'First and X'First (N).
+      Args : Lists.List;
+      Attribute : Optional_Tree := Value;
+      Prefix_Type : Sym_Ptr;
+      Dimension : Positive := 1;
+   begin
+      if Is_Null (Value) then
+         return null;
+      elsif Is_Integer_Literal (Value) then
+         return Type_Symbol (Standard_Integer (Find_Source_Pos (Value)), From);
+      elsif Tree_Ptr_Of (Value).all in Unary.Tree then
+         return Bound_Type
+           (Unary.Tree (Tree_Ptr_Of (Value).all).Operand, From);
+      elsif Tree_Ptr_Of (Value).all in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+      then
+         Attribute := Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix;
+         Args := Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
+      end if;
+      if Tree_Ptr_Of (Attribute).all in Property.Tree
+        and then Subtree_Image
+          (Property.Tree (Tree_Ptr_Of (Attribute).all).Property_Id) in
+            "@First" | "@Last" | "@Range"
+      then
+         if Lists.Length (Args) = 1
+           and then Is_Integer_Literal (Lists.Nth_Element (Args, 1))
+         then
+            Dimension := Positive'Value
+              (Subtree_Image (Lists.Nth_Element (Args, 1)));
+         end if;
+         Attribute := Property.Tree (Tree_Ptr_Of (Attribute).all).Operand;
+         Prefix_Type := Type_Symbol (Attribute, From);
+         if Prefix_Type = null then
+            Prefix_Type := Extended_Type (Attribute, From);
+         end if;
+         if Prefix_Type = null or else not Is_Array (Prefix_Type) then
+            return Prefix_Type;
+         end if;
+         return Find
+           ((if Dimension = 1 then Prefix_Type
+             else Row_Type (Prefix_Type, Dimension)), "Index_1");
+      elsif Tree_Ptr_Of (Value).all in Binary.Tree then
+         Prefix_Type := Bound_Type
+           (Binary.Tree (Tree_Ptr_Of (Value).all).Left_Operand, From);
+         return
+           (if Prefix_Type /= null
+              and then not Is_Integer_Literal
+                (Binary.Tree (Tree_Ptr_Of (Value).all).Left_Operand)
+            then Prefix_Type
+            else Bound_Type
+              (Binary.Tree (Tree_Ptr_Of (Value).all).Right_Operand, From));
+      end if;
+      return Extended_Type (Value, From);
+   end Bound_Type;
+
+   procedure Get_Discrete_Range
+     (Iter : Iterator.Tree; From : Region_Ptr;
+      Its_Type : out Sym_Ptr; Low, High : out Optional_Tree) is
+   --  Return the bounds of the range that Iter goes through, and its type or
+   --  subtype.  Its_Type is null if it is not known at this point.
+      Value : constant Optional_Tree := Iter.Obj_Value;
+      Pos : constant Position := Find_Source_Pos (Iter.Name);
+
+      procedure Get_Array_Bounds
+        (Object : Property.Tree; Args : Lists.List) is
+      --  Object is X'Range, with the dimension in Args
+
+         function Array_Bound (Name : String) return Optional_Tree is
+            Result : constant Optional_Tree := Property.Make
+              (Operand => Unresolved_Copy (Object.Operand),
+               Property_Id => Id (Name, Pos), Source_Pos => Pos);
+         begin
+            return
+              (if Lists.Is_Empty (Args) then Result
+               else Call
+                 (Result, Lists.Make
+                    ((1 => Unresolved_Copy (Lists.Nth_Element (Args, 1)))),
+                  Pos));
+         end Array_Bound;
+      begin
+         if Subtree_Image (Object.Property_Id) = "@Range" then
+            Low := Array_Bound ("@First");
+            High := Array_Bound ("@Last");
+         end if;
+      end Get_Array_Bounds;
+   begin
+      Low := Null_Optional_Tree;
+      High := Null_Optional_Tree;
+      Its_Type := (if Is_Null (Iter.Obj_Type) then null
+                   else Type_Symbol (Iter.Obj_Type, From));
+      if Is_Interval (Value) then
+         Low := Binary.Tree (Tree_Ptr_Of (Value).all).Left_Operand;
+         High := Binary.Tree (Tree_Ptr_Of (Value).all).Right_Operand;
+      elsif Not_Null (Value)
+        and then Tree_Ptr_Of (Value).all in Property.Tree
+      then
+         Get_Array_Bounds
+           (Property.Tree (Tree_Ptr_Of (Value).all), Lists.Empty_List);
+      elsif Not_Null (Value)
+        and then Tree_Ptr_Of (Value).all in Invocation.Tree
+        and then Not_Null
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+        and then Tree_Ptr_Of
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix).all in
+            Property.Tree
+      then
+         Get_Array_Bounds
+           (Property.Tree (Tree_Ptr_Of (Invocation.Tree
+              (Tree_Ptr_Of (Value).all).Prefix).all),
+            Invocation.Tree (Tree_Ptr_Of (Value).all).Operands);
+      else
+         if Its_Type = null and then Not_Null (Value) then
+            Its_Type := Type_Symbol (Value, From);
+         end if;
+         if Its_Type /= null then
+            Low := Bound_Or_Base (Its_Type, "First", From, Pos);
+            High := Bound_Or_Base (Its_Type, "Last", From, Pos);
+         end if;
+         return;
+      end if;
+      if Its_Type = null and then Not_Null (Low) then
+         Its_Type := Bound_Type (Low, From);
+         if Its_Type = null or else Is_Integer_Literal (Low) then
+            --  The other one can tell more than a literal
+            declare
+               High_Type : constant Sym_Ptr := Bound_Type (High, From);
+            begin
+               if High_Type /= null then
+                  Its_Type := High_Type;
+               end if;
+            end;
+         end if;
+      end if;
+   end Get_Discrete_Range;
+
+   procedure Expand_Chunks
+     (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
+   --  Expand a parallel loop over a discrete range with a chunk
+   --  specification.
+   --
+   --     parallel (C in R) for I in D when F loop S; end loop;
+   --
+   --  becomes
+   --
+   --     First@ : constant T := D'First;
+   --     Length@ : constant Integer := D'Length;
+   --     Max@ : constant Integer := Max_Chunks (R'Length);
+   --     Num@ : constant Integer := Num_Chunks (Max@, Length@);
+   --     parallel for K@ in 0 .. Num@ - 1 loop
+   --        C : constant R := R'Val (R'Pos (R'First) + K@);
+   --        for I in T'Val (T'Pos (First@) + Start (K@, Num@, Length@)) ..
+   --          T'Val (T'Pos (First@) + Start (K@ + 1, Num@, Length@) - 1)
+   --          when F loop S; end loop;
+   --     end loop;
+   --
+   --  If the type of the range is not known, then there is one chunk.
+      Spec : constant Optional_Tree := T.Chunk_Spec;
+      Pos : constant Position := Find_Source_Pos (Spec);
+      Iter_Tree : constant Optional_Tree := Lists.Nth_Element (T.Iterators, 1);
+      Iter : Iterator.Tree renames
+        Iterator.Tree (Tree_Ptr_Of (Iter_Tree).all);
+      Prefix : constant String := Strings.To_String
+        (Symbols.Generate_Unique_Label (Pos, "@Chunks_")) & "_";
+      Its_Type, Base : Sym_Ptr;
+      Low, High : Optional_Tree;
+      Inner, New_Iter : Optional_Tree;
+      Decls : Lists.List;
+
+      function Hidden_Name (Name : String) return Optional_Tree is
+        (Id (Prefix & Name, Pos));
+
+      function Number (N : Natural) return Optional_Tree is
+        (Id (N'Image (2 .. N'Image'Last), Pos));
+
+      function Sum (Left, Right : Optional_Tree) return Optional_Tree is
+        (Binary.Make (Binary.Plus_Op, Left, Right, Source_Pos => Pos));
+
+      function Difference (Left, Right : Optional_Tree) return Optional_Tree is
+        (Binary.Make (Binary.Minus_Op, Left, Right, Source_Pos => Pos));
+
+      function Attribute
+        (Base : Sym_Ptr; Name : String; Value : Optional_Tree)
+         return Optional_Tree is
+        (Call
+           (Property.Make
+              (Operand => Reference_To (Base, From, Pos),
+               Property_Id => Id (Name, Pos), Source_Pos => Pos),
+            Lists.Make ((1 => Value)), Pos));
+
+      function Base_Of (Sym : Sym_Ptr) return Sym_Ptr is
+        (if Base_Subtype (Sym) /= null then Base_Subtype (Sym)
+         else Declared_Type (Sym));
+
+      procedure Add_Constant
+        (Name : String; Mark, Value : Optional_Tree) is
+      begin
+         Lists.Append (T.Prologue, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (Hidden_Name (Name)).all),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Mark,
+            Obj_Value => Value));
+      end Add_Constant;
+
+      function Range_Length (Base : Sym_Ptr; First, Last : Optional_Tree)
+        return Optional_Tree is
+        (Sum
+           (Difference
+              (Attribute (Base, "@Pos", Last),
+               Attribute (Base, "@Pos", First)), Number (1)));
+
+      function Start_Of (Chunk : Optional_Tree) return Optional_Tree is
+        (Sum
+           (Attribute (Base, "@Pos", Hidden_Name ("First")),
+            Chunk_Support
+              ("Start",
+               Lists.Make
+                 ((Chunk, Hidden_Name ("Num"), Hidden_Name ("Length"))),
+               Pos)));
+
+      procedure Add_Chunk_Parameter (C : Iterator.Tree) is
+         C_Type, C_Base : Sym_Ptr;
+         C_Low, C_High : Optional_Tree;
+      begin
+         Get_Discrete_Range (C, From, C_Type, C_Low, C_High);
+         if C_Type = null then
+            Sem_Error ("The range of the chunk parameter is not discrete",
+                       Src_Pos => Pos);
+            C_Type := Type_Symbol (Standard_Integer (Pos), From);
+            C_Low := Number (1);
+            C_High := Number (1);
+         end if;
+         C_Base := Base_Of (C_Type);
+         Add_Constant
+           ("Chunk", Reference_To (C_Base, From, Pos), C_Low);
+         Add_Constant
+           ("Max", Standard_Integer (Pos),
+            Max_Chunks
+              (Range_Length (C_Base, Hidden_Name ("Chunk"), C_High)));
+         Lists.Append (Decls, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (C.Name).all),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Reference_To (C_Type, From, Pos),
+            Obj_Value => Attribute
+              (C_Base, "@Val",
+               Sum (Attribute (C_Base, "@Pos", Hidden_Name ("Chunk")),
+                    Id (Chunk_Name, Pos)))));
+      end Add_Chunk_Parameter;
+   begin
+      T.Chunk_Spec := Null_Optional_Tree;
+      if Tree_Ptr_Of (Spec).all in Iterator.Tree then
+         Add_Chunk_Parameter (Iterator.Tree (Tree_Ptr_Of (Spec).all));
+      else
+         Add_Constant ("Max", Standard_Integer (Pos), Max_Chunks (Spec));
+      end if;
+
+      Get_Discrete_Range (Iter, From, Its_Type, Low, High);
+      if Its_Type /= null and then Not_Null (Low) then
+         Base := Base_Of (Its_Type);
+         Add_Constant ("First", Reference_To (Base, From, Pos), Low);
+         Add_Constant
+           ("Length", Standard_Integer (Pos),
+            Range_Length (Base, Hidden_Name ("First"), High));
+         Add_Constant
+           ("Num", Standard_Integer (Pos),
+            Chunk_Support
+              ("Num_Chunks",
+               Lists.Make ((Hidden_Name ("Max"), Hidden_Name ("Length"))),
+               Pos));
+         if Is_Null (Iter.Obj_Type) then
+            Iter.Obj_Type := Reference_To (Its_Type, From, Pos);
+         end if;
+         Iter.Obj_Value := Interval
+           (Attribute (Base, "@Val", Start_Of (Id (Chunk_Name, Pos))),
+            Attribute
+              (Base, "@Val",
+               Difference
+                 (Start_Of (Sum (Id (Chunk_Name, Pos), Number (1))),
+                  Number (1))), Pos);
+      else
+         Add_Constant ("Num", Standard_Integer (Pos), Number (1));
+      end if;
+
+      Iterator.Add_Direction (Iter_Tree, For_Loop_Construct.Forward_Str);
+      Inner := For_Loop_Construct.Make
+        (Source_Pos => Find_Source_Pos (Iter.Name),
+         Kind => T.Kind,
+         Iterators => T.Iterators,
+         Filter => Lists.Empty_List,
+         Loop_Body => T.Loop_Body,
+         Direction => Strings.Null_U_String,
+         Check_Label => False);
+      For_Loop_Construct.Tree (Tree_Ptr_Of (Inner).all).Filter := T.Filter;
+      T.Filter := Null_Optional_Tree;
+      T.Loop_Body := Block_Stmt.Make
+        (Source_Pos => Pos,
+         Block_Body =>
+           (if Lists.Is_Empty (Decls) then Inner
+            else Binary.Make
+              (Operator => Binary.Then_Stmt_Op,
+               Left_Operand => Instances.Sequence (Decls),
+               Right_Operand => Inner,
+               Source_Pos => Pos)),
+         Check_Label => False);
+      New_Iter := Iterator.Make
+        (Kind => Iterator.Set_Iterator,
+         Name => Id (Chunk_Name, Pos),
+         Is_Ref => False,
+         Obj_Type => Standard_Integer (Pos),
+         Obj_Value => Interval
+           (Number (0), Difference (Hidden_Name ("Num"), Number (1)), Pos));
+      T.Iterators := Lists.Make ((1 => New_Iter));
+   end Expand_Chunks;
+
+   function Chunk_Parameters (T : For_Loop_Construct.Tree) return Lists.List is
+      Result : Lists.List;
+      Statements : Optional_Tree;
+   begin
+      if Lists.Length (T.Iterators) = 1
+        and then Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, 1)).all in
+          Iterator.Tree
+        and then Subtree_Image (Iterator.Tree (Tree_Ptr_Of
+          (Lists.Nth_Element (T.Iterators, 1)).all).Name) = Chunk_Name
+      then
+         Statements := Block_Stmt.Tree (Tree_Ptr_Of (T.Loop_Body).all)
+           .Block_Body;
+         if Tree_Ptr_Of (Statements).all in Binary.Tree then
+            Lists.Append
+              (Result,
+               Binary.Tree (Tree_Ptr_Of (Statements).all).Left_Operand);
+            Statements :=
+              Binary.Tree (Tree_Ptr_Of (Statements).all).Right_Operand;
+         end if;
+         Lists.Append (Result, Lists.Nth_Element (For_Loop_Construct.Tree
+           (Tree_Ptr_Of (Statements).all).Iterators, 1));
+      end if;
+      return Result;
+   end Chunk_Parameters;
+
+   procedure Expand_One_Loop
+     (T : in out For_Loop_Construct.Tree; From : Region_Ptr);
+
    procedure Expand_Loop
+     (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
+      use type For_Loop_Construct.For_Loop_Kind_Enum;
+   begin
+      Expand_One_Loop (T, From);
+      if Not_Null (T.Chunk_Spec)
+        and then T.Kind = For_Loop_Construct.For_Loop_Statement
+      then
+         Expand_Chunks (T, From);
+      end if;
+   end Expand_Loop;
+
+   procedure Expand_One_Loop
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
       use type Iterator.Iterator_Kind_Enum;
       use type For_Loop_Construct.For_Loop_Kind_Enum;
@@ -5226,10 +5622,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (Id ("0", Pos),
                   Binary_Op
                     (Binary.Minus_Op, Length_From (1), Id ("1", Pos)), Pos));
-            Iterator.Add_Direction
-              (New_Iter,
-               (if Is_Reverse then For_Loop_Construct.Reverse_Str
-                else For_Loop_Construct.Forward_Str));
+            if Strings."/=" (T.Direction, For_Loop_Construct.Concurrent_Str)
+            then
+               Iterator.Add_Direction
+                 (New_Iter,
+                  (if Is_Reverse then For_Loop_Construct.Reverse_Str
+                   else For_Loop_Construct.Forward_Str));
+            end if;
             T.Iterators := Lists.Make ((1 => New_Iter));
             if not Lists.Is_Empty (Decls) then
                T.Prologue := Decls;
@@ -5246,7 +5645,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
          Container := Extended_Type (Iter.Obj_Value, From);
          if Is_Of and then Container /= null and then Is_Array (Container)
-           and then Find (Container, "Row") /= null
+           and then
+             (Find (Container, "Row") /= null or else Not_Null (T.Chunk_Spec))
          then
             Expand_Matrix_Loop;
             return;
@@ -5375,7 +5775,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
               (Prefix => Id ("Standard", Pos), Selector => Id ("Integer", Pos)),
             Obj_Value => Interval (Id ("1", Pos), Id ("1", Pos), Pos))));
       end;
-   end Expand_Loop;
+   end Expand_One_Loop;
 
    function Has_Numeric_Range (Sym : Sym_Ptr) return Boolean is
    --  Return True if Sym comes from a declaration like "type T is range L ..
@@ -9777,6 +10177,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Has_Aggregate_Aspect (Sym : Sym_Ptr) return Boolean is
      (Aspect_Name (Outside_Type (Declared_Type (Sym)), "Agg_Empty") /= "");
 
+   function Is_Integer_Literal (OT : Optional_Tree) return Boolean is
+      Value : constant Optional_Tree := Inside_Parentheses (OT);
+   begin
+      if Is_Null (Value) then
+         return False;
+      elsif Tree_Ptr_Of (Value).all in Unary.Tree then
+         return Is_Integer_Literal
+           (Unary.Tree (Tree_Ptr_Of (Value).all).Operand);
+      else
+         return Tree_Ptr_Of (Value).all in Identifier.Tree
+           and then Sym_Name (Identifier.Tree
+             (Tree_Ptr_Of (Value).all)) (1) in '0' .. '9'
+           and then Position_Of (Sym_Name (Identifier.Tree
+             (Tree_Ptr_Of (Value).all)), ".") = 0;
+      end if;
+   end Is_Integer_Literal;
+
    procedure Expand_Container_Aggregate
      (Sym : Sym_Ptr; Is_Class_Wide : Boolean; Items : Lists.List;
       From : Region_Ptr; Pos : Position;
@@ -10164,23 +10581,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Iter.Obj_Value := Interval (To.Low, To.High, Pos);
          Assoc.Loop_Tree := Copy;
       end Set_Discrete_Range;
-
-      function Is_Integer_Literal (OT : Optional_Tree) return Boolean is
-         Value : constant Optional_Tree := Inside_Parentheses (OT);
-      begin
-         if Is_Null (Value) then
-            return False;
-         elsif Tree_Ptr_Of (Value).all in Unary.Tree then
-            return Is_Integer_Literal
-              (Unary.Tree (Tree_Ptr_Of (Value).all).Operand);
-         else
-            return Tree_Ptr_Of (Value).all in Identifier.Tree
-              and then Sym_Name (Identifier.Tree
-                (Tree_Ptr_Of (Value).all)) (1) in '0' .. '9'
-              and then Position_Of (Sym_Name (Identifier.Tree
-                (Tree_Ptr_Of (Value).all)), ".") = 0;
-         end if;
-      end Is_Integer_Literal;
 
       function Loop_Type (Assoc : Association) return Sym_Ptr is
       --  Return the type of the loop parameter, or null if it is not known

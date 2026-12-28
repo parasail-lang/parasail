@@ -77,3 +77,17 @@ source positions, so the expansion does not matter to them.
 2. Parallel iterators and the containers: C552003 C and D.
 3. The rules: B550001. Regression tests in `testsuite/Ada2Y/parallel_loops` and
    `parallel_loop_errors` (they grow with each step).
+
+## 6. Progress
+
+**Step 1** (2026-12-27). C550002 passes, B9A1005 is exact. As planned, with these details:
+
+* `Expand_Chunks` is applied after the expansion of a loop over an array into one over the positions of
+  the components, so it only knows discrete ranges. Three small functions of
+  `A2X.Core.Parallel_Loops` (in `aaa.a2i`) compute the chunks.
+* The type of the range is needed for `'Pos` and `'Val` (`Bound_Type`). If it cannot be told
+  without overload resolution, as for two overloaded enumeration literals, there is one chunk.
+* Every unnamed `exit` of a parallel loop now gets the name of the loop, in the parser.
+* `parallel (N) do`: N is checked, and has no other effect.
+* My first tests called `Report.Failed` within the loops. The rules of 9.5 forbid that, as it might
+  block, and a2xi said so.

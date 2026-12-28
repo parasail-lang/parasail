@@ -5620,6 +5620,50 @@ package A2X.Core.Procedural_Loops is
       return Standard.Boolean is (Left = Right);
 end A2X.Core.Procedural_Loops;
 
+package A2X.Core.Parallel_Loops is
+    -- Used for parallel loops that are divided into chunks.  See
+    -- Expand_Chunks in semantics/psc-trees-semantics-strict_ada.adb.
+    function Max_Chunks(Count : Standard.Integer) return Standard.Integer;
+      -- Raises Program_Error unless Count > 0
+    function Num_Chunks(Max, Length : Standard.Integer)
+      return Standard.Integer;
+    function Start(Chunk, Num, Length : Standard.Integer)
+      return Standard.Integer;
+      -- Position of the first iteration of a chunk.  Both begin with zero.
+end A2X.Core.Parallel_Loops;
+
+package body A2X.Core.Parallel_Loops is
+    function Max_Chunks(Count : Standard.Integer) return Standard.Integer is
+        if Count <= 0 then
+            raise Exceptions.Program_Error with
+              "The number of chunks is not positive";
+        end if;
+        return Count;
+    end Max_Chunks;
+
+    function Num_Chunks(Max, Length : Standard.Integer)
+      return Standard.Integer is
+        if Length < 0 then
+            return 0;
+        elsif Length < Max then
+            return Length;
+        else
+            return Max;
+        end if;
+    end Num_Chunks;
+
+    function Start(Chunk, Num, Length : Standard.Integer)
+      return Standard.Integer is
+        Extra : constant Standard.Integer := Length mod Num;
+      begin
+        if Chunk < Extra then
+            return Chunk * (Length / Num) + Chunk;
+        else
+            return Chunk * (Length / Num) + Extra;
+        end if;
+    end Start;
+end A2X.Core.Parallel_Loops;
+
 package A2X.Core.Tags is
     -- For Ada.Tags and the attribute Tag.  A tag is the index of the type
     -- descriptor of a tagged type.

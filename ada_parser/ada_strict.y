@@ -1854,6 +1854,7 @@ loop_statement :
         $$ := (One_Tree, Make_For_Loop
                  ($5.Tree, $6.List, Sequence ($8.List), $4,
                   Is_Parallel => True));
+        Set_Chunks ($$.Tree, $2.Tree);
         Note_Parallel ($1, $4.Source_Pos, $5.Tree);
         if Is_Procedural ($5.Tree) then
            Note_Parallel ($1, Find_Source_Pos
@@ -1862,10 +1863,18 @@ loop_statement :
     }
   ;
 
---  TBD: The number of chunks is only advice, and is ignored
-opt_chunks : { null; }
-  | '(' expression ')'
-  | '(' id IN_kw discrete_range ')'
+--  Strict_Ada.Expand_Loop handles this
+opt_chunks : { $$ := (One_Tree, Null_Optional_Tree); }
+  | '(' expression ')' { $$ := $2; }
+  | '(' id IN_kw name RANGE_kw range_spec ')' {
+        Qualify_Low_Bound (Subtype_Mark ($4), $6.Tree);
+        $$ := (One_Tree, Make_Iterator
+                 ($2.Tree, False, Subtype_Mark ($4), $6.Tree));
+    }
+  | '(' id IN_kw range_spec ')' {
+        $$ := (One_Tree, Make_Iterator
+                 ($2.Tree, False, Null_Optional_Tree, Typed_Range ($4.Tree)));
+    }
   ;
 
 iterator :
@@ -1944,6 +1953,9 @@ parallel_block :
           (Source_Pos => $1.Source_Pos,
            Block_Body => $4.Tree,
            Check_Label => False));
+        if Not_Null ($2.Tree) then
+           $$ := (One_Tree, Check_Chunks ($2.Tree, $$.Tree));
+        end if;
     }
   ;
 
@@ -7391,14 +7403,52 @@ package body Ada_Strict_Parser is
          Check_Label => True,
          Label => Null_Optional_Tree));
 
-   ----------------- Labels and goto statements -----------------
+   procedure Set_Chunks (Statement, Chunks : Optional_Tree) is
+   --  Add a chunk specification to a parallel loop
+      T : For_Loop_Construct.Tree renames
+        For_Loop_Construct.Tree (Tree_Ptr_Of (Statement).all);
+   begin
+      if Is_Null (Chunks) then
+         null;
+      elsif Is_Procedural (Lists.Nth_Element (T.Iterators, 1), True) then
+         Complain ("a loop with a procedural iterator cannot have a chunk "
+                   & "specification", Find_Source_Pos (Chunks));
+      else
+         T.Chunk_Spec := Chunks;
+      end if;
+   end Set_Chunks;
 
+   function Make_Block (Decls : Lists.List; Statements : Optional_Tree;
+     Pos : Src_Pos) return Optional_Tree;
 
    function Standard_Name (Name : String; Pos : Src_Pos)
      return Optional_Tree;
 
-   function Make_Block (Decls : Lists.List; Statements : Optional_Tree;
-     Pos : Src_Pos) return Optional_Tree;
+   function Check_Chunks (Chunks, Statement : Optional_Tree)
+     return Optional_Tree is
+   --  Check the maximum number of chunks of a parallel block, which has no
+   --  other effect
+      Pos : constant Src_Pos := Find_Source_Pos (Chunks);
+   begin
+      if Tree_Ptr_Of (Chunks).all in Iterator.Tree then
+         Complain ("a parallel block cannot have a chunk parameter", Pos);
+         return Statement;
+      end if;
+      return Make_Block
+        (Lists.Make ((1 => Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Of (Id_Tree ("Chunks@", Pos))),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Standard_Name ("Integer", Pos),
+            Obj_Value => PSC.Trees.Semantics.Strict_Ada.Max_Chunks
+              (Chunks)))), Statement, Pos);
+   end Check_Chunks;
+
+   ----------------- Labels and goto statements -----------------
+
+
 
    function Make_If (Cond, Then_Part, Else_Part : Optional_Tree;
      Pos : Src_Pos) return Optional_Tree;
@@ -7648,6 +7698,11 @@ package body Ada_Strict_Parser is
       Stmt : Compound_Stmt.Tree'Class renames
         Compound_Stmt.Tree'Class (Tree_Ptr_Of (Statement).all);
       Start : constant Src_Pos := Find_Source_Pos (Statement);
+      Is_Parallel : constant Boolean := Stmt in For_Loop_Construct.Tree
+        and then PSC.Strings."="
+          (For_Loop_Construct.Tree (Stmt).Direction,
+           For_Loop_Construct.Concurrent_Str);
+      --  Then the statements might be put into a loop inside of this one
       use type PSC.Source_Positions.Line_Number;
       use type PSC.Source_Positions.Column_Number;
    begin
@@ -7659,7 +7714,7 @@ package body Ada_Strict_Parser is
             exit when Pos.Line < Start.Line
               or else (Pos.Line = Start.Line and then Pos.Col < Start.Col);
          end;
-         if Exits.Last_Element.In_Labeled_List then
+         if Exits.Last_Element.In_Labeled_List or else Is_Parallel then
             if Is_Null (Stmt.Label) then
                Num_Generated_Loops := Num_Generated_Loops + 1;
                Stmt.Label := Id_Tree
