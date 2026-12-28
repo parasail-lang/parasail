@@ -20,6 +20,7 @@ feature, and tests in a directory with the same subclause in the repository
 | Container aggregates | 4.3.5 | `rm_4_3_5_container_aggregates_plan.md` | `Tests_RM_4_3_5` |
 | Iterated array components | 4.3.3 | `rm_4_3_3_iterated_components_plan.md` | `Tests_RM_4_3_3` |
 | User-defined literals | 4.2.1 | `rm_4_2_1_user_defined_literals_plan.md` | `Tests_RM_4_2_1` |
+| Image attributes, text buffers | 4.10, A.4.12 | `rm_4_10_image_attributes_plan.md` | `Tests_RM_4_10`, `Tests_RM_A_4_12` |
 
 Two older plans have other names: `procedural_iterators_plan.md` goes with
 `Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
