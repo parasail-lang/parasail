@@ -17,6 +17,19 @@ Exit status 0
 *** divide_and_conquer.adb
 TRUE
 Exit status 0
+*** failed_checks_locks.adb
+raised
+good
+raised
+good
+raised
+good
+Exit status 0
+*** failed_checks_rendezvous.adb
+in caller
+in task: TRUE
+barrier failed
+Exit status 0
 *** overflow_with_task.adb
 Storage_Error TRUE
 Storage_Error TRUE

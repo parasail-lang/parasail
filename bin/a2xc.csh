@@ -323,11 +323,11 @@ if ($do_library == 1) then
    #  The Ada library.  Load all of it, and then compile a few files at a time.
    echo "Compiling $rts"
    set all = "$tmp/all_units.adb"
-   ls $rts | sed -n -e '/wide/d' -e 's/\.ads$//p' | tr '-' '.' | sed -e 's/.*/with &;/' > $all
+   ls $rts | sed -n -e 's/\.ads$//p' | tr '-' '.' | sed -e 's/.*/with &;/' > $all
    echo "procedure All_Units is begin null; end All_Units;" >> $all
    echo "cd $tmp" > $tmp/part
    echo "exec $compile $all -command $command $flags "'"$@" < /dev/null > part.$$.log 2>&1' >> $tmp/part
-   ls $rts/*.ad[sb] | grep -v wide > $tmp/files
+   ls $rts/*.ad[sb] > $tmp/files
    xargs -P 4 -n 12 sh $tmp/part < $tmp/files
    set exit_stat = $status
    if ($exit_stat != 0) then

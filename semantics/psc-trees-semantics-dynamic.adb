@@ -2893,6 +2893,25 @@ package body PSC.Trees.Semantics.Dynamic is
       Elems : Lists.List;  --  for entry/exit info
       use type Interpreter.Direction;
       use type For_Loop_Construct.For_Loop_Kind_Enum;
+
+      procedure Turn_Off_Nested_Block is
+      --  The region of the loop body refers to the original semantic info, of
+      --  which that of a resolved expression is a copy.  The compiler asks for
+      --  the property of the region.
+         Loop_Sym : constant Sym_Ptr :=
+           (if For_Loop_Sem.Nested_Region = null then null
+            else For_Loop_Sem.Nested_Region.Associated_Symbol);
+      begin
+         For_Loop_Sem.Uses_Parallel_Nested_Block := False;
+         if Loop_Sym /= null and then Loop_Sym.Sem_Info /= null
+           and then Loop_Sym.Sem_Info.all in
+             For_Loop_Construct_Semantic_Info'Class
+         then
+            For_Loop_Construct_Sem_Ptr
+              (Loop_Sym.Sem_Info).Uses_Parallel_Nested_Block := False;
+         end if;
+      end Turn_Off_Nested_Block;
+
    begin
       --  Make sure enclosing_for_loop is still correct in the iterators,
       --  in case we constructed a new for_loop_sem during overload resolution.
@@ -3003,13 +3022,16 @@ package body PSC.Trees.Semantics.Dynamic is
            (For_Loop_Sem.Loop_Param_Region, Loop_Body_RW);
       elsif not Insert_Implicit_Parallel_Loops then
          --  Turn off use of parallel nested block
-         For_Loop_Sem.Uses_Parallel_Nested_Block := False;
+         Turn_Off_Nested_Block;
          --  There is an implicit exit for each iterator.
          For_Loop_Sem.Num_Exits := For_Loop_Sem.Num_Exits +
            For_Loop_Sem.Iterator_Sems'Length;
       end if;
 
       if T.Kind = For_Loop_Construct.Declare_Expr then
+         --  It is evaluated in the frame of the enclosing operation
+         Turn_Off_Nested_Block;
+
          --  The declared objects live as long as the temporaries of the
          --  enclosing statement, and are allocated with them
          For_Loop_Sem.Num_Finalizable_Temps :=

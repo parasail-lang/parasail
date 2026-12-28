@@ -427,7 +427,8 @@ package body PSC.Interpreter.Tasking is
    procedure Run
      (Context : in out Exec_Context; Code : Word_Type;
       Args : in out Word_Array);
-   --  Call the operation with the given descriptor
+   --  Call the operation with the given descriptor.  Any exception is
+   --  propagated as Raised_In_Program.
 
    procedure Run
      (Context : in out Exec_Context; Code : Word_Type;
@@ -442,6 +443,13 @@ package body PSC.Interpreter.Tasking is
       Call_Through_Operation_Desc_Exported
         (Shifted, Code, Copy (Copy'First)'Unchecked_Access);
       Args := Copy (Copy'First .. Copy'Last - 1);
+   exception
+      when Raised_In_Program =>
+         raise;
+      when E : others =>
+         --  A check of compiled code failed.  The callers have to release locks
+         --  and to end rendezvous, for which they handle Raised_In_Program.
+         Raise_Failure_In_Program (Context, E);
    end Run;
 
    procedure Fail_Calls (Object : Object_Ptr);
