@@ -11151,6 +11151,351 @@ package body PSC.Trees.Semantics.Strict_Ada is
       --  functions either, so it always has the tag of the specific type.
    end Expand_Container_Aggregate;
 
+   ---------------------------
+   -- Reduction expressions --
+   ---------------------------
+
+   type Reduction_Parts is record
+      Prefix, Reducer, Initial_Value : Optional_Tree;
+   end record;
+
+   function Get_Reduction_Parts (Attribute : Optional_Tree)
+     return Reduction_Parts is
+   --  Return the parts of X'Reduce (R, I).  Those that are missing are null.
+      T : Invocation.Tree renames
+        Invocation.Tree (Tree_Ptr_Of (Attribute).all);
+      Result : Reduction_Parts;
+   begin
+      Result.Prefix := Property.Tree (Tree_Ptr_Of (T.Prefix).all).Operand;
+      for I in 1 .. Lists.Length (T.Operands) loop
+         declare
+            Arg : constant Optional_Tree := Lists.Nth_Element (T.Operands, I);
+         begin
+            if Is_Null (Arg) then
+               null;
+            elsif Tree_Ptr_Of (Arg).all in Reference.Tree then
+               declare
+                  Ref : Reference.Tree renames
+                    Reference.Tree (Tree_Ptr_Of (Arg).all);
+                  Name : constant String :=
+                    (if Is_Null (Ref.Key) then ""
+                     else Ada.Characters.Handling.To_Lower
+                            (Subtree_Image (Ref.Key)));
+               begin
+                  --  AI22-0081-1
+                  if Name = "reducer" then
+                     Result.Reducer := Ref.Referent;
+                  elsif Name = "initial_value" then
+                     Result.Initial_Value := Ref.Referent;
+                  end if;
+               end;
+            elsif I = 1 then
+               Result.Reducer := Arg;
+            elsif I = 2 then
+               Result.Initial_Value := Arg;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Get_Reduction_Parts;
+
+   function Is_Value_Sequence (Prefix : Optional_Tree) return Boolean is
+   --  Return True for [for ... => E]
+     (Tree_Ptr_Of (Prefix).all in Invocation.Tree
+      and then Invocation."="
+        (Invocation.Tree (Tree_Ptr_Of (Prefix).all).Kind,
+         Invocation.Container_Aggregate));
+
+   procedure Visit_Reducers
+     (Reducer : Optional_Tree; From : Region_Ptr;
+      Action : not null access procedure
+        (Op : Sym_Ptr; Is_Procedure : Boolean; Done : in out Boolean))
+   is
+   --  Call Action for each subprogram that Reducer might denote, if it has
+   --  two parameters.  Reducer is the name of a subprogram.
+      Is_Selected : constant Boolean :=
+        Tree_Ptr_Of (Reducer).all not in Identifier.Tree;
+      Next : Sym_Ptr := Name_Symbol (Reducer, From);
+      Done : Boolean := False;
+   begin
+      while Next /= null and then not Done loop
+         if Next.Kind = Operation_Sym_Kind
+           and then Not_Null (Next.Definition)
+           and then Tree_Ptr_Of (Next.Definition).all in Operation.Tree
+           and then Lists.Length (Operation.Tree
+             (Tree_Ptr_Of (Next.Definition).all).Operation_Inputs) = 2
+         then
+            Action
+              (Next,
+               Lists.Is_Empty (Operation.Tree
+                 (Tree_Ptr_Of (Next.Definition).all).Operation_Outputs),
+               Done);
+         end if;
+         Next :=
+           (if Is_Selected then Next_Homonym_In_Region (Next)
+            else Next_Homonym_In_Region_Chain
+              (Next, Origin_Of_Lookup
+                 (From, Identifier.Tree (Tree_Ptr_Of (Reducer).all).Str)));
+      end loop;
+   end Visit_Reducers;
+
+   function Element_Type (Prefix : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+   --  Return the type of the elements of an array or container, or null if it
+   --  cannot be told
+      Its_Type : Sym_Ptr := Extended_Type (Prefix, From);
+   begin
+      if Its_Type = null then
+         return null;
+      elsif Is_Array (Its_Type) then
+         while Find (Its_Type, "Row") /= null loop
+            Its_Type := Find (Its_Type, "Row");
+         end loop;
+         return Find (Its_Type, "Comp");
+      else
+         return Inherited (Its_Type, "Iterator_Element");
+      end if;
+   end Element_Type;
+
+   function Reduction_Types
+     (Attribute : Optional_Tree; From : Region_Ptr) return Symbol_Array
+   is
+      Max_Types : constant := 10;
+      Parts : constant Reduction_Parts := Get_Reduction_Parts (Attribute);
+      Result : Symbol_Array (1 .. Max_Types);
+      Last : Natural := 0;
+      Pos : constant Position := Find_Source_Pos (Attribute);
+
+      procedure Add (Sym : Sym_Ptr) is
+      begin
+         if Sym /= null and then Last < Max_Types
+           and then not
+             (for some I in 1 .. Last => Have_Same_Type (Result (I), Sym))
+         then
+            Last := Last + 1;
+            Result (Last) := Sym;
+         end if;
+      end Add;
+
+      procedure Add_First_Parameter
+        (Op : Sym_Ptr; Is_Procedure : Boolean; Done : in out Boolean) is
+         pragma Unreferenced (Is_Procedure, Done);
+      begin
+         Add (Param_Subtype (Op, 1));
+      end Add_First_Parameter;
+   begin
+      if Is_Null (Parts.Reducer) or else Is_Null (Parts.Initial_Value) then
+         return Result (1 .. 0);
+      elsif Tree_Ptr_Of (Parts.Reducer).all in Property.Tree then
+         Add (Type_Symbol
+           (Property.Tree (Tree_Ptr_Of (Parts.Reducer).all).Operand, From));
+      else
+         if Subtree_Image (Parts.Reducer) (1) = '"' then
+            --  A predefined operator, perhaps
+            if not Is_Value_Sequence (Parts.Prefix) then
+               Add (Element_Type (Parts.Prefix, From));
+            end if;
+            if Is_Integer_Literal (Parts.Initial_Value) then
+               if Last = 0 then
+                  Add (Type_Symbol (Standard_Integer (Pos), From));
+               end if;
+            else
+               Add (Extended_Type (Parts.Initial_Value, From));
+            end if;
+         end if;
+         Visit_Reducers (Parts.Reducer, From, Add_First_Parameter'Access);
+      end if;
+      return Result (1 .. Last);
+   end Reduction_Types;
+
+   procedure Expand_Reduction
+     (Sym : Sym_Ptr; Is_Class_Wide : Boolean; Attribute : Optional_Tree;
+      From : Region_Ptr; Pos : Position;
+      Result : out Optional_Tree;
+      Problem : out Strings.U_String; Place : out Position)
+   is
+      Parts : constant Reduction_Parts := Get_Reduction_Parts (Attribute);
+      Reducer : Optional_Tree renames Parts.Reducer;
+      Its_Type : constant Sym_Ptr := Outside_Type (Sym);
+      Prologue : Lists.List;
+
+      Reducer_Op : Sym_Ptr := null;
+      --  What Reducer denotes, if it has a parameter of the type Sym
+      Has_Procedure, Is_Procedure : Boolean := False;
+      Mark : Optional_Tree;
+      --  The subtype of the accumulator
+
+      function Fresh_Copy (OT : Optional_Tree) return Optional_Tree is
+        (Instances.Deep_Copy (OT));
+
+      procedure Fail (Message : String; Where : Optional_Tree) is
+      begin
+         Problem := Strings.String_Lookup (Message);
+         Place := (if Is_Null (Where) then Pos else Find_Source_Pos (Where));
+      end Fail;
+
+      procedure Choose_Reducer
+        (Op : Sym_Ptr; Is_Procedure : Boolean; Done : in out Boolean) is
+      begin
+         if Have_Same_Type (Param_Subtype (Op, 1), Its_Type) then
+            Reducer_Op := Op;
+            Expand_Reduction.Is_Procedure := Is_Procedure;
+            Done := True;
+         elsif Is_Procedure then
+            Has_Procedure := True;
+         end if;
+      end Choose_Reducer;
+
+      function Accumulator (Where : Position) return Optional_Tree is
+        (Id ("A@1", Where));
+
+      function Combine (Value : Optional_Tree) return Optional_Tree is
+      --  Return a statement that adds Value to the accumulator
+         Where : constant Position := Find_Source_Pos (Reducer);
+         Equiv : constant Optional_Tree := Call
+           (Fresh_Copy (Reducer), Lists.Make ((Accumulator (Where), Value)),
+            Where);
+      begin
+         return
+           (if Is_Procedure then Equiv
+            else Assign_Stmt.Make
+              (Assign_Operator => Assign_Stmt.Assign_Op,
+               LHS => Accumulator (Where), RHS => Equiv));
+      end Combine;
+
+      function Make_Loop (Iter, Filter, Statement : Optional_Tree)
+        return Optional_Tree is
+         Result : constant Optional_Tree := For_Loop_Construct.Make
+           (Source_Pos => Pos,
+            Kind => For_Loop_Construct.For_Loop_Statement,
+            Iterators => Lists.Make ((1 => Iter)),
+            Filter => Lists.Empty_List,
+            Loop_Body => Statement,
+            Direction => Strings.Null_U_String,
+            End_With_Values => Null_Optional_Tree,
+            Check_Label => False,
+            Label => Null_Optional_Tree);
+      begin
+         For_Loop_Construct.Tree (Tree_Ptr_Of (Result).all).Filter := Filter;
+         return Result;
+      end Make_Loop;
+
+      procedure Declare_Object
+        (Name : String; Mark, Value : Optional_Tree; Is_Var : Boolean) is
+      begin
+         Lists.Append (Prologue, Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (Id (Name, Pos)).all),
+            Is_Var => Is_Var,
+            Is_Const => not Is_Var,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Mark,
+            Obj_Value => Value));
+      end Declare_Object;
+
+      procedure Reduce_Value_Sequence is
+         Items : constant Lists.List := Invocation.Tree
+           (Tree_Ptr_Of (Parts.Prefix).all).Operands;
+      begin
+         if Lists.Length (Items) /= 1
+           or else Is_Null (Lists.Nth_Element (Items, 1))
+           or else Tree_Ptr_Of (Lists.Nth_Element (Items, 1)).all not in
+             For_Loop_Construct.Tree
+         then
+            Fail ("A value sequence must have exactly one iterator",
+                  Parts.Prefix);
+            return;
+         end if;
+         declare
+            Copy : constant Optional_Tree :=
+              Fresh_Copy (Lists.Nth_Element (Items, 1));
+            T : For_Loop_Construct.Tree renames
+              For_Loop_Construct.Tree (Tree_Ptr_Of (Copy).all);
+         begin
+            if Tree_Ptr_Of (T.Loop_Body).all in Reference.Tree then
+               Fail ("""use"" is not permitted in a value sequence",
+                     T.Loop_Body);
+               return;
+            end if;
+            Lists.Append (Prologue, Make_Loop
+              (Lists.Nth_Element (T.Iterators, 1), T.Filter,
+               Combine (T.Loop_Body)));
+         end;
+      end Reduce_Value_Sequence;
+
+      procedure Reduce_Elements is
+      --  The prefix is an array or container
+         Object : Optional_Tree := Fresh_Copy (Parts.Prefix);
+         Iter : Optional_Tree;
+      begin
+         if Tree_Ptr_Of (Object).all in Invocation.Tree
+           and then Invocation."="
+             (Invocation.Tree (Tree_Ptr_Of (Object).all).Kind,
+              Invocation.Class_Aggregate)
+         then
+            --  A qualified expression
+            Declare_Object
+              ("P@1",
+               Fresh_Copy (Invocation.Tree (Tree_Ptr_Of (Object).all).Prefix),
+               Object, Is_Var => False);
+            Object := Id ("P@1", Find_Source_Pos (Object));
+         end if;
+         Iter := Iterator.Make
+           (Kind => Iterator.Each_Value,
+            Name => Id ("E@1", Find_Source_Pos (Object)),
+            Is_Ref => True,
+            Obj_Type => Null_Optional_Tree,
+            Obj_Value => Object);
+         Iterator.Add_Direction (Iter, For_Loop_Construct.Forward_Str);
+         Lists.Append (Prologue, Make_Loop
+           (Iter, Null_Optional_Tree,
+            Combine (Id ("E@1", Find_Source_Pos (Object)))));
+      end Reduce_Elements;
+
+   begin  --  Expand_Reduction
+      Result := Null_Optional_Tree;
+      Problem := Strings.Null_U_String;
+      Place := Pos;
+
+      if Is_Null (Parts.Reducer) or else Is_Null (Parts.Initial_Value) then
+         Fail ("A reduction needs a reducer and an initial value",
+               Null_Optional_Tree);
+         return;
+      elsif Tree_Ptr_Of (Reducer).all not in Property.Tree then
+         Visit_Reducers (Reducer, From, Choose_Reducer'Access);
+         if Reducer_Op = null then
+            --  It might be inherited, or a predefined operator
+            Is_Procedure := Has_Procedure;
+         end if;
+      end if;
+
+      --  RM 4.5.10 (24/5): the accumulator has the subtype of the first
+      --  parameter
+      Mark :=
+        (if Reducer_Op /= null
+         then Reference_To (Param_Subtype (Reducer_Op, 1), From, Pos)
+         else Reference_To (Base_Of (Its_Type), From, Pos));
+      if Is_Class_Wide then
+         Mark := Qualifier.Qualify
+           (Qualifiers => (Qualifier.Is_Polymorphic => True, others => False),
+            Operand => Mark);
+      end if;
+      Declare_Object
+        ("A@1", Mark, Fresh_Copy (Parts.Initial_Value), Is_Var => True);
+
+      if Is_Value_Sequence (Parts.Prefix) then
+         Reduce_Value_Sequence;
+      else
+         Reduce_Elements;
+      end if;
+      if Strings."=" (Problem, Strings.Null_U_String) then
+         Result := For_Loop_Construct.Make_Declare
+           (Prologue => Prologue,
+            Value => Accumulator (Pos),
+            Source_Pos => Pos);
+      end if;
+   end Expand_Reduction;
+
    procedure Expand_Choice
      (Choice : in out Optional_Tree; From : Region_Ptr) is
       Sym : Sym_Ptr;

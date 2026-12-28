@@ -20408,6 +20408,11 @@ package body PSC.Trees.Semantics.Dynamic is
       For_Loop_Sem.For_Loop_Level := Visitor.Current_Level;
       For_Loop_Sem.For_Loop_Master := Visitor.Local_Master;
 
+      --  The code might be generated several times, if the loop is part of an
+      --  expression that is the default value of a parameter
+      For_Loop_Sem.Num_Exits_Emitted := 0;
+      For_Loop_Sem.Num_Continues_Emitted := 0;
+
       if For_Loop_Sem.Num_Exits > 0 then
          --  Initialize the Exit_Locs array
          For_Loop_Sem.Exit_Locs :=

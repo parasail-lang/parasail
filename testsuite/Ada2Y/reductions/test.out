@@ -1,0 +1,19 @@
+*** loop_in_default.adb
+ 3
+ 3
+Exit status 0
+*** places.adb
+ 6 9
+ 6 3
+ 4
+ 10
+six
+ 6
+ 4.000000000E+00
+abcd
+ 2.000000000E+00
+ 10
+TRUE
+ 49
+assertion
+Exit status 0

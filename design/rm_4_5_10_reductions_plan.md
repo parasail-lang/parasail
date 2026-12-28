@@ -91,3 +91,21 @@ operator these are the base types.
 * Compiled code: the compiler has to cope with declare expressions that contain parallel
   loops. This will be looked at together with finalization.
 * Speed: a loop instead of one instruction. To be measured with 1 million elements.
+
+## 7. Progress
+
+**Step 1** (2026-12-27). C45A001, C45A004 and the sequential part of C45A003 pass.
+
+* `X'Reduce (...)` is turned into a container aggregate with the marker `@Reduce`, because an
+  aggregate has the machinery to try the types that the context wants. `Expand_Reduction` makes the
+  declare expression for one of them.
+* If the context has no type, `Reduction_Types` proposes some: that of the first parameter of each
+  subprogram with the name of the reducer; for an operator, those of the elements and of the initial
+  value.
+* The accumulator has the subtype of the first parameter, and the call of the reducer checks the
+  values, so no conversions are needed.
+* The speed is the same as before: 1 million elements take 7.8 s, and the equivalent loop 7.9 s
+  (interpreter without optimization).
+* An older bug: a loop in the default value of a parameter failed if two calls used the default
+  ("Fix_Up_Exits found uninitialized location"). It affected container aggregates too. The fix is
+  in `dynamic.adb`.

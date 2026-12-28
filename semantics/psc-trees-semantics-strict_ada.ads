@@ -729,6 +729,25 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  then set Result to a null tree and set Problem and Place.
    --  See design/rm_4_3_5_container_aggregates_plan.md.
 
+   procedure Expand_Reduction
+     (Sym : Symbols.Sym_Ptr; Is_Class_Wide : Boolean; Attribute : Optional_Tree;
+      From : Symbols.Region_Ptr; Pos : Position;
+      Result : out Optional_Tree;
+      Problem : out Strings.U_String; Place : out Position);
+   --  Set Result to a declare expression that has the value of the reduction
+   --  expression Attribute, which is a call of X'Reduce, if the type of the
+   --  accumulator is Sym or Sym'Class.  If this is not possible, then set
+   --  Result to a null tree and set Problem and Place.
+   --  See design/rm_4_5_10_reductions_plan.md.
+
+   type Symbol_Array is array (Positive range <>) of Symbols.Sym_Ptr;
+
+   function Reduction_Types
+     (Attribute : Optional_Tree; From : Symbols.Region_Ptr)
+      return Symbol_Array;
+   --  Return the types that the accumulator of the reduction expression
+   --  probably has, for when the context does not tell
+
    function Symbol_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  Return the symbol of the declared subtype of the object Sym
 

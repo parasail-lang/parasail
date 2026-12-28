@@ -16543,8 +16543,9 @@ package body PSC.Trees.Semantics.Static is
 
    function Extension_Marker (Agg : Optional_Tree) return String is
    --  Return "@Extend" or "@Copy" if Agg is an extension aggregate as created
-   --  by the strict Ada parser, "@Delta" if it is a delta aggregate, else
-   --  return an empty string
+   --  by the strict Ada parser, "@Delta" if it is a delta aggregate,
+   --  "@Reduce" if it stands for a reduction expression, else return an empty
+   --  string
       Operands : Lists.List renames
         Invocation.Tree (Tree_Ptr_Of (Agg).all).Operands;
       First : Optional_Tree;
@@ -16564,7 +16565,7 @@ package body PSC.Trees.Semantics.Static is
                  (Identifier.Tree (Tree_Ptr_Of (Reference.Tree
                    (Tree_Ptr_Of (First).all).Key).all).Str);
             begin
-               if Key in "@Extend" | "@Copy" | "@Delta" then
+               if Key in "@Extend" | "@Copy" | "@Delta" | "@Reduce" then
                   return Key;
                end if;
             end;
@@ -16640,11 +16641,16 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Create_Delta_Agg_Interp;
 
+   function Reduction_Of (Agg : Optional_Tree) return Optional_Tree is
+   --  Return the call of 'Reduce for an aggregate with the marker "@Reduce"
+     (Reference.Tree (Tree_Ptr_Of (Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Agg).all).Operands, 1)).all).Referent);
+
    procedure Create_Aggregate_Aspect_Interp
      (Agg_Sem : Container_Agg_Sem_Ptr; Target_Type : Type_Sem_Ptr;
       Diagnose : Boolean) is
    --  Create interp for a container aggregate in strict Ada, for a type with
-   --  the aspect Aggregate.  Several types might be tried, so there are no
+   --  the aspect Aggregate, or for a reduction expression.  Several types might be tried, so there are no
    --  messages about problems unless Diagnose is True.
       Target_Region : constant Type_Region_Ptr :=
         U_Base_Type_Region (Target_Type);
@@ -16661,14 +16667,24 @@ package body PSC.Trees.Semantics.Static is
         (Agg_Sem.Interps, Associated_Type_Region => Target_Region,
          Interp => Null_Optional_Tree, Interp_Added => Interp_Added);
 
-      Strict_Ada.Expand_Container_Aggregate
-        (Target_Type.Associated_Symbol,
-         Is_Class_Wide => Target_Type.Is_Polymorphic,
-         Items => Invocation.Tree
-           (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands,
-         From => Agg_Sem.Decl_Region,
-         Pos => Find_Source_Pos (Agg_Sem.Definition),
-         Result => Equiv, Problem => Problem, Place => Place);
+      if Extension_Marker (Agg_Sem.Definition) = "@Reduce" then
+         Strict_Ada.Expand_Reduction
+           (Target_Type.Associated_Symbol,
+            Is_Class_Wide => Target_Type.Is_Polymorphic,
+            Attribute => Reduction_Of (Agg_Sem.Definition),
+            From => Agg_Sem.Decl_Region,
+            Pos => Find_Source_Pos (Agg_Sem.Definition),
+            Result => Equiv, Problem => Problem, Place => Place);
+      else
+         Strict_Ada.Expand_Container_Aggregate
+           (Target_Type.Associated_Symbol,
+            Is_Class_Wide => Target_Type.Is_Polymorphic,
+            Items => Invocation.Tree
+              (Tree_Ptr_Of (Agg_Sem.Definition).all).Operands,
+            From => Agg_Sem.Decl_Region,
+            Pos => Find_Source_Pos (Agg_Sem.Definition),
+            Result => Equiv, Problem => Problem, Place => Place);
+      end if;
 
       if Is_Null (Equiv) then
          if Diagnose then
@@ -17168,13 +17184,20 @@ package body PSC.Trees.Semantics.Static is
               (Agg_Sem.Definition, Agg_Sem.Decl_Region, Agg_Sem.Interps,
                Target_Type, Is_Bracketed => True);
          end if;
+      elsif Extension_Marker (Agg_Sem.Definition) = "@Reduce"
+        and then
+          (Target_Type = null or else Target_Type.Associated_Symbol = null)
+      then
+         null;
       elsif Target_Type /= null
         and then Agg_Sem.Decl_Region /= null
         and then Target_Type.Associated_Symbol /= null
-        and then Strict_Ada.Has_Aggregate_Aspect
-          (Target_Type.Associated_Symbol)
+        and then
+          (Extension_Marker (Agg_Sem.Definition) = "@Reduce"
+           or else Strict_Ada.Has_Aggregate_Aspect
+             (Target_Type.Associated_Symbol))
       then
-         --  A type with the aspect Aggregate in strict Ada
+         --  A type with the aspect Aggregate in strict Ada, or a reduction
          if Diagnose
            or else not Interpretations.Has_Type_Region
              (Agg_Sem.Interps, U_Base_Type_Region (Target_Type))
@@ -30040,6 +30063,20 @@ package body PSC.Trees.Semantics.Static is
          end if;
       end Handle_Indexing;
 
+      procedure Add_Reduction_Interp
+        (Agg_Sem : Container_Agg_Sem_Ptr; Sym : Sym_Ptr) is
+      --  Try the type Sym for the accumulator of a reduction expression
+         Mark : Optional_Tree := Strict_Ada.Reference_To
+           (Sym, Agg_Sem.Decl_Region, Find_Source_Pos (Agg_Sem.Definition));
+         Its_Type : Type_Sem_Ptr;
+      begin
+         Second_Pass (Agg_Sem.Decl_Region, Mark, Context => Type_Context);
+         Its_Type := Get_Type (Agg_Sem.Decl_Region, Mark);
+         if Its_Type /= null then
+            Create_Container_Agg_Interp (Agg_Sem, Its_Type);
+         end if;
+      end Add_Reduction_Interp;
+
       procedure Add_Slice_Bounds (T : in out Invocation.Tree) is
       --  T is Set_Slice (X, L .. H, (others => ...)), as created for an
       --  assignment to a slice.  Add the bounds to the aggregate.
@@ -30614,7 +30651,32 @@ package body PSC.Trees.Semantics.Static is
                    Invocation.Tree (Tree_Ptr_Of (Prop_Tree.Operand).all).Kind =
                    Container_Aggregate;
             begin
-               if Is_Reduction and then Lists.Length (T.Operands) /= 2 then
+               if Is_Reduction and then Is_Strict (Visitor) then
+                  --  It is treated like an aggregate that can have several
+                  --  types
+                  declare
+                     Equiv : Optional_Tree := Invocation.Make
+                       (Kind => Invocation.Container_Aggregate,
+                        Prefix => Null_Optional_Tree,
+                        Operands => Lists.Make
+                          ((1 => Reference.Make
+                             (Key => Identifier.Make
+                                ("@Reduce", Find_Source_Pos (T.Prefix)),
+                              Referent => Copy_Tree (Optional (T'Access))))),
+                        Source_Pos => Find_Source_Pos (T.Prefix));
+                     Agg_Sem : Container_Agg_Sem_Ptr;
+                  begin
+                     Visit (Equiv, Visitor);
+                     Agg_Sem := Container_Agg_Sem_Ptr (Sem_Info (Equiv));
+                     for Sym of Strict_Ada.Reduction_Types
+                       (Reduction_Of (Equiv), Visitor.Decl_Region)
+                     loop
+                        Add_Reduction_Interp (Agg_Sem, Sym);
+                     end loop;
+                     T.Sem_Info := Root_Sem_Ptr (Agg_Sem);
+                  end;
+
+               elsif Is_Reduction and then Lists.Length (T.Operands) /= 2 then
                   --  Two operands required
                   Sem_Error
                     (T,
