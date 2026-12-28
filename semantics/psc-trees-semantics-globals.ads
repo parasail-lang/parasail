@@ -68,7 +68,8 @@ package PSC.Trees.Semantics.Globals is
    procedure Set_Policy
      (Pos, Start, Iterable : Source_Positions.Source_Position;
       Checks : Conflict_Checks);
-   --  Have the parallel construct checked whose tree has position Pos.  Its
+   --  Have the parallel construct checked whose tree has position Pos, or the
+   --  body of a task whose name has it.  Its
    --  first token is at Start.  Iterable is the position of the name or range
    --  in the iterator of a loop.
 

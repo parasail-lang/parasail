@@ -1618,19 +1618,25 @@ package body PSC.Trees.Semantics.Globals is
    package Reference_Vectors is new Ada.Containers.Vectors
      (Positive, Thread_Reference);
 
+   type Construct_Kind is
+     (Parallel_Block, Parallel_Loop, Task_Body, Task_Type_Body);
+
    type Construct_Info;
    type Construct_Ptr is access all Construct_Info;
    type Construct_Info is limited record
       Policy     : Construct_Policy;
-      Is_Loop    : Boolean := False;
+      Kind       : Construct_Kind := Parallel_Block;
       Iterators  : Lists.List := Lists.Empty_List;
       Thread     : Positive := 1;
       Outer      : Construct_Ptr := null;
-      --  The parallel construct around this one
+      --  The construct around this one
       References : Reference_Vectors.Vector;
       --  The references so far to variables that are global to the construct
+      Can_Signal : Boolean := False;
+      --  True if a call has been found with which a task might signal another
+      --  one, or be signaled (RM 9.10)
    end record;
-   --  A parallel construct
+   --  A parallel construct or a task body
 
    type Context is record
       Op_Sem : Operation_Sem_Ptr;
@@ -1664,10 +1670,10 @@ package body PSC.Trees.Semantics.Globals is
       Report ((if Not_Null (C.Where) then C.Where else Where), Message);
    end Complain;
 
-   function Entity_Name (C : Context) return String is
+   function Entity_Name (Op_Sem : Operation_Sem_Ptr) return String is
    --  The name of a hidden operation ends with that of the operation in the
    --  source, or starts with that of the task
-      Name : constant String := Sym_Name (C.Op_Sem.Associated_Symbol);
+      Name : constant String := Sym_Name (Op_Sem.Associated_Symbol);
    begin
       for I in reverse Name'Range loop
          if Name (I) = '@' then
@@ -1679,6 +1685,9 @@ package body PSC.Trees.Semantics.Globals is
       end loop;
       return Name;
    end Entity_Name;
+
+   function Entity_Name (C : Context) return String is
+     (Entity_Name (C.Op_Sem));
 
    function Reason (C : Context) return String is
      (if C.Is_Parallel then "in a parallel construct"
@@ -1888,15 +1897,20 @@ package body PSC.Trees.Semantics.Globals is
                if Is_Shared (R) then
                   Report
                     (R.Where, Image (R.Element) & How
-                     & " in a parallel construct, but it is declared outside "
-                     & "of it and is not synchronized; pragma "
-                     & "Conflict_Check_Policy can allow that");
+                     & (if Construct.Kind >= Task_Body then " in a task body"
+                        else " in a parallel construct")
+                     & ", but it is declared outside of it and is not "
+                     & "synchronized; pragma Conflict_Check_Policy can allow "
+                     & "that");
                end if;
-            elsif Construct.Is_Loop then
+            elsif Construct.Kind in Parallel_Loop | Task_Type_Body then
                if R.Element.Updates and then Conflict (R, R) then
                   Report
-                    (R.Where, Image (R.Element) & How & " in each iteration "
-                     & "of a parallel loop, but it is not synchronized");
+                    (R.Where, Image (R.Element) & How
+                     & (if Construct.Kind = Parallel_Loop
+                        then " in each iteration of a parallel loop"
+                        else " in each task of this type")
+                     & ", but it is not synchronized");
                end if;
             else
                for J in 1 .. I - 1 loop
@@ -1908,7 +1922,9 @@ package body PSC.Trees.Semantics.Globals is
                         & " here, and it"
                         & (if References (J).Element.Updates
                            then " is updated" else " is read")
-                        & " in another branch of the parallel block, at line"
+                        & (if Construct.Kind >= Task_Body then " in another task"
+                           else " in another branch of the parallel block")
+                        & ", at line"
                         & Find_Source_Pos (References (J).Where).Line'Image
                         & ", but it is not synchronized");
                      exit;
@@ -1918,6 +1934,80 @@ package body PSC.Trees.Semantics.Globals is
          end;
       end loop;
    end Check_Conflicts;
+
+   type Task_Info is record
+      Pos        : Source_Positions.Source_Position;
+      Region     : Region_Ptr;
+      References : Reference_Vectors.Vector;
+   end record;
+   package Task_Vectors is new Ada.Containers.Vectors (Positive, Task_Info);
+   Tasks : Task_Vectors.Vector;
+   --  The bodies that have been checked with Known_Tasking_Conflict_Checks,
+   --  except for those that might signal
+
+   procedure Check_Task (Construct : Construct_Info; Op_Sem : Operation_Sem_Ptr)
+   is
+   --  Check the references in the body of a task, which is Op_Sem
+      use type Source_Positions.Source_Position;
+      Region : constant Region_Ptr :=
+        Op_Sem.Associated_Symbol.Enclosing_Region;
+      Name   : constant String := Entity_Name (Op_Sem);
+      Object : constant Sym_Ptr :=
+        Lookup_In_Region (Region, Strings.String_Lookup (Name));
+      Pos    : Source_Positions.Source_Position renames Construct.Policy.Start;
+      Both   : Construct_Info :=
+        (Policy => Construct.Policy, Kind => Task_Body, others => <>);
+      Mine   : Reference_Vectors.Vector := Construct.References;
+
+      procedure Compare (With_References : Reference_Vectors.Vector) is
+      begin
+         Both.References := With_References;
+         Both.References.Append (Mine);
+         Check_Conflicts (Both);
+      end Compare;
+   begin
+      if Construct.Policy.Checks = All_Conflicts then
+         Check_Conflicts (Construct);
+         return;
+      elsif Construct.Can_Signal then
+         return;
+      end if;
+      if not Is_Object (Object) then
+         --  There might be several tasks of this type
+         Both.Kind := Task_Type_Body;
+         Both.References := Mine;
+         Check_Conflicts (Both);
+         Both.Kind := Task_Body;
+      end if;
+      for R of Mine loop
+         R.Thread := 2;
+      end loop;
+      for Other of Tasks loop
+         if Other.Region = Region and then Other.Pos /= Pos then
+            Compare (Other.References);
+         end if;
+      end loop;
+      Tasks.Append ((Pos, Region, Construct.References));
+   end Check_Task;
+
+   procedure Note_Call (Callee : Operation_Sem_Ptr; C : Context) is
+   --  Note whether a task might signal another one with the call
+      Next : Construct_Ptr := C.Construct;
+   begin
+      if Next = null or else Callee = null
+        or else
+          (not Allows_Blocking (Callee)
+           and then
+             (Callee.Associated_Symbol = null
+              or else not Is_Unit_Operation (Callee.Associated_Symbol)))
+      then
+         return;
+      end if;
+      while Next /= null loop
+         Next.Can_Signal := True;
+         Next := Next.Outer;
+      end loop;
+   end Note_Call;
 
    procedure Walk (OT : Optional_Tree; C : Context; Updates : Boolean := False);
    --  Check the references in OT.  Updates says whether the object that OT
@@ -2283,6 +2373,7 @@ package body PSC.Trees.Semantics.Globals is
             or else Strict_Ada.Is_Array (Strict_Ada.Declared_Type (Sym))
             or else Is_Unit_Type (Strict_Ada.Declared_Type (Sym))));
    begin
+      Note_Call (Callee, C);
       if Decl /= null and then Not_Null (Decl.Definition)
         and then Op_Tree (Decl).all in Operation.Tree
       then
@@ -2529,6 +2620,7 @@ package body PSC.Trees.Semantics.Globals is
          elsif Is_Checked (C)
            and then Op_Of (Resolved_Sym (Tree, C.From)) /= null
          then
+            Note_Call (Op_Of (Resolved_Sym (Tree, C.From)), C);
             --  A call without parameters that has not been resolved
             Check_Effects
               (Set_For (Op_Of (Resolved_Sym (Tree, C.From))), C, OT, Tree);
@@ -2607,6 +2699,7 @@ package body PSC.Trees.Semantics.Globals is
            and then Sem.all in Resolved_Operation_Info'Class
            and then Resolved_Op_Ptr (Sem).Op_Sem /= null
          then
+            Note_Call (Resolved_Op_Ptr (Sem).Op_Sem, C);
             Check_Effects
               (Set_For (Resolved_Op_Ptr (Sem).Op_Sem), C, OT, OT);
             Check_Blocking (Resolved_Op_Ptr (Sem).Op_Sem, C, OT, OT);
@@ -2643,14 +2736,14 @@ package body PSC.Trees.Semantics.Globals is
          Construct.Outer := C.Construct;
          Inner.Construct := Construct'Unchecked_Access;
          if T in For_Loop_Construct.Tree then
-            Construct.Is_Loop := True;
+            Construct.Kind := Parallel_Loop;
             Construct.Iterators := For_Loop_Construct.Tree (T).Iterators;
             --  They are evaluated once, by the thread around the loop
             Walk_List (Construct.Iterators, Around);
             Walk (For_Loop_Construct.Tree (T).Filter, Inner);
             Walk (For_Loop_Construct.Tree (T).Loop_Body, Inner);
          elsif T in Operation.Tree then
-            Construct.Is_Loop := True;
+            Construct.Kind := Parallel_Loop;
             Walk (Operation.Tree (T).Statements, Inner);
          else
             Walk_Branches (Tree);
@@ -2729,6 +2822,7 @@ package body PSC.Trees.Semantics.Globals is
             if Is_Checked (C)
               and then Op_Of (Resolved_Sym (OT, C.From)) /= null
             then
+               Note_Call (Op_Of (Resolved_Sym (OT, C.From)), C);
                Check_Effects
                  (Set_For (Op_Of (Resolved_Sym (OT, C.From))), C, OT, OT);
                Check_Blocking (Op_Of (Resolved_Sym (OT, C.From)), C, OT, OT);
@@ -3354,6 +3448,7 @@ package body PSC.Trees.Semantics.Globals is
 
    procedure Check_Body (Op_Sem : Operation_Sem_Ptr) is
       Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
+      Construct : aliased Construct_Info;
    begin
       if Is_Null (Op.Statements) or else Op_Sem.Associated_Symbol = null
         or else Is_In_Library (Op_Sem)
@@ -3366,18 +3461,27 @@ package body PSC.Trees.Semantics.Globals is
       then
          return;
       end if;
+      if Is_Unit_Operation (Op_Sem.Associated_Symbol) then
+         Construct.Kind := Task_Body;
+         Construct.Policy := Policy_Of (Op.Name);
+      end if;
       Walk
         (Op.Statements,
          (Op_Sem => Op_Sem,
           Is_Nonblocking => not Allows_Blocking
             (Op_Sem, Explicit_Only => True),
           Is_Parallel => False,
-          Construct => null,
+          Construct =>
+            (if Construct.Policy.Checks = No_Conflicts then null
+             else Construct'Unchecked_Access),
           Is_Exempt => False,
           Set    => Set_For (Op_Sem, Explicit_Only => True),
           From   => (if Op_Sem.Body_Region /= null then Op_Sem.Body_Region
                      else Region_Of (Op_Sem)),
           Where  => Null_Optional_Tree));
+      if Construct.Policy.Checks /= No_Conflicts then
+         Check_Task (Construct, Op_Sem);
+      end if;
    end Check_Body;
 
    procedure Check_Object (Obj : Obj_Decl.Tree; From : Region_Ptr) is

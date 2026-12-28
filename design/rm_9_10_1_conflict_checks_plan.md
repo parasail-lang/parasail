@@ -78,3 +78,12 @@ and `A'Length` or `A'Last (2)` reads nothing.
 * A pragma in a package specification does not apply to the body or to subunits.
 * The warnings about data races of ParaSail are not given in strict Ada any more; they did not
   know about protected objects.
+
+**Step 3** is done. The body of a task is handled like a parallel construct. With
+`Known_Tasking_Conflict_Checks` the references in a body are compared with themselves if there
+can be several tasks of the type, and with those of the other tasks in the same declarative
+region. Nothing is reported for a task with a call that might signal: of an entry or a protected
+operation, or of any subprogram that allows blocking, which is the default.
+
+* Conflicts between a task and the code of the subprogram around it are not reported.
+* What a subprogram that a task calls does with global variables is not looked at (P2).

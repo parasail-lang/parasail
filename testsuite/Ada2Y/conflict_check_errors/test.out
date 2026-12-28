@@ -36,3 +36,16 @@ policies.adb:54:16: Error: Level must have the aspect Parallel_Calls, since type
 ---- All done ----
 
 Exit status 1
+*** tasks.adb
+tasks.adb:19:7: Error: Items ( 1) is updated in each task of this type, but it is not synchronized
+tasks.adb:20:7: Error: A is updated in each task of this type, but it is not synchronized
+tasks.adb:36:22: Error: A is read here, and it is updated in another task, at line 20, but it is not synchronized
+tasks.adb:56:10: Error: G is updated in each iteration of a parallel loop, but it is not synchronized
+tasks.adb:51:7: Error: D is updated here, and it is read in another task, at line 41, but it is not synchronized
+tasks.adb:68:22: Error: A is read in a task body, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+tasks.adb:69:10: Error: Items (...) is updated in a task body, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+tasks.adb:71:35: Error: B is read in a task body, but it is declared outside of it and is not synchronized; pragma Conflict_Check_Policy can allow that
+ 8 semantic errors found
+---- All done ----
+
+Exit status 1

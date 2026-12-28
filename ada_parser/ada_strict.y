@@ -1276,6 +1276,7 @@ task_item :
     }
   | task_body_head decl_part body_part opt_designator ';' {
         Check_End ($1, $4);
+        Note_Task ($1.Tree);
         End_Of_Body (Find_Source_Pos ($1.Tree), Is_Task => True);
         $$ := (One_List, Lists.Make ((1 =>
           Define_Task ($1.Tree, $2.List, $3.Tree))));
@@ -6046,6 +6047,23 @@ package body Ada_Strict_Parser is
             Checks => Policy_Here.In_Parallel);
       end if;
    end Note_Parallel;
+
+   procedure Note_Task (Name : Optional_Tree) is
+   --  Have the body of the task checked for conflicts, if a policy says so
+      Checks : constant Semantics.Globals.Conflict_Checks :=
+        Policy_Here.In_Tasks;
+      Pos : constant Src_Pos := Find_Source_Pos (Name);
+      use type Semantics.Globals.Conflict_Checks;
+   begin
+      if Checks /= Semantics.Globals.No_Conflicts
+        and then not Semantics.Globals.Is_In_Library (Pos)
+      then
+         Semantics.Globals.Is_Used := True;
+         Semantics.Globals.Set_Policy
+           (Pos, Start => Pos, Checks => Checks,
+            Iterable => PSC.Source_Positions.Null_Source_Position);
+      end if;
+   end Note_Task;
 
    function Global_Element (Mode : Optional_Tree; Names : Lists.List)
      return Optional_Tree is
