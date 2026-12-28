@@ -730,6 +730,13 @@ package PSC.Trees.Semantics.Strict_Ada is
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Lists.List;
    --  Return the aspects of the entry or protected subprogram Name
 
+   function Invariant_Instances
+     (Decls : Lists.List; From : Symbols.Region_Ptr) return Lists.List;
+   --  For each nonabstract type T in Decls, which are in From, and each
+   --  Type_Invariant'Class of an ancestor A that applies to it, return an
+   --  instance T@Class_Holds_<n> of A@Class_Invariant for T; see
+   --  Declare_Invariants in ada_strict.y
+
    function Inherited_Null_Procedures
      (Decls : Lists.List; From : Symbols.Region_Ptr) return Lists.List;
    --  Return declarations for the null procedures that types in Decls inherit

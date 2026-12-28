@@ -181,6 +181,24 @@ C732B01, C732B02 and C732C01 pass. These older errors were in the way:
 - A record with discriminants and a component of a private type of the same
   local package was rejected (`T@Init_From` was placed before `T@Init`).
 
+**Step 4 (done).** Class-wide invariants.
+- `Strict_Ada.Invariant_Instances` makes, for each nonabstract tagged type `T`,
+  an instance `T@Class_Holds_<n>` of `A@Class_Invariant` for `T` itself and for
+  each ancestor or progenitor `A` that has a checked class-wide invariant. It is
+  called next to `Inherited_Null_Procedures`, after the first pass over the
+  declarations of a package. `Invariant_Test` calls `Upheld` of each instance.
+- `Applies` in `Boundary_Test` has the rules 8.3 to 8.5: an operation in the
+  private part counts if it is primitive and overrides an inherited operation
+  that is visible; for a record extension only primitive operations count.
+  `T@Partial_View` marks a tagged private type or a private extension.
+- The nominal type decides about the checks. A parameter of type `T'Class` gets
+  only those of `T`.
+- An error in the expression can be explained twice, since the expression is
+  analyzed in the generic package and in an instance. It is counted once.
+- `Pkg.F`, where `F` is an inherited function without parameters, was not
+  resolved (C732002).
+- C732002 and C732006 pass. C732001 needs the checks of conversions (step 5).
+
 **Not supported: components by their simple name** in an invariant or a predicate
 (`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).
 GNAT accepts this. `T.N` works.

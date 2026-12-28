@@ -3580,6 +3580,22 @@ package body PSC.Trees.Semantics.Static is
                      Source_Pos => Block_Stmt.Find_Source_Pos (T));
                end if;
             end;
+            declare
+               New_Units : constant Lists.List :=
+                 Strict_Ada.Invariant_Instances
+                   (Unit.Module_Exports, Pkg_Region);
+               Units : Optional_Tree;
+            begin
+               if not Lists.Is_Empty (New_Units) then
+                  Units := Instances.Sequence (New_Units);
+                  First_Pass (Pkg_Region, Units);
+                  T.Block_Body := Binary.Make
+                    (Operator => Binary.Then_Stmt_Op,
+                     Left_Operand => T.Block_Body,
+                     Right_Operand => Units,
+                     Source_Pos => Block_Stmt.Find_Source_Pos (T));
+               end if;
+            end;
             if Not_Null (Unit.Instance_Of) and then Not_Null (Unit.Subprogram)
             then
                Finish_Instance (Unit, Decl_Region, Pkg_Region, Pkg_Sym);
@@ -3695,6 +3711,15 @@ package body PSC.Trees.Semantics.Static is
                First_Pass_List (Mod_Region, New_Decls);
                for I in 1 .. Lists.Length (New_Decls) loop
                   Lists.Append (Decls, Lists.Nth_Element (New_Decls, I));
+               end loop;
+            end;
+            declare
+               New_Units : constant Lists.List :=
+                 Strict_Ada.Invariant_Instances (Decls, Mod_Region);
+            begin
+               First_Pass_List (Mod_Region, New_Units);
+               for I in 1 .. Lists.Length (New_Units) loop
+                  Lists.Append (Decls, Lists.Nth_Element (New_Units, I));
                end loop;
             end;
          end if;
@@ -32897,10 +32922,17 @@ package body PSC.Trees.Semantics.Static is
       if Is_Strict (Visitor) then
          if Context in Operand_Or_Agg_Contexts | No_Context
              | Selector_Prefix_Context
-           and then Strict_Ada.Has_Only_Defaults
-             (Optional (T'Access), Visitor.Decl_Region)
+           and then
+             (Strict_Ada.Has_Only_Defaults
+                (Optional (T'Access), Visitor.Decl_Region)
+              or else
+                (Strict_Ada.Is_Inherited_Operation
+                   (Optional (T'Access), Visitor.Decl_Region)
+                 and then Strict_Ada.Name_Symbol
+                   (Optional (T'Access), Visitor.Decl_Region) = null))
          then
-            --  Pkg.F means Pkg.F (<defaults>)
+            --  Pkg.F means Pkg.F (<defaults>), and a function without
+            --  parameters that is inherited is resolved like other calls
             declare
                Equiv : Optional_Tree := Strict_Ada.Call
                  (Strict_Ada.Unresolved_Copy (Optional (T'Access)),

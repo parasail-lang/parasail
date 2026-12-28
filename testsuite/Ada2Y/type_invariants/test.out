@@ -1,3 +1,31 @@
+*** class_wide.adb
+private extension, good: no exception
+private extension, bad: exception
+interface, good: no exception
+interface, bad: exception
+the type itself, good: no exception
+the type itself, bad: exception
+specific invariant of a descendant, good: no exception
+specific invariant of a descendant, bad: exception
+record extension, good: no exception
+record extension, bad: exception
+not a primitive operation, good: no exception
+not a primitive operation, bad: no exception
+dispatching call, good: no exception
+dispatching call, bad: exception
+*** class_wide_levels.adb
+1 ok
+1 raised
+2 raised
+3 ok
+3 raised
+4 ok
+4 raised
+5 ok
+5 raised
+6 ok
+6 raised
+7 ok 0
 *** default_values.adb
 right record
 right array

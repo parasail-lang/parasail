@@ -9775,6 +9775,8 @@ package body Ada_Strict_Parser is
    --    T@Holds (V)                  whether V satisfies the invariant
    --    T@Upheld (V)                 True, or the exception for a failed check
    --    T@Invariant_Unchecked        a constant, if the policy is Ignore
+   --    T@Partial_View               a constant, if T is a tagged private
+   --                                 type or a private extension
    --    T@Unknown_Discriminants      a constant, if the partial view has them;
    --                                 objects can then have a default value
    --                                 that is not checked, RM 7.3.2 (10/4)
@@ -9935,6 +9937,11 @@ package body Ada_Strict_Parser is
    begin
       if View = Partial_View then
          Mark (Partial_Mark, Pos, Type_Name);
+         if Is_Tagged then
+            Declare_Constant
+              (Hidden (Name, "Partial_View"), Its_Boolean,
+               Id_Tree ("#True", Pos), To);
+         end if;
          if Has_Unknown then
             Declare_Constant
               (Hidden (Name, "Unknown_Discriminants"), Its_Boolean,

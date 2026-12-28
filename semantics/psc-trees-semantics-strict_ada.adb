@@ -8343,6 +8343,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
    -- Invariants --
    ----------------
 
+   function Module_Of (Sym : Sym_Ptr) return Optional_Tree;
+   function Param_Type (Param : Optional_Tree) return Optional_Tree;
+   --  See "Inherited_Null_Procedures" below
+
    function Package_Tree (Region : Region_Ptr) return Optional_Tree is
    --  Return the declaration of the package with the given region, or null
       Def : constant Optional_Tree :=
@@ -8400,9 +8404,145 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Hidden (Sym, "Upheld") /= null
       and then Hidden (Sym, "Invariant_Unchecked") = null);
 
+   function Is_Abstract_Type (Sym : Sym_Ptr) return Boolean is
+      Unit : constant Optional_Tree := Module_Of (Sym);
+   begin
+      return Not_Null (Unit)
+        and then Module.Tree (Tree_Ptr_Of (Unit).all).Is_Abstract;
+   end Is_Abstract_Type;
+
+   function Class_Invariant_Owners (Sym : Sym_Ptr) return Sym_List is
+   --  Return the types whose Type_Invariant'Class applies to Sym and is
+   --  checked, RM 7.3.2 (8/5): Sym itself, its ancestors and progenitors
+      Result : Sym_List;
+
+      procedure Add (Its_Type : Sym_Ptr; Depth : Natural) is
+         Unit : Optional_Tree;
+      begin
+         if Its_Type = null or else Its_Type.Enclosing_Region = null
+           or else Depth > Max_Chain
+         then
+            return;
+         end if;
+         if Hidden (Its_Type, "Class_Invariant") /= null
+           and then Hidden (Its_Type, "Class_Invariant_Unchecked") = null
+           and then not Result.Contains (Its_Type)
+         then
+            Result.Append (Its_Type);
+         end if;
+         Add (Declared_Type (Record_Parent (Its_Type)), Depth + 1);
+         Unit := Module_Of (Its_Type);
+         if Not_Null (Unit) then
+            declare
+               Progenitors : constant Lists.List := Module.Tree
+                 (Tree_Ptr_Of (Unit).all).Implements_Interfaces;
+               Item : Optional_Tree;
+            begin
+               for I in 1 .. Lists.Length (Progenitors) loop
+                  Item := Lists.Nth_Element (Progenitors, I);
+                  Add
+                    (Declared_Type (Type_Symbol
+                       ((if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+                         then Param_Type (Item) else Item),
+                        Its_Type.Enclosing_Region)), Depth + 1);
+               end loop;
+            end;
+         end if;
+      end Add;
+   begin
+      if PSC.Ada_Aspects.Has_Invariants and then Sym /= null
+        and then Is_Tagged (Sym) and then not Is_Abstract_Type (Sym)
+      then
+         Add (Sym, 0);
+      end if;
+      return Result;
+   end Class_Invariant_Owners;
+
+   function Class_Holds (I : Positive) return String is
+     ("Class_Holds_" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left));
+
+   function Class_Invariants (Sym : Sym_Ptr) return Natural is
+   --  Return the number of instances that Invariant_Instances has made
+   begin
+      return Result : Natural := 0 do
+         while Hidden (Sym, Class_Holds (Result + 1)) /= null loop
+            Result := Result + 1;
+         end loop;
+      end return;
+   end Class_Invariants;
+
+   function Invariant_Instances
+     (Decls : Lists.List; From : Region_Ptr) return Lists.List
+   is
+      Result : Lists.List;
+
+      procedure Add_For (Sym : Sym_Ptr; Pos : Position) is
+         Owners : constant Sym_List := Class_Invariant_Owners (Sym);
+         Unit : Optional_Tree;
+      begin
+         for I in 1 .. Owners.Last_Index loop
+            Unit := Module.Make
+              (Name => Id (Sym_Name (Sym) & "@" & Class_Holds (I), Pos),
+               Add_On_Label => Lists.Empty_List,
+               Is_Interface => True,
+               Is_Abstract => False,
+               Is_Private => False,
+               Is_Concurrent => False,
+               Is_Limited => True,
+               Has_Formals => False,
+               Module_Formals => Lists.Empty_List,
+               Extends_Interface => Null_Optional_Tree,
+               Implements_Interfaces => Lists.Empty_List,
+               Class_Locals => Lists.Empty_List,
+               Module_Exports => Lists.Empty_List,
+               Module_New_Exports => Lists.Empty_List,
+               Module_Implements => Lists.Empty_List);
+            Module.Tree (Tree_Ptr_Of (Unit).all).Instance_Of :=
+              Invocation.Make
+                (Kind => Invocation.Operation_Call,
+                 Prefix => Reference_To
+                   (Hidden (Owners (I), "Class_Invariant"), From, Pos),
+                 Operands => Lists.Make ((1 => Id (Sym_Name (Sym), Pos))),
+                 Source_Pos => Pos);
+            Lists.Append (Result, Unit);
+         end loop;
+      end Add_For;
+   begin
+      if not PSC.Ada_Aspects.Has_Invariants then
+         return Result;
+      end if;
+      for I in 1 .. Lists.Length (Decls) loop
+         declare
+            Decl : constant Optional_Tree := Lists.Nth_Element (Decls, I);
+            Name : Optional_Tree;
+            Sym : Sym_Ptr;
+         begin
+            if Not_Null (Decl) and then Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+            then
+               Name := Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name;
+               Sym := Type_Symbol (Name, From);
+               if Sym /= null and then Declared_Type (Sym) = Sym
+                 and then Ada.Strings.Fixed.Index (Sym_Name (Sym), "@") = 0
+                 --  Not the formal type of A@Class_Invariant
+                 and then Class_Invariants (Sym) = 0
+                 and then
+                   (for all J in 1 .. Lists.Length (Result) =>
+                      Subtree_Image (Module.Tree (Tree_Ptr_Of
+                        (Lists.Nth_Element (Result, J)).all).Name) /=
+                          Sym_Name (Sym) & "@" & Class_Holds (1))
+               then
+                  Add_For (Sym, Find_Source_Pos (Name));
+               end if;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Invariant_Instances;
+
    function Invariant_Test
      (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
-      Pos : Position; Boundary : Region_Ptr := null;
+      Pos : Position;
+      Applies : access function (Its_Type : Sym_Ptr) return Boolean := null;
       Default_Only : Boolean := False; Level : Natural := 0)
       return Optional_Tree is
       Its_Type : constant Sym_Ptr := Declared_Type (Sym);
@@ -8441,7 +8581,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Element,
             (if Find (Its_Type, "Row") /= null then Find (Its_Type, "Row")
              else Find (Its_Type, "Comp")),
-            From, Pos, Boundary, Default_Only, Level + 1);
+            From, Pos, Applies, Default_Only, Level + 1);
          Iter : Optional_Tree;
       begin
          if Is_Null (Test) then
@@ -8474,7 +8614,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
               and then not (Default_Only and then Has_Value (Comp))
             then
                Test := Invariant_Test
-                 (Selected (Comp), Symbol_Type (Comp), From, Pos, Boundary,
+                 (Selected (Comp), Symbol_Type (Comp), From, Pos, Applies,
                   Default_Only, Level);
                if Not_Null (Test) then
                   Is_Present := Presence_Test (Its_Type, I, Value, From, Pos);
@@ -8501,21 +8641,32 @@ package body PSC.Trees.Semantics.Strict_Ada is
       then
          return Null_Optional_Tree;
       end if;
-      if Has_Invariant (Its_Type)
-        and then (Boundary = null or else Is_Boundary (Its_Type, Boundary))
-        and then not (Default_Only and then
-          Hidden (Its_Type, "Unknown_Discriminants") /= null)
+      if not (Default_Only and then
+                Hidden (Its_Type, "Unknown_Discriminants") /= null)
+        and then
+          (Has_Invariant (Its_Type) or else Class_Invariants (Its_Type) > 0)
+        and then (Applies = null or else Applies (Its_Type))
       then
-         Add (Call
-           (Reference_To (Hidden (Its_Type, "Upheld"), From, Pos),
-            Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
+         if Has_Invariant (Its_Type) then
+            Add (Call
+              (Reference_To (Hidden (Its_Type, "Upheld"), From, Pos),
+               Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
+         end if;
+         for I in 1 .. Class_Invariants (Its_Type) loop
+            Add (Call
+              (Selection.Make
+                 (Prefix => Reference_To
+                    (Hidden (Its_Type, Class_Holds (I)), From, Pos),
+                  Selector => Id ("Upheld", Pos)),
+               Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
+         end loop;
       end if;
       if Is_Array (Its_Type) then
          Add_Elements;
       elsif not Is_Scalar (Its_Type) and then Is_Record (Its_Type) then
          Add_Components;
       end if;
-      if Boundary = null and then not Default_Only then
+      if Applies = null and then not Default_Only then
          Known_Parts.Include (Its_Type, Not_Null (Result));
       end if;
       return Result;
@@ -8582,6 +8733,66 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Is_Procedure : constant Boolean :=
         Lists.Is_Empty (Op.Operation_Outputs);
 
+      function Is_Primitive_Of (Its_Type : Sym_Ptr) return Boolean is
+      --  Return True if a parameter or the result is of Its_Type, or of an
+      --  access type that designates it.  Op is declared next to the type.
+         function Is_Its_Type (Mark : Optional_Tree) return Boolean is
+           (Declared_Type (Type_Symbol (Mark, Op_Region)) = Its_Type
+            or else Declared_Type (Designated_By (Mark, Op_Region)) =
+              Its_Type);
+      begin
+         return
+           (for some I in 1 .. Lists.Length (Op.Operation_Inputs) =>
+              Is_Its_Type
+                (Param_Type (Lists.Nth_Element (Op.Operation_Inputs, I))))
+           or else
+             (for some I in 1 .. Lists.Length (Op.Operation_Outputs) =>
+                Is_Its_Type
+                  (Param_Type (Lists.Nth_Element (Op.Operation_Outputs, I))));
+      end Is_Primitive_Of;
+
+      function Overrides_Visible return Boolean is
+      --  Return True if Op overrides an inherited operation that is visible
+      --  outside the package
+         Result : Boolean := False;
+
+         procedure Check (Old : Sym_Ptr) is
+         begin
+            Result := Result
+              or else Tree_Ptr_Of (Old.Definition).Place = Visible_Part;
+         end Check;
+      begin
+         if Op.Sem_Info /= null
+           and then Sem_Ptr (Op.Sem_Info).Associated_Symbol /= null
+         then
+            Visit_Overridden
+              (Sem_Ptr (Op.Sem_Info).Associated_Symbol, Check'Access);
+         end if;
+         return Result;
+      end Overrides_Visible;
+
+      function Applies (Its_Type : Sym_Ptr) return Boolean is
+      --  Return True if Op is a boundary entity for Its_Type
+         Unit : constant Optional_Tree := Module_Of (Its_Type);
+         Is_Next_To_It : constant Boolean :=
+           Decl_Region = Its_Type.Enclosing_Region
+             or else (Decl_Region.Syms /= null
+                      and then Decl_Region.Syms =
+                        Its_Type.Enclosing_Region.Syms);
+      begin
+         return
+           (if Op.Place = Private_Part
+            then Is_Next_To_It and then Is_Primitive_Of (Its_Type)
+              and then Overrides_Visible
+            else Is_Boundary (Its_Type, Decl_Region)
+              and then
+                --  For a record extension only primitive operations count
+                (Has_Invariant (Its_Type)
+                 or else Hidden (Its_Type, "Partial_View") /= null
+                 or else Is_Null (Unit)
+                 or else (Is_Next_To_It and then Is_Primitive_Of (Its_Type))));
+      end Applies;
+
       function Target_Of (Its_Type : Optional_Tree) return Sym_Ptr is
       --  Return the designated type if Its_Type is an access type
          Sym : constant Sym_Ptr := Type_Symbol (Its_Type, Op_Region);
@@ -8599,7 +8810,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Test := Invariant_Test
               (Call (Id ("""deref""", Pos),
                      Lists.Make ((1 => Unresolved_Copy (Value))), Pos),
-               Target, Op_Region, Pos, Decl_Region);
+               Target, Op_Region, Pos, Applies'Access);
             if Not_Null (Test) then
                Test := Binary.Make
                  (Binary.Or_Else_Op,
@@ -8611,7 +8822,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else
             Test := Invariant_Test
               (Value, Type_Symbol (Its_Type, Op_Region), Op_Region, Pos,
-               Decl_Region);
+               Applies'Access);
          end if;
          if Is_Null (Result) then
             Result := Test;
@@ -8621,7 +8832,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Add;
    begin
-      if Op.Place /= Visible_Part or else Is_Null (Op.Name)
+      if Op.Place not in Visible_Part | Private_Part or else Is_Null (Op.Name)
         or else Tree_Ptr_Of (Op.Name).all not in Identifier.Tree
         or else Op.Is_Abstract or else Op.Is_Import
         or else Not_Null (Op.Op_Equiv)
