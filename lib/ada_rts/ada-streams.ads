@@ -1,6 +1,8 @@
 --  Ada.Streams (RM 13.13.1)
 
-package Ada.Streams is
+package Ada.Streams
+  with Nonblocking => False
+is
    pragma Pure;
 
    type Root_Stream_Type is abstract tagged limited private;

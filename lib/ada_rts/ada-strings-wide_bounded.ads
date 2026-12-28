@@ -4,7 +4,7 @@
 with Ada.Strings.Wide_Maps;
 with Ada.Strings.Text_Buffers;
 package Ada.Strings.Wide_Bounded
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

@@ -16,7 +16,7 @@ generic
    with function Equivalent_Keys (Left, Right : Key_Type) return Boolean;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
 package Ada.Containers.Hashed_Maps
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

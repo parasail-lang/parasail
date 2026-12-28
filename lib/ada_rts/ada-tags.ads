@@ -3,7 +3,7 @@
 --  TBD: An External_Tag clause has no effect
 
 package Ada.Tags
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

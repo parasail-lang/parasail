@@ -9,6 +9,17 @@ access_calls.adb:25:10: Error: A call through a value of type Action might block
 ---- All done ----
 
 Exit status 1
+*** library.adb
+library.adb:20:19: Error: This call of Ada.Text_IO.Put might block, so it is not allowed in P, which is nonblocking
+library.adb:21:27: Error: This call of Ada.Integer_Text_IO.Put might block, so it is not allowed in P, which is nonblocking
+library.adb:24:36: Error: This call of Ada.Synchronous_Task_Control.Suspend_Until_True might block, so it is not allowed in P, which is nonblocking
+library.adb:25:31: Error: This call of Ada.Task_Identification.Abort_Task might block, so it is not allowed in P, which is nonblocking
+library.adb:28:9: Error: This call of Append might block, so it is not allowed in P, which is nonblocking
+library.adb:29:14: Error: This call of Find_Index might block, so it is not allowed in P, which is nonblocking
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
 *** types.adb
 types.adb:19:14: Error: The type of a component of R must be nonblocking, since R is; Plain is not
 types.adb:20:25: Error: This call of Value might block, so it is not allowed in a nonblocking package or type

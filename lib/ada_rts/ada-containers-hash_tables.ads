@@ -8,7 +8,9 @@ generic
    type Element_Type (<>) is private;
    with function Hash (Key : Key_Type) return Hash_Type;
    with function Equivalent_Keys (Left, Right : Key_Type) return Boolean;
-package Ada.Containers.Hash_Tables is
+package Ada.Containers.Hash_Tables
+  with Nonblocking
+is
    pragma Preelaborate;
 
    type Key_Access is access all Key_Type;

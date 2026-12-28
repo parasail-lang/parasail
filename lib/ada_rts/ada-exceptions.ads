@@ -4,7 +4,7 @@
 --  occurrence also serves as the identity of its exception.
 
 package Ada.Exceptions
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

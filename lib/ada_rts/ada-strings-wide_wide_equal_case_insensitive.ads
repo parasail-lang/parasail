@@ -2,5 +2,6 @@
 --  Ada.Strings.Wide_Wide_Equal_Case_Insensitive (RM A.4.10)
 
 function Ada.Strings.Wide_Wide_Equal_Case_Insensitive
-  (Left, Right : Wide_Wide_String) return Boolean;
+  (Left, Right : Wide_Wide_String) return Boolean
+  with Nonblocking;
 pragma Pure (Ada.Strings.Wide_Wide_Equal_Case_Insensitive);

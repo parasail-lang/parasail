@@ -15,7 +15,7 @@ generic
    with function "<" (Left, Right : Element_Type) return Boolean is <>;
    with function "=" (Left, Right : Element_Type) return Boolean is <>;
 package Ada.Containers.Ordered_Sets
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

@@ -1,7 +1,7 @@
 --  Ada.Calendar (RM 9.6)
 
 package Ada.Calendar
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
 
    type Time is private;

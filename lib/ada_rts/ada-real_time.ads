@@ -1,7 +1,7 @@
 --  Ada.Real_Time (RM D.8)
 
 package Ada.Real_Time
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
 
    type Time is private;

@@ -2,5 +2,6 @@
 --  Ada.Strings.Wide_Wide_Hash (RM A.4.9)
 
 with Ada.Containers;
-function Ada.Strings.Wide_Wide_Hash (Key : Wide_Wide_String) return Containers.Hash_Type;
+function Ada.Strings.Wide_Wide_Hash (Key : Wide_Wide_String) return Containers.Hash_Type
+  with Nonblocking;
 pragma Pure (Ada.Strings.Wide_Wide_Hash);

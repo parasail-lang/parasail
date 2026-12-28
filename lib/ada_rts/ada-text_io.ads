@@ -225,10 +225,12 @@ is
      with Global => in out all;
 
       procedure Get
-        (From : in String; Item : out Num; Last : out Positive);
+        (From : in String; Item : out Num; Last : out Positive)
+        with Nonblocking;
       procedure Put
         (To : out String; Item : in Num;
-         Base : in Number_Base := Default_Base);
+         Base : in Number_Base := Default_Base)
+        with Nonblocking;
 
    end Integer_IO;
 
@@ -255,10 +257,12 @@ is
      with Global => in out all;
 
       procedure Get
-        (From : in String; Item : out Num; Last : out Positive);
+        (From : in String; Item : out Num; Last : out Positive)
+        with Nonblocking;
       procedure Put
         (To : out String; Item : in Num;
-         Base : in Number_Base := Default_Base);
+         Base : in Number_Base := Default_Base)
+        with Nonblocking;
 
    end Modular_IO;
 
@@ -288,10 +292,12 @@ is
      with Global => in out all;
 
       procedure Get
-        (From : in String; Item : out Num; Last : out Positive);
+        (From : in String; Item : out Num; Last : out Positive)
+        with Nonblocking;
       procedure Put
         (To : out String; Item : in Num; Aft : in Field := Default_Aft;
-         Exp : in Field := Default_Exp);
+         Exp : in Field := Default_Exp)
+        with Nonblocking;
 
    end Float_IO;
 
@@ -319,10 +325,12 @@ is
      with Global => in out all;
 
       procedure Get
-        (From : in String; Item : out Num; Last : out Positive);
+        (From : in String; Item : out Num; Last : out Positive)
+        with Nonblocking;
       procedure Put
         (To : out String; Item : in Num; Aft : in Field := Default_Aft;
-         Exp : in Field := Default_Exp);
+         Exp : in Field := Default_Exp)
+        with Nonblocking;
 
    end Fixed_IO;
 
@@ -350,10 +358,12 @@ is
      with Global => in out all;
 
       procedure Get
-        (From : in String; Item : out Num; Last : out Positive);
+        (From : in String; Item : out Num; Last : out Positive)
+        with Nonblocking;
       procedure Put
         (To : out String; Item : in Num; Aft : in Field := Default_Aft;
-         Exp : in Field := Default_Exp);
+         Exp : in Field := Default_Exp)
+        with Nonblocking;
 
    end Decimal_IO;
 
@@ -382,10 +392,12 @@ is
      with Global => in out all;
 
       procedure Get
-        (From : in String; Item : out Enum; Last : out Positive);
+        (From : in String; Item : out Enum; Last : out Positive)
+        with Nonblocking;
       procedure Put
         (To : out String; Item : in Enum;
-         Set : in Type_Set := Default_Setting);
+         Set : in Type_Set := Default_Setting)
+        with Nonblocking;
 
    end Enumeration_IO;
 

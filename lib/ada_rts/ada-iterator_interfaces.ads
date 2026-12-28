@@ -3,7 +3,9 @@
 generic
    type Cursor;
    with function Has_Element (Position : Cursor) return Boolean;
-package Ada.Iterator_Interfaces is
+package Ada.Iterator_Interfaces
+  with Nonblocking => False
+is
 
    type Forward_Iterator is limited interface;
    function First (Object : Forward_Iterator) return Cursor is abstract;

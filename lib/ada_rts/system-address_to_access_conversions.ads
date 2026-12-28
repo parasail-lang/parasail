@@ -3,7 +3,7 @@
 generic
    type Object (<>) is limited private;
 package System.Address_To_Access_Conversions
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

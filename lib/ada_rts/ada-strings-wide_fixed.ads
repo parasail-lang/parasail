@@ -3,7 +3,7 @@
 
 with Ada.Strings.Wide_Maps;
 package Ada.Strings.Wide_Fixed
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

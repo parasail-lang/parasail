@@ -9,7 +9,7 @@
 --  the dependence on Ada.Strings.Text_Buffers.
 
 package Ada.Numerics.Big_Numbers.Big_Integers
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

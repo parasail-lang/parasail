@@ -5,7 +5,9 @@
 with Ada.Finalization;
 with System.Storage_Elements;
 
-package System.Storage_Pools is
+package System.Storage_Pools
+  with Nonblocking => False
+is
    pragma Preelaborate;
 
    type Root_Storage_Pool is

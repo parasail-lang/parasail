@@ -3,7 +3,7 @@
 with Ada.Strings.Maps;
 with Ada.Strings.Text_Buffers;
 package Ada.Strings.Bounded
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

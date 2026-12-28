@@ -8,7 +8,9 @@ generic
    type Key_Type (<>) is private;
    type Element_Type (<>) is private;
    with function "<" (Left, Right : Key_Type) return Boolean is <>;
-package Ada.Containers.Ordered_Trees is
+package Ada.Containers.Ordered_Trees
+  with Nonblocking
+is
    pragma Preelaborate;
 
    type Key_Access is access all Key_Type;

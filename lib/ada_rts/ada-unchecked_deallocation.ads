@@ -3,5 +3,6 @@
 generic
    type Object (<>) is limited private;
    type Name is access Object;
-procedure Ada.Unchecked_Deallocation (X : in out Name);
+procedure Ada.Unchecked_Deallocation (X : in out Name)
+  with Nonblocking;
 pragma Preelaborate (Ada.Unchecked_Deallocation);

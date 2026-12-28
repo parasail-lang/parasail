@@ -1,7 +1,7 @@
 --  Ada.Synchronous_Task_Control (RM D.10)
 
 package Ada.Synchronous_Task_Control
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 
@@ -10,7 +10,8 @@ is
    procedure Set_True  (S : in out Suspension_Object);
    procedure Set_False (S : in out Suspension_Object);
    function Current_State (S : Suspension_Object) return Boolean;
-   procedure Suspend_Until_True (S : in out Suspension_Object);
+   procedure Suspend_Until_True (S : in out Suspension_Object)
+     with Nonblocking => False;
 
 private
    protected type Suspension_Object is

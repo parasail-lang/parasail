@@ -5,7 +5,7 @@ with System;
 with Ada.Task_Identification;
 
 package Ada.Dynamic_Priorities
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
 
    procedure Set_Priority

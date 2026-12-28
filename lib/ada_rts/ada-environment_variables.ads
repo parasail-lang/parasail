@@ -1,7 +1,7 @@
 --  Ada.Environment_Variables (RM A.17)
 
 package Ada.Environment_Variables
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

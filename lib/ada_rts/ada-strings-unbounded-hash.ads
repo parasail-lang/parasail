@@ -2,5 +2,6 @@
 
 with Ada.Containers;
 function Ada.Strings.Unbounded.Hash
-  (Key : Unbounded_String) return Containers.Hash_Type;
+  (Key : Unbounded_String) return Containers.Hash_Type
+  with Nonblocking;
 pragma Preelaborate (Ada.Strings.Unbounded.Hash);

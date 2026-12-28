@@ -3,5 +3,6 @@
 
 with Ada.Containers;
 function Ada.Strings.Wide_Wide_Hash_Case_Insensitive
-  (Key : Wide_Wide_String) return Containers.Hash_Type;
+  (Key : Wide_Wide_String) return Containers.Hash_Type
+  with Nonblocking;
 pragma Pure (Ada.Strings.Wide_Wide_Hash_Case_Insensitive);

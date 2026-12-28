@@ -3,7 +3,7 @@
 --  There are no interrupts, so this has just the types.
 
 package Ada.Interrupts
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
 
    type Interrupt_ID is range 0 .. 63;

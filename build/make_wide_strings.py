@@ -27,7 +27,7 @@ MAPS_SPEC = '''\
 --  Ada.Strings.W_Maps (RM A.4.7, A.4.8)
 
 package Ada.Strings.W_Maps
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

@@ -2,7 +2,7 @@
 --  Ada.Strings.Wide_Maps (RM A.4.7, A.4.8)
 
 package Ada.Strings.Wide_Maps
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

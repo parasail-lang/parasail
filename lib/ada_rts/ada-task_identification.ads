@@ -4,7 +4,7 @@
 
 private with Ada.Strings.Text_Buffers;
 package Ada.Task_Identification
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 
@@ -16,7 +16,8 @@ is
    function Image                  (T : Task_Id) return String;
    function Current_Task     return Task_Id;
    function Environment_Task return Task_Id;
-   procedure Abort_Task            (T : in Task_Id);
+   procedure Abort_Task            (T : in Task_Id)
+     with Nonblocking => False;
 
    function Is_Terminated          (T : Task_Id) return Boolean;
    function Is_Callable            (T : Task_Id) return Boolean;

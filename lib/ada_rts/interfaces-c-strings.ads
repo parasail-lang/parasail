@@ -1,7 +1,7 @@
 --  Interfaces.C.Strings (RM B.3.1)
 
 package Interfaces.C.Strings
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

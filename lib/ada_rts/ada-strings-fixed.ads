@@ -2,7 +2,7 @@
 
 with Ada.Strings.Maps;
 package Ada.Strings.Fixed
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 

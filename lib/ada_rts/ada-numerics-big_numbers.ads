@@ -1,7 +1,7 @@
 --  Ada.Numerics.Big_Numbers (RM A.5.5)
 
 package Ada.Numerics.Big_Numbers
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Pure;
 

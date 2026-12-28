@@ -4,5 +4,6 @@ generic
    with package Bounded is new
      Ada.Strings.Bounded.Generic_Bounded_Length (<>);
 function Ada.Strings.Bounded.Less_Case_Insensitive
-  (Left, Right : Bounded.Bounded_String) return Boolean;
+  (Left, Right : Bounded.Bounded_String) return Boolean
+  with Nonblocking;
 pragma Preelaborate (Ada.Strings.Bounded.Less_Case_Insensitive);

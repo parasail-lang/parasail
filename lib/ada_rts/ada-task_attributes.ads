@@ -6,7 +6,7 @@ generic
    type Attribute is private;
    Initial_Value : in Attribute;
 package Ada.Task_Attributes
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
 
    type Attribute_Handle is access all Attribute;

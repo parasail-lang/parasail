@@ -11,7 +11,7 @@
 with Ada.Numerics.Big_Numbers.Big_Integers;
 
 package Ada.Numerics.Big_Numbers.Big_Reals
-  with Global => in out synchronized
+  with Nonblocking, Global => in out synchronized
 is
    pragma Preelaborate;
 
