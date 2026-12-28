@@ -763,6 +763,11 @@ interface PSC::Reflection<> is
           is import(#instruction_Skip_Count)
         func Skip_Counts(Instruction) -> optional Basic_Array<Code_Offset>
           is import (#instruction_Skip_Counts)
+        func Lifetime(Instruction) -> Univ_Integer
+          is import(#instruction_Lifetime)
+          //  The position of the action of a Lifetime_Op
+        func Scope(Instruction) -> Univ_Integer
+          is import(#instruction_Scope)
         func Level_Diff(Instruction) -> Natural
           is import(#instruction_Level_Diff)
         func Params(Instruction) -> Object_Locator
@@ -1108,6 +1113,18 @@ interface PSC::Reflection<> is
           -> optional Type_Descriptor
           is import(#type_desc_at_index)
 
+        func Nth_Library_Object(N : Univ_Integer) -> optional Univ_String
+          is import(#nth_library_object)
+          //  Return the full name of a library-level object of strict Ada
+          //  that is to be finalized at the end of the program, counting in
+          //  the order of elaboration, or null if there are fewer than N.
+
+        func Library_Object_Module(N : Univ_Integer)
+          -> optional Type_Descriptor
+          is import(#library_object_module)
+          //  Return the type descriptor that has this object among its nested
+          //  objects, or null if it is a global constant.
+
         func Nth_Interface_View_Type
           (Desc : Type_Descriptor; N : Univ_Integer)
           -> optional Type_Descriptor
@@ -1249,6 +1266,11 @@ interface PSC::Reflection<> is
           //  Return const-area locator associated with streamable value
           //  NOTE: This is declared in Object_Locator so has access to
           //        Object_Locator type descriptor.
+
+        func Is_Finalized(Streamable_Value) -> Boolean
+          is import(#const_is_finalized)
+          //  Return #true if this is a library-level constant of strict Ada
+          //  that is to be finalized at the end of the program.
 
         //  For Streamable_Global
 

@@ -374,6 +374,19 @@ package body PSC.Trees.Semantics is
                         Natural'Image (Words'Length - 1));
                   else
                      declare
+                        Main_File : constant String := Strings.To_String
+                          (Strings.To_U_String
+                             (Find_Source_Pos (Op_Sym.Definition).File));
+                        Is_Compiler : constant Boolean :=
+                          Main_File'Length > 4
+                            and then Main_File
+                              (Main_File'Last - 3 .. Main_File'Last) = ".psl"
+                            and then Strict_Ada_Checks;
+                        --  A ParaSail program that has loaded strict Ada is
+                        --  the compiler (lib/compiler.psl).  Library-level
+                        --  objects and tasks belong to the program that it
+                        --  compiles, which will finalize and start them.
+
                         Initial_Offset : constant Offset_Within_Area := 30;
                         New_Local_Area : constant Word_Ptr :=
                           Object_To_Physical_Address
@@ -482,7 +495,9 @@ package body PSC.Trees.Semantics is
                            end;
                         end loop;
 
-                        Start_Library_Tasks (Context);
+                        if not Is_Compiler then
+                           Start_Library_Tasks (Context);
+                        end if;
 
                         --  Execute compiled code
                         Execute
@@ -495,6 +510,7 @@ package body PSC.Trees.Semantics is
                         pragma Assert (not Thread_Was_Queued);
 
                         if Context.Server_Index = Main_Thread_Server_Index
+                          and then not Is_Compiler
                         then
                            Finalize_Library_Objects (Context);
                         end if;
@@ -541,7 +557,9 @@ package body PSC.Trees.Semantics is
                         when Interpreter.Raised_In_Program =>
                            --  Already reported
                            begin
-                              Finalize_Library_Objects (Context);
+                              if not Is_Compiler then
+                                 Finalize_Library_Objects (Context);
+                              end if;
                            exception
                               when Interpreter.Raised_In_Program =>
                                  null;

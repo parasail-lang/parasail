@@ -539,8 +539,15 @@ class PSC::Translate is
    end func Routine_And_TDesc_For_Call
 
    func Finalize_If_Needed(var TLO : LLVM_Top_Level_Op;
-                           Stg_Rgn_Is_Available : Bool) is
-      //  Finalize region if necessary
+                           Stg_Rgn_Is_Available : Bool;
+                           Cur_Node : LLVM_Func_Node_Id) is
+      //  Finalize the objects of the frame, and its region, if necessary
+      if Cur_Node in TLO.Has_Lifetime_Ops then
+         const Finalize_Frame := "@_psc_finalize_frame";
+         TLO.Declare(Finalize_Frame, "void `(Finalize_Frame)(i64*, i64*)");
+         TLO |= "call void " | Finalize_Frame |
+            "(i64* %_Context, i64* %_Local_Area)";
+      end if
       if Stg_Rgn_Is_Available then
          const Finalize := "@_psc_finalize_stg_rgn";
          TLO.Declare(Finalize,
@@ -595,6 +602,9 @@ class PSC::Translate is
 
          [#Begin_Nested_Block_Op] =>
             return #false;  //  TBD -- uplevel references
+
+         [#Lifetime_Op] =>
+            return #false;  //  Refers to the frame of the routine
 
          [#Store_Address_Op] =>
             //  Don't allow storing the address of an input parameter
@@ -2142,7 +2152,7 @@ class PSC::Translate is
                                           ", label %" | Switch; //  False
          TLO |= Exit | ":";
 
-         Finalize_If_Needed(TLO, Stg_Rgn_Is_Available);
+         Finalize_If_Needed(TLO, Stg_Rgn_Is_Available, OCS.Cur_Node);
 
          //  Return correct respective types for
          //  blocks and for regular functions
@@ -4086,7 +4096,7 @@ class PSC::Translate is
                return;
             end if
 
-            Finalize_If_Needed(TLO, Stg_Rgn_Is_Available);
+            Finalize_If_Needed(TLO, Stg_Rgn_Is_Available, OCS.Cur_Node);
             
             if Is_Exit then
                {Instr.Level_Diff() - 1 >= 0}
@@ -4784,7 +4794,7 @@ class PSC::Translate is
                                           ", label %" | Exit_Now;   //  False
             TLO |= Exit_Now | ":";
 
-            Finalize_If_Needed(TLO, Stg_Rgn_Is_Available);
+            Finalize_If_Needed(TLO, Stg_Rgn_Is_Available, OCS.Cur_Node);
 
             //  (Level_Diff => 0, Skip => 0) == 0
             TLO |= "ret i32 0";
@@ -4860,8 +4870,15 @@ class PSC::Translate is
                ", i64* `(Dest_Ptr), i64* `(Desc_Ptr))";
 
          [#Lifetime_Op] =>
-            //  TBD: Finalization is not supported in compiled code
-            TLO |= "; Lifetime_Op omitted";
+            //  The run-time identifies the frame by its local area
+            const Object  := "%_object" | UI;
+            const Execute := "@_psc_lifetime_op";
+            Get_Locator_Ptr(Instr.Destination(), Object);
+            TLO.Declare(Execute,
+              "void `(Execute)(i64*, i64, i64*, i64, i64*)");
+            TLO |= "call void `(Execute)(i64* %_Context, i64 " |
+              Instr.Lifetime() | ", i64* %_Local_Area, i64 " |
+              Instr.Scope() | ", i64* `(Object))";
 
          [#Unwrap_Polymorphic_Obj_Op] =>
             const Dest           := "%_dest"           | UI;
@@ -5452,8 +5469,13 @@ class PSC::Translate is
          [#Begin_Nested_Block_Op] =>
             null;
 
-         [#Loop_Op | #Lifetime_Op] =>
+         [#Loop_Op] =>
             null;
+
+         [#Lifetime_Op] =>
+            //  This is passed as an address
+            Action (Instr.Destination(), Is_Address => #true);
+
          [..] =>
             {#false};
       end case
@@ -5644,6 +5666,10 @@ class PSC::Translate is
                      //  This is the end of the current LLVM func
                      exit loop
                   end if
+               [#Lifetime_Op] =>
+                  //  Something might have to be finalized at the end
+                  TLO.Has_Lifetime_Ops |= Cur_Node;
+
                [..] =>
                   null
             end case
@@ -6254,6 +6280,18 @@ class PSC::Translate is
             "(i8* `(Cast), i64* %_Str_Tab)\n";
          Init_Func |= Ind | "store i64 " | Recon |
             ", i64* " | Global_Name | '\n';
+
+         if Info.Name not null and then Is_Finalized (Const_Val) then
+            //  Tell the run-time where the constant is
+            const Define := "@_psc_define_library_constant";
+            const Str_Index := LL.PFS.Get_Local_Index (Info.Name);
+            LL.Declare(Define, "void `(Define)(i64, i64*)");
+            Init_Func |= Ind | Str_Ptr | " = getelementptr i64, i64* " |
+               "%_Str_Tab, i64 " | Str_Index-1 | '\n';
+            Init_Func |= Ind | Val | " = load i64, i64* " | Str_Ptr | '\n';
+            Init_Func |= Ind | "call void `(Define)(i64 " | Val |
+               ", i64* " | Global_Name | ")\n";
+         end if
       end if
    end func Init_One_Const
 
@@ -6395,6 +6433,13 @@ class PSC::Translate is
          end loop
       end if
 
+      const Has_Main : Bool := Main_Link_Name not null
+        or else (Is_Strict_Ada_File_Name (File_Name)
+          and then (for some TLO of TLOs => Id(TLO.Op_Body) == "main"
+            and then Get_LLVM_Name(Routine_For_Operation(TLO.Op_Body)) ==
+              "@\"_parasail_main_routine\""));
+      //  A procedure "Main" of strict Ada is called directly
+
       if Debug or More_Verbose then
          Println(" Begin initialization code for " | File_Name)
       end if
@@ -6410,16 +6455,24 @@ class PSC::Translate is
          //  Define the main program
          LL |= "define void @\"_parasail_main_routine\"(i64* %_Context, " |
            "i64* %_Param_Area, i64* %_Static_Link) {";
-         if Is_Strict_Ada_File_Name (File_Name) then
-            //  Failures detected at run time are exceptions
-            LL.Declare ("_psc_set_strict_ada_checks",
-              "void @_psc_set_strict_ada_checks()");
-            LL |= "   call void @_psc_set_strict_ada_checks()";
-         end if
          LL |= "   call void `(Main_Link_Name)(i64* %_Context, " |
            "i64* %_Static_Link)";
          LL |= "   ret void";
          LL |= "}";
+      end if
+
+      if Has_Main then
+         //  Library-level objects that are to be finalized must exist, even if
+         //  nothing in the program refers to them.
+         var N : Univ_Integer := 1;
+         while Reflection::Type_Descriptor::Nth_Library_Object (N) not null loop
+            const Module :=
+              Reflection::Type_Descriptor::Library_Object_Module (N);
+            if Module not null then
+               const Type_Index := LL.PFT.Get_Local_Index (Module);
+            end if
+            N += 1;
+         end loop
       end if
 
       //  Declare the LLVM types used for type descriptors, etc.
@@ -6620,6 +6673,38 @@ class PSC::Translate is
          //  Declare the reconstruct-value function
          LL.Declare(Recon_Value_Func,
                     "i64 `(Recon_Value_Func)(i8*, i64*)");
+      end if
+
+      if Has_Main and then Is_Strict_Ada_File_Name (File_Name) then
+         //  Failures detected at run time are exceptions
+         LL.Declare ("_psc_set_strict_ada_checks",
+           "void @_psc_set_strict_ada_checks()");
+         Init_Func |= Ind | "call void @_psc_set_strict_ada_checks()\n";
+      end if
+
+      if Has_Main then
+         //  Tell the run-time which library-level objects of the program are
+         //  to be finalized, in the order of elaboration.
+         const Add_Object := "@_psc_add_library_object";
+         var N : Univ_Integer := 1;
+         var Object : optional Univ_String :=
+           Reflection::Type_Descriptor::Nth_Library_Object (N);
+         while Object not null loop
+            const Str_Index := LL.PFS.Get_Local_Index (Object);
+            Init_Func |= Ind | "%_object_ptr" | N |
+              " = getelementptr i64, i64* %_Str_Tab, i64 " |
+              Str_Index-1 | '\n';
+            Init_Func |= Ind | "%_object" | N |
+              " = load i64, i64* %_object_ptr" | N | '\n';
+            Init_Func |= Ind | "call void `(Add_Object)(i64 %_object" | N |
+              ")\n";
+            N += 1;
+            Object := Reflection::Type_Descriptor::Nth_Library_Object (N);
+         end loop
+
+         if N > 1 then
+            LL.Declare (Add_Object, "void `(Add_Object)(i64)");
+         end if
       end if
 
       //  Register the compiled operations within this file

@@ -5328,7 +5328,8 @@ package body PSC.Trees.Semantics.Dynamic is
                                  CTK_Info.Info.Data.Value);
                      Register_Library_Object
                        (CTK_Info.Info.Data.Addr,
-                        CTK_Info.Info.Data.Type_Desc);
+                        CTK_Info.Info.Data.Type_Desc,
+                        CTK_Info.Info.Name);
                   end if;
                end;
             end if;
@@ -7141,7 +7142,9 @@ package body PSC.Trees.Semantics.Dynamic is
                           Type_Desc.Nested_Objs (I).Data.Type_Desc);
                      Register_Library_Object
                        (Type_Desc.Nested_Objs (I).Data.Addr,
-                        Type_Desc.Nested_Objs (I).Data.Type_Desc);
+                        Type_Desc.Nested_Objs (I).Data.Type_Desc,
+                        Type_Desc.Nested_Objs (I).Name,
+                        Module => Type_Desc);
 
                      exit when Sem_Error_Count > 0;
                   end;

@@ -3548,10 +3548,58 @@ package PSC.Interpreter is
       --  compile-time-known constant.
 
    procedure Register_Library_Object
-     (Addr : Object_Virtual_Address; Type_Desc : Type_Descriptor_Ptr);
+     (Addr : Object_Virtual_Address;
+      Type_Desc : Type_Descriptor_Ptr;
+      Name : Strings.U_String;
+      Module : Type_Descriptor_Ptr := null);
    --  Finalize the library-level object at the given address when
    --  Finalize_Library_Objects is called, if it has controlled parts.
-   --  Type_Desc is null if it is an operation.
+   --  Type_Desc is null if it is an operation.  Module is the type descriptor
+   --  that has the object among its Nested_Objs, if any.
+
+   function Nth_Library_Object (Index : Positive) return Strings.U_String;
+   function Nth_Library_Object_Module
+     (Index : Positive) return Type_Descriptor_Ptr;
+   --  Return the name of an object given to Register_Library_Object that has
+   --  controlled parts, counting in the order of elaboration, or Null_U_String
+   --  if there are fewer; and the type descriptor that it belongs to, or null.
+
+   function Is_Library_Object (Addr : Object_Virtual_Address) return Boolean;
+   --  Return True if the object is one of them.
+
+   procedure Add_Library_Object (Name : Word_Type);
+   --  Called while a compiled program starts, for each Nth_Library_Object of
+   --  the compiler, which has elaborated the object.  Name is the
+   --  U_String_Index of the name.
+   pragma Export (Ada, Add_Library_Object, "_psc_add_library_object");
+
+   procedure Define_Library_Constant (Name : Word_Type; Object : Word_Ptr);
+   --  The same, for a constant that is not part of a type descriptor.  This
+   --  is called by the file that has the constant.
+   pragma Export
+     (Ada, Define_Library_Constant, "_psc_define_library_constant");
+
+   procedure Register_Library_Objects;
+   --  Call Register_Library_Object for the objects given to
+   --  Add_Library_Object, once all type descriptors exist.  Ignore those that
+   --  are not in the program.
+
+   procedure Compiled_Lifetime_Op
+     (Context    : in out Exec_Context;
+      Action     : Word_Type;
+      Local_Area : Word_Ptr;
+      Scope      : Word_Type;
+      Object     : Word_Ptr);
+   --  Do what a Lifetime_Op does, in compiled code.  Action is the position of
+   --  a Lifetime_Action, Local_Area identifies the frame, and Object is the
+   --  address of the object, if needed.
+   pragma Export (Ada, Compiled_Lifetime_Op, "_psc_lifetime_op");
+
+   procedure Finalize_Compiled_Frame
+     (Context    : in out Exec_Context;
+      Local_Area : Word_Ptr);
+   --  Finalize the objects that are left in a frame of compiled code
+   pragma Export (Ada, Finalize_Compiled_Frame, "_psc_finalize_frame");
 
    procedure Start_Library_Tasks (Context : in out Exec_Context);
    --  Activate the tasks that are declared in library packages
