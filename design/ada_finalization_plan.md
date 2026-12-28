@@ -1,6 +1,6 @@
 # Plan: finalization in compiled code
 
-Status, 2026-12-27: approved. **Steps 1 to 3 are implemented**; the rest is not.
+Status, 2026-12-27: approved. **Steps 1 to 4 are implemented**; the rest is not.
 
 Revised 2026-12-27: objects that are only partly initialized (new in sections 1
 and 3, and a new step 2), and scope numbers instead of offsets. Step 3 does not
@@ -163,10 +163,11 @@ What stands in the way:
 4. **The storage region is not given back.** The normal end of a compiled
    subprogram calls `_psc_finalize_stg_rgn`, which also restores
    `Context.Local_Stg_Rgn` and `Open_Master`. When an exception passes, nobody
-   does. (Found by reading the code; no program that fails because of it is known
-   yet.) Finalization needs a sound region, so this belongs to the plan.
+   did. A program whose handler raises another exception could fail with a null
+   region. Corrected in step 4.
 5. **An open master is not abandoned** when an exception leaves a compiled frame
-   that has started threads. They could go on using that frame.
+   that has started threads. They could go on using that frame. Since step 4 the
+   regions they may use are at least not used again; the rest is for step 6.
 6. **The main program** (`call_compiled_a2x_main.adb`) calls neither
    `Start_Library_Tasks` nor `Finalize_Library_Objects`.
 
@@ -397,6 +398,19 @@ the boundary instead: note region and open master when a thread or handler
 starts, and release every region above it when an exception arrives. I propose
 that, with landing pads only for the first two kinds.
 
+Implemented (step 4) in `Call_Compiled_Routine`, through which every call from the
+run-time to compiled code goes: threads, handlers, calls through a descriptor or
+a type, and so also callbacks from built-ins that catch an exception, such as
+`"fill_array"` and the entries of tasks. It notes the innermost region of the
+server, the region and open master in the context, and the master of the thread.
+When an exception comes out, `Restore_After_Exception` releases the regions above
+in one pass, puts the four back, and the exception goes on. (Releasing each one to
+the next, as at the normal end of a frame, took 30 seconds after a stack overflow
+with 30000 regions, since the time grows with the square.) If a skipped
+frame has an open master, nobody has waited for its threads, so its region and
+those around it are taken off the list but not used again. With the landing pads
+of step 6 this should not occur any more.
+
 ### Library-level objects and the end of the program
 
 `call_compiled_a2x_main` calls `Start_Library_Tasks` before the main program and
@@ -446,10 +460,21 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    Step 5 needs the two changes made for that in `compiler.psl`: use
    `Get_Locator_Ptr` for the destination, and in `Apply_To_Locators` mark it as
    an address, for objects of enclosing blocks.
-4. **Regions and masters after an exception.** The thread boundary restores them.
-   Useful by itself, and a separate commit.
-   *Checks:* a program that raises thousands of exceptions through frames with
-   strings and arrays; the ParaSail tests of the compiler.
+4. **Regions and masters after an exception. Done.** See "Leaving a frame by an
+   exception" in section 3.
+   *Checked:* two new tests, `exceptions/regions.adb` and
+   `exceptions/raise_in_handler.adb`, which both failed with a null region before.
+   With 3000 rounds of a program like `regions.adb`, the memory needed no longer
+   grows with the number of rounds. No ParaSail test of the compiler
+   is lost; ten fail, with the old version too, and two of these never end.
+   `compiled.py` has no new difference; all language suites; a sample of
+   ACATS 4.2 and all of ACATS_2Y.
+   *Found, not corrected:* `return F (X);` in a block with a handler, in a function
+   that has a handler too: if `F` raises an exception, the caller gets
+   `Program_Error`, whether the inner handler handles the exception or not. With
+   only one of the two handlers it is right. The front end emits
+   `Prepare_To_Exit_Parallel_Op` before it evaluates the expression. The
+   interpreter and compiled code do the same.
 5. **Normal exits.** The run-time routine, `Lifetime_Op` in the compiler,
    `Finalize_Frame` at the four places, and the main program.
    *Checks:* `collections`, `controlled_components`, `lower_case`, `tree_sort`,

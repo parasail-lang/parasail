@@ -998,8 +998,10 @@ package PSC.Interpreter is
    procedure Release_Stg_Rgn_Chunk
      (Chunk             : in out Stg_Rgn_Chunk_Ptr;
       Server_Index      : Thread_Server_Index;
-      Enclosing_Stg_Rgn : Stg_Rgn_Ptr := null);
+      Enclosing_Stg_Rgn : Stg_Rgn_Ptr := null;
+      Levels            : Positive := 1);
    --  Release chunk back to the enclosing region or free list.
+   --  Levels says how many levels further out the enclosing region is.
 
    Global_Data_Stg_Rgn : Stg_Rgn_Ptr;
    --  Stg_Rgn where compile-time computations are stored.
