@@ -31,8 +31,8 @@ Two older plans have other names: `procedural_iterators_plan.md` goes with
 
 | Area | What fails |
 |---|---|
-| Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container |
-| Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body |
+| Reductions | `'Parallel_Reduce`, `[parallel for ...]'Reduce`, any reduction over a container; plan: `rm_4_5_10_reductions_plan.md` |
+| Parallel loops | A named chunk parameter, `parallel (C in 1 .. 3)`: `C` is not visible in the body; plan: `rm_5_5_parallel_loops_plan.md` |
 | Renaming | `M renames Named_Number;`, and a renaming of a slice of a variable outside a declare expression ("Not yet supported") |
 | Conditional expressions | `(if B then Square'(...) else Oblong'(...))` where `Shape'Class` is expected: the branches have different specific types |
 | Static expression functions | As the bound of a type. In a named number or a case choice they work |

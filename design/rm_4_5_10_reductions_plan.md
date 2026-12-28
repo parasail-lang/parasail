@@ -1,0 +1,93 @@
+# Reduction expressions in strict Ada (RM 4.5.10)
+
+Plan of 2026-12-27. The tests are in `Tests_RM_4_5_10` of the ACATS_2Y repository: C45A001 to
+C45A004 and B45A001. ACATS 4.2 has none. It uses `rm_5_5_parallel_loops_plan.md`.
+
+## 1. What there is
+
+`'Reduce` becomes a map-reduce expression of ParaSail, `(for I in R => Reducer (<Init>, E))`.
+
+| Works | Fails |
+|---|---|
+| Ranges, arrays with one dimension, filters | Containers, arrays with several dimensions |
+| Operators, functions and `T'Min` as reducers | Procedures as reducers |
+| Accumulator and value of different types | Named notation (AI22-0081-1) |
+| | `parallel` in a value sequence, `'Parallel_Reduce` |
+
+Errors are reported as "use of Put_Line not resolved", without a reason. A result of
+another length is accepted for a String accumulator, where 4.5.10(24.a/6) wants
+Constraint_Error, as GNAT does.
+
+## 2. Alternatives
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | Extend the map-reduce expression of the engine | One instruction for all languages | Touches `dynamic.adb` (the finalization work) and the compiler; procedures, matrices and containers do not fit |
+| B | Make a declare expression with an accumulator and a loop | Only the front end; all kinds of loops work at once; parallel loops as well | The type of the accumulator must be known |
+
+Recommended: B, as was done for delta and container aggregates:
+
+    (declare
+        A@1 : Accum_Type := Init;
+        for X of C when F loop A@1 := Reducer (A@1, E); end loop;
+     begin A@1)
+
+and for a parallel reduction with N chunks
+
+    (declare
+        A@1 : Accum_Type := Init;
+        T@1 : array (1 .. N) of Accum_Type;
+        U@1 : array (1 .. N) of Boolean := (others => False);
+        parallel (K@ in 1 .. N) for X of C when F loop
+           if U@1 (K@) then T@1 (K@) := Reducer (T@1 (K@), E);
+           else T@1 (K@) := E; U@1 (K@) := True; end if;
+        end loop;
+        for K@ in 1 .. N loop
+           if U@1 (K@) then A@1 := Reducer (A@1, T@1 (K@)); end if;
+        end loop;
+     begin A@1)
+
+An indefinite type cannot be the component type of T@1. Then N = 1 is used, that is, the
+sequential form: the maximum number of chunks is up to the implementation. For an
+associative reducer the result is the same.
+
+## 3. The type of the accumulator
+
+By 4.5.10(8/5) the expected type is a single type, so the context gives it. Programs do not
+always keep to this (nor does the RM: problem P1): `A'Reduce ("+", 0)'Image`, or
+`if A'Reduce ("+", 0) = 10`. a2xi accepts the second one today. So:
+
+* If the expected type is known, use it.
+* If not, find the candidates: the type of the first parameter of each reducer with that
+  name that fits; for an operator symbol, the type of the values, or that of the initial value.
+
+The accumulator has the *subtype* of the first parameter of the reducer, for the checks of
+AI22-0011-1, and the values get a conversion to that of the second one. For a predefined
+operator these are the base types.
+
+## 4. Rules to check
+
+| Rule | Paragraph | Where |
+|---|---|---|
+| No `use`, `reverse` or chunk parameter in a value sequence | 4.5.10(6/5, 7/5) | parser |
+| Two parameters, their names | 4.5.10(5/6) | expansion |
+| The prefix is an array or iterable container | 4.5.10(31/5) | expansion |
+| Profile of the reducer | 4.5.10(11/5 to 13/6) | expansion |
+| Statically matching subtypes if parallel | 4.5.10(17/6, 18/6) | expansion |
+| Limited types | 4.5.10(8/5) | not tracked by the engine |
+
+## 5. Steps
+
+1. The sequential form for everything, with the type from the context or the candidates:
+   C45A001, C45A003 A and B, C45A004.
+2. The parallel form, with the grammar: C45A002, C45A003 C and D. Conflict checks and
+   Nonblocking apply to parallel reductions too (9.5(82/5), 9.10.1).
+3. The rules and messages: B45A001.
+4. Tests in `testsuite/Ada2Y/reductions` and `reduction_errors`, the suites, the full ACATS,
+   the notes.
+
+## 6. Risks
+
+* Compiled code: the compiler has to cope with declare expressions that contain parallel
+  loops. This will be looked at together with finalization.
+* Speed: a loop instead of one instruction. To be measured with 1 million elements.
