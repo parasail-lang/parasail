@@ -288,8 +288,30 @@ assertion checks that the level is the same later on. Tests
 region chunk". It did not happen again in 170 runs, with or without this work.
 
 **Full ACATS 4.2, 2026-12-28**, compared with the run after the reductions: 21 tests
-for this feature, contracts and finalization newly pass, and no test that passed
-fails now, except for tests that vary from run to run (C954017 times out now and
-then). Two crashes that the run showed are corrected: an aggregate qualified with a
+of the C classes and 13 of the B classes newly pass, most of them for invariants and
+contracts. No test that passed fails now, except for C954017, which times out now and
+then. Two crashes that the run showed are corrected: an aggregate qualified with a
 class-wide type (B430001, endless recursion), and CD11001. C371001 is no longer
 rejected, but a check of a discriminant is missing in it.
+
+**Compiled code, 2026-12-28.** This was the first check since 7f64039, so it covers all
+Ada 2022 features since then. `compiled.py`: 193 programs do the same as with the
+interpreter, 75 are skipped, 5 differ:
+- `aspect_warnings/{no_effect,unknown}` and `user_defined_literal_errors/aspects`: the
+  expected output has messages of the front end;
+- `tasks/overflow_with_task`: known, there is no stack check in compiled code;
+- `tasks/divide_and_conquer`: a rare race, see below.
+
+`descriptors.py` finds no difference. Corrected on the way:
+- The front end did not find names such as `Ada.Strings.Text_Buffers` if their first
+  use was in lower case, as in the list of all units that `a2xc.csh -b1` makes.
+- `ada_rts.o` had no units for wide strings, which images need.
+- A lambda within a declare expression (nested iterated component associations) was
+  rejected by the compiler, since `Produces_Nested_Block` was true for the
+  declare expression.
+- A failed check in a protected action left the object locked, because it is not
+  `Raised_In_Program` in compiled code (`Run` in `psc-interpreter-tasking.adb`).
+
+*The race:* compiled `divide_and_conquer`, 10 at a time, prints `FALSE` in 14 of 2000
+runs. With ce71dfe, before this branch is merged, it is 18 of 2000, one with "erroneous
+memory access". The cause is not known.
