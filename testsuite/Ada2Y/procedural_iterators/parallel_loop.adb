@@ -6,7 +6,7 @@ procedure Parallel_Loop is
    type Flags is array (Index) of Integer;
 
    procedure Each_Index (Process : not null access procedure (I : Index))
-     with Parallel_Iterator;
+     with Parallel_Iterator, Nonblocking;
 
    procedure Each_Index (Process : not null access procedure (I : Index)) is
    begin

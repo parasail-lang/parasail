@@ -1819,6 +1819,7 @@ loop_statement :
         $$ := (One_Tree, Make_For_Loop
                  ($5.Tree, $6.List, Sequence ($8.List), $4,
                   Is_Parallel => True));
+        Note_Parallel ($1);
     }
   ;
 
@@ -1898,6 +1899,7 @@ block_statement :
 
 parallel_block :
     PARALLEL_kw opt_chunks DO_kw parallel_arms END_kw DO_kw {
+        Note_Parallel ($1);
         $$ := (One_Tree, Block_Stmt.Make
           (Source_Pos => $1.Source_Pos,
            Block_Body => $4.Tree,
@@ -5886,6 +5888,14 @@ package body Ada_Strict_Parser is
          Semantics.Globals.Is_Used := True;
       end if;
    end Note_Global;
+
+   procedure Note_Parallel (Token : YYSType) is
+   --  Have the calls in parallel constructs checked
+   begin
+      if not Semantics.Globals.Is_In_Library (Token.Source_Pos) then
+         Semantics.Globals.Is_Used := True;
+      end if;
+   end Note_Parallel;
 
    function Global_Element (Mode : Optional_Tree; Names : Lists.List)
      return Optional_Tree is

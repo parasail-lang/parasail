@@ -20,6 +20,21 @@ library.adb:29:14: Error: This call of Find_Index might block, so it is not allo
 ---- All done ----
 
 Exit status 1
+*** parallel_constructs.adb
+parallel_constructs.adb:43:10: Error: This call of Work might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+parallel_constructs.adb:44:10: Error: A call through a value of type Action might block, so it is not allowed in a parallel construct, unless the type has the aspect Nonblocking
+parallel_constructs.adb:49:13: Error: This call of Local might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+parallel_constructs.adb:50:13: Error: This call of ask might block, so it is not allowed in a parallel construct
+parallel_constructs.adb:54:22: Error: This call of Ada.Text_IO.Put_Line might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+parallel_constructs.adb:56:10: Error: A delay statement is not allowed in a parallel construct
+parallel_constructs.adb:58:13: Error: This call of Work might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+parallel_constructs.adb:62:10: Error: This call of Work might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+parallel_constructs.adb:65:10: Error: This call of Work might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+parallel_constructs.adb:67:27: Error: This call of Each might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+ 10 semantic errors found
+---- All done ----
+
+Exit status 1
 *** types.adb
 types.adb:19:14: Error: The type of a component of R must be nonblocking, since R is; Plain is not
 types.adb:20:25: Error: This call of Value might block, so it is not allowed in a nonblocking package or type

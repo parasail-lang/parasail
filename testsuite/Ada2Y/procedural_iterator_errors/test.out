@@ -48,7 +48,8 @@ loops.adb:52:7: Error: This statement leaves a loop whose procedure doesn't have
 loops.adb:52:7: Info:   exit loop
 loops.adb:58:10: Error: This statement leaves a loop whose procedure doesn't have Allows_Exit => True:
 loops.adb:58:10: Info:   exit loop Outer
- 14 semantic errors found
+loops.adb:49:24: Error: This call of Each might block, so it is not allowed in a parallel construct, unless it has the aspect Nonblocking
+ 15 semantic errors found
 ---- All done ----
 
 Exit status 1

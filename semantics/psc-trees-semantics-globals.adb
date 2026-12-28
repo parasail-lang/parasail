@@ -28,6 +28,7 @@ with PSC.Trees.Annotation;
 with PSC.Trees.Assign_Stmt;
 with PSC.Trees.Binary;
 with PSC.Trees.Block_Stmt;
+with PSC.Trees.For_Loop_Construct;
 with PSC.Trees.Identifier;
 with PSC.Trees.Invocation;
 with PSC.Trees.Module;
@@ -1032,6 +1033,11 @@ package body PSC.Trees.Semantics.Globals is
           | "begin_conditional_call" | "asynchronous" | "accept_one"
           | "accept_call");
 
+   function Is_Entry (Op_Sem : Operation_Sem_Ptr) return Boolean is
+     (Not_Null (Op_Sem.Definition)
+      and then Op_Tree (Op_Sem).all in Operation.Tree
+      and then Operation.Tree (Op_Tree (Op_Sem).all).Is_Entry);
+
    function Is_Iterator_Primitive (Op_Sem : Operation_Sem_Ptr) return Boolean
    is
    --  Return True for First, Next and so on of an instance of
@@ -1066,8 +1072,13 @@ package body PSC.Trees.Semantics.Globals is
          Next := Declaration (Next);
          if Not_Null (Next.Definition)
            and then Op_Tree (Next).all in Operation.Tree
-           and then Operation.Tree (Op_Tree (Next).all).Is_Entry
+           and then Operation."="
+             (Operation.Tree (Op_Tree (Next).all).Operation_Kind,
+              Operation.Lambda_Operation)
          then
+            --  The body of a loop, which is checked where it is
+            return False;
+         elsif Is_Entry (Next) then
             return True;
          end if;
          declare
@@ -1573,6 +1584,8 @@ package body PSC.Trees.Semantics.Globals is
       --  What is being checked, or null for the initial value of an object
       Is_Nonblocking : Boolean := False;
       --  True in a nonblocking region (RM 9.5)
+      Is_Parallel : Boolean := False;
+      --  True in a parallel construct, which is such a region
       Set    : Global_Set;
       From   : Region_Ptr;
       Where  : Optional_Tree := Null_Optional_Tree;
@@ -1610,13 +1623,16 @@ package body PSC.Trees.Semantics.Globals is
       return Name;
    end Entity_Name;
 
+   function Reason (C : Context) return String is
+     (if C.Is_Parallel then "in a parallel construct"
+      elsif C.Op_Sem = null then "in a nonblocking package or type"
+      else "in " & Entity_Name (C) & ", which is nonblocking");
+   --  Tell where C is, which is a nonblocking region
+
    procedure Check_Blocking
      (Callee : Operation_Sem_Ptr; C : Context; Where, Name : Optional_Tree)
    is
    --  Check that a call of Callee is allowed in a nonblocking region
-      function Reason return String is
-        (if C.Op_Sem = null then "in a nonblocking package or type"
-         else "in " & Entity_Name (C) & ", which is nonblocking");
       Next : Operation_Sem_Ptr := Callee;
    begin
       if not C.Is_Nonblocking or else Callee = null
@@ -1639,7 +1655,9 @@ package body PSC.Trees.Semantics.Globals is
             Complain
               (C, Where, "This call of "
                & Callee_Name (Subtree_Image (Name, Use_Short_Form => True))
-               & " might block, so it is not allowed " & Reason);
+               & " might block, so it is not allowed " & Reason (C)
+               & (if C.Is_Parallel and then not Is_Entry (Next)
+                  then ", unless it has the aspect Nonblocking" else ""));
          else
             Complain
               (C, Where,
@@ -1647,7 +1665,7 @@ package body PSC.Trees.Semantics.Globals is
                 elsif Op = "abort_task" then "An abort statement"
                 elsif Op in "accept_one" | "accept_call"
                 then "An accept statement" else "A select statement")
-               & " is not allowed " & Reason);
+               & " is not allowed " & Reason (C));
          end if;
       end;
    end Check_Blocking;
@@ -1658,9 +1676,7 @@ package body PSC.Trees.Semantics.Globals is
    begin
       if C.Is_Nonblocking and then Has_Task (Of_Type) then
          Complain
-           (C, Where, "A task can't be created in "
-            & (if C.Op_Sem = null then "a nonblocking package or type"
-               else Entity_Name (C) & ", which is nonblocking"));
+           (C, Where, "A task can't be created " & Reason (C));
       end if;
    end Check_No_Task;
 
@@ -2023,9 +2039,10 @@ package body PSC.Trees.Semantics.Globals is
                   Complain
                     (C, Call, "A call through a value of type "
                      & Sym_Name (Target)
-                     & " might block, so it is not allowed in "
-                     & (if C.Op_Sem = null then "a nonblocking package or type"
-                        else Entity_Name (C) & ", which is nonblocking"));
+                     & " might block, so it is not allowed " & Reason (C)
+                     & (if C.Is_Parallel
+                        then ", unless the type has the aspect Nonblocking"
+                        else ""));
                end if;
             end if;
             Is_Param_Call := True;
@@ -2154,6 +2171,35 @@ package body PSC.Trees.Semantics.Globals is
            (not Is_Unit_Operation (Sym)
             or else Ada.Strings.Fixed.Index (Sym_Name (Sym), "@Op@") > 0)));
 
+   function Is_Parallel (OT : Optional_Tree) return Boolean is
+   --  Return True for a parallel loop or block.  A parallel loop with a
+   --  procedural iterator has become a call with the body as an operand.
+      use type Strings.U_String;
+      T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+
+      function Is_Parallel_Body (Operand : Optional_Tree) return Boolean is
+        (Not_Null (Operand)
+         and then
+           (if Tree_Ptr_Of (Operand).all in Reference.Tree
+            then Is_Parallel_Body
+              (Reference.Tree (Tree_Ptr_Of (Operand).all).Referent)
+            else Tree_Ptr_Of (Operand).all in Operation.Tree
+              and then Operation.Tree
+                (Tree_Ptr_Of (Operand).all).Loop_Is_Parallel));
+   begin
+      return
+        (if T in For_Loop_Construct.Tree
+         then For_Loop_Construct.Tree (T).Direction =
+           For_Loop_Construct.Concurrent_Str
+         elsif T in Binary.Tree
+         then Binary."=" (Binary.Tree (T).Operator, Binary.Parallel_Stmt_Op)
+         elsif T in Invocation.Tree
+         then (for some I in 1 .. Lists.Length (Invocation.Tree (T).Operands) =>
+                 Is_Parallel_Body
+                   (Lists.Nth_Element (Invocation.Tree (T).Operands, I)))
+         else False);
+   end Is_Parallel;
+
    procedure Walk (OT : Optional_Tree; C : Context; Updates : Boolean := False)
    is
       Tree : constant Optional_Tree := Resolved_Tree (OT);
@@ -2255,7 +2301,17 @@ package body PSC.Trees.Semantics.Globals is
    begin
       if Is_Null (Tree) then
          return;
-      elsif C.Is_Nonblocking and then Is_Call (OT, "new_object") then
+      elsif not C.Is_Parallel and then Is_Parallel (Tree) then
+         declare
+            Inner : Context := C;
+         begin
+            Inner.Is_Nonblocking := True;
+            Inner.Is_Parallel := True;
+            Walk (OT, Inner, Updates);
+            return;
+         end;
+      end if;
+      if C.Is_Nonblocking and then Is_Call (OT, "new_object") then
          Check_No_Task (Allocated_Type (OT, C.From), C, OT);
       end if;
       declare
@@ -2356,6 +2412,7 @@ package body PSC.Trees.Semantics.Globals is
       C : constant Context :=
         (Op_Sem => Op_Sem, Set => Set, From => Region_Of (Op_Sem),
          Is_Nonblocking => not Allows_Blocking (Op_Sem, Explicit_Only => True),
+         Is_Parallel => False,
          Where => Null_Optional_Tree);
       Is_Checked_Assertion : constant Boolean :=
         not Allows_Everything (Set) or else C.Is_Nonblocking;
@@ -2833,6 +2890,7 @@ package body PSC.Trees.Semantics.Globals is
          (Op_Sem => Op_Sem,
           Is_Nonblocking => not Allows_Blocking
             (Op_Sem, Explicit_Only => True),
+          Is_Parallel => False,
           Set    => Set_For (Op_Sem, Explicit_Only => True),
           From   => (if Op_Sem.Body_Region /= null then Op_Sem.Body_Region
                      else Region_Of (Op_Sem)),

@@ -99,3 +99,9 @@ exist in the "Indefinite", "Wide" or function form.
 * `Sem_Error` with a tree replaces the message by "... is not visible" if the tree has a name that
   was looked up in vain at first, as `Append` in `V.Append`. The messages of these checks are now
   given with a position only.
+
+**Step 4** is done. A parallel loop or block turns on the checks for a program that doesn't use the
+aspect anywhere else. A parallel loop with a procedural iterator is a call with the body as a
+parameter; both the body and the call are in the parallel construct, so the iterator procedure
+has to be nonblocking. The message says that the aspect is needed. `B950007` still waits for
+synchronized interfaces.
