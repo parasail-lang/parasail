@@ -1,7 +1,7 @@
 # The aspect Nonblocking in strict Ada (RM 9.5)
 
 Plan of 2026-12-27. The text is that of the Ada 202Y AARM (Draft 5); the feature was added by
-AI12-0064-2. The tests are `B950003` to `B950007`, `C950002`, `B3A2019` and `B460007`, with
+AI12-0064-2. The tests are `B950003` to `B950007`, `C950002`, `B3A2020` and `B460007`, with
 their objectives and a list of problems in the wording (N1 to N4), in the ACATS_2Y repository.
 "Progress" at the end says what has been done.
 
@@ -47,7 +47,7 @@ and types it uses (`Use_Formal`), as for `Global`.
 
 1. The aspect is kept and its value and place are checked; nonblocking program units: statements,
    calls, defaults from the enclosing units. (`B950003`, `B950004`)
-2. `'Access`, conversions; overriding; types; instances. (`B3A2019`, `B460007`, `B950005`)
+2. `'Access`, conversions; overriding; types; instances. (`B3A2020`, `B460007`, `B950005`)
 3. The run-time library: the aspect as in the RM. (`C950002`)
 4. Parallel constructs. (`B950006`)
 
@@ -74,3 +74,28 @@ After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample.
 * A call through a *parameter* of a named access-to-subprogram type was taken for a call of an
   operation declared in the enclosing subprogram, and never reported. Fixed for `Global` as well.
 * `C950002` fails until step 3, since the run-time library doesn't have the aspects yet.
+
+**Step 2** is done: overriding (9.5(54/5)), the components, defaults and controlling operations
+of nonblocking types (59/5 to 61/5), formal types and subprograms (68/5, 69/5), `P'Access` and
+conversions of access-to-subprogram types.
+
+* The rules for predicates (53/5) work through the function made for the predicate, which gets
+  the aspect of the subtype.
+* Within a generic unit, nothing is reported because of a formal type or subprogram without the
+  aspect; the actual one decides.
+* `B3A2020` has one extra error: `'Access` of a protected operation isn't supported at all, for
+  an object of a type or a single one. This is a gap of its own.
+
+**Step 3** is done: the units in `lib/ada_rts` have the aspect as in the RM, also those that only
+exist in the "Indefinite", "Wide" or function form.
+
+* An instance takes the default from the place of the *generic* unit, not from its own
+  (9.5(23/5)): `Generic_Bounded_Length` is nonblocking since `Ada.Strings.Bounded` is. The same
+  is done for `Global` in the library.
+* `First`, `Next` and so on of `Ada.Iterator_Interfaces`, which has `Nonblocking => False`, are not
+  reported: each loop over a container would be illegal otherwise. See N5 in the problems.
+* An operation of a container without `Use_Formal` counts as using all formal subprograms, so
+  `V.Append (X)` might block if the function given for `"="` does.
+* `Sem_Error` with a tree replaces the message by "... is not visible" if the tree has a name that
+  was looked up in vain at first, as `Append` in `V.Append`. The messages of these checks are now
+  given with a position only.

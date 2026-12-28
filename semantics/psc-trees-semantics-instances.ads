@@ -87,6 +87,9 @@ package PSC.Trees.Semantics.Instances is
    --  Return an empty string if the bodies of the instances can call a shared
    --  copy of the generic unit; otherwise return the reason why not
 
+   function Spec_Region (Template : Template_Index) return Symbols.Region_Ptr;
+   --  Return the region where the generic unit is declared
+
    function Body_Region (Template : Template_Index) return Symbols.Region_Ptr;
    --  Return the region in which names in the body are looked up
 

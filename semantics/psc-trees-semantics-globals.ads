@@ -18,6 +18,7 @@
 with PSC.Source_Positions;
 with PSC.Symbols;
 with PSC.Trees.Obj_Decl;
+with PSC.Trees.Type_Decl;
 with PSC.Trees.Semantics.Info;
 package PSC.Trees.Semantics.Globals is
    --  Legality rules of strict Ada for the aspects Global and Global'Class
@@ -54,6 +55,19 @@ package PSC.Trees.Semantics.Globals is
    --  Op_Sem is a subprogram, entry or task whose body has been resolved.
    --  Check that the variables it uses are identified by its Global aspect,
    --  and check the access-to-subprogram values that it makes.
+
+   procedure Add_Defaults
+     (Aspects : in out Lists.List; From : Symbols.Region_Ptr);
+   --  Aspects are those of an instance of a generic unit that is declared in
+   --  From.  Add the aspects that the generic unit has by default.
+
+   procedure Check_Actual (Op_Sem : Info.Operation_Sem_Ptr);
+   --  Op_Sem might be a formal subprogram in an instance.  Check that the
+   --  actual subprogram is nonblocking if the formal subprogram is.
+
+   procedure Check_Type (T : Type_Decl.Tree; From : Symbols.Region_Ptr);
+   --  T gives a formal type its meaning in an instance.  Check that the
+   --  actual type is nonblocking if the formal type is.
 
    procedure Check_Object (Obj : Obj_Decl.Tree; From : Symbols.Region_Ptr);
    --  Obj, which is declared in package region From, has been resolved.

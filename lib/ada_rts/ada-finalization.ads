@@ -2,8 +2,7 @@
 --  The interpreter calls Initialize, Adjust and Finalize through the type
 --  descriptor (see interpreter/psc-interpreter-finalization.ads).
 
-package Ada.Finalization is
-   pragma Pure;
+package Ada.Finalization with Pure, Nonblocking => False is
 
    type Controlled is abstract tagged private;
 

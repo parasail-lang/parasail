@@ -126,7 +126,9 @@ package body PSC.Trees.Semantics.Globals is
    begin
       if not Reported.Contains (Key) then
          Reported.Insert (Key);
-         Sem_Error (OT, Message);
+         --  The names in OT are known, so this can't be a consequence of
+         --  another error
+         Sem_Error (Message, Pos);
       end if;
    end Report;
 
@@ -1030,6 +1032,18 @@ package body PSC.Trees.Semantics.Globals is
           | "begin_conditional_call" | "asynchronous" | "accept_one"
           | "accept_call");
 
+   function Is_Iterator_Primitive (Op_Sem : Operation_Sem_Ptr) return Boolean
+   is
+   --  Return True for First, Next and so on of an instance of
+   --  Ada.Iterator_Interfaces, which has Nonblocking => False.  A loop over a
+   --  container calls them, and those of containers have to be nonblocking
+   --  (RM A.18), but the class-wide type doesn't tell.
+     (Not_Null (Op_Sem.Definition)
+      and then Ada.Strings.Fixed.Index
+        (Strings.To_String
+           (Strings.To_U_String (Find_Source_Pos (Op_Sem.Definition).File)),
+         "ada-iterator_interfaces") > 0);
+
    function Allows_Blocking
      (Op_Sem : Operation_Sem_Ptr; Explicit_Only : Boolean := False;
       Depth : Natural := 0) return Boolean
@@ -1065,7 +1079,9 @@ package body PSC.Trees.Semantics.Globals is
             end if;
          end;
          if Next_Equivalent (Next) = null then
-            if Next.Associated_Symbol = null then
+            if Next.Associated_Symbol = null
+              or else Is_Iterator_Primitive (Next)
+            then
                return False;
             elsif Is_Blocking_Primitive (Next.Associated_Symbol) then
                return True;
@@ -1190,30 +1206,6 @@ package body PSC.Trees.Semantics.Globals is
       end if;
    end Subtype_Allows_Blocking;
 
-   procedure Check_Marker (Op_Sem : Operation_Sem_Ptr) is
-   --  Op_Sem is T@Blocking.  Check the rules for the aspect of T.
-      Name  : constant String := Sym_Name (Op_Sem.Associated_Symbol);
-      Sym   : constant Sym_Ptr := Lookup_In_Region
-        (Op_Sem.Associated_Symbol.Enclosing_Region, Strings.String_Lookup
-           (Name (Name'First .. Name'Last - Marker'Length)));
-      Value : constant Optional_Tree :=
-        Aspect_Value (Aspects_Of (Op_Sem), "nonblocking");
-      Old   : Sym_Ptr;
-      Known : Boolean;
-   begin
-      if Loop_Rules.Static_Boolean (Value, Region_Of (Op_Sem), Known)
-        or else not Known or else Sym = null
-      then
-         return;
-      end if;
-      Old := Strict_Ada.Parent (Sym);
-      if Old /= null and then not Subtype_Allows_Blocking (Old) then
-         Report
-           (Value, Sym_Name (Sym) & " can't allow blocking, since "
-            & Sym_Name (Old) & " is nonblocking");
-      end if;
-   end Check_Marker;
-
    function Has_Task (Sym : Sym_Ptr; Depth : Natural := 0) return Boolean is
    --  Return True if an object of the type is or has a task
       Its_Type : constant Sym_Ptr :=
@@ -1265,6 +1257,23 @@ package body PSC.Trees.Semantics.Globals is
       end if;
       return False;
    end Has_Task;
+
+   function Callee_Name (Name : String) return String is
+   --  An operation Op of a synchronized type T is T@Op@Op
+      Pos : constant Natural :=
+        Ada.Strings.Fixed.Index (Name, "@Op@", Ada.Strings.Backward);
+   begin
+      return
+        (if Pos = 0 then Name else Name (Pos + 4 .. Name'Last));
+   end Callee_Name;
+
+   function Is_Unknown_Formal (Op_Sem : Operation_Sem_Ptr) return Boolean is
+   --  Return True for a formal subprogram within the generic unit itself,
+   --  without the aspect.  The actual subprogram decides.
+     (Not_Null (Op_Sem.Definition)
+      and then Op_Tree (Op_Sem).all in Operation.Tree
+      and then Operation.Tree (Op_Tree (Op_Sem).all).Is_Generic_Formal
+      and then not Operation.Tree (Op_Tree (Op_Sem).all).Is_Formal);
 
    ------------------------ Inclusion ------------------------
 
@@ -1445,7 +1454,8 @@ package body PSC.Trees.Semantics.Globals is
          return;
       end if;
       Outer := Set_For_Type (Its_Type);
-      if Allows_Everything (Outer) then
+      if Allows_Everything (Outer) and then Type_Allows_Blocking (Its_Type)
+      then
          return;
       end if;
       while Is_Call (Name, "access_to")
@@ -1455,6 +1465,18 @@ package body PSC.Trees.Semantics.Globals is
       end loop;
       Op_Sem := Op_Of (Resolved_Sym (Name, From));
       if Op_Sem = null then
+         return;
+      end if;
+      if not Type_Allows_Blocking (Its_Type)
+        and then Allows_Blocking (Op_Sem)
+        and then not Is_Unknown_Formal (Op_Sem)
+      then
+         Report
+           (Value, Callee_Name (Subtree_Image (Name))
+            & " must be nonblocking, since type " & Sym_Name (Its_Type)
+            & " is");
+      end if;
+      if Allows_Everything (Outer) then
          return;
       end if;
       declare
@@ -1497,7 +1519,7 @@ package body PSC.Trees.Semantics.Globals is
          return;
       end if;
       Outer := Set_For_Type (Target);
-      if Allows_Everything (Outer) then
+      if Allows_Everything (Outer) and then Type_Allows_Blocking (Target) then
          return;
       end if;
       declare
@@ -1515,8 +1537,19 @@ package body PSC.Trees.Semantics.Globals is
                Report
                  (Call, "The operand of a conversion to type "
                   & Sym_Name (Target) & " must be of a named type, because of "
-                  & "its Global aspect");
+                  & (if Allows_Everything (Outer) then "its Nonblocking aspect"
+                     else "its Global aspect"));
             end if;
+            return;
+         end if;
+         if Type_Allows_Blocking (Source)
+           and then not Type_Allows_Blocking (Target)
+         then
+            Report
+              (Call, "Type " & Sym_Name (Source) & " must be nonblocking, since "
+               & "type " & Sym_Name (Target) & " is");
+         end if;
+         if Allows_Everything (Outer) then
             return;
          end if;
          declare
@@ -1577,21 +1610,12 @@ package body PSC.Trees.Semantics.Globals is
       return Name;
    end Entity_Name;
 
-   function Callee_Name (Name : String) return String is
-   --  An operation Op of a synchronized type T is T@Op@Op
-      Pos : constant Natural :=
-        Ada.Strings.Fixed.Index (Name, "@Op@", Ada.Strings.Backward);
-   begin
-      return
-        (if Pos = 0 then Name else Name (Pos + 4 .. Name'Last));
-   end Callee_Name;
-
    procedure Check_Blocking
      (Callee : Operation_Sem_Ptr; C : Context; Where, Name : Optional_Tree)
    is
    --  Check that a call of Callee is allowed in a nonblocking region
       function Reason return String is
-        (if C.Op_Sem = null then "in a nonblocking package"
+        (if C.Op_Sem = null then "in a nonblocking package or type"
          else "in " & Entity_Name (C) & ", which is nonblocking");
       Next : Operation_Sem_Ptr := Callee;
    begin
@@ -1635,7 +1659,7 @@ package body PSC.Trees.Semantics.Globals is
       if C.Is_Nonblocking and then Has_Task (Of_Type) then
          Complain
            (C, Where, "A task can't be created in "
-            & (if C.Op_Sem = null then "a nonblocking package"
+            & (if C.Op_Sem = null then "a nonblocking package or type"
                else Entity_Name (C) & ", which is nonblocking"));
       end if;
    end Check_No_Task;
@@ -1870,7 +1894,10 @@ package body PSC.Trees.Semantics.Globals is
         (if Callee.Associated_Symbol = null then null
          else Callee.Associated_Symbol.Enclosing_Region);
    begin
-      while Region /= null and then Region.Kind = Module_Region_Kind loop
+      while Region /= null
+        and then (Region.Kind = Module_Region_Kind
+                  or else Local_Package (Region) /= null)
+      loop
          if C.Op_Sem = null or else C.Op_Sem.Associated_Symbol = null
            or else not Region_Encloses_Region
              (Region, C.Op_Sem.Associated_Symbol.Enclosing_Region)
@@ -1997,7 +2024,7 @@ package body PSC.Trees.Semantics.Globals is
                     (C, Call, "A call through a value of type "
                      & Sym_Name (Target)
                      & " might block, so it is not allowed in "
-                     & (if C.Op_Sem = null then "a nonblocking package"
+                     & (if C.Op_Sem = null then "a nonblocking package or type"
                         else Entity_Name (C) & ", which is nonblocking"));
                end if;
             end if;
@@ -2462,6 +2489,146 @@ package body PSC.Trees.Semantics.Globals is
       end if;
    end Check_Nonblocking_Value;
 
+   procedure Check_Composite (Sym : Sym_Ptr; Value : Optional_Tree) is
+   --  Check the rules for a nonblocking type or subtype Sym.  Value is that
+   --  of its aspect.
+      Its_Type : constant Sym_Ptr := Strict_Ada.Declared_Type (Sym);
+      Region   : constant Region_Ptr := Sym.Enclosing_Region;
+
+      function Is_In_Sample (Of_Type : Sym_Ptr) return Boolean is
+      --  Return True if the type might be a formal type of a generic unit
+      --  that is being checked.  The actual type decides.
+        (Of_Type.Enclosing_Region /= null
+         and then Of_Type.Enclosing_Region.Associated_Symbol /= null
+         and then Ada.Strings.Fixed.Index
+           (Sym_Name (Of_Type.Enclosing_Region.Associated_Symbol),
+            "@Sample") > 0);
+
+      function Type_Name (Of_Type : Sym_Ptr) return String is
+      --  Array types have aliases with hidden names for their components
+        (if Is_Hidden (Of_Type) and then Strict_Ada.Parent (Of_Type) /= null
+         then Type_Name (Strict_Ada.Parent (Of_Type))
+         else Sym_Name (Of_Type));
+
+      procedure Check_Component (Comp_Type : Sym_Ptr; Where : Optional_Tree)
+      is
+      begin
+         if Comp_Type /= null and then Subtype_Allows_Blocking (Comp_Type)
+           and then not Is_In_Sample (Strict_Ada.Declared_Type (Comp_Type))
+         then
+            Report
+              (Where, "The type of a component of " & Sym_Name (Sym)
+               & " must be nonblocking, since " & Sym_Name (Sym)
+               & " is; " & Type_Name (Comp_Type) & " is not");
+         end if;
+      end Check_Component;
+
+      procedure Check_Controlling (Op_Sym : Sym_Ptr) is
+      --  Check Initialize, Adjust or Finalize of the type
+         Is_Inherited : Boolean := False;
+
+         procedure Note (Old : Sym_Ptr) is
+         begin
+            if Op_Of (Old) /= null and then Is_In_Library (Op_Of (Old)) then
+               Is_Inherited := True;
+            end if;
+         end Note;
+         Inputs : Lists.List;
+      begin
+         if Op_Of (Op_Sym) = null or else Is_Null (Op_Sym.Definition)
+           or else Tree_Ptr_Of (Op_Sym.Definition).all not in Operation.Tree
+         then
+            return;
+         end if;
+         Inputs := Operation.Tree
+           (Tree_Ptr_Of (Op_Sym.Definition).all).Operation_Inputs;
+         if Lists.Length (Inputs) /= 1
+           or else Formal_Type (Op_Of (Op_Sym), Lists.Nth_Element (Inputs, 1))
+             /= Its_Type
+         then
+            return;
+         end if;
+         Strict_Ada.Visit_Overridden (Op_Sym, Note'Access);
+         if Is_Inherited and then Allows_Blocking (Op_Of (Op_Sym)) then
+            Report
+              (Value, Sym_Name (Op_Sym) & " of type " & Sym_Name (Sym)
+               & " must be nonblocking, since the type is");
+         end if;
+      end Check_Controlling;
+
+      Unit : Sym_Ptr;
+   begin
+      if Its_Type = null or else Its_Type /= Sym then
+         return;
+      elsif Strict_Ada.Is_Array (Its_Type) then
+         Check_Component
+           (Strict_Ada.Find (Strict_Ada.Row_Type (Its_Type, 20), "Comp"),
+            Value);
+      elsif Strict_Ada.Is_Record (Its_Type) then
+         Unit := Lookup_In_Region (Region, Its_Type.Str);
+         while Unit /= null loop
+            if Unit.Kind = Module_Sym_Kind and then Unit.Nested_Region /= null
+            then
+               for I in 1 .. Num_Symbols_In_Region (Unit.Nested_Region) loop
+                  declare
+                     Comp : constant Sym_Ptr :=
+                       Nth_Symbol_In_Region (Unit.Nested_Region, I);
+                  begin
+                     if Is_Object (Comp) and then not Is_Hidden (Comp)
+                       and then Tree_Ptr_Of (Comp.Definition).all
+                         in Obj_Decl.Tree
+                     then
+                        Check_Component
+                          (Strict_Ada.Symbol_Type (Comp), Obj_Decl.Tree
+                             (Tree_Ptr_Of (Comp.Definition).all).Obj_Type);
+                        Walk
+                          (Obj_Decl.Tree (Tree_Ptr_Of
+                             (Comp.Definition).all).Obj_Value,
+                           (Op_Sem => null, From => Unit.Nested_Region,
+                            Is_Nonblocking => True, others => <>));
+                     end if;
+                  end;
+               end loop;
+            end if;
+            Unit := Next_Homonym_In_Region (Unit);
+         end loop;
+         for I in 1 .. Num_Symbols_In_Region (Region) loop
+            if Lower (Sym_Name (Nth_Symbol_In_Region (Region, I))) in
+              "initialize" | "adjust" | "finalize"
+            then
+               Check_Controlling (Nth_Symbol_In_Region (Region, I));
+            end if;
+         end loop;
+      end if;
+   end Check_Composite;
+
+   procedure Check_Marker (Op_Sem : Operation_Sem_Ptr) is
+   --  Op_Sem is T@Blocking.  Check the rules for the aspect of T.
+      Name  : constant String := Sym_Name (Op_Sem.Associated_Symbol);
+      Sym   : constant Sym_Ptr := Lookup_In_Region
+        (Op_Sem.Associated_Symbol.Enclosing_Region, Strings.String_Lookup
+           (Name (Name'First .. Name'Last - Marker'Length)));
+      Value : constant Optional_Tree :=
+        Aspect_Value (Aspects_Of (Op_Sem), "nonblocking");
+      Old   : Sym_Ptr;
+      Known : Boolean;
+   begin
+      if Loop_Rules.Static_Boolean (Value, Region_Of (Op_Sem), Known)
+        and then Known and then Sym /= null
+      then
+         Check_Composite (Sym, Value);
+         return;
+      elsif not Known or else Sym = null then
+         return;
+      end if;
+      Old := Strict_Ada.Parent (Sym);
+      if Old /= null and then not Subtype_Allows_Blocking (Old) then
+         Report
+           (Value, Sym_Name (Sym) & " can't allow blocking, since "
+            & Sym_Name (Old) & " is nonblocking");
+      end if;
+   end Check_Marker;
+
    procedure Check_Aspects
      (Op_Sem : Operation_Sem_Ptr; From : Region_Ptr)
    is
@@ -2495,9 +2662,28 @@ package body PSC.Trees.Semantics.Globals is
                "the overridden subprogram");
          end if;
       end Check_Overridden;
+
+      Value : constant Optional_Tree :=
+        Aspect_Value (Op.Aspects, "nonblocking");
+
+      procedure Check_Nonblocking (Old : Sym_Ptr) is
+      --  Op_Sem, which has the aspect with the value False, overrides Old
+      begin
+         if Op_Of (Old) /= null and then not Allows_Blocking (Op_Of (Old)) then
+            Report
+              (Value, Sym_Name (Op_Sem.Associated_Symbol) & " must be "
+               & "nonblocking, since it overrides a nonblocking subprogram");
+         end if;
+      end Check_Nonblocking;
    begin
       if Is_In_Library (Op_Sem) then
          return;
+      end if;
+      if Not_Null (Value) and then Op_Sem.Associated_Symbol /= null
+        and then Allows_Blocking (Op_Sem)
+      then
+         Strict_Ada.Visit_Overridden
+           (Op_Sem.Associated_Symbol, Check_Nonblocking'Access);
       end if;
       if Not_Null (Mine) then
          Check_Overriding_Modes (Op_Sem);
@@ -2544,6 +2730,89 @@ package body PSC.Trees.Semantics.Globals is
          Check_Nonblocking_Value (Aspects, From);
       end if;
    end Check_Aspects;
+
+   procedure Add_Defaults (Aspects : in out Lists.List; From : Region_Ptr) is
+      Region : Region_Ptr := From;
+
+      procedure Add (Mark : String; Given : Lists.List) is
+         Value : constant Optional_Tree := Aspect_Value (Given, Mark);
+      begin
+         if Not_Null (Value) and then Is_Null (Aspect_Value (Aspects, Mark))
+           --  Other names might have no meaning at the place of the instance
+           and then (Mark /= "global"
+                     or else Is_In_Library (Find_Source_Pos (Value)))
+         then
+            Lists.Append
+              (Aspects, Reference.Make
+                 (Key => Identifier.Make (Mark, Find_Source_Pos (Value)),
+                  Referent => Copy_Tree (Value)));
+         end if;
+      end Add;
+   begin
+      while Region /= null and then Region.Kind = Module_Region_Kind loop
+         declare
+            Sym : constant Sym_Ptr := Region.Associated_Symbol;
+         begin
+            if Sym /= null and then Not_Null (Sym.Definition)
+              and then Tree_Ptr_Of (Sym.Definition).all in Module.Tree
+            then
+               Add ("nonblocking", Module.Tree
+                      (Tree_Ptr_Of (Sym.Definition).all).Aspects);
+               Add ("global", Module.Tree
+                      (Tree_Ptr_Of (Sym.Definition).all).Aspects);
+               Add ("pure", Module.Tree
+                      (Tree_Ptr_Of (Sym.Definition).all).Aspects);
+            end if;
+            exit when Is_Child_Unit (Sym);
+         end;
+         Region := Region.Enclosing_Region;
+      end loop;
+   end Add_Defaults;
+
+   procedure Check_Actual (Op_Sem : Operation_Sem_Ptr) is
+      Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);
+      Value : constant Optional_Tree :=
+        Aspect_Value (Op.Aspects, "nonblocking");
+   begin
+      if Op.Is_Formal and then Not_Null (Value)
+        and then Aspect_Is_True (Value, Region_Of (Op_Sem))
+        and then Op_Sem.Equiv_To /= null
+        and then Allows_Blocking (Op_Sem.Equiv_To)
+        and then not Is_Unknown_Formal (Op_Sem.Equiv_To)
+      then
+         Report
+           (Op.Op_Equiv, "The actual subprogram for "
+            & Sym_Name (Op_Sem.Associated_Symbol) & " must be nonblocking, "
+            & "since the formal subprogram is");
+      end if;
+   end Check_Actual;
+
+   procedure Check_Type (T : Type_Decl.Tree; From : Region_Ptr) is
+      Actual : Sym_Ptr;
+   begin
+      if Is_Null (T.Post_Annotation) or else Is_Null (T.Type_Definition)
+        or else Is_Null (Aspect_Value
+          (Annotation.Tree (Tree_Ptr_Of (T.Post_Annotation).all).Annotations,
+           "nonblocking"))
+        or else not Aspect_Is_True
+          (Aspect_Value (Annotation.Tree
+             (Tree_Ptr_Of (T.Post_Annotation).all).Annotations,
+              "nonblocking"), From)
+        or else Lookup_In_Region
+          (From, Strings.String_Lookup (Subtree_Image (T.Name) & Marker))
+             /= null
+        --  Not in an instance
+      then
+         return;
+      end if;
+      Actual := Strict_Ada.Type_Symbol (T.Type_Definition, From);
+      if Actual /= null and then Subtype_Allows_Blocking (Actual) then
+         Report
+           (T.Type_Definition, "The actual type " & Sym_Name (Actual) & " for "
+            & Subtree_Image (T.Name)
+            & " must be nonblocking, since the formal type is");
+      end if;
+   end Check_Type;
 
    procedure Check_Body (Op_Sem : Operation_Sem_Ptr) is
       Op : Operation.Tree renames Operation.Tree (Op_Tree (Op_Sem).all);

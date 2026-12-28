@@ -1124,7 +1124,8 @@ formal_item :
                   Is_Private => $5.Def_Kind = Record_Def
                     and then $5.Def_Flags = (others => False)
                     and then $3.Kind = Optional
-                    and then not $3.Is_Present))));
+                    and then not $3.Is_Present,
+                  Aspects => Unit_Aspects ($6.List, Global => False)))));
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type
@@ -1151,6 +1152,9 @@ formal_item :
                      Lists.Empty_List)))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
+        Append_List
+          (Operation.Tree (Tree_Ptr_Of ($2.Tree).all).Aspects,
+           Unit_Aspects ($4.List, Global => False));
         $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
     }
   | WITH_kw PACKAGE_kw id IS_kw NEW_kw name opt_aspects ';' {
@@ -6514,16 +6518,20 @@ package body Ada_Strict_Parser is
          Id_Tree (Bound, Token.Source_Pos), Source_Pos => Token.Source_Pos));
 
    function Formal_Type
-     (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False)
+     (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False;
+      Aspects : Lists.List := Lists.Empty_List)
      return Optional_Tree is
    --  Sample has the declarations of a type that takes the place of an actual
    --  type when the generic unit itself is analyzed.  They are kept in a
    --  module, which is never analyzed as such.  Is_Private is True for a type
    --  that is just "private"; see Can_Share in the semantic phase.
+   --  Aspects has the aspect Nonblocking, if it is given.
       Decls : Lists.List := Sample;
+      Result : Optional_Tree;
    begin
+      Append_List (Decls, Aspect_Entities (Name, Aspects));
       Take_Pending (Decls);
-      return Type_Decl.Make
+      Result := Type_Decl.Make
         (Name => Name,
          Is_New_Type => False,
          Type_Definition => Lists.Nth_Element
@@ -6532,6 +6540,8 @@ package body Ada_Strict_Parser is
                         Find_Source_Pos (Name)), True,
                Null_Optional_Tree, Lists.Empty_List, Decls,
                Lists.Empty_List).List, 1));
+      Annotation.Add_Annotation (Result, Aspects);
+      return Result;
    end Formal_Type;
 
    function Make_Formal_Operation (Spec, Default : Optional_Tree)

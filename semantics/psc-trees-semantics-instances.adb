@@ -571,10 +571,14 @@ package body PSC.Trees.Semantics.Instances is
                --  TBD: This should be the unconstrained subtype
                Value := Property.Tree (Tree_Ptr_Of (Value).all).Operand;
             end if;
-            return Type_Decl.Make
+            return Result : constant Optional_Tree := Type_Decl.Make
               (Name => Deep_Copy (Type_Decl.Tree (T).Name),
                Is_New_Type => False,
-               Type_Definition => Value);
+               Type_Definition => Value)
+            do
+               --  This is the aspect Nonblocking; see Formal_Type
+               Tree_Ptr_Of (Result).Post_Annotation := T.Post_Annotation;
+            end return;
          end if;
 
       elsif T in Module.Tree then
@@ -985,6 +989,9 @@ package body PSC.Trees.Semantics.Instances is
             else "");
       end;
    end Why_Not_Shared;
+
+   function Spec_Region (Template : Template_Index) return Symbols.Region_Ptr
+     is (Templates (Positive (Template)).Spec_Region);
 
    function Body_Region (Template : Template_Index) return Symbols.Region_Ptr
      is (Templates (Positive (Template)).Body_Region);

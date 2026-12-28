@@ -3419,6 +3419,10 @@ package body PSC.Trees.Semantics.Static is
          end if;
       elsif Unit.Is_Interface then
          Instances.Expand_Spec (Template, Unit, Parent);
+         if Globals.Is_Used then
+            Globals.Add_Defaults
+              (Unit.Aspects, Instances.Spec_Region (Template));
+         end if;
       elsif not Instances.Has_Body (Template) and then not All_Bodies_Seen
       then
          Postponed := True;
@@ -25851,6 +25855,9 @@ package body PSC.Trees.Semantics.Static is
                  and then Equiv_Op_Sem.all in Operation_Semantic_Info'Class
                then
                   Op_Sem.Equiv_To := Operation_Sem_Ptr (Equiv_Op_Sem);
+                  if Globals.Is_Used and then Is_Strict_Ada_Region (Visitor.Decl_Region) then
+                     Globals.Check_Actual (Op_Sem);
+                  end if;
                   if Sem_Info (Resolved_Tree (T.Op_Equiv)).all in
                       Sym_Reference_Info
                     and then
@@ -27027,6 +27034,9 @@ package body PSC.Trees.Semantics.Static is
            (Operation.Tree (Tree_Ptr_Of
               (Qualifier.Unqualified_Tree (T.Type_Definition)).all).Aspects,
             Visitor.Decl_Region);
+      end if;
+      if Globals.Is_Used and then Is_Strict (Visitor) then
+         Globals.Check_Type (T, Visitor.Decl_Region);
       end if;
    end Type_Decl_Action;
 
