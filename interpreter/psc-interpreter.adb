@@ -903,6 +903,20 @@ package body PSC.Interpreter is
       Conv_Desc   : Convention_Descriptor);
    --  Call through Code_Addr passing parameters
    --  from Params vector according to Conv_Desc.
+   --  If an exception leaves the routine, release the storage regions of the
+   --  compiled frames that it has skipped before propagating it.
+
+   procedure Restore_After_Exception
+     (Context       : in out Exec_Context;
+      Server_Index  : Thread_Server_Index;
+      Innermost     : Stg_Rgn_Ptr;
+      Local_Stg_Rgn : Stg_Rgn_Ptr;
+      Open_Master   : Word_Ptr;
+      Tcb_Master    : Word_Ptr);
+   --  An exception has left compiled code, which has no handlers of its own.
+   --  Release the regions of the server that are newer than Innermost, and
+   --  restore the current region and master of the Context, and the master of
+   --  its thread, to the values they had before the call.
 
    procedure Check_Is_Large (Large_Obj_Value : Word_Type);
    --  Make sure Large_Obj_Value is a reasonable large-object value
@@ -2601,6 +2615,16 @@ package body PSC.Interpreter is
 
       function To_Word_Array is
         new Ada.Unchecked_Conversion (Word_Ptr, Word_Array_Max_Ptr);
+
+      --  What to restore if there is an exception
+      Server_Index  : constant Thread_Server_Index := Context.Server_Index;
+      Innermost     : constant Stg_Rgn_Ptr :=
+        Server_Info_Array (Server_Index).Innermost_Stg_Rgn;
+      Local_Stg_Rgn : constant Stg_Rgn_Ptr := Context.Local_Stg_Rgn;
+      Open_Master   : constant Word_Ptr := Context.Open_Master;
+      Tcb_Master    : constant Word_Ptr :=
+        (if Context.Control_Area = null then null
+         else Tcb_Master_Ptr (Context.Control_Area));
    begin
       --  Move parameters into registers according to Conv_Desc
       case Convention (Conv_Desc) is
@@ -3176,6 +3200,12 @@ package body PSC.Interpreter is
             end case;
          end if;
       end case;
+   exception
+      when others =>
+         Restore_After_Exception
+           (Context, Server_Index, Innermost, Local_Stg_Rgn, Open_Master,
+            Tcb_Master);
+         raise;
    end Call_Compiled_Routine;
 
    --------------------
@@ -20192,6 +20222,9 @@ package body PSC.Interpreter is
       --  Initialize back pointer to local area
       New_Stg_Rgn.Associated_Local_Area := New_Local_Area;
 
+      --  Set by Initialize_Stg_Rgn, if this is for compiled code
+      New_Stg_Rgn.Saved_Open_Master := null;
+
       return New_Stg_Rgn;
    end Get_New_Local_Stg_Rgn;
 
@@ -20377,6 +20410,87 @@ package body PSC.Interpreter is
       New_Stg_Rgn.Saved_Open_Master := Context.Open_Master;
       Context.Open_Master           := null;
    end Initialize_Stg_Rgn;
+
+   -----------------------------
+   -- Restore_After_Exception --
+   -----------------------------
+
+   procedure Restore_After_Exception
+     (Context       : in out Exec_Context;
+      Server_Index  : Thread_Server_Index;
+      Innermost     : Stg_Rgn_Ptr;
+      Local_Stg_Rgn : Stg_Rgn_Ptr;
+      Open_Master   : Word_Ptr;
+      Tcb_Master    : Word_Ptr)
+   is
+      Info : Server_Info renames Server_Info_Array (Server_Index);
+
+      procedure Release_Chunks
+        (Stg_Rgn : Stg_Rgn_Ptr;
+         Outer   : Stg_Rgn_Ptr;
+         Levels  : Positive);
+      --  Release the chunks of Stg_Rgn to Outer, which is the given number of
+      --  levels further out, or to the server if it is null.
+
+      procedure Release_Chunks
+        (Stg_Rgn : Stg_Rgn_Ptr;
+         Outer   : Stg_Rgn_Ptr;
+         Levels  : Positive)
+      is
+         First : constant Stg_Rgn_Chunk_Ptr := Stg_Rgn.First_Chunk;
+         Chunk : Stg_Rgn_Chunk_Ptr := First;
+         Next  : Stg_Rgn_Chunk_Ptr;
+      begin
+         if First /= null then
+            loop
+               Next := Chunk.Next_Chunk;
+               Release_Stg_Rgn_Chunk (Chunk, Server_Index, Outer, Levels);
+               exit when Next = First;
+               Chunk := Next;
+            end loop;
+            Stg_Rgn.First_Chunk := null;
+         end if;
+      end Release_Chunks;
+
+      Outer   : Stg_Rgn_Ptr := Info.Innermost_Stg_Rgn;
+      Master  : Word_Ptr := Context.Open_Master;
+      --  Open master of the frame that Outer belongs to
+      Levels  : Natural := 0;
+      Stg_Rgn : Stg_Rgn_Ptr;
+   begin
+      --  Find the regions to release: up to the caller, or to a skipped frame
+      --  that has an open master.  Nobody has waited for the threads of that
+      --  one, and they can refer to its objects and to those around it.
+      while Outer /= Innermost and then Master = null loop
+         Master := Outer.Saved_Open_Master;
+         Outer := Outer.Enclosing_Stg_Rgn;
+         Levels := Levels + 1;
+      end loop;
+
+      --  Release the chunks directly to the outermost region.  If they went
+      --  from each region to the next, the time would grow with the square of
+      --  the number of regions, which is large after a stack overflow.
+      for Level in reverse 1 .. Levels loop
+         Stg_Rgn := Info.Innermost_Stg_Rgn;
+         Release_Chunks (Stg_Rgn, Outer, Level);
+         Release_Chunks
+           (Stg_Rgn.Shared_Part,
+            (if Outer = null then null else Outer.Shared_Part), Level);
+         Release_Stg_Rgn (Stg_Rgn);
+      end loop;
+
+      --  Regions that might be in use are taken off the list, but not reused.
+      Info.Innermost_Stg_Rgn := Innermost;
+
+      Context.Local_Stg_Rgn := Local_Stg_Rgn;
+      Context.Local_Null :=
+        (if Local_Stg_Rgn = null then Null_Virtual_Address
+         else Local_Stg_Rgn.Null_Value);
+      Context.Open_Master := Open_Master;
+      if Tcb_Master /= null then
+         Set_Tcb_Master_Ptr (Context.Control_Area, Tcb_Master);
+      end if;
+   end Restore_After_Exception;
 
    ---------------------
    -- Initial_Context --
@@ -22657,24 +22771,33 @@ package body PSC.Interpreter is
    procedure Release_Stg_Rgn_Chunk
      (Chunk             : in out Stg_Rgn_Chunk_Ptr;
       Server_Index      : Thread_Server_Index;
-      Enclosing_Stg_Rgn : Stg_Rgn_Ptr := null) is
+      Enclosing_Stg_Rgn : Stg_Rgn_Ptr := null;
+      Levels            : Positive := 1)
+   is
+      Remaining : Natural := Levels;
+      Count     : Positive;
    begin
       if Enclosing_Stg_Rgn /= null then
-         --  Restore last in use from mark
-         Chunk.Last_In_Use := Chunk.Mark;
-         if Chunk.Depth_Of_Mark > 0 then
-            --  Just decrement depth counter
-            Chunk.Depth_Of_Mark := Chunk.Depth_Of_Mark - 1;
-         else
-            --  Pop old mark/depth-of-mark off of chunk.
-            Chunk.Mark :=
-              Offset_Within_Chunk (Content_Of_Address
-                                      ((Chunk, Chunk.Last_In_Use)));
-            Chunk.Last_In_Use := Chunk.Last_In_Use - 1;
-            Chunk.Depth_Of_Mark :=
-              Natural (Content_Of_Address ((Chunk, Chunk.Last_In_Use)));
-            Chunk.Last_In_Use := Chunk.Last_In_Use - 1;
-         end if;
+         while Remaining > 0 loop
+            --  Restore last in use from mark
+            Chunk.Last_In_Use := Chunk.Mark;
+            if Chunk.Depth_Of_Mark > 0 then
+               --  Just decrease depth counter
+               Count := Natural'Min (Chunk.Depth_Of_Mark, Remaining);
+               Chunk.Depth_Of_Mark := Chunk.Depth_Of_Mark - Count;
+               Remaining := Remaining - Count;
+            else
+               --  Pop old mark/depth-of-mark off of chunk.
+               Chunk.Mark :=
+                 Offset_Within_Chunk (Content_Of_Address
+                                         ((Chunk, Chunk.Last_In_Use)));
+               Chunk.Last_In_Use := Chunk.Last_In_Use - 1;
+               Chunk.Depth_Of_Mark :=
+                 Natural (Content_Of_Address ((Chunk, Chunk.Last_In_Use)));
+               Chunk.Last_In_Use := Chunk.Last_In_Use - 1;
+               Remaining := Remaining - 1;
+            end if;
+         end loop;
 
          --  Compute Space_Left in chunk
          Chunk.Space_Left := Chunk.Chunk_Length - Chunk.Last_In_Use;

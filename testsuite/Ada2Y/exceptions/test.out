@@ -23,6 +23,19 @@ end
 raised by a declaration
 HANDLERS.TOO_BIG
 Exit status 0
+*** raise_in_handler.adb
+handler of Assigned
+Assigned 1
+handler of Returned
+Returned 2
+handler of Replaced
+Replaced 3
+handler of Passed
+Passed 4
+Exit status 0
+*** regions.adb
+ 1062 1941 390 20;40;60;
+Exit status 0
 *** stack_overflow.adb
 Storage_Error
 Exit status 0
