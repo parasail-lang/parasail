@@ -96,6 +96,10 @@ CE
  8 Assertion_Error
  9 ok 7
  9 Constraint_Error
+*** package_state.adb
+TRUE
+TRUE
+FALSE
 *** policy.adb
 policy.adb:7:71: Warning: Only input values in postcondition:  {> #True or else T("post", X > 0) <}
 policy.adb:16:71: Warning: Only input values in postcondition:  {> T("post", X < 0) <}

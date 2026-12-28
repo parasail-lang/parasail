@@ -582,6 +582,9 @@ package PSC.Trees.Semantics.Info is
       --  (TBD: or Link_Name attribute).
 
       Level : Static_Level := 0;
+      Level_Is_Known : Boolean := False;
+      --  True if Level has been set before code is generated for the
+      --  operation; see Set_Levels in PSC.Trees.Semantics.Dynamic
 
       Num_Cur_Inst_Inputs : Integer := -1;
       --  This indicates the number of inputs that are

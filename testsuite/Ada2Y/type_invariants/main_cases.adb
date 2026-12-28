@@ -16,6 +16,7 @@ procedure Main_Cases is
       function "*" (Left, Right : Even) return Even;
       function Quick (N : Integer) return Even;
       function Read_Only (X : Even) return Integer;
+      Bad_Now : Boolean := False;
 
       package Inner is
          procedure Add_In_Inner (X : in out Even; N : Integer);
@@ -33,7 +34,7 @@ procedure Main_Cases is
       end record
         with Type_Invariant => Odd.N mod 2 = 1;
       function Is_Even (X : Even) return Boolean is
-        (X.N mod 2 = 0);
+        (X.N mod 2 = 0 and then not Bad_Now);
       function Quick (N : Integer) return Even is ((N => N));
       procedure Private_Add (X : in out Even; N : Integer);
       function Make_Odd (N : Integer) return Odd is ((N => N));
@@ -57,7 +58,7 @@ procedure Main_Cases is
       end Set;
       procedure Look (X : Even; Spoil : Boolean) is
       begin
-         null;
+         Bad_Now := Spoil;          --  The parameter is checked at the end
       end Look;
       procedure Direct (X : in out Even; N : Integer) is
       begin
@@ -76,6 +77,7 @@ procedure Main_Cases is
         ((N => Left.N + Right.N + 1));
       function Read_Only (X : Even) return Integer is
       begin
+         Bad_Now := True;           --  No check of parameters of mode in
          return X.N;
       end Read_Only;
       package body Inner is
@@ -116,6 +118,7 @@ procedure Main_Cases is
    procedure A4 is begin Add (X, 3); end A4;
    procedure A5 is begin Set (X, 7); end A5;
    procedure A6 is begin Look (X, False); end A6;
+   procedure A7 is begin Look (X, True); end A7;
    procedure A8 is begin Direct (X, 1); end A8;
    procedure A9 is begin X := X * X; end A9;
    procedure B1 is begin X := Quick (9); end B1;
@@ -148,6 +151,7 @@ procedure Main_Cases is
    procedure T4 is new Try (A4);
    procedure T5 is new Try (A5);
    procedure T6 is new Try (A6);
+   procedure T7 is new Try (A7);
    procedure T8 is new Try (A8);
    procedure T9 is new Try (A9);
    procedure U1 is new Try (B1);
@@ -167,6 +171,8 @@ begin
    T5 ("out, wrong");
    X := Make (4);
    T6 ("in, right");
+   T7 ("in, wrong");
+   Bad_Now := False;
    X := Make (4);
    T8 ("return statement");
    X := Make (4);
@@ -183,4 +189,5 @@ begin
    U8 ("completion, right");
    X := Make (4);
    Put_Line (Read_Only (X)'Image);
+   U5 ("default, spoiled");
 end Main_Cases;

@@ -270,14 +270,15 @@ and with it all of the tests for 7.3.2.
 (`type T (N : Positive) is record ... with Dynamic_Predicate => C'Length = N`).
 GNAT accepts this. `T.N` works.
 
-**Open error: calls of functions that are generated later.** The level of an
-operation is set when its code is generated. A call that is generated before that
-uses level 0, so the static link is wrong. If the callee uses a variable of a
-package that is local to a subprogram, the result is "erroneous memory access".
-This concerns functions called in an invariant or a predicate; it is older than
-the invariants. The correction belongs in `psc-trees-semantics-dynamic.adb`,
-which the work on finalization is changing, so it has to be agreed on first.
-Using the level of `Spec_Sem` is enough for predicates, not for invariants.
+**Corrected: calls of functions that are generated later.** The level of an
+operation was only set when its code was generated. A call that was generated
+before that used level 0, so the static link was wrong. If the callee used a
+variable of a package that is local to a subprogram, the result was "erroneous
+memory access". Now `Set_Levels` in `psc-trees-semantics-dynamic.adb` sets the
+levels of all operations of a local package before the code of the package is
+generated, and the declaration of an operation sets the level of its body. An
+assertion checks that the level is the same later on. Tests
+`type_invariants/later_functions.adb` and `predicates/package_state.adb`.
 
 **A rare failure.** `user_defined_literals` once ended with "Large object has null
 region chunk". It did not happen again in 170 runs, with or without this work.

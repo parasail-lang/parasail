@@ -76,6 +76,26 @@ package 1: no exception
 inner package 0: exception
 private operation: no exception
 instances in the body: no exception
+*** later_functions.adb
+11 is out of range
+ 3 is good
+ 3 fits
+ 8 is good
+ 8 fails
+ 13 fails
+ 8 is good
+ 8 fits
+ 3 is good
+ 3 fits
+ 8 is good
+ 8 fits
+ 13 fails
+ 8 is good
+ 8 fits
+ 9 is good
+ 9 fits
+ 9 is good
+ 9 fits
 *** main_cases.adb
 result, right: no exception
 result, wrong: exception
@@ -83,6 +103,7 @@ in out, right: no exception
 in out, wrong: exception
 out, wrong: exception
 in, right: no exception
+in, wrong: exception
 return statement: exception
 operator: exception
 expression function: exception
@@ -94,6 +115,7 @@ default, wrong: exception
 completion, wrong: exception
 completion, right: no exception
  4
+default, spoiled: exception
 *** parts.adb
 component, GOOD: no exception
 component, BAD: exception

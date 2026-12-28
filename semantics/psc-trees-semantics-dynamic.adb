@@ -16986,6 +16986,70 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
    end Implements_Element_Action;
 
+   procedure Set_Level_Of_Body
+     (Op_Sem : Operation_Sem_Ptr; Level : Static_Level) is
+   --  If Op_Sem is the declaration of an operation with a separate body, then
+   --  the body has the same level.  Calls may refer to it.
+      use type Symbols.Region_Ptr;
+      Body_Sem : Root_Sem_Ptr;
+   begin
+      if Op_Sem.Body_Region /= null
+        and then Op_Sem.Body_Region.Associated_Symbol /= null
+      then
+         Body_Sem := Root_Sem_Ptr
+           (Op_Sem.Body_Region.Associated_Symbol.Sem_Info);
+         if Body_Sem /= null
+           and then Body_Sem.all in Operation_Semantic_Info'Class
+           and then Operation_Sem_Ptr (Body_Sem) /= Op_Sem
+         then
+            Operation_Sem_Ptr (Body_Sem).Level := Level;
+            Operation_Sem_Ptr (Body_Sem).Level_Is_Known := True;
+         end if;
+      end if;
+   end Set_Level_Of_Body;
+
+   procedure Set_Levels (Decls : Optional_Tree; Level : Static_Level) is
+   --  Set the level of the operations declared by Decls, the declarations of
+   --  a package that is local to a subprogram of strict Ada.  The code for a
+   --  predicate, an invariant or a contract can call an operation that is
+   --  declared later, and it needs the level for the static link.
+   begin
+      if Is_Null (Decls) then
+         return;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Decls).all;
+         Op_Sem : Operation_Sem_Ptr;
+      begin
+         if T in Binary.Tree then
+            if Binary.Tree (T).Operator in
+              Binary.Sequential_Stmt_Op | Binary.Next_Stmt_Op
+                | Binary.Then_Stmt_Op
+            then
+               Set_Levels (Binary.Tree (T).Left_Operand, Level);
+               Set_Levels (Binary.Tree (T).Right_Operand, Level);
+            end if;
+         elsif T in Block_Stmt.Tree then
+            if T.Sem_Info /= null
+              and then Composite_Stmt_Sem_Ptr (T.Sem_Info).Is_Package
+            then
+               Set_Levels (Block_Stmt.Tree (T).Block_Body, Level);
+            end if;
+         elsif T in Operation.Tree and then T.Sem_Info /= null then
+            Op_Sem := Operation_Sem_Ptr
+              (Underlying_Op_Sem_Info (Sem_Ptr (T.Sem_Info)));
+            if Op_Sem /= null
+              and then Symbols.Is_Strict_Ada_Region
+                (Op_Sem.Associated_Symbol.Enclosing_Region)
+            then
+               Op_Sem.Level := Level;
+               Op_Sem.Level_Is_Known := True;
+               Set_Level_Of_Body (Op_Sem, Level);
+            end if;
+         end if;
+      end;
+   end Set_Levels;
+
    procedure Operation_Action
      (Visitor : in out Code_Gen_Visitor;
       T : in out Operation.Tree) is
@@ -17010,7 +17074,12 @@ package body PSC.Trees.Semantics.Dynamic is
 
       --  Fill in level on operation itself to match
       --  its declared level (this is one less than its local variables).
+      pragma Assert
+        (not Op_Sem.Level_Is_Known or else Op_Sem.Level = Visitor.Current_Level);
       Op_Sem.Level := Visitor.Current_Level;
+      if Symbols.Is_Strict_Ada_Region (New_Op.Enclosing_Region) then
+         Set_Level_Of_Body (Op_Sem, Visitor.Current_Level);
+      end if;
 
       if Op_Sem.Equiv_To /= null then
          --  Share Routine with equivalent operation
@@ -19387,6 +19456,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
       Visitor.Decl_Region := Block_Body_Region;
       if Comp_Sem.Is_Package then
+         Set_Levels (T.Block_Body, Visitor.Current_Level);
          --  Its objects are still needed after the "block"
          Emit_Code_For_Resolved_Tree (T.Block_Body, Visitor);
       else

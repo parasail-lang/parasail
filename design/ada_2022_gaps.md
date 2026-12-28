@@ -44,7 +44,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 1 | `Type_Invariant` (A) | 7.3.2 | not checked, with a warning; plan `rm_7_3_2_type_invariants_plan.md` to be reviewed | large |
+| 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
 | 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized | medium; concerns the files of the finalization work |
 | 3 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
 | 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
@@ -57,7 +57,7 @@ of them.
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
-| 14 | `Pre` and `Post` of access-to-subprogram types, entries and protected subprograms, `Pre` of formal subprograms | 6.1.1 | not checked, with a warning | medium |
+| 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
 | 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
 | 17 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
@@ -78,9 +78,10 @@ of them.
 
 ## 4. Found on the way, older than Ada 2022
 
-* `Type_Invariant` is never checked (warning); it needs a plan. `Static_Predicate` and
-  `Dynamic_Predicate` are checked since 2026-12-27; what is still missing is listed in
-  `rm_3_2_4_predicates_plan.md`, section 6.
+* `Type_Invariant` and `Type_Invariant'Class` are checked since 2026-12-28; see
+  `rm_7_3_2_type_invariants_plan.md`. `Static_Predicate` and `Dynamic_Predicate` are checked
+  since 2026-12-27; what is still missing is listed in `rm_3_2_4_predicates_plan.md`,
+  section 6.
 * For a private type or a record type, no error is reported for a range constraint, the
   value of a number declaration, a conversion to or from an integer, or a membership test
   with a range.
@@ -93,9 +94,10 @@ of them.
 * Synchronized interfaces, and quantified expressions over containers.
 * `pragma Import` and the aspect `Import` are rejected as not supported.
 * Pragmas that are not known, or that have no effect, are ignored silently.
-* `Pre'Class` and `Post'Class` are taken as `Pre` and `Post`: an overriding operation does not
-  inherit them, and an inherited one calls the functions of the ancestor. No message (found
-  2026-12-28).
+* `Pre'Class` and `Post'Class` are inherited and checked since 2026-12-28; the few cases that
+  are missing are listed in `rm_6_1_1_class_wide_contracts_plan.md`.
+* Components by their simple name in an invariant or a predicate of a record type
+  (`Dynamic_Predicate => C'Length = N`); `T.N` works.
 * An `in out` or `out` parameter of a scalar type keeps its new value in the caller if the call
   raises an exception (6.4.1; found 2026-12-28).
 * An assignment to a component of a variant that does not exist does not raise
