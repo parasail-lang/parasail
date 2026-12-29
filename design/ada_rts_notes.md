@@ -817,6 +817,8 @@ with the `.a2x` dialect too.
 * The programs that `gnatmake` starts need `realpath` on macOS, or the script
   that stands for the assembler waits forever.
 
+Rules that the ACATS seems not to test are listed in `acats_gaps.md`.
+
 Error recovery, spelling, and the tests in `testsuite/Ada2Y` have their own
 notes: `ada_error_recovery_notes.md`. The plan for shared instances of generic
 units is `ada_generic_sharing_plan.md`.
