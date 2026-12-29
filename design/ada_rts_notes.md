@@ -365,6 +365,14 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   declared in an instance counts as being where the instance is. The actual for
   a formal incomplete type (`Is_Incomplete`) is not frozen, nor is anything by a
   default expression or an expression function.
+  * A constrained subtype, `subtype S is Priv (2)` or `Acc (2)`, freezes nothing,
+    but the parser makes a hidden object `S@Constraint` for it, which has to be
+    left out. Seven correct ACATS programs were rejected before that.
+  * What is declared in a generic unit is checked as well, apart from its formal
+    part.
+  * After an error, an expression can contain itself, so the search in values and
+    types needs a guard (`Enclosing_Values`, `Being_Checked`).
+  * Not reported: `X : Boolean := Priv'Size > 0`.
 * **Private part of a package.** Its operations are analyzed like those of the
   visible part, so that the rest of the package can use them. `Num_Visible`
   tells them apart (`Is_In_Private_Part`). The copy in the module of a tagged
@@ -650,6 +658,8 @@ were missing. Both were added on 2026-12-26:
 * An expression function in the visible part cannot use a deferred constant
   ("Object not yet assigned a location"). In a package within a subprogram, a
   constant is unknown there and in a formal parameter's default.
+* `'Value` for a character type in an instance raises `Constraint_Error` ("not an
+  enumeration literal", C35507E).
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).
@@ -717,6 +727,14 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
   parameter. `X ** N` was rejected if a `"**"` had been declared somewhere.
 * A type conversion `P.T (X)` was rejected if `P` also has a type derived from a
   user-declared one (`Is_Inherited_Operation`).
+* `A < B` was ambiguous in an instance with a formal `"<"`, if the actual type and
+  its `"<"` are declared in a package within a subprogram.
+* An enumeration literal of a private part could not be the actual parameter of an
+  instance nested in the same package. A character literal was looked up where
+  the formal type is declared, not the actual one.
+* `subtype S is T range L .. F` in an instance stopped code generation if the
+  actual for `L` or `F` is a constant like `ASCII.DEL` (C35507P). The value of a
+  constant can be a reference to another module's constant; it is followed now.
 * Two subprograms with the same types in an instance: the body was matched with
   the wrong declaration (A83009B).
 

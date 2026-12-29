@@ -55,6 +55,13 @@ link, and no strict Ada program could be compiled.
 - New options `--main=NAME`, `--main-file=FILE`, `--closure=FILE`,
   `--exclude=DIR/`.
 
+- A constant that is only a copy of another one, such as a formal object whose
+  actual is `ASCII.NUL`, was named in the object file as it is written
+  (`_ASCII.NUL`), and nothing defines that symbol, so linking failed.  It now
+  has the full name of the original, `_Standard.ASCII.NUL`
+  (`Name_Of_Selected_Const` in `psc-trees-semantics-dynamic.adb`).  This
+  applies to strict Ada and package Standard only.
+
 ## 4. Building
 
 - `bin/a2xc.csh` is new (version 3.0; try `-h`).  Faults found in it by using it
@@ -89,11 +96,12 @@ link, and no strict Ada program could be compiled.
 
 ## 6. Seen but not fixed
 
-- Finalization in compiled code (step 1 of the plan).
-  `Ada.Containers.Multiway_Trees` cannot be used without it, since a tree is made
-  by `Initialize`.
-- Arrays in a protected object, in compiled code: an element gets a wrong value,
-  or its index fails the check.
+- Once, on a busy machine, the compiled compiler stopped with a
+  `Constraint_Error` ("discriminant ...", `aaa.a2i:4007`) for
+  `generic_sharing/use_library_instances.adb`.  Five more runs passed.  Not
+  explained; probably a race.
+- `user_defined_literal_errors/aspects.adb` is the one program for which
+  `compiled.py` still finds a difference.
 - Arrays of more than 65,533 elements in strict Ada.
 - `lib/parascope.psl` does not compile.
 - `pragma Import` in strict Ada is reported as not supported.

@@ -179,6 +179,10 @@ and 5.  (The type descriptor plan, steps 1 to 3, has been carried out.)  Measuri
 
 ## 4. Things to know
 
+- To try a change of the front end on a small program, build the interpreter with
+  `make build_ada202x DEBUG=off` and use `bin/a2xc.csh -i`, which interprets the
+  compiler: under two minutes, rather than a full bootstrap.  A bootstrap
+  and `compiled.py` are still needed at the end.
 - The compiler is loaded into the same environment as the user's program, and
   units are searched for in the user's directory.  A ParaSail file there that
   happens to have the name of something the compiler uses is loaded as well.
