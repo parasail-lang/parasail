@@ -3,12 +3,12 @@
 --  Element_Type can be indefinite, so that Indefinite_Multiway_Trees is the
 --  same package.  As for the other containers, a tree refers to a separate
 --  object, which cursors refer to as well.
---  TBD: There are no checks for tampering with cursors or elements, the
---  operations of Ada 2022 that have both a tree and a cursor as parameters are
---  missing, and so is package Stable.
+--  TBD: The operations of Ada 2022 that have both a tree and a cursor as
+--  parameters are missing, and so is package Stable.
 
 with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
+with Ada.Containers.Tampering;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -38,6 +38,15 @@ is
    function Equal_Subtree
      (Left_Position : Cursor; Right_Position : Cursor) return Boolean;
    overriding function "=" (Left, Right : Tree) return Boolean;
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : Tree) return Boolean
+     with Global => null, Use_Formal => null;
+   function Tampering_With_Elements_Prohibited
+     (Container : Tree) return Boolean
+     with Global => null, Use_Formal => null;
+   --  False if Element_Type is definite, since an element is then replaced
+   --  without moving it
 
    function Empty_Tree return Tree
      with Global => null;
@@ -202,9 +211,10 @@ private
       Is_Deleted  : Boolean := False;
    end record;
 
-   type Tree_Data is record
-      Root  : Node_Access;
-      Count : Count_Type := 0;  --  The number of elements
+   type Tree_Data is limited record
+      Root   : Node_Access;
+      Count  : Count_Type := 0;  --  The number of elements
+      Counts : aliased Tampering.Tamper_Counts;
    end record;
    type Data_Access is access Tree_Data;
 

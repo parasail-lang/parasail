@@ -168,7 +168,7 @@ work as with GNAT (A with C)? Steps 1 to 5 are the same for both.
 
 ## 8. State, and what was learned
 
-Steps 1 to 3 are done (2026-12-29).
+Steps 1 to 4 are done (2026-12-29).
 
 *Step 1.* Two more errors came up: a loop over an iterator that has a name copied the iterator and
 finalized the copy once too often, and `return;` inside an extended return of a class-wide function lost
@@ -187,9 +187,11 @@ allocated for the container, never of the container itself. In support of it, th
   `Sort` normally exchange pointers, but assign to the elements in their places while there is
   a reference. An `Indefinite_...` container of a definite type therefore behaves like the
   definite one, which is more liberal than the RM.
-* **A busy container that is finalized** is emptied, so its elements are finalized. The record with the counts
-  stays allocated for the iterator (it is small, and leaked), and `Program_Error` is raised. After a failed
-  assignment, the target is empty, and can be used again when the iterator is gone.
+* **A busy container that is finalized** stays as it is, as the RM asks ("leaving V unmodified"), and
+  `Program_Error` is raised. (The first version emptied it, as GNAT does for vectors. That could free an
+  element that a procedure given to `Query_Element` still uses.) After a failed assignment the
+  target has its old value. For a temporary, as in `F (X).Iterate`, the elements are finalized later, with the
+  collection of the access type of the instance.
 * **An empty container** gets its data when it is first marked by an iterator function. The container is an `in`
   parameter, so its access value is changed through an unchecked conversion (`"#same_word"`).
 * The check comes before everything else, also if the operation would do nothing, such as `Append` with
@@ -199,3 +201,13 @@ allocated for the container, never of the container itself. In support of it, th
   not detected.
 * Cost: starting a loop takes 0.08 ms more in the debugging build of the interpreter; reading and writing
   elements takes the same time as before.
+
+*Step 4, the other containers:*
+
+* Maps and sets have their counts in the tables that they share (`Hash_Tables`, `Ordered_Trees`).
+* For sets, tampering with elements is the same as tampering with cursors, and there is no
+  function `Tampering_With_Elements_Prohibited`; `Replace` and `Replace_Element` tamper with cursors.
+* `Swap_Links` of lists checks the cursors, following RM A.18.3 (64/5); its precondition mentions only the
+  elements.
+* GNAT 15 has no check in `Copy_Subtree`, nor in `Include`, `Exclude` and `Replace` of ordered containers if
+  nothing is inserted or deleted, and allows `for C in F (X).Iterate`. The RM asks for these checks.

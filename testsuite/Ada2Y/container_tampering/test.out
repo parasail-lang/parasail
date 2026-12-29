@@ -1,7 +1,401 @@
+*** hashed.adb
+no iterator
+  MAP_REPLACE: allowed
+  MAP_REPLACE_AT: allowed
+  MAP_INSERT: allowed
+  MAP_INCLUDE: allowed
+  MAP_EXCLUDE: allowed
+  MAP_DELETE: allowed
+  MAP_DELETE_AT: allowed
+  MAP_RESERVE: allowed
+  MAP_ASSIGN: allowed
+  MAP_MOVE_TO: allowed
+  MAP_MOVE_FROM: allowed
+  MAP_CLEAR: allowed
+  SET_INSERT: allowed
+  SET_INCLUDE: allowed
+  SET_REPLACE: allowed
+  SET_REPLACE_AT: allowed
+  SET_EXCLUDE: allowed
+  SET_DELETE: allowed
+  SET_DELETE_AT: allowed
+  SET_RESERVE: allowed
+  SET_UNION: allowed
+  SET_INTERSECTION: allowed
+  SET_DIFFERENCE: allowed
+  SET_SYMMETRIC: allowed
+  SET_ASSIGN: allowed
+  SET_MOVE_TO: allowed
+  SET_MOVE_FROM: allowed
+  SET_CLEAR: allowed
+  MAP_ASSIGNMENT: allowed
+  SET_ASSIGNMENT: allowed
+  lengths 3 3 FALSE FALSE FALSE
+Iterate
+  MAP_REPLACE: allowed
+  MAP_REPLACE_AT: allowed
+  MAP_INSERT: Program_Error
+  MAP_INCLUDE: Program_Error
+  MAP_EXCLUDE: Program_Error
+  MAP_DELETE: Program_Error
+  MAP_DELETE_AT: Program_Error
+  MAP_RESERVE: Program_Error
+  MAP_ASSIGN: Program_Error
+  MAP_MOVE_TO: Program_Error
+  MAP_MOVE_FROM: Program_Error
+  MAP_CLEAR: Program_Error
+  SET_INSERT: Program_Error
+  SET_INCLUDE: Program_Error
+  SET_REPLACE: Program_Error
+  SET_REPLACE_AT: Program_Error
+  SET_EXCLUDE: Program_Error
+  SET_DELETE: Program_Error
+  SET_DELETE_AT: Program_Error
+  SET_RESERVE: Program_Error
+  SET_UNION: Program_Error
+  SET_INTERSECTION: Program_Error
+  SET_DIFFERENCE: Program_Error
+  SET_SYMMETRIC: Program_Error
+  SET_ASSIGN: Program_Error
+  SET_MOVE_TO: Program_Error
+  SET_MOVE_FROM: Program_Error
+  SET_CLEAR: Program_Error
+  MAP_ASSIGNMENT: Program_Error
+  SET_ASSIGNMENT: Program_Error
+  lengths 3 3 TRUE FALSE TRUE
+  lengths 3 3 TRUE FALSE FALSE
+  lengths 3 3 FALSE FALSE FALSE
+Program_Error in Visit
+Query_Element
+  MAP_REPLACE: Program_Error
+  MAP_REPLACE_AT: Program_Error
+  MAP_INSERT: Program_Error
+  MAP_INCLUDE: Program_Error
+  MAP_EXCLUDE: Program_Error
+  MAP_DELETE: Program_Error
+  MAP_DELETE_AT: Program_Error
+  MAP_RESERVE: Program_Error
+  MAP_ASSIGN: Program_Error
+  MAP_MOVE_TO: Program_Error
+  MAP_MOVE_FROM: Program_Error
+  MAP_CLEAR: Program_Error
+  SET_INSERT: Program_Error
+  SET_INCLUDE: Program_Error
+  SET_REPLACE: Program_Error
+  SET_REPLACE_AT: Program_Error
+  SET_EXCLUDE: Program_Error
+  SET_DELETE: Program_Error
+  SET_DELETE_AT: Program_Error
+  SET_RESERVE: Program_Error
+  SET_UNION: Program_Error
+  SET_INTERSECTION: Program_Error
+  SET_DIFFERENCE: Program_Error
+  SET_SYMMETRIC: Program_Error
+  SET_ASSIGN: Program_Error
+  SET_MOVE_TO: Program_Error
+  SET_MOVE_FROM: Program_Error
+  SET_CLEAR: Program_Error
+  MAP_ASSIGNMENT: Program_Error
+  SET_ASSIGNMENT: Program_Error
+  lengths 3 3 TRUE TRUE TRUE
+  lengths 3 3 FALSE FALSE FALSE
+temporaries
+  Program_Error for a map
+  Program_Error for a set
+empty containers
+  lengths 0 0 TRUE FALSE TRUE
+  Program_Error for a map
+  Program_Error for a set
+  lengths 0 0 FALSE FALSE FALSE
+Exit status 0
+*** lists.adb
+no iterator
+  DO_REPLACE: allowed
+  DO_SWAP: allowed
+  DO_APPEND: allowed
+  DO_APPEND_NONE: allowed
+  DO_PREPEND: allowed
+  DO_INSERT: allowed
+  DO_DELETE: allowed
+  DO_DELETE_FIRST: allowed
+  DO_DELETE_LAST: allowed
+  DO_REVERSE: allowed
+  DO_SWAP_LINKS: allowed
+  DO_SPLICE_LIST: allowed
+  DO_SPLICE_FROM: allowed
+  DO_SPLICE_ELEMENT: Constraint_Error
+  DO_SORT: allowed
+  DO_MERGE: allowed
+  DO_ASSIGN: allowed
+  DO_MOVE_TO: allowed
+  DO_MOVE_FROM: allowed
+  DO_CLEAR: allowed
+  DO_ASSIGNMENT: allowed
+  b a c FALSE FALSE
+Iterate
+  DO_REPLACE: allowed
+  DO_SWAP: allowed
+  DO_APPEND: Program_Error
+  DO_APPEND_NONE: Program_Error
+  DO_PREPEND: Program_Error
+  DO_INSERT: Program_Error
+  DO_DELETE: Program_Error
+  DO_DELETE_FIRST: Program_Error
+  DO_DELETE_LAST: Program_Error
+  DO_REVERSE: Program_Error
+  DO_SWAP_LINKS: Program_Error
+  DO_SPLICE_LIST: Program_Error
+  DO_SPLICE_FROM: Program_Error
+  DO_SPLICE_ELEMENT: Program_Error
+  DO_SORT: Program_Error
+  DO_MERGE: Program_Error
+  DO_ASSIGN: Program_Error
+  DO_MOVE_TO: Program_Error
+  DO_MOVE_FROM: Program_Error
+  DO_CLEAR: Program_Error
+  DO_ASSIGNMENT: Program_Error
+  c a other TRUE FALSE
+Program_Error in a partial loop
+  c a b FALSE FALSE
+Program_Error in Visit
+Program_Error in Visit
+Query_Element c
+  DO_REPLACE: Program_Error
+  DO_SWAP: Program_Error
+  DO_APPEND: Program_Error
+  DO_APPEND_NONE: Program_Error
+  DO_PREPEND: Program_Error
+  DO_INSERT: Program_Error
+  DO_DELETE: Program_Error
+  DO_DELETE_FIRST: Program_Error
+  DO_DELETE_LAST: Program_Error
+  DO_REVERSE: Program_Error
+  DO_SWAP_LINKS: Program_Error
+  DO_SPLICE_LIST: Program_Error
+  DO_SPLICE_FROM: Program_Error
+  DO_SPLICE_ELEMENT: Program_Error
+  DO_SORT: Program_Error
+  DO_MERGE: Program_Error
+  DO_ASSIGN: Program_Error
+  DO_MOVE_TO: Program_Error
+  DO_MOVE_FROM: Program_Error
+  DO_CLEAR: Program_Error
+  DO_ASSIGNMENT: Program_Error
+  c a b TRUE TRUE
+  c a b FALSE FALSE
+ 3 10
+Program_Error for a temporary
+Program_Error for an empty list
+Exit status 0
+*** ordered.adb
+no iterator
+  MAP_REPLACE: allowed
+  MAP_REPLACE_AT: allowed
+  MAP_INSERT: allowed
+  MAP_INCLUDE: allowed
+  MAP_EXCLUDE: allowed
+  MAP_DELETE: allowed
+  MAP_DELETE_AT: allowed
+  MAP_DELETE_FIRST: allowed
+  MAP_DELETE_LAST: allowed
+  MAP_ASSIGN: allowed
+  MAP_MOVE_TO: allowed
+  MAP_MOVE_FROM: allowed
+  MAP_CLEAR: allowed
+  SET_INSERT: allowed
+  SET_INCLUDE: allowed
+  SET_REPLACE: allowed
+  SET_REPLACE_AT: allowed
+  SET_EXCLUDE: allowed
+  SET_DELETE: allowed
+  SET_DELETE_AT: allowed
+  SET_DELETE_FIRST: allowed
+  SET_DELETE_LAST: allowed
+  SET_UNION: allowed
+  SET_INTERSECTION: allowed
+  SET_DIFFERENCE: allowed
+  SET_SYMMETRIC: allowed
+  SET_ASSIGN: allowed
+  SET_MOVE_TO: allowed
+  SET_MOVE_FROM: allowed
+  SET_CLEAR: allowed
+  MAP_ASSIGNMENT: allowed
+  SET_ASSIGNMENT: allowed
+  lengths 3 3 FALSE FALSE FALSE
+Iterate
+  MAP_REPLACE: allowed
+  MAP_REPLACE_AT: allowed
+  MAP_INSERT: Program_Error
+  MAP_INCLUDE: Program_Error
+  MAP_EXCLUDE: Program_Error
+  MAP_DELETE: Program_Error
+  MAP_DELETE_AT: Program_Error
+  MAP_DELETE_FIRST: Program_Error
+  MAP_DELETE_LAST: Program_Error
+  MAP_ASSIGN: Program_Error
+  MAP_MOVE_TO: Program_Error
+  MAP_MOVE_FROM: Program_Error
+  MAP_CLEAR: Program_Error
+  SET_INSERT: Program_Error
+  SET_INCLUDE: Program_Error
+  SET_REPLACE: Program_Error
+  SET_REPLACE_AT: Program_Error
+  SET_EXCLUDE: Program_Error
+  SET_DELETE: Program_Error
+  SET_DELETE_AT: Program_Error
+  SET_DELETE_FIRST: Program_Error
+  SET_DELETE_LAST: Program_Error
+  SET_UNION: Program_Error
+  SET_INTERSECTION: Program_Error
+  SET_DIFFERENCE: Program_Error
+  SET_SYMMETRIC: Program_Error
+  SET_ASSIGN: Program_Error
+  SET_MOVE_TO: Program_Error
+  SET_MOVE_FROM: Program_Error
+  SET_CLEAR: Program_Error
+  MAP_ASSIGNMENT: Program_Error
+  SET_ASSIGNMENT: Program_Error
+  lengths 3 3 TRUE FALSE TRUE
+  lengths 3 3 TRUE FALSE FALSE
+  lengths 3 3 FALSE FALSE FALSE
+Program_Error in Visit
+Reverse_Iterate
+Program_Error in Visit
+  lengths 3 3 FALSE FALSE TRUE
+  lengths 3 3 FALSE FALSE TRUE
+  lengths 3 3 FALSE FALSE FALSE
+Query_Element
+  MAP_REPLACE: Program_Error
+  MAP_REPLACE_AT: Program_Error
+  MAP_INSERT: Program_Error
+  MAP_INCLUDE: Program_Error
+  MAP_EXCLUDE: Program_Error
+  MAP_DELETE: Program_Error
+  MAP_DELETE_AT: Program_Error
+  MAP_DELETE_FIRST: Program_Error
+  MAP_DELETE_LAST: Program_Error
+  MAP_ASSIGN: Program_Error
+  MAP_MOVE_TO: Program_Error
+  MAP_MOVE_FROM: Program_Error
+  MAP_CLEAR: Program_Error
+  SET_INSERT: Program_Error
+  SET_INCLUDE: Program_Error
+  SET_REPLACE: Program_Error
+  SET_REPLACE_AT: Program_Error
+  SET_EXCLUDE: Program_Error
+  SET_DELETE: Program_Error
+  SET_DELETE_AT: Program_Error
+  SET_DELETE_FIRST: Program_Error
+  SET_DELETE_LAST: Program_Error
+  SET_UNION: Program_Error
+  SET_INTERSECTION: Program_Error
+  SET_DIFFERENCE: Program_Error
+  SET_SYMMETRIC: Program_Error
+  SET_ASSIGN: Program_Error
+  SET_MOVE_TO: Program_Error
+  SET_MOVE_FROM: Program_Error
+  SET_CLEAR: Program_Error
+  MAP_ASSIGNMENT: Program_Error
+  SET_ASSIGNMENT: Program_Error
+  lengths 3 3 TRUE TRUE TRUE
+  lengths 3 3 FALSE FALSE FALSE
+temporaries
+  Program_Error for a map
+  Program_Error for a set
+empty containers
+  lengths 0 0 TRUE FALSE TRUE
+  Program_Error for a map
+  Program_Error for a set
+  lengths 0 0 FALSE FALSE FALSE
+Exit status 0
+*** trees.adb
+no iterator
+  DO_REPLACE: allowed
+  DO_SWAP: allowed
+  DO_INSERT: allowed
+  DO_PREPEND: allowed
+  DO_APPEND: allowed
+  DO_DELETE_LEAF: allowed
+  DO_COPY_SUBTREE: allowed
+  DO_SPLICE_SUBTREE: allowed
+  DO_SPLICE_CHILDREN: allowed
+  DO_SPLICE_FROM: allowed
+  DO_ASSIGN: allowed
+  DO_MOVE_TO: allowed
+  DO_MOVE_FROM: allowed
+  DO_DELETE_SUBTREE: Constraint_Error
+  DO_DELETE_CHILDREN: allowed
+  DO_CLEAR: allowed
+  DO_ASSIGNMENT: allowed
+  nodes 4 FALSE FALSE
+Iterate
+  DO_REPLACE: allowed
+  DO_SWAP: allowed
+  DO_INSERT: Program_Error
+  DO_PREPEND: Program_Error
+  DO_APPEND: Program_Error
+  DO_DELETE_LEAF: Program_Error
+  DO_COPY_SUBTREE: Program_Error
+  DO_SPLICE_SUBTREE: Program_Error
+  DO_SPLICE_CHILDREN: Program_Error
+  DO_SPLICE_FROM: Program_Error
+  DO_ASSIGN: Program_Error
+  DO_MOVE_TO: Program_Error
+  DO_MOVE_FROM: Program_Error
+  DO_DELETE_SUBTREE: Program_Error
+  DO_DELETE_CHILDREN: Program_Error
+  DO_CLEAR: Program_Error
+  DO_ASSIGNMENT: Program_Error
+  nodes 4 TRUE FALSE
+Iterate_Children
+  DO_REPLACE: allowed
+  DO_SWAP: allowed
+  DO_INSERT: Program_Error
+  DO_PREPEND: Program_Error
+  DO_APPEND: Program_Error
+  DO_DELETE_LEAF: Program_Error
+  DO_COPY_SUBTREE: Program_Error
+  DO_SPLICE_SUBTREE: Program_Error
+  DO_SPLICE_CHILDREN: Program_Error
+  DO_SPLICE_FROM: Program_Error
+  DO_ASSIGN: Program_Error
+  DO_MOVE_TO: Program_Error
+  DO_MOVE_FROM: Program_Error
+  DO_DELETE_SUBTREE: Program_Error
+  DO_DELETE_CHILDREN: Program_Error
+  DO_CLEAR: Program_Error
+  DO_ASSIGNMENT: Program_Error
+  nodes 4 TRUE FALSE
+Program_Error in Visit 1
+Program_Error in Visit 2
+Program_Error in Visit 3
+Program_Error in Visit 4
+Program_Error in Visit 5
+  nodes 4 FALSE FALSE
+Query_Element a
+  DO_REPLACE: Program_Error
+  DO_SWAP: Program_Error
+  DO_INSERT: Program_Error
+  DO_PREPEND: Program_Error
+  DO_APPEND: Program_Error
+  DO_DELETE_LEAF: Program_Error
+  DO_COPY_SUBTREE: Program_Error
+  DO_SPLICE_SUBTREE: Program_Error
+  DO_SPLICE_CHILDREN: Program_Error
+  DO_SPLICE_FROM: Program_Error
+  DO_ASSIGN: Program_Error
+  DO_MOVE_TO: Program_Error
+  DO_MOVE_FROM: Program_Error
+  DO_DELETE_SUBTREE: Program_Error
+  DO_DELETE_CHILDREN: Program_Error
+  DO_CLEAR: Program_Error
+  DO_ASSIGNMENT: Program_Error
+  nodes 4 TRUE TRUE
+Program_Error for a temporary
+  nodes 1 FALSE FALSE
+Exit status 0
 *** vector_ends.adb
 a temporary
-  finalize 1
-  finalize 2
   finalize 1
   finalize 2
   Program_Error
@@ -20,15 +414,17 @@ assignment in a loop
   finalize 3
   finalize 1
   finalize 2
-  finalize 1
-  finalize 2
   finalize 3
   Program_Error
  1 FALSE
 assignment after the loop
   finalize 1
+  finalize 1
+  finalize 2
  1
 end
+  finalize 1
+  finalize 2
   finalize 1
 Exit status 0
 *** vectors.adb

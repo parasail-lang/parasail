@@ -2,12 +2,12 @@
 --
 --  Element_Type can be indefinite, so that Indefinite_Ordered_Sets is the
 --  same package.
---  TBD: There are no checks for tampering with cursors or elements, and there
---       is no Update_Element_Preserving_Key or Reference_Preserving_Key.
+--  TBD: There is no Update_Element_Preserving_Key or Reference_Preserving_Key.
 
 with Ada.Containers.Ordered_Trees;
 with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
+with Ada.Containers.Tampering;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -44,6 +44,10 @@ is
 
    overriding function "=" (Left, Right : Set) return Boolean;
    function Equivalent_Sets (Left, Right : Set) return Boolean;
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : Set) return Boolean
+     with Global => null, Use_Formal => null;
 
    function Empty_Set return Set
      with Global => null;

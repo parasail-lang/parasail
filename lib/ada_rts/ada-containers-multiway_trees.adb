@@ -56,6 +56,39 @@ package body Ada.Containers.Multiway_Trees is
       end if;
    end Check_Place;
 
+   ----------------------- Tampering -----------------------
+
+   function Is_Definite return Boolean is (Element_Type'Definite);
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : Tree) return Boolean is
+     (Container.Data /= null
+      and then Tampering.Cursors_Prohibited (Container.Data.Counts));
+
+   function Tampering_With_Elements_Prohibited
+     (Container : Tree) return Boolean is
+     (not Is_Definite and then Container.Data /= null
+      and then Tampering.Elements_Prohibited (Container.Data.Counts));
+
+   procedure Check_Cursors (Container : Tree) is
+   begin
+      if Container.Data /= null then
+         Tampering.Check_Cursors (Container.Data.Counts);
+      end if;
+   end Check_Cursors;
+
+   procedure Check_Elements (Container : Tree) is
+   begin
+      if Container.Data /= null and then not Is_Definite then
+         Tampering.Check_Elements (Container.Data.Counts);
+      end if;
+   end Check_Elements;
+
+   function Has_References (Container : Tree) return Boolean is
+     (Tampering.Elements_Prohibited (Container.Data.Counts));
+   --  Return True if there might be a reference to an element, so that the
+   --  elements, which are then of a definite type, have to stay in place
+
    ----------------------- Nodes -----------------------
 
    function Cursor_To (Data : Data_Access; Item : Node_Access)
@@ -276,6 +309,7 @@ package body Ada.Containers.Multiway_Trees is
 
    procedure Clear (Container : in out Tree) is
    begin
+      Check_Cursors (Container);
       Remove_Children (Container.Data.Root, Container.Data.Count);
    end Clear;
 
@@ -288,7 +322,12 @@ package body Ada.Containers.Multiway_Trees is
    procedure Replace_Element
      (Container : in out Tree; Position : Cursor; New_Item : Element_Type) is
    begin
+      Check_Elements (Container);
       Check_Element (Container, Position);
+      if Has_References (Container) then
+         Position.Ptr.Item.all := New_Item;
+         return;
+      end if;
       Free (Position.Ptr.Item);
       Position.Ptr.Item := new Element_Type'(New_Item);
    end Replace_Element;
@@ -296,16 +335,20 @@ package body Ada.Containers.Multiway_Trees is
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure (Element : Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Element (Position);
+      Mark.Start (Position.Data.Counts'Access, With_Elements => True);
       Process (Position.Ptr.Item.all);
    end Query_Element;
 
    procedure Update_Element
      (Container : in out Tree; Position : Cursor;
       Process : not null access procedure (Element : in out Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Element (Container, Position);
+      Mark.Start (Container.Data.Counts'Access, With_Elements => True);
       Process (Position.Ptr.Item.all);
    end Update_Element;
 
@@ -325,6 +368,7 @@ package body Ada.Containers.Multiway_Trees is
 
    procedure Assign (Target : in out Tree; Source : Tree) is
    begin
+      Check_Cursors (Target);
       if Target.Data /= Source.Data then
          Target := Source;
       end if;
@@ -334,6 +378,8 @@ package body Ada.Containers.Multiway_Trees is
 
    procedure Move (Target : in out Tree; Source : in out Tree) is
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       if Target.Data /= Source.Data then
          Finalize (Target);
          Target.Data := Source.Data;
@@ -344,6 +390,7 @@ package body Ada.Containers.Multiway_Trees is
    procedure Delete_Leaf
      (Container : in out Tree; Position : in out Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Element (Container, Position);
       if not Is_Leaf (Position) then
          raise Constraint_Error with
@@ -355,6 +402,7 @@ package body Ada.Containers.Multiway_Trees is
    procedure Delete_Subtree
      (Container : in out Tree; Position : in out Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Element (Container, Position);
       Remove_Children (Position.Ptr, Container.Data.Count);
       Unlink (Position.Ptr);
@@ -367,8 +415,18 @@ package body Ada.Containers.Multiway_Trees is
    procedure Swap (Container : in out Tree; I, J : Cursor) is
       Item : Element_Access;
    begin
+      Check_Elements (Container);
       Check_Element (Container, I);
       Check_Element (Container, J);
+      if Has_References (Container) then
+         declare
+            Copy : constant Element_Type := I.Ptr.Item.all;
+         begin
+            I.Ptr.Item.all := J.Ptr.Item.all;
+            J.Ptr.Item.all := Copy;
+         end;
+         return;
+      end if;
       Item := I.Ptr.Item;
       I.Ptr.Item := J.Ptr.Item;
       J.Ptr.Item := Item;
@@ -427,11 +485,13 @@ package body Ada.Containers.Multiway_Trees is
       Process : not null access procedure (Position : Cursor))
    is
       Next : Node_Access;
+      Mark : Tampering.Mark;
    begin
       if Position.Ptr = null then
          return;
       end if;
       Check_Node (Position);
+      Mark.Start (Position.Data.Counts'Access);
       Next := First_In (Position.Ptr);
       while Next /= null loop
          Process ((Position.Data, Next));
@@ -449,6 +509,7 @@ package body Ada.Containers.Multiway_Trees is
       Check_Node (Position);
       return Result : Subtree_Iterator do
          Result.Top := Position;
+         Result.Mark.Start (Position.Data.Counts'Access);
       end return;
    end Iterate_Subtree;
 
@@ -471,8 +532,10 @@ package body Ada.Containers.Multiway_Trees is
       Process : not null access procedure (Position : Cursor))
    is
       Child : Node_Access;
+      Mark : Tampering.Mark;
    begin
       Check_Node (Parent);
+      Mark.Start (Parent.Data.Counts'Access);
       Child := Parent.Ptr.First;
       while Child /= null loop
          Process ((Parent.Data, Child));
@@ -485,8 +548,10 @@ package body Ada.Containers.Multiway_Trees is
       Process : not null access procedure (Position : Cursor))
    is
       Child : Node_Access;
+      Mark : Tampering.Mark;
    begin
       Check_Node (Parent);
+      Mark.Start (Parent.Data.Counts'Access);
       Child := Parent.Ptr.Last;
       while Child /= null loop
          Process ((Parent.Data, Child));
@@ -500,6 +565,7 @@ package body Ada.Containers.Multiway_Trees is
       Check_Node (Container, Parent);
       return Result : Child_Iterator do
          Result.Parent := Parent;
+         Result.Mark.Start (Parent.Data.Counts'Access);
       end return;
    end Iterate_Children;
 
@@ -555,6 +621,7 @@ package body Ada.Containers.Multiway_Trees is
    is
       Position : Cursor;
    begin
+      Check_Cursors (Container);
       Insert_Child (Container, Parent, Before, New_Item, Position, Count);
    end Insert_Child;
 
@@ -565,6 +632,7 @@ package body Ada.Containers.Multiway_Trees is
    is
       Item, First : Node_Access;
    begin
+      Check_Cursors (Container);
       Check_Place (Container, Parent, Before);
       if Count = 0 then
          Position := Before;
@@ -586,6 +654,7 @@ package body Ada.Containers.Multiway_Trees is
      (Container : in out Tree; Parent : Cursor; New_Item : Element_Type;
       Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Insert_Child
         (Container, Parent, First_Child (Parent), New_Item, Count);
    end Prepend_Child;
@@ -594,11 +663,13 @@ package body Ada.Containers.Multiway_Trees is
      (Container : in out Tree; Parent : Cursor; New_Item : Element_Type;
       Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Insert_Child (Container, Parent, No_Element, New_Item, Count);
    end Append_Child;
 
    procedure Delete_Children (Container : in out Tree; Parent : Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Node (Container, Parent);
       Remove_Children (Parent.Ptr, Container.Data.Count);
    end Delete_Children;
@@ -609,6 +680,7 @@ package body Ada.Containers.Multiway_Trees is
    is
       Item : Node_Access;
    begin
+      Check_Cursors (Target);
       Check_Place (Target, Parent, Before);
       if Source.Ptr = null then
          return;
@@ -630,6 +702,8 @@ package body Ada.Containers.Multiway_Trees is
    is
       Moved : Count_Type;
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       if Target.Data = Source.Data then
          Splice_Subtree (Target, Parent, Before, Position);
          return;
@@ -648,6 +722,7 @@ package body Ada.Containers.Multiway_Trees is
      (Container : in out Tree; Parent : Cursor; Before : Cursor;
       Position : Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Place (Container, Parent, Before);
       Check_Element (Container, Position);
       if Position.Ptr.Parent = Parent.Ptr
@@ -680,6 +755,8 @@ package body Ada.Containers.Multiway_Trees is
    is
       Moved : Count_Type;
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       if Target.Data = Source.Data then
          Splice_Children (Target, Target_Parent, Before, Source_Parent);
          return;
@@ -696,6 +773,7 @@ package body Ada.Containers.Multiway_Trees is
      (Container : in out Tree; Target_Parent : Cursor; Before : Cursor;
       Source_Parent : Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Place (Container, Target_Parent, Before);
       Check_Node (Container, Source_Parent);
       if Target_Parent.Ptr = Source_Parent.Ptr then

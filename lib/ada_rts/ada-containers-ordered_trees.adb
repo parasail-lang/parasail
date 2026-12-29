@@ -248,6 +248,7 @@ package body Ada.Containers.Ordered_Trees is
 
    procedure Free (T : in out Table_Access) is
    begin
+      Check_Cursors (T);
       if T /= null then
          Clear (T);
          Deallocate (T);
@@ -282,5 +283,19 @@ package body Ada.Containers.Ordered_Trees is
       end if;
       return Result;
    end Copy;
+
+   procedure Check_Cursors (T : Table_Access) is
+   begin
+      if T /= null then
+         Tampering.Check_Cursors (T.Counts);
+      end if;
+   end Check_Cursors;
+
+   procedure Check_Elements (T : Table_Access) is
+   begin
+      if T /= null then
+         Tampering.Check_Elements (T.Counts);
+      end if;
+   end Check_Elements;
 
 end Ada.Containers.Ordered_Trees;

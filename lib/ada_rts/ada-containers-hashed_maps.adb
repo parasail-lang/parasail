@@ -38,6 +38,49 @@ package body Ada.Containers.Hashed_Maps is
       return Result;
    end Find_Key;
 
+   ---------------
+   -- Tampering --
+   ---------------
+
+   function Is_Definite return Boolean is (Element_Type'Definite);
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : Map) return Boolean is
+     (Implementation.Cursors_Prohibited (Container.Data));
+
+   function Tampering_With_Elements_Prohibited
+     (Container : Map) return Boolean is
+     (not Is_Definite
+      and then Implementation.Elements_Prohibited (Container.Data));
+
+   procedure Check_Cursors (Container : Map) is
+   begin
+      Implementation.Check_Cursors (Container.Data);
+   end Check_Cursors;
+
+   procedure Check_Elements (Container : Map) is
+   begin
+      if not Is_Definite then
+         Implementation.Check_Elements (Container.Data);
+      end if;
+   end Check_Elements;
+
+   type Constant_Access is access constant Map;
+   type Variable_Access is access all Map;
+   function To_Variable (Ptr : Constant_Access) return Variable_Access
+     with Import, External_Name => "#same_word";
+
+   function Data_Of (Container : Map) return Implementation.Table_Access is
+   --  Return the data, for an iterator.  An empty container might not have it
+   --  yet.
+   begin
+      if Container.Data = null then
+         To_Variable (Container'Unchecked_Access).Data :=
+           new Implementation.Table;
+      end if;
+      return Container.Data;
+   end Data_Of;
+
    ----------------
    -- Life cycle --
    ----------------
@@ -68,6 +111,7 @@ package body Ada.Containers.Hashed_Maps is
 
    procedure Assign (Target : in out Map; Source : Map) is
    begin
+      Check_Cursors (Target);
       if Target.Data /= Source.Data then
          Target := Source;
       end if;
@@ -88,11 +132,14 @@ package body Ada.Containers.Hashed_Maps is
    procedure Reserve_Capacity
      (Container : in out Map; Capacity : Count_Type) is
    begin
+      Check_Cursors (Container);
       Implementation.Reserve (Container.Data, Natural (Capacity));
    end Reserve_Capacity;
 
    procedure Move (Target : in out Map; Source : in out Map) is
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       if Target.Data /= Source.Data then
          Implementation.Free (Target.Data);
          Target.Data := Source.Data;
@@ -108,6 +155,7 @@ package body Ada.Containers.Hashed_Maps is
 
    procedure Clear (Container : in out Map) is
    begin
+      Check_Cursors (Container);
       Implementation.Clear (Container.Data);
    end Clear;
 
@@ -149,9 +197,19 @@ package body Ada.Containers.Hashed_Maps is
      (Find_Key (Container, Key).Element.all);
 
    procedure Set_Element
-     (Node : Implementation.Node_Access; New_Item : Element_Type) is
+     (Container : Map; Node : Implementation.Node_Access;
+      New_Item : Element_Type)
+   is
       Old : Implementation.Element_Access := Node.Element;
    begin
+      if Old /= null
+        and then Implementation.Elements_Prohibited (Container.Data)
+      then
+         --  There might be a reference to the element, which is of a
+         --  definite type, so it has to stay in place
+         Old.all := New_Item;
+         return;
+      end if;
       Node.Element := new Element_Type'(New_Item);
       if Old /= null then
          Free (Old);
@@ -161,16 +219,19 @@ package body Ada.Containers.Hashed_Maps is
    procedure Replace_Element
      (Container : in out Map; Position : Cursor; New_Item : Element_Type) is
    begin
+      Check_Elements (Container);
       Check_Cursor (Container, Position);
-      Set_Element (Position.Node, New_Item);
+      Set_Element (Container, Position.Node, New_Item);
    end Replace_Element;
 
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure
         (Key : Key_Type; Element : Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Cursor (Position);
+      Mark.Start (Position.Data.Counts'Access, With_Elements => True);
       Process (Position.Node.Key.all, Position.Node.Element.all);
    end Query_Element;
 
@@ -178,8 +239,10 @@ package body Ada.Containers.Hashed_Maps is
      (Container : in out Map; Position : Cursor;
       Process : not null access procedure
         (Key : Key_Type; Element : in out Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Cursor (Container, Position);
+      Mark.Start (Container.Data.Counts'Access, With_Elements => True);
       Process (Position.Node.Key.all, Position.Node.Element.all);
    end Update_Element;
 
@@ -214,9 +277,10 @@ package body Ada.Containers.Hashed_Maps is
       Position : out Cursor; Inserted : out Boolean) is
       Node : Implementation.Node_Access;
    begin
+      Check_Cursors (Container);
       Implementation.Insert (Container.Data, Key, Node, Inserted);
       if Inserted then
-         Set_Element (Node, New_Item);
+         Set_Element (Container, Node, New_Item);
       end if;
       Position := To_Cursor (Container.Data, Node);
    end Insert;
@@ -226,6 +290,7 @@ package body Ada.Containers.Hashed_Maps is
       Position : Cursor;
       Inserted : Boolean;
    begin
+      Check_Cursors (Container);
       Insert (Container, Key, New_Item, Position, Inserted);
       if not Inserted then
          raise Constraint_Error with "key already in map";
@@ -237,20 +302,23 @@ package body Ada.Containers.Hashed_Maps is
       Node     : Implementation.Node_Access;
       Inserted : Boolean;
    begin
+      Check_Cursors (Container);
       Implementation.Insert (Container.Data, Key, Node, Inserted);
-      Set_Element (Node, New_Item);
+      Set_Element (Container, Node, New_Item);
    end Include;
 
    procedure Replace
      (Container : in out Map; Key : Key_Type; New_Item : Element_Type) is
    begin
-      Set_Element (Find_Key (Container, Key), New_Item);
+      Check_Elements (Container);
+      Set_Element (Container, Find_Key (Container, Key), New_Item);
    end Replace;
 
    procedure Exclude (Container : in out Map; Key : Key_Type) is
       Node : constant Implementation.Node_Access :=
         Implementation.Find (Container.Data, Key);
    begin
+      Check_Cursors (Container);
       if Node /= null then
          Implementation.Delete (Container.Data, Node);
       end if;
@@ -258,11 +326,13 @@ package body Ada.Containers.Hashed_Maps is
 
    procedure Delete (Container : in out Map; Key : Key_Type) is
    begin
+      Check_Cursors (Container);
       Implementation.Delete (Container.Data, Find_Key (Container, Key));
    end Delete;
 
    procedure Delete (Container : in out Map; Position : in out Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Cursor (Container, Position);
       Implementation.Delete (Container.Data, Position.Node);
       Position := No_Element;
@@ -305,7 +375,11 @@ package body Ada.Containers.Hashed_Maps is
      (Container : Map;
       Process : not null access procedure (Position : Cursor)) is
       Position : Cursor := First (Container);
+      Mark : Tampering.Mark;
    begin
+      if Container.Data /= null then
+         Mark.Start (Container.Data.Counts'Access);
+      end if;
       while Has_Element (Position) loop
          Process (Position);
          Position := Next (Position);
@@ -316,7 +390,8 @@ package body Ada.Containers.Hashed_Maps is
      return Map_Iterator_Interfaces.Parallel_Iterator'Class is
    begin
       return Result : Iterator do
-         Result.Data := Container.Data;
+         Result.Data := Data_Of (Container);
+         Result.Mark.Start (Result.Data.Counts'Access);
       end return;
    end Iterate;
 

@@ -72,6 +72,57 @@ package body Ada.Containers.Doubly_Linked_Lists is
       Data.Length := Data.Length - 1;
    end Unlink;
 
+   ---------------
+   -- Tampering --
+   ---------------
+
+   function Is_Definite return Boolean is (Element_Type'Definite);
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : List) return Boolean is
+     (Container.Data /= null
+      and then Tampering.Cursors_Prohibited (Container.Data.Counts));
+
+   function Tampering_With_Elements_Prohibited
+     (Container : List) return Boolean is
+     (not Is_Definite and then Container.Data /= null
+      and then Tampering.Elements_Prohibited (Container.Data.Counts));
+
+   procedure Check_Cursors (Container : List) is
+   begin
+      if Container.Data /= null then
+         Tampering.Check_Cursors (Container.Data.Counts);
+      end if;
+   end Check_Cursors;
+
+   procedure Check_Elements (Container : List) is
+   begin
+      if Container.Data /= null and then not Is_Definite then
+         Tampering.Check_Elements (Container.Data.Counts);
+      end if;
+   end Check_Elements;
+
+   function Has_References (Container : List) return Boolean is
+     (Tampering.Elements_Prohibited (Container.Data.Counts));
+   --  Return True if there might be a reference to an element, so that the
+   --  elements, which are then of a definite type, have to stay in place
+
+   type Constant_Access is access constant List;
+   type Variable_Access is access all List;
+   function To_Variable (Ptr : Constant_Access) return Variable_Access
+     with Import, External_Name => "#same_word";
+
+   function Data_Of (Container : List) return Data_Access is
+   --  Return the data, for an iterator.  An empty container might not have it
+   --  yet.
+   begin
+      if Container.Data = null then
+         To_Variable (Container'Unchecked_Access).Data :=
+           new List_Data;
+      end if;
+      return Container.Data;
+   end Data_Of;
+
    function Has_Element (Position : Cursor) return Boolean is
      (Position.Ptr /= null);
 
@@ -115,6 +166,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Clear (Container : in out List) is
       Position : Node_Access;
    begin
+      Check_Cursors (Container);
       if Container.Data = null then
          return;
       end if;
@@ -162,7 +214,12 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Replace_Element
      (Container : in out List; Position : Cursor; New_Item : Element_Type) is
    begin
+      Check_Elements (Container);
       Check_Cursor (Container, Position);
+      if Has_References (Container) then
+         Position.Ptr.Item.all := New_Item;
+         return;
+      end if;
       Free (Position.Ptr.Item);
       Position.Ptr.Item := new Element_Type'(New_Item);
    end Replace_Element;
@@ -170,16 +227,20 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure (Element : Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Cursor (Position);
+      Mark.Start (Position.Data.Counts'Access, With_Elements => True);
       Process (Position.Ptr.Item.all);
    end Query_Element;
 
    procedure Update_Element
      (Container : in out List; Position : Cursor;
       Process : not null access procedure (Element : in out Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Cursor (Container, Position);
+      Mark.Start (Container.Data.Counts'Access, With_Elements => True);
       Process (Position.Ptr.Item.all);
    end Update_Element;
 
@@ -199,6 +260,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
 
    procedure Assign (Target : in out List; Source : List) is
    begin
+      Check_Cursors (Target);
       if Target.Data /= Source.Data then
          Target := Source;
       end if;
@@ -208,6 +270,8 @@ package body Ada.Containers.Doubly_Linked_Lists is
 
    procedure Move (Target : in out List; Source : in out List) is
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       if Target.Data /= Source.Data then
          Clear (Target);
          if Target.Data /= null then
@@ -224,6 +288,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    is
       Position : Cursor;
    begin
+      Check_Cursors (Container);
       Insert (Container, Before, New_Item, Position, Count);
    end Insert;
 
@@ -233,6 +298,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    is
       Item, First : Node_Access;
    begin
+      Check_Cursors (Container);
       Check_Before (Container, Before);
       if Count = 0 then
          Position := Before;
@@ -256,11 +322,13 @@ package body Ada.Containers.Doubly_Linked_Lists is
      (Container : in out List; New_Item : Element_Type;
       Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Insert (Container, First (Container), New_Item, Count);
    end Prepend;
 
    procedure Append (Container : in out List; New_Item : Element_Type) is
    begin
+      Check_Cursors (Container);
       Append (Container, New_Item, 1);
    end Append;
 
@@ -268,6 +336,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
      (Container : in out List; New_Item : Element_Type;
       Count : Count_Type) is
    begin
+      Check_Cursors (Container);
       Insert (Container, No_Element, New_Item, Count);
    end Append;
 
@@ -278,6 +347,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
       Item : Node_Access := Position.Ptr;
       Following : Node_Access;
    begin
+      Check_Cursors (Container);
       Check_Cursor (Container, Position);
       for I in 1 .. Count loop
          exit when Item = null;
@@ -295,6 +365,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    is
       Position : Cursor := First (Container);
    begin
+      Check_Cursors (Container);
       if Has_Element (Position) and then Count > 0 then
          Delete (Container, Position, Count);
       end if;
@@ -305,6 +376,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    is
       Position : Cursor;
    begin
+      Check_Cursors (Container);
       for I in 1 .. Count loop
          Position := Last (Container);
          exit when not Has_Element (Position);
@@ -315,6 +387,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Reverse_Elements (Container : in out List) is
       Position, Following : Node_Access;
    begin
+      Check_Cursors (Container);
       if Container.Data = null then
          return;
       end if;
@@ -332,8 +405,18 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Swap (Container : in out List; I, J : Cursor) is
       Item : Element_Access;
    begin
+      Check_Elements (Container);
       Check_Cursor (Container, I);
       Check_Cursor (Container, J);
+      if Has_References (Container) then
+         declare
+            Copy : constant Element_Type := I.Ptr.Item.all;
+         begin
+            I.Ptr.Item.all := J.Ptr.Item.all;
+            J.Ptr.Item.all := Copy;
+         end;
+         return;
+      end if;
       Item := I.Ptr.Item;
       I.Ptr.Item := J.Ptr.Item;
       J.Ptr.Item := Item;
@@ -342,6 +425,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Swap_Links (Container : in out List; I, J : Cursor) is
       After_I : Cursor;
    begin
+      Check_Cursors (Container);
       Check_Cursor (Container, I);
       Check_Cursor (Container, J);
       if I.Ptr = J.Ptr then
@@ -363,6 +447,8 @@ package body Ada.Containers.Doubly_Linked_Lists is
    is
       Item : Node_Access;
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       Check_Before (Target, Before);
       if Source.Data = null or else Target.Data = Source.Data then
          return;
@@ -381,6 +467,8 @@ package body Ada.Containers.Doubly_Linked_Lists is
      (Target : in out List; Before : Cursor; Source : in out List;
       Position : in out Cursor) is
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       Check_Before (Target, Before);
       Check_Cursor (Source, Position);
       if Target.Data = Source.Data then
@@ -398,6 +486,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
    procedure Splice
      (Container : in out List; Before : Cursor; Position : Cursor) is
    begin
+      Check_Cursors (Container);
       Check_Before (Container, Before);
       Check_Cursor (Container, Position);
       if Before.Ptr = Position.Ptr
@@ -489,7 +578,11 @@ package body Ada.Containers.Doubly_Linked_Lists is
       Process : not null access procedure (Position : Cursor))
    is
       Position : Cursor := First (Container);
+      Mark : Tampering.Mark;
    begin
+      if Container.Data /= null then
+         Mark.Start (Container.Data.Counts'Access);
+      end if;
       while Has_Element (Position) loop
          Process (Position);
          Position := Next (Position);
@@ -501,7 +594,11 @@ package body Ada.Containers.Doubly_Linked_Lists is
       Process : not null access procedure (Position : Cursor))
    is
       Position : Cursor := Last (Container);
+      Mark : Tampering.Mark;
    begin
+      if Container.Data /= null then
+         Mark.Start (Container.Data.Counts'Access);
+      end if;
       while Has_Element (Position) loop
          Process (Position);
          Position := Previous (Position);
@@ -512,7 +609,8 @@ package body Ada.Containers.Doubly_Linked_Lists is
      return List_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
    begin
       return Result : Iterator do
-         Result.Data := Container.Data;
+         Result.Data := Data_Of (Container);
+         Result.Mark.Start (Result.Data.Counts'Access);
       end return;
    end Iterate;
 
@@ -523,6 +621,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
       return Result : Iterator do
          Result.Data := Container.Data;
          Result.Start := Start.Ptr;
+         Result.Mark.Start (Result.Data.Counts'Access);
       end return;
    end Iterate;
 
@@ -567,6 +666,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
          Half : List;
          Item : Node_Access;
       begin
+         Check_Cursors (Container);
          if Container.Length < 2 then
             return;
          end if;
@@ -584,6 +684,8 @@ package body Ada.Containers.Doubly_Linked_Lists is
       procedure Merge (Target : in out List; Source : in out List) is
          Before, Item : Node_Access;
       begin
+         Check_Cursors (Target);
+         Check_Cursors (Source);
          if Source.Length = 0 then
             return;
          elsif Target.Data = Source.Data then

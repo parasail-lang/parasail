@@ -3,6 +3,8 @@
 --  they were inserted, which is the order of iteration.
 --  This is not part of the RM.  See also Ada.Containers.Ordered_Trees.
 
+with Ada.Containers.Tampering;
+
 generic
    type Key_Type (<>) is private;
    type Element_Type (<>) is private;
@@ -29,11 +31,12 @@ is
    type Bucket_Array is array (Hash_Type range <>) of Node_Access;
    type Bucket_Access is access Bucket_Array;
 
-   type Table is record
+   type Table is limited record
       Buckets     : Bucket_Access;
       Size        : Hash_Type := 0;  --  Number of buckets
       Length      : Natural := 0;
       Head, Tail  : Node_Access;
+      Counts      : aliased Tampering.Tamper_Counts;
    end record;
    type Table_Access is access Table;
    --  Null means empty
@@ -58,6 +61,15 @@ is
    procedure Delete (T : Table_Access; N : Node_Access);
    procedure Clear (T : Table_Access);
    procedure Free (T : in out Table_Access);
+   --  Raise Program_Error if tampering is prohibited
    function Copy (T : Table_Access) return Table_Access;
+
+   function Cursors_Prohibited (T : Table_Access) return Boolean is
+     (T /= null and then Tampering.Cursors_Prohibited (T.Counts));
+   function Elements_Prohibited (T : Table_Access) return Boolean is
+     (T /= null and then Tampering.Elements_Prohibited (T.Counts));
+   procedure Check_Cursors (T : Table_Access);
+   procedure Check_Elements (T : Table_Access);
+   --  Raise Program_Error if this kind of tampering is prohibited
 
 end Ada.Containers.Hash_Tables;

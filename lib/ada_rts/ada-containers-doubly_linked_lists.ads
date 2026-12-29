@@ -3,10 +3,10 @@
 --  Element_Type can be indefinite, so that Indefinite_Doubly_Linked_Lists is
 --  the same package.  As for vectors, a list refers to a separate object,
 --  which cursors refer to as well.
---  TBD: There are no checks for tampering with cursors or elements.
 
 with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
+with Ada.Containers.Tampering;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -36,6 +36,15 @@ is
      Ada.Iterator_Interfaces (Cursor, Has_Element);
 
    overriding function "=" (Left, Right : List) return Boolean;
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : List) return Boolean
+     with Global => null, Use_Formal => null;
+   function Tampering_With_Elements_Prohibited
+     (Container : List) return Boolean
+     with Global => null, Use_Formal => null;
+   --  False if Element_Type is definite, since an element is then replaced
+   --  without moving it
 
    function Empty_List return List
      with Global => null;
@@ -171,14 +180,15 @@ private
       Is_Deleted : Boolean := False;
    end record;
 
-   type List_Data is record
+   type List_Data is limited record
       First, Last : Node_Access;
       Length      : Count_Type := 0;
+      Counts      : aliased Tampering.Tamper_Counts;
    end record;
    type Data_Access is access List_Data;
 
    type List is new Ada.Finalization.Controlled with record
-      Data : Data_Access;  --  Null for an empty list
+      Data : Data_Access;  --  Can be null for an empty list
    end record
      with Put_Image => Put_Image;
    procedure Put_Image

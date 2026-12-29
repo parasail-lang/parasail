@@ -4,6 +4,8 @@
 --  This is not part of the RM.  See also Ada.Containers.Hash_Tables, which has
 --  the same operations, except for those that need an order.
 
+with Ada.Containers.Tampering;
+
 generic
    type Key_Type (<>) is private;
    type Element_Type (<>) is private;
@@ -25,10 +27,11 @@ is
       Priority : Natural := 0;
    end record;
 
-   type Table is record
+   type Table is limited record
       Root   : Node_Access;
       Length : Natural := 0;
       Seed   : Natural := 1;  --  For the priorities
+      Counts : aliased Tampering.Tamper_Counts;
    end record;
    type Table_Access is access Table;
    --  Null means empty
@@ -54,6 +57,15 @@ is
    procedure Delete (T : Table_Access; N : Node_Access);
    procedure Clear (T : Table_Access);
    procedure Free (T : in out Table_Access);
+   --  Raise Program_Error if tampering is prohibited
    function Copy (T : Table_Access) return Table_Access;
+
+   function Cursors_Prohibited (T : Table_Access) return Boolean is
+     (T /= null and then Tampering.Cursors_Prohibited (T.Counts));
+   function Elements_Prohibited (T : Table_Access) return Boolean is
+     (T /= null and then Tampering.Elements_Prohibited (T.Counts));
+   procedure Check_Cursors (T : Table_Access);
+   procedure Check_Elements (T : Table_Access);
+   --  Raise Program_Error if this kind of tampering is prohibited
 
 end Ada.Containers.Ordered_Trees;

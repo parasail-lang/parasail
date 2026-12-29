@@ -105,12 +105,9 @@ of them.
 * The components of a private type are visible outside its package.
 * `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
   `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
-* An object of the type `T'Class`, where T is an interface, is never finalized if its own type is
-  controlled (7.6.1; found 2026-12-28).
-* `return R : T do` in a function that returns `T'Class` copies R and finalizes the original, also if T is
-  limited (6.5, 7.6; found 2026-12-28).
-* `for C in Fun (X)`, where Fun returns a specific type that has the iterator interface as a progenitor
-  but not as its parent, is rejected (5.5.2; found 2026-12-28).
+* A computed constant, such as `V : constant Boolean := not (1 = 2);`, in the visible part of an instance
+  that is nested in another instance raises an internal `Constraint_Error` (Get_Known_Type_Descriptor in
+  psc-trees-semantics-dynamic.adb; found 2026-12-29).
 * Implicit dereference of a whole object or function result, `X := Ref_Obj;` (4.1.5; found
   2026-12-29). It works as a prefix, and for the indexing of containers.
 * Objects allocated for a local access type to a library-level type are finalized only at the end

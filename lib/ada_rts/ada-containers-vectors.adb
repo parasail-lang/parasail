@@ -227,18 +227,15 @@ package body Ada.Containers.Vectors is
 
    procedure Finalize (Container : in out Vector) is
    begin
+      --  If this fails, everything has to remain for the iterator
+      Check_Cursors (Container);
       if Container.Data /= null then
          for I in 1 .. Container.Data.Last loop
             Free (Container.Data.Items (I));
          end loop;
-         Container.Data.Last := 0;
          if Container.Data.Items /= null then
             Free (Container.Data.Items);
          end if;
-         Container.Data.Size := 0;
-         --  If the check fails, the rest has to remain for the iterator.  A
-         --  vector that is assigned to is empty then.
-         Check_Cursors (Container);
          Free (Container.Data);
       end if;
    end Finalize;
