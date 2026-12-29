@@ -67,3 +67,28 @@ finalize 2
 count 5
 finalize 1
 Exit status 3
+*** use_arrays
+adjust 1
+adjust 2
+change
+end of block
+finalize 2
+finalize 7
+finalize 2
+finalize 1
+parameter
+length 2
+finalize 2
+finalize 1
+fixed bounds
+finalize 2
+finalize 1
+component
+finalize 2
+finalize 0
+nested
+finalize 0
+finalize 21
+finalize 0
+finalize 0
+Exit status 0

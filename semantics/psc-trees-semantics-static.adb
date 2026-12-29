@@ -20949,31 +20949,29 @@ package body PSC.Trees.Semantics.Static is
       --  Presumably an array from lib/aaa.a2i, whose component type is a
       --  parameter of the enclosing module.
       declare
-         Encloser : Type_Sem_Ptr := Obj_Type;
-      begin
-         while Encloser /= null and then Encloser.Associated_Module /= null
-         loop
-            if Strings.To_String
-              (Encloser.Associated_Module.Associated_Symbol.Str) in
+         function Has_Controlled_Actual (T : Type_Sem_Ptr) return Boolean;
+         --  Return True if an actual parameter of the module of T, of one that
+         --  encloses it, or of one of its parent has a controlled part
+
+         function Has_Controlled_Actual (T : Type_Sem_Ptr) return Boolean is
+           (T /= null and then T.Associated_Module /= null
+            and then Strings.To_String
+              (T.Associated_Module.Associated_Symbol.Str) not in
                 "Access_Values" | "Access_Constant_Values"
-            then
-               return False;
-            elsif Encloser.Actual_Sem_Infos /= null
-              and then
-                (for some Actual of Encloser.Actual_Sem_Infos.all =>
-                   Actual /= null
-                     and then Actual.all in Type_Semantic_Info'Class
-                     and then Has_Controlled_Part (Type_Sem_Ptr (Actual)))
-            then
-               return True;
-            end if;
-            --  A "new" type gets them from its parent
-            Encloser :=
-              (if Encloser.Enclosing_Type /= null
-               then Encloser.Enclosing_Type else Encloser.Parent_Type);
-         end loop;
+            and then
+              ((T.Actual_Sem_Infos /= null
+                and then
+                  (for some Actual of T.Actual_Sem_Infos.all =>
+                     Actual /= null
+                       and then Actual.all in Type_Semantic_Info'Class
+                       and then Has_Controlled_Part (Type_Sem_Ptr (Actual))))
+               or else Has_Controlled_Actual (T.Enclosing_Type)
+               --  A "new" type gets them from its parent.  One that is declared
+               --  in a package has an enclosing type as well.
+               or else Has_Controlled_Actual (T.Parent_Type)));
+      begin
+         return Has_Controlled_Actual (Obj_Type);
       end;
-      return False;
    end Has_Controlled_Part;
 
    function Is_Compile_Time_Known
