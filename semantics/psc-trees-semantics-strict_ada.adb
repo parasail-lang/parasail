@@ -651,8 +651,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
       declare
          T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
       begin
-         if T in Identifier.Tree | Selection.Tree then
+         if T in Identifier.Tree then
             return not Is_Function (OT);
+         elsif T in Selection.Tree then
+            return not Is_Function (OT)
+              and then Is_Evaluated_Once (Selection.Tree (T).Prefix, From);
          elsif T in Reference.Tree then
             return Is_Evaluated_Once (Reference.Tree (T).Referent, From);
          elsif T in Qualifier.Tree then
@@ -2492,6 +2495,85 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Is_Predefined => True),
          Source_Pos => Pos);
    end Membership;
+
+   function Membership_Of_Object
+     (Value, Choices : Optional_Tree; From : Region_Ptr; Pos : Position;
+      Is_Typed : Boolean := False) return Optional_Tree
+   is
+      function Type_Of (Choice : Optional_Tree) return Sym_Ptr is
+      --  Return the first type that is named in Choice, or null
+         Result : Sym_Ptr;
+      begin
+         if Is_Null (Choice) then
+            return null;
+         elsif Tree_Ptr_Of (Choice).all in Binary.Tree then
+            Result := Type_Of
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand);
+            return
+              (if Result /= null then Result
+               else Type_Of
+                 (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand));
+         elsif Tree_Ptr_Of (Choice).all in Invocation.Tree
+           and then Not_Null
+             (Invocation.Tree (Tree_Ptr_Of (Choice).all).Prefix)
+         then
+            return Type_Symbol
+              (Invocation.Tree (Tree_Ptr_Of (Choice).all).Prefix, From);
+         elsif Tree_Ptr_Of (Choice).all in Identifier.Tree | Selection.Tree
+         then
+            Result := Type_Symbol (Choice, From);
+            return (if Result /= null then Result
+                    else Subtype_Of (Choice, From));
+         end if;
+         return null;
+      end Type_Of;
+
+      Sym : constant Sym_Ptr := (if Is_Typed then Type_Of (Choices) else null);
+
+      function Tested return Optional_Tree is (Id ("@Tested", Pos));
+
+      function Uses_Value_Once return Boolean is
+      --  Return True if there is just one choice, which is a value or the name
+      --  of a tagged type
+         Sym : Sym_Ptr;
+      begin
+         if Tree_Ptr_Of (Choices).all in Binary.Tree
+           and then Binary.Tree (Tree_Ptr_Of (Choices).all).Operator =
+             Binary.Combine_Op
+         then
+            return False;
+         elsif Is_Interval (Choices) then
+            return False;
+         elsif Is_Class_Wide (Choices) then
+            return True;
+         end if;
+         Sym := Type_Symbol (Choices, From);
+         return Sym = null
+           or else (Is_Tagged (Sym) and then not Has_Predicate (Sym)
+                    and then not Has_Discriminants (Sym));
+      end Uses_Value_Once;
+   begin
+      if Is_Evaluated_Once (Value, From) or else Uses_Value_Once
+        or else (Is_Typed and then Sym = null)
+      then
+         return Null_Optional_Tree;
+      end if;
+      return For_Loop_Construct.Make_Declare
+        (Prologue => Lists.Make
+           ((1 => Obj_Decl.Make
+               (Name => Identifier.Tree (Tree_Ptr_Of (Tested).all),
+                Is_Var => False,
+                Is_Const => Is_Typed,
+                Is_Ref => not Is_Typed,
+                Is_Optional => False,
+                Obj_Type =>
+                  (if Is_Typed
+                   then Reference_To (Declared_Type (Sym), From, Pos)
+                   else Null_Optional_Tree),
+                Obj_Value => Unresolved_Copy (Value)))),
+         Value => Membership (Tested, Unresolved_Copy (Choices), From, Pos),
+         Source_Pos => Pos);
+   end Membership_Of_Object;
 
    function Qualified
      (Type_Name, Value : Optional_Tree; Pos : Position)

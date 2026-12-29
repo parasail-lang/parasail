@@ -9188,9 +9188,16 @@ package body PSC.Trees.Semantics.Static is
 
          --  Build cond interps based on then-part interps
          Build_Then_Interps (Operand_Sem_Ptr (Then_Sem).Interps);
+         if Not_Null (Operand_Sem_Ptr (Then_Sem).Resolved_Interp) then
+            --  It is resolved already, like "X and then Y"
+            Handle_Then_Interp (null, T.Then_Part);
+         end if;
 
          --  Build those based on else-part interps
          Build_Else_Interps (Operand_Sem_Ptr (Else_Sem).Interps);
+         if Not_Null (Operand_Sem_Ptr (Else_Sem).Resolved_Interp) then
+            Handle_Else_Interp (null, Else_Part);
+         end if;
 
       elsif not Interpretations.Has_Type_Region
           (Cond_Sem.Interps, U_Base_Type_Region (Target_Type))
@@ -9444,6 +9451,13 @@ package body PSC.Trees.Semantics.Static is
                Try_Overall_Interps
                  (Operand_Sem_Ptr (Sem_Info (First_Case_Alt.Referent))
                     .Interps);
+               if Not_Null
+                 (Operand_Sem_Ptr (Sem_Info (First_Case_Alt.Referent))
+                    .Resolved_Interp)
+               then
+                  --  It is resolved already, like "X and then Y"
+                  Try_Overall_Interp (null, First_Case_Alt.Referent);
+               end if;
             end;
          end if;
 
@@ -9576,6 +9590,13 @@ package body PSC.Trees.Semantics.Static is
          Build_Map_Reduce_Expr_Interp (Target_Type);
       else
          Build_Mr_Interps (Operand_Sem_Ptr (Sem_Info (T.Loop_Body)).Interps);
+         if T.Kind = For_Loop_Construct.Declare_Expr
+           and then Not_Null
+             (Operand_Sem_Ptr (Sem_Info (T.Loop_Body)).Resolved_Interp)
+         then
+            --  It is resolved already, like "X and then Y"
+            Build_Map_Reduce_Expr_Interp (Resolved_Type (T.Loop_Body));
+         end if;
       end if;
    end Create_Map_Reduce_Expr_Interps;
 
@@ -28138,10 +28159,40 @@ package body PSC.Trees.Semantics.Static is
                         end if;
                      end if;
                   end Check_Tested_Types;
+
+                  Trial : Trial_State;
+                  Succeeded : Boolean := False;
+                  Has_Type : Boolean := False;
                begin
-                  Equiv := Strict_Ada.Membership
+                  Equiv := Strict_Ada.Membership_Of_Object
                     (T.Left_Operand, T.Right_Operand, Visitor.Decl_Region,
                      Binary.Find_Source_Pos (T));
+                  if Not_Null (Equiv) then
+                     for Typed in Boolean loop
+                        --  This might fail without a type because only the
+                        --  choices determine the type of the value
+                        Has_Type := Typed;
+                        Equiv := Strict_Ada.Membership_Of_Object
+                          (T.Left_Operand, T.Right_Operand,
+                           Visitor.Decl_Region, Binary.Find_Source_Pos (T),
+                           Is_Typed => Has_Type);
+                        exit when Is_Null (Equiv);
+                        Begin_Trial (Trial);
+                        Second_Pass
+                          (Visitor.Decl_Region, Equiv,
+                           Context => Operand_Context);
+                        End_Trial (Trial, Succeeded);
+                        exit when Succeeded;
+                     end loop;
+                  end if;
+                  Equiv :=
+                    (if Succeeded
+                     then Strict_Ada.Membership_Of_Object
+                       (T.Left_Operand, T.Right_Operand, Visitor.Decl_Region,
+                        Binary.Find_Source_Pos (T), Is_Typed => Has_Type)
+                     else Strict_Ada.Membership
+                       (T.Left_Operand, T.Right_Operand, Visitor.Decl_Region,
+                        Binary.Find_Source_Pos (T)));
                   Check_Tested_Types (T.Left_Operand, T.Right_Operand);
                   Visitor.Context := Context;
                   Visit (Equiv, Visitor);

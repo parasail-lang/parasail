@@ -283,3 +283,73 @@ membership
   not a ticket 1, in use: 0
 end
 Exit status 0
+*** memberships
+scalar
+  call 1
+  range yes 0, in use: 0
+  call 2
+  choices yes 0, in use: 0
+  call 3
+  not in yes 0, in use: 0
+  call 4
+  subtype yes 0, in use: 0
+  call 5
+  dynamic predicate no 0, in use: 0
+  call 6
+  static predicate no 0, in use: 0
+  call 7
+  mixed yes 0, in use: 0
+  call 8
+  one value no 0, in use: 0
+  real
+  real yes 0, in use: 0
+  call 9
+  null range no 0, in use: 0
+  call 10
+  component yes 0, in use: 0
+  call 11
+  conversion no 0, in use: 0
+  call 12
+  attribute no 0, in use: 0
+  call 13
+  call 14
+  nested yes 0, in use: 0
+overloaded
+  light
+  light yes 0, in use: 0
+composite
+  text
+  string yes 0, in use: 0
+  text
+  string yes 0, in use: 0
+  access
+  access yes 0, in use: 0
+  new 2
+  label yes 0, in use: 1
+  new 3
+  label no 0, in use: 1
+controlled
+  new 2
+  range yes 0, in use: 1
+  new 2
+  choices no 0, in use: 1
+  new 2
+  new 1
+  new 3
+  operands yes 0, in use: 3
+  new 1
+  tags yes 0, in use: 1
+  new 1
+  tags no 0, in use: 1
+  new 4
+  then 0, in use: 0
+contracts
+  call 15
+  C 3, in use: 0
+  call 16
+quantified expression
+  new 1
+  new 2
+  all yes 0, in use: 0
+end
+Exit status 0

@@ -510,6 +510,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return an expression for "Value in Choices".  Choices is one choice or
    --  several joined by "|".
 
+   function Membership_Of_Object
+     (Value, Choices : Optional_Tree; From : Symbols.Region_Ptr;
+      Pos : Position; Is_Typed : Boolean := False) return Optional_Tree;
+   --  If Membership evaluates Value more than once, and Value calls a
+   --  function, return a declare expression that evaluates it just once.
+   --  Otherwise return a null tree.  If Is_Typed is True, give the object the
+   --  type of a choice, or return a null tree if that is not found.
+
    function Qualified
      (Type_Name, Value : Optional_Tree; Pos : Position) return Optional_Tree;
    --  Return Type_Name'(Value)
