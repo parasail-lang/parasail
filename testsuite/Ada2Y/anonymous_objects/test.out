@@ -421,3 +421,83 @@ quantified expressions
   some 0, in use: 0
 end
 Exit status 0
+*** class_wide
+objects of an interface class
+  id 1
+  id 2
+  id 3
+  id 5
+  finalize 5
+  finalize 4
+  finalize 3
+  finalize 2
+  finalize 1
+operands
+  id 6
+  finalize 6
+  id 7
+  finalize 7
+  id 8
+  finalize 9
+  finalize 8
+allocated
+  id 10
+  finalize 10
+  freed
+tagged class
+  created
+  finalize 12
+  finalize 11
+ways to leave the statement
+  id 13
+  finalize 13
+  id 140
+  finalize 140
+  id 16
+  finalize 16
+  finalize 19
+  finalize 18
+  id 17
+  finalize 17
+  id 5
+  finalize 5
+  id 11
+  finalize 11
+  finalize 20
+  failure
+nonlimited type
+  adjust 121
+  have 21 121
+  finalize copied 121
+  finalize copied 21
+end
+Exit status 0
+*** named_iterators
+call
+  at 1
+  at 2
+  finalize 2
+object
+  at 1
+  at 2
+  at 3
+  back at 3
+  back at 2
+  back at 1
+  finalize 3
+renaming
+  at 1 1
+  at 1 2
+  at 2 1
+  at 2 2
+  parameter 1
+  parameter 2
+  finalize 2
+component
+  parameter 1
+  parameter 2
+  at 1
+  finalize 2
+  finalize 1
+end
+Exit status 0

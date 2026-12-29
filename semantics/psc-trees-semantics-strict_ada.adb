@@ -5377,32 +5377,84 @@ package body PSC.Trees.Semantics.Strict_Ada is
    procedure Add_Predicate_Filter
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr);
 
+   function Module_Of (Sym : Sym_Ptr) return Optional_Tree;
+
+   function Param_Type (Param : Optional_Tree) return Optional_Tree;
+
+   function Progenitor (Sym : Sym_Ptr; N : Positive) return Sym_Ptr;
+   --  Return the Nth interface after the parent type in the declaration of
+   --  the type Sym, or null
+
+   function Num_Progenitors (Sym : Sym_Ptr) return Natural;
+
+   function Num_Progenitors (Sym : Sym_Ptr) return Natural is
+      Mod_Tree : constant Optional_Tree := Module_Of (Sym);
+   begin
+      return
+        (if Is_Null (Mod_Tree) then 0
+         else Lists.Length (Module.Tree
+           (Tree_Ptr_Of (Mod_Tree).all).Implements_Interfaces));
+   end Num_Progenitors;
+
+   function Progenitor (Sym : Sym_Ptr; N : Positive) return Sym_Ptr is
+      Item : constant Optional_Tree := Lists.Nth_Element
+        (Module.Tree (Tree_Ptr_Of (Module_Of (Sym)).all)
+           .Implements_Interfaces, N);
+   begin
+      return Declared_Type (Type_Symbol
+        ((if Tree_Ptr_Of (Item).all in Param_Decl.Tree
+          then Param_Type (Item) else Item), Sym.Enclosing_Region));
+   end Progenitor;
+
    procedure Get_Iterator_Type
      (Sym : Sym_Ptr; Its_Type, Has_Element, Cursor : out Sym_Ptr) is
+
+      procedure Search (From : Sym_Ptr; Depth : Natural);
+      --  Look at the type From and its ancestors.  Of several iterator types
+      --  take the one with the most operations.
+
+      function Rank (T : Sym_Ptr) return Natural is
+        (if T = null then 0
+         elsif Sym_Name (T) = "Forward_Iterator" then 1
+         elsif Sym_Name (T) = "Reversible_Iterator" then 2
+         elsif Sym_Name (T) = "Parallel_Iterator" then 3
+         elsif Sym_Name (T) = "Parallel_Reversible_Iterator" then 4
+         else 0);
+
+      procedure Search (From : Sym_Ptr; Depth : Natural) is
+         Next : Sym_Ptr := From;
+         Next_Has_Element, Next_Cursor : Sym_Ptr;
+      begin
+         for I in 1 .. Max_Chain loop
+            Next := Declared_Type (Next);
+            exit when Next = null or else Next.Enclosing_Region = null;
+            Next_Has_Element := Lookup_In_Region
+              (Next.Enclosing_Region, Strings.String_Lookup ("Has_Element"));
+            Next_Cursor := Lookup_In_Region
+              (Next.Enclosing_Region, Strings.String_Lookup ("Cursor"));
+            if Next_Has_Element /= null and then Next_Cursor /= null
+              and then Rank (Next) > 0
+            then
+               if Rank (Next) > Rank (Its_Type) then
+                  Its_Type := Next;
+                  Has_Element := Next_Has_Element;
+                  Cursor := Next_Cursor;
+               end if;
+               return;
+            end if;
+            if Depth < Max_Chain then
+               for N in 1 .. Num_Progenitors (Next) loop
+                  Search (Progenitor (Next, N), Depth + 1);
+               end loop;
+            end if;
+            Next := Record_Parent (Next);
+         end loop;
+      end Search;
    begin
+      Its_Type := null;
       Has_Element := null;
       Cursor := null;
-      Its_Type := Sym;
-      for I in 1 .. Max_Chain loop
-         Its_Type := Declared_Type (Its_Type);
-         if Its_Type = null or else Its_Type.Enclosing_Region = null then
-            Its_Type := null;
-            return;
-         end if;
-         Has_Element := Lookup_In_Region
-           (Its_Type.Enclosing_Region, Strings.String_Lookup ("Has_Element"));
-         Cursor := Lookup_In_Region
-           (Its_Type.Enclosing_Region, Strings.String_Lookup ("Cursor"));
-         if Has_Element /= null and then Cursor /= null
-           and then Sym_Name (Its_Type) in
-             "Forward_Iterator" | "Reversible_Iterator" | "Parallel_Iterator"
-               | "Parallel_Reversible_Iterator"
-         then
-            return;
-         end if;
-         Its_Type := Record_Parent (Its_Type);
-      end loop;
-      Its_Type := null;
+      Search (Sym, 0);
    end Get_Iterator_Type;
 
    function Is_Integer_Literal (OT : Optional_Tree) return Boolean;
@@ -5901,6 +5953,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Container_Type : Sym_Ptr;
          Iterate, Element, Loop_Param, Update, Object : Optional_Tree;
          Decls : Lists.List;
+         Is_Named_Iterator : Boolean := False;
+         --  True for "for C in Object"
 
          function It return Optional_Tree is (Id ("@Iterator", Pos));
          function Cur return Optional_Tree is (Id ("@Cursor", Pos));
@@ -6190,6 +6244,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else
             Iterate_Type := Container;
             Iterate := Iter.Obj_Value;
+            Is_Named_Iterator :=
+              Tree_Ptr_Of (Iterate).all in
+                Identifier.Tree | Selection.Tree | Invocation.Tree
+              and then not Is_Function_Call (Iterate, From);
          end if;
 
          Container_Type := Iterate_Type;
@@ -6242,12 +6300,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
               (Of_It (if Is_Reverse then "Previous" else "Next"),
                (if Is_Parallel then Lists.Make ((Cur, Chunk_Index))
                 else Lists.Make ((1 => Cur))), Pos));
-         Lists.Append
-           (Decls, Declare_Object
-              (It, Qualifier.Qualify
-                 ((Qualifier.Is_Polymorphic => True, others => False),
-                  Reference_To (Iterate_Type, From, Pos)), Iterate,
-               Is_Const => not Is_Parallel));
+         if Is_Named_Iterator then
+            --  The loop uses the object itself, RM 5.5.2 (10/3).  A copy would
+            --  be finalized once more.
+            Lists.Append
+              (Decls, Declare_Object
+                 (It, Null_Optional_Tree, Iterate, Is_Ref => True));
+         else
+            Lists.Append
+              (Decls, Declare_Object
+                 (It, Qualifier.Qualify
+                    ((Qualifier.Is_Polymorphic => True, others => False),
+                     Reference_To (Iterate_Type, From, Pos)), Iterate,
+                  Is_Const => not Is_Parallel));
+         end if;
          if Not_Null (T.Filter) then
             --  The loop parameter is declared in the loop body
             T.Loop_Body := Conditional.Make
@@ -8631,10 +8697,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
    ----------------
    -- Invariants --
    ----------------
-
-   function Module_Of (Sym : Sym_Ptr) return Optional_Tree;
-   function Param_Type (Param : Optional_Tree) return Optional_Tree;
-   --  See "Inherited_Null_Procedures" below
 
    function Package_Tree (Region : Region_Ptr) return Optional_Tree is
    --  Return the declaration of the package with the given region, or null

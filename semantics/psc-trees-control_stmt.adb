@@ -61,7 +61,7 @@ package body PSC.Trees.Control_Stmt is
                   Applies_To => Applies_To,
                   Id => Id,
                   Values => Values,
-                  Only_Assigns => False));
+                  Only_Assigns | Moves_Object => False));
 
       Set_Source_Pos (Result, Source_Pos);
 

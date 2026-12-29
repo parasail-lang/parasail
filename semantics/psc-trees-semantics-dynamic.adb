@@ -10624,8 +10624,14 @@ package body PSC.Trees.Semantics.Dynamic is
                        (Sem_Ptr (Formal_Sem))
                   then
                      --  Check whether actual is a variable
+                     --  (Split_Into_Chunks can be called for a constant that
+                     --  is the iterator of a parallel loop)
                      if not Static.Sem_Info_Is_For_Variable
                               (Sem_Ptr (Actual_Sem))
+                       and then
+                         (Actual_Sem.Associated_Symbol = null
+                          or else Sym_Name (Actual_Sem.Associated_Symbol) /=
+                            "@Iterator")
                      then
                         Sem_Error
                           (Actual_Operand,
@@ -19885,6 +19891,13 @@ package body PSC.Trees.Semantics.Dynamic is
                   Return_Expr : Optional_Tree := T.Values;
                   Return_Stmts : Optional_Tree := Null_Optional_Tree;
                   Value_Scope : Scope_State;
+                  Is_Moved : constant Boolean := T.Moves_Object
+                    and then not Output_Is_By_Ref
+                    and then Underlying_Sem_Info (T.Values) /= null
+                    and then Underlying_Sem_Info (T.Values).all in
+                      Object_Semantic_Info'Class
+                    and then Static.Has_Controlled_Part
+                      (Resolved_Type (Resolved_Tree (T.Values)));
                begin
                   if Static.Is_Extended_Return (T.Values) then
                      --  An "extended" return statement
@@ -19986,7 +19999,9 @@ package body PSC.Trees.Semantics.Dynamic is
                            Visitor.Target_VM_Info := Temp_VM_Info;
 
                            --  Evaluate content
+                           Suppress_Adjust := Is_Moved;
                            Emit_Code_For_Resolved_Tree (Return_Expr, Visitor);
+                           Suppress_Adjust := False;
 
                            --  Assign to result operand
                            Emit
@@ -20002,6 +20017,25 @@ package body PSC.Trees.Semantics.Dynamic is
 
                            --  Restore target to null
                            Visitor.Target_Object := Null_Object_Locator;
+
+                           if Is_Moved then
+                              --  Nothing is left to be finalized
+                              Emit
+                                (Visitor,
+                                 (Store_Local_Null_Op,
+                                  Source_Pos => Control_Stmt.Find_Source_Pos
+                                    (T),
+                                  Destination => Object_Sem_Ptr
+                                    (Underlying_Sem_Info
+                                       (Return_Expr)).Info.Obj_Location,
+                                  Dest_Name => Strings.Null_U_String_Index,
+                                  Null_Type_Info => Run_Time_Type_Info
+                                    (Resolved_Type (Resolved_Tree
+                                       (Return_Expr)),
+                                     Referring_Module =>
+                                       Static.Find_Enclosing_Module_Interface
+                                         (Visitor.Decl_Region))));
+                           end if;
 
                            if Static.Has_Controlled_Part
                              (Output_Sem.Resolved_Type)

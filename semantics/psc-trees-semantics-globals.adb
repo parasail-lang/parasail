@@ -269,7 +269,10 @@ package body PSC.Trees.Semantics.Globals is
          or else Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree));
 
    function Renamed_Object (Sym : Sym_Ptr) return Optional_Tree is
+   --  The iterator of a loop is not followed, since the calls that a parallel
+   --  loop makes for it are not conflicts
      (if Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+        and then Sym_Name (Sym) /= "@Iterator"
         and then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Ref
       then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value
       else Null_Optional_Tree);

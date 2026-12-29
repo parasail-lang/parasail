@@ -1767,6 +1767,7 @@ simple_statement :
         $$ := (One_Tree, Make_Control (Control_Stmt.Return_Stmt,
                  Control_Stmt.Operation_Body, Null_Optional_Tree,
                  Null_Optional_Tree, $1));
+        Simple_Returns.Append (($$.Tree, $1.Source_Pos));
     }
   | RETURN_kw expression {
         Mark (Return_Mark, $1.Source_Pos);
@@ -2730,7 +2731,20 @@ package body Ada_Strict_Parser is
       Decls      : Lists.List;
       Statements : Optional_Tree;
       Token      : YYSType;
+      Num_Simple : Natural;
+      --  The number of elements of Simple_Returns up to the end of it
    end record;
+
+   type Simple_Return is record
+      Statement : Optional_Tree;
+      Pos       : PSC.Source_Positions.Source_Position;
+   end record;
+
+   package Simple_Return_Vectors is new Ada.Containers.Vectors
+     (Positive, Simple_Return);
+   Simple_Returns : Simple_Return_Vectors.Vector;
+   --  The statements "return;" of the current subprogram.  In a function they
+   --  are inside an extended return statement.
 
    package Return_Vectors is new Ada.Containers.Vectors
      (Positive, Return_Info);
@@ -7827,7 +7841,8 @@ package body Ada_Strict_Parser is
                   (Lists.Make ((1 => Copy_Tree (Name))), Flags,
                    Null_Optional_Tree, Copy_Tree (Value),
                    Lists.Empty_List)),
-             Statements, Token));
+             Statements, Token,
+             Num_Simple => Natural (Simple_Returns.Length)));
       end if;
       return Result;
    end Make_Extended_Return;
@@ -7836,13 +7851,24 @@ package body Ada_Strict_Parser is
    --  Return True if this block is inside the body of a loop with a procedural
    --  iterator, so that its return statement only sets the result
 
+   function Is_Before
+     (Left, Right : PSC.Source_Positions.Source_Position) return Boolean is
+     (PSC.Source_Positions."<" (Left.Line, Right.Line)
+      or else
+        (PSC.Source_Positions."=" (Left.Line, Right.Line)
+         and then PSC.Source_Positions."<" (Left.Col, Right.Col)));
+
    procedure Change_Class_Wide_Returns (Op : Operation.Tree) is
    --  Op is the body of a function, which might have a class-wide result.
    --  Then change
    --     return X : T do S; end return;
    --  to
    --     declare X : T; begin S; return X; end;
+   --  where the last statement moves X into the result.  A statement "return;"
+   --  in S becomes "return X;" too.
       Is_Class_Wide : Boolean := False;
+      Start : constant PSC.Source_Positions.Source_Position :=
+        Operation.Find_Source_Pos (Op);
    begin
       if Lists.Length (Op.Operation_Outputs) = 1 then
          declare
@@ -7861,6 +7887,9 @@ package body Ada_Strict_Parser is
       end if;
       if Is_Class_Wide then
          for Info of Extended_Returns loop
+            if Is_Before (Info.Token.Source_Pos, Start) then
+               goto Continue;
+            end if;
             declare
                Return_It : constant Optional_Tree := Make_Control
                  (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
@@ -7868,6 +7897,19 @@ package body Ada_Strict_Parser is
             begin
                Control_Stmt.Tree (Tree_Ptr_Of (Return_It).all).Only_Assigns :=
                  Only_Assigns (Info.Block);
+               Control_Stmt.Tree (Tree_Ptr_Of (Return_It).all).Moves_Object :=
+                 True;
+               for I in reverse 1 .. Info.Num_Simple loop
+                  exit when Is_Before
+                    (Simple_Returns (I).Pos, Info.Token.Source_Pos);
+                  declare
+                     Early : Control_Stmt.Tree renames Control_Stmt.Tree
+                       (Tree_Ptr_Of (Simple_Returns (I).Statement).all);
+                  begin
+                     Early.Values := Copy_Tree (Info.Name);
+                     Early.Moves_Object := True;
+                  end;
+               end loop;
                Block_Stmt.Tree (Tree_Ptr_Of (Info.Block).all).Block_Body :=
                  Then_Statement
                    (Info.Decls,
@@ -7877,9 +7919,21 @@ package body Ada_Strict_Parser is
                         Info.Token)),
                     Info.Token);
             end;
+            <<Continue>>
          end loop;
       end if;
-      Extended_Returns.Clear;
+      --  Keep those of an enclosing subprogram
+      while not Extended_Returns.Is_Empty
+        and then not Is_Before
+          (Extended_Returns.Last_Element.Token.Source_Pos, Start)
+      loop
+         Extended_Returns.Delete_Last;
+      end loop;
+      while not Simple_Returns.Is_Empty
+        and then not Is_Before (Simple_Returns.Last_Element.Pos, Start)
+      loop
+         Simple_Returns.Delete_Last;
+      end loop;
    end Change_Class_Wide_Returns;
 
    function Make_Raise (Excep, Message : Optional_Tree; Token : YYSType)
@@ -11105,6 +11159,7 @@ package body Ada_Strict_Parser is
       Unit_Names.Clear;
       Statements_Seen.Clear;
       Extended_Returns.Clear;
+      Simple_Returns.Clear;
       Selects.Clear;
       Marks.Clear;
       Policies.Clear;

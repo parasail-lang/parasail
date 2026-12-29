@@ -66,6 +66,9 @@ package PSC.Trees.Control_Stmt is
       Only_Assigns : Boolean := False;
       --  True for a return statement that just sets the result of the
       --  function.  Used in the body of a loop with a procedural iterator.
+      Moves_Object : Boolean := False;
+      --  True for a return statement at the end of an extended return.  The
+      --  local object becomes the result, without Adjust or Finalize.
    end record;
 
    function Make

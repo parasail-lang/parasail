@@ -28,6 +28,10 @@ Exit status 0
  6
  2 2 4 4 4
 Exit status 0
+*** named_iterator.adb
+[ 1 =>  1,  2 =>  2,  3 =>  3,  4 =>  4,  5 =>  5]
+[ 1 =>  2,  2 =>  4,  3 =>  6,  4 =>  8,  5 =>  10]
+Exit status 0
 *** val_of_modular.adb
  3
  4

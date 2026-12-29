@@ -355,9 +355,9 @@ package body PSC.Interpreter.Finalization is
       Type_Desc : constant Non_Op_Map_Type_Ptr :=
         Type_Descriptor_Ops.Skip_Over_Op_Map (Large_Obj_Type_Desc (Value));
    begin
-      if Type_Desc.Is_Polymorphic and then Type_Desc.Root_Type_Desc /= null
-      then
-         return Has_Finalization (To_Type_Desc (Type_Desc.Root_Type_Desc));
+      if Type_Desc.Is_Polymorphic and then Type_Desc.Num_Components = 1 then
+         --  Root_Type_Desc could be that of an interface
+         return Has_Finalization (Type_Desc.Components (1).Type_Desc);
       else
          return Has_Finalization (To_Type_Desc (Type_Desc));
       end if;
