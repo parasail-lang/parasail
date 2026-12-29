@@ -1,0 +1,152 @@
+# Synchronized, task and protected interfaces (RM 3.9.4)
+
+Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, **for review; nothing is implemented yet**.
+
+Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
+interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
+9.4, 9.5 (aspect `Synchronization`), 9.5.4 (requeue), 9.7.2 to 9.7.4 (select) and 12.5.5.
+
+Objectives and 13 new tests are in `Tests_RM_3_9_4` of ACATS_2Y. ACATS 4.2 has about 20 more
+(section 5). GNAT 15 passes 5 of the 9 new C-tests, and three of the others without the constructs for
+which it has defects. In the last one, C974015, it loses the value of an `out` parameter. See
+`RM_3_9_4_Problems.md` there.
+
+## 1. How tasks and protected types are represented now
+
+The parser turns such a type T into a limited record. Each operation P becomes a procedure `T@Op@P`
+whose first parameter is the object. `X.P (A)` is resolved by `Concurrent_Call`, which looks for
+`T@Op@P`. There is no operation with the name P.
+
+## 2. The idea: a wrapper for each operation
+
+If T has progenitors, then
+
+* the record of T is derived from them, like `type T is limited new I1 and I2 with record ...`;
+* for each entry, protected procedure or function P that implements an inherited subprogram, a primitive
+  operation P is declared, which calls `T@Op@P`:
+
+  ```ada
+  procedure P (Self@ : in out T; A : ...) is
+  begin
+     T@Op@P (Self@, A);
+  end P;
+  ```
+
+Dispatching, membership tests, conversions, `T'Class`, formal types and private extensions then need
+little that is new, since T is a tagged type like any other. A call `X.P (A)` with X of type T goes
+directly to `T@Op@P` as before, so tasks and protected types without progenitors are not affected.
+
+**This was tried** with a prototype of about 60 lines in the parser. C940017, C950001, C730006, C974015
+and CC55001 pass with it. A program with a protected type, a task type, class-wide calls, access values
+and timed calls prints the same as with GNAT. What was learned:
+
+* The name of the wrapper must have the spelling of the user, not lower case like the hidden names.
+* The wrapper is a body in the visible part. A separate declaration is an error in a library package.
+* A synchronized interface must not be marked `Is_Concurrent`, which is for the concurrent types of
+  ParaSail. The engine would want to lock the object for each call.
+
+What the parser cannot know, since the interface can be in another package, is left to the semantic
+phase:
+
+* whether P implements an inherited subprogram at all. If not, there must be no wrapper, since
+  `Extra (X)` is illegal for a protected procedure `Extra` that implements nothing;
+* whether the first parameter of the inherited subprogram is an access parameter. The wrapper then
+  needs one too, and calls `T@Op@P (Self@.all, A)`.
+
+## 3. Select statements and requeue
+
+### 3.1 An error found on the way
+
+```ada
+select
+   T.E (F (X));      -- F calls an entry of another task
+else
+   ...
+end select;
+```
+
+`Begin_Conditional_Call` and `Begin_Timed_Call` set a mode in the task, and the next entry call uses it.
+If the evaluation of a parameter calls an entry, then that call becomes conditional, and `T.E` waits.
+A program with this error can hang. It has nothing to do with interfaces, but they add a second case: if
+the operation is an ordinary procedure, then the call is an ordinary call by RM 9.7.2, so entry calls
+within that procedure must wait too. C972001 C4 fails for this reason.
+
+### 3.2 Solution
+
+The mode becomes a parameter. For each entry E there is a further hidden procedure
+
+```ada
+procedure T@Select@E (Self@; Wait@ : Duration; Family@ ...; A : ...);
+--  There is a special value of Wait@ for a conditional call
+```
+
+which sets the mode just before the call, when the parameters have been evaluated. The parser marks the
+call in the select statement, and `Concurrent_Call` finds `T@Select@E`, as it finds `T@Requeue@E` today.
+
+For a call through an interface, the primitive procedures P of a **limited interface** get hidden
+primitives:
+
+| Hidden primitive | Body for the interface | Overridden by a type with an entry P |
+|---|---|---|
+| `Select@P (S; Wait@; A ...)` | a dispatching call of P, then "call completed" | `T@Select@P` |
+| `Requeue@P (S; With_Abort@)`, only if `Synchronization` is `By_Entry` | raises `Program_Error` | `T@Requeue@P` |
+
+A type that implements P by a protected procedure or by an ordinary one inherits the body for the
+interface, and so the call is an ordinary call, as the RM says. This works today if such operations are
+written by hand. Asynchronous selects need no change; C974015 passes with the prototype.
+
+*Alternative:* keep the mode in the task, and clear it at the start of every procedure that overrides one
+of a limited interface. This needs no hidden primitives. But the parameters must still be evaluated
+before the mode is set, and all these procedures get a call that is rarely needed. I prefer the first.
+
+*Cost of the first:* one more operation for each procedure in the tables of limited interfaces and of the
+types derived from them. Other types are not affected.
+
+## 4. Attributes and abort
+
+`X'Callable`, `X'Terminated`, `X'Identity` and `abort X` need the number of the task (component `Id@`).
+A task interface without a task interface among its ancestors gets a hidden primitive function that
+returns the number, and task types override it. It is called if the prefix is of the class of a task
+interface.
+
+## 5. Steps
+
+Each step ends with a commit, after Ada2Y, the new tests and a sample of ACATS.
+
+| Step | Contents | Tests that should pass then |
+|---|---|---|
+| 1 | The mode of timed and conditional calls as a parameter (3.1), for direct calls | the parts of C972001 and C973001 about parameters |
+| 2 | Progenitors, and wrappers for entries, protected procedures and functions; also for access parameters and overloaded subprograms, single tasks and single protected objects | C940017, C950001, C730006, C974015, CC55001 |
+| 3 | Two older gaps with interfaces (section 6) | C394004, C940018 |
+| 4 | Select statements with calls through an interface | C972001, C973001 |
+| 5 | Aspect `Synchronization`, with inheritance, and requeue through an interface | C954027, C954028 |
+| 6 | Callable, Terminated, Identity and abort for task interfaces | C394001, C910004, CXC7005 |
+| 7 | Legality: what can be derived from which kind of interface; partial views; formal interfaces | B394A01 to B394A05, B730018, BC55002 |
+| 8 | Legality: overriding indicators, mode of the first parameter, conformance, missing implementations, subprograms both implemented and overridden, `Synchronization`, targets of requeue and of select | B940008 to B940011, B950002, B952005, B954006, B972001 |
+| 9 | Global, Nonblocking and conflict checks for calls through these interfaces; shared generics; images; Ada2Y tests; compiled code; full ACATS; notes | |
+
+Steps 1 to 6 make correct programs work. Steps 7 and 8 are for illegal programs, which until then are
+accepted, or get messages that do not name the rule.
+
+## 6. Older gaps that these tests need
+
+* If an interface has two progenitors, the operations of the second one are not found in a call through
+  the class of this interface, or of a private extension of it: `X.Op_Of_B` after
+  `type C is limited interface and A and B;`.
+* An operation whose controlling parameter is an access parameter cannot be called with a prefix
+  (`X.P` for `procedure P (X : access T)`), not even for ordinary tagged types.
+
+C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. Their cause is not known yet.
+
+## 7. Not in this plan
+
+* Entries renamed as procedures, and `'Access` of protected operations.
+* Overloaded entries. Overloaded protected procedures work.
+* Entry families cannot implement a subprogram, so they need nothing.
+
+## 8. Questions
+
+1. Should select and requeue use hidden primitives (3.2), as I recommend, or the alternative?
+2. Should step 3 be part of this work? I recommend it. The gaps are not about tasking, but programs with
+   synchronized interfaces will meet them soon.
+3. Is the order right, with the legality rules after everything that runs?

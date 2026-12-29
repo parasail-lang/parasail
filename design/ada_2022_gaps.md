@@ -47,7 +47,7 @@ of them.
 | 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
 | 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | done 2026-12-28, except for tasks in the result and explicitly aliased parameters; see `rm_7_6_1_finalization_of_prefixes_plan.md` | small |
 | 3 | Components of a variant that do not exist (C) | 4.1.3 | done 2026-12-29, for all uses, not only assignments; see `rm_4_1_3_variant_components_plan.md` | |
-| 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
+| 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported"; plan in `rm_3_9_4_synchronized_interfaces_plan.md` | large |
 | 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
@@ -89,8 +89,7 @@ of them.
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram.
-* C452A01 of the ACATS gets as far as an unhandled exception in `Finish_Global_Constants` of
-  the dynamic phase, and then the process hangs.
+* C452A01 of the ACATS does not finish.
 * Synchronized interfaces, and quantified expressions over containers.
 * `pragma Import` and the aspect `Import` are rejected as not supported.
 * Pragmas that are not known, or that have no effect, are ignored silently.
@@ -106,9 +105,15 @@ of them.
 * The components of a private type are visible outside its package.
 * `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
   `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
-* A computed constant, such as `V : constant Boolean := not (1 = 2);`, in the visible part of an instance
-  that is nested in another instance raises an internal `Constraint_Error` (Get_Known_Type_Descriptor in
-  psc-trees-semantics-dynamic.adb; found 2026-12-29).
+* An entry call made by the evaluation of a parameter of a timed or conditional entry call is itself timed
+  or conditional (9.7.2, 9.7.3; found 2026-12-29). See `rm_3_9_4_synchronized_interfaces_plan.md`, 3.1.
+* `function ">" (Left, Right : Time) return Boolean renames Ada.Calendar.">";` calls itself: `Storage_Error`
+  (8.5.4; C960002; found 2026-12-29). b9c8c74 on `stt/work` might correct it.
+* `R'Digits'Image` and `F'Delta'Image` are syntax errors, since the lexical analyzer takes the second
+  apostrophe for the start of a character literal (2.2; found 2026-12-29).
+* The operations of the second progenitor of an interface are not found in a call through the class of that
+  interface, and there is no prefixed call for a controlling access parameter (3.9.4, 4.1.3; found
+  2026-12-29). See `rm_3_9_4_synchronized_interfaces_plan.md`, section 6.
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).
