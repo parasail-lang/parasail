@@ -169,3 +169,7 @@ What is left:
 * Tasks (step 6): C761016 fails only for them.
 
 New tests that pass: C761013, C761014 and C761015.
+
+*Compiled code* (2026-12-29, at 2546f5b): 210 programs give the same as in the interpreter, 4 differ for
+known reasons. The check found one error: a declare expression in a quantified expression that is a condition
+gave a wrong result. It was older, but step 5 makes such expressions of `I in F (X)'Range`.
