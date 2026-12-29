@@ -55,6 +55,10 @@ Exit status 0
  255 4294967295
  18446744073709551615 15
 Exit status 0
+*** number_copies.adb
+ 15 15 15TRUE
+ok
+Exit status 0
 *** reals.adb
    0.333
   32.000

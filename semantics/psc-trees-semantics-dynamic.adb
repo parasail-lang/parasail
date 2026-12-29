@@ -179,6 +179,9 @@ package body PSC.Trees.Semantics.Dynamic is
    --  The Module_Name includes the names of the enclosing operations, but not
    --  which one of a set of overloaded operations or which block it is.
 
+   function Is_Name_Of_Object (Value : Optional_Tree) return Boolean;
+   --  Return True if Value is the qualified name of an object, such as P.C
+
    package Anon_Const_Tables is new PSC.Hash_Tables
      (Element_Type => Obj_Sem_Info_Index,
       Key_Type => Optional_Tree,
@@ -16712,6 +16715,7 @@ package body PSC.Trees.Semantics.Dynamic is
                               then
                                  if Tree_Ptr_Of (Val).all in
                                    Identifier.Tree
+                                   or else Is_Name_Of_Object (Val)
                                  then
                                     --  Constant is a copy of another constant
                                     --  (or a literal).
@@ -17786,6 +17790,19 @@ package body PSC.Trees.Semantics.Dynamic is
       end;
    end Value_Of_Local_Constant;
 
+   function Is_Name_Of_Object (Value : Optional_Tree) return Boolean is
+      Resolved : constant Optional_Tree := Resolved_Tree (Value);
+      Sem : Sem_Ptr;
+   begin
+      if Is_Null (Resolved)
+        or else Tree_Ptr_Of (Resolved).all not in Qualified_Name.Tree'Class
+      then
+         return False;
+      end if;
+      Sem := Underlying_Sem_Info (Resolved);
+      return Sem /= null and then Sem.all in Object_Semantic_Info;
+   end Is_Name_Of_Object;
+
    function Depends_On_Nested_Object (Value : Optional_Tree) return Boolean is
    --  Return True if the value refers to a variable of a package, or to a
    --  constant that is computed when the package is elaborated.
@@ -17958,9 +17975,12 @@ package body PSC.Trees.Semantics.Dynamic is
                             Decl_Region => Visitor.Decl_Region)
               and then not Static.Might_Raise
                 (T.Obj_Value, Visitor.Decl_Region)
+              and then not Is_Name_Of_Object
+                (Value_Of_Local_Constant (Resolved_Tree (T.Obj_Value)))
             then
                --  Local constant with compile-time-known initial value.
                --  Create a global anon constant and use that.
+               --  A copy of a constant P.C has no value of its own to compute.
                declare
                   Local_CTK_Value : constant Optional_Tree :=
                     Value_Of_Local_Constant (Resolved_Tree (T.Obj_Value));

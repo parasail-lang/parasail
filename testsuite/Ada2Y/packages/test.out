@@ -4,6 +4,16 @@ TRUE
  30-15
 FALSE
 Exit status 0
+*** constant_copies.adb
+abcabcabcabcpq 3 4 30
+ 6
+abcabcabcabcabcpq 3 4 30
+ 6
+abc 15 4TRUE
+pq 4
+pq 4
+abcabcpq
+Exit status 0
 *** private_equality.adb
 TRUEFALSE
 Exit status 0

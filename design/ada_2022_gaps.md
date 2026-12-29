@@ -109,6 +109,10 @@ of them.
   or conditional (9.7.2, 9.7.3; found 2026-12-29). See `rm_3_9_4_synchronized_interfaces_plan.md`, 3.1.
 * `function ">" (Left, Right : Time) return Boolean renames Ada.Calendar.">";` calls itself: `Storage_Error`
   (8.5.4; C960002; found 2026-12-29). b9c8c74 on `stt/work` might correct it.
+* `return Item (P.all);`, where P designates an extension of Item and Item is the result type, gives a value that
+  is not equal to the original one (3.9, 6.5; CC50A01; found 2026-12-29).
+* A constant whose value is the expanded name of another constant, `S : constant String := K.S;`, was an internal
+  error or a hang until 2026-12-29. About 40 tests of the ACATS that hung pass since then.
 * `R'Digits'Image` and `F'Delta'Image` are syntax errors, since the lexical analyzer takes the second
   apostrophe for the start of a character literal (2.2; found 2026-12-29).
 * The operations of the second progenitor of an interface are not found in a call through the class of that
