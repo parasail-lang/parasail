@@ -101,6 +101,17 @@ package PSC.Trees is
       Language : PSC.Languages.Language_Enum := PSC.Languages.Language;
       Pre_Annotation : Optional_Tree := Null_Optional_Tree;
       Post_Annotation : Optional_Tree := Null_Optional_Tree;
+      From_Private_Part : Boolean := False;
+      --  True for a declaration of strict Ada that the parser has moved from
+      --  the private part of a package to its visible part, and that is not
+      --  the full declaration of something visible
+      Is_Written : Boolean := False;
+      --  True for a "null", an assignment, an aggregate other than an extension
+      --  aggregate, or a call of the kind P."<" (X, Y) that is written in a
+      --  source of strict Ada, and False if the front end has added it
+      Sees_Full_View : Boolean := False;
+      --  True for an aggregate or conversion that the front end has added,
+      --  which can be of a private type
    end record;
 
    type Tree_Ptr is access all Tree'Class;

@@ -2105,7 +2105,10 @@ primary :
     name { $$ := (One_Tree, Expand_Attribute ($1.Tree)); }
   | Integer_Literal { $$ := Token_Id ($1); }
   | Real_Literal { $$ := Token_Id ($1); }
-  | NULL_kw { $$ := (One_Tree, Id_Tree ("null", $1.Source_Pos)); }
+  | NULL_kw {
+        $$ := (One_Tree, Id_Tree ("null", $1.Source_Pos));
+        Tree_Ptr_Of ($$.Tree).Is_Written := True;
+    }
   | parenthesized { $$ := $1; }
   | container_aggregate { $$ := $1; }
   | NEW_kw name {
@@ -2130,6 +2133,7 @@ parenthesized :
     '(' assoc_list ')' {
         Check_Iterated ($2.List);
         $$ := (One_Tree, Class_Aggregate ($2.List, $1));
+        Tree_Ptr_Of ($$.Tree).Is_Written := True;
     }
   | '(' NULL_kw RECORD_kw ')' {
         $$ := (One_Tree, Class_Aggregate (Lists.Empty_List, $1));
@@ -3740,10 +3744,13 @@ package body Ada_Strict_Parser is
                 RHS)),
             Source_Pos => Find_Source_Pos (LHS));
       end if;
-      return Assign_Stmt.Make
+      return Result : constant Optional_Tree := Assign_Stmt.Make
         (Assign_Operator => Assign_Stmt.Assign_Op,
          LHS => LHS,
-         RHS => RHS);
+         RHS => RHS)
+      do
+         Tree_Ptr_Of (Result).Is_Written := True;
+      end return;
    end Make_Assignment;
 
    function Make_Parameter
@@ -3890,10 +3897,11 @@ package body Ada_Strict_Parser is
             Is_Abstract => Flags.Is_Abstract,
             Is_Private => Is_Private,
             Is_Concurrent => Flags.Is_Synchronized,
-            Is_Limited => False,
+            Is_Limited => Is_Private and Flags.Is_Limited,
             --  The engine passes unassignable objects by value, even when
             --  they are small, and within its package a limited private
-            --  type might well be assignable.
+            --  type might well be assignable.  Only the full declaration
+            --  gets there (see Complete_Private_Types).
             Has_Formals => False,
             Treat_As_Type => True,
             Module_Formals => Lists.Empty_List,
@@ -5488,8 +5496,9 @@ package body Ada_Strict_Parser is
    --  Remove the private types and the deferred constants from Visible_Part
    --  and put their full declarations at its end instead, together with
    --  everything that precedes these in Private_Part.
-   --  This means that a private type is not really private, but it can be
-   --  completed by any kind of type, and it can have discriminants.
+   --  So a private type can be completed by any kind of type, and it can have
+   --  discriminants.  The full declaration refers to the private one, so that
+   --  the semantic phase can tell what is visible (see Has_Full_View).
 
       function Is_Private_Type (Decl : Optional_Tree) return Boolean;
 
@@ -5546,6 +5555,13 @@ package body Ada_Strict_Parser is
                     Name_Of (Decl)
                   then
                      Completion := J;
+                     if Is_Private_Type (Decl)
+                       and then Tree_Ptr_Of (Lists.Nth_Element
+                         (Private_Part, J)).all in Type_Decl.Tree
+                     then
+                        Type_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                          (Private_Part, J)).all).Partial_View := Decl;
+                     end if;
                      exit;
                   end if;
                end loop;
@@ -5572,6 +5588,21 @@ package body Ada_Strict_Parser is
 
       for I in 1 .. Lists.Length (Private_Part) loop
          if I <= Last then
+            declare
+               Decl : constant Optional_Tree :=
+                 Lists.Nth_Element (Private_Part, I);
+               Name : constant String := Name_Of (Decl);
+            begin
+               if Name /= ""
+                 and then not (for some J in Name'First + 1 .. Name'Last =>
+                                 Name (J) = '@')
+                 and then not
+                   (for some J in 1 .. Lists.Length (Visible_Part) =>
+                      Name_Of (Lists.Nth_Element (Visible_Part, J)) = Name)
+               then
+                  Tree_Ptr_Of (Decl).From_Private_Part := True;
+               end if;
+            end;
             Lists.Append (New_Visible, Lists.Nth_Element (Private_Part, I));
          else
             Lists.Append (New_Private, Lists.Nth_Element (Private_Part, I));

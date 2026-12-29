@@ -220,9 +220,10 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * **Local packages** (`Block_Stmt.Package_Tree`) are a block whose
   declarations live in the enclosing frame, so each call of the enclosing
   subprogram has its own.
-* **Private types** are transparent: after the package specification the full
-  type is used everywhere (`Complete_Private_Types`), so breaking privacy is
-  not detected. Strict types are never `Is_Limited`.
+* **Private types.** After the package specification the full type is used
+  everywhere (`Complete_Private_Types`), also for code generation. What a
+  program may do with it outside the package is checked separately; see
+  "Views of private types" below.
 * **`use`**: all packages used are searched, and overloads are combined.
   `Num_Visible` ends the visible part of a region.
 * When overloads come from several packages, the type region that belongs to
@@ -308,6 +309,27 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * **Private types.** The partial and full view share one symbol. When the
   operations in the visible part are analyzed, the full type has not been, so
   they wait in `Deferred_Operations` until it is.
+* **Views of private types.** The full `Type_Decl` keeps the private declaration
+  as `Partial_View`, which is not analyzed. The declarations of the private part
+  that the parser moves into the visible part have `From_Private_Part`.
+  `Hidden_View (T, Region)` returns the partial view if `T`, or a type from
+  which it is derived, is private in `Region`; `View_Region` is the region being
+  analyzed. For such a type there are no literals, aggregates, components other
+  than discriminants, attributes of scalar types and arrays, predefined
+  operators other than `"="`, or conversions other than between types derived
+  from each other. An assignment to a limited one is an error. A component
+  inherited from a type that is not private here is visible in a private
+  extension (`Is_Hidden_Component`).
+  * Only what is *written* is checked. The front end itself adds literals,
+    comparisons, conversions and assignments that see the full type, so
+    `Is_Written` marks the constructs written by the user, and `Sees_Full_View`
+    or `Is_Predefined` those that are added. If a copy of a tree loses the mark,
+    then an error is missed, but a correct program is not rejected.
+  * An operation in the private part that might override an inherited one can be
+    named from outside (`May_Override`); this is not exact.
+  * Not checked: the initialization of a limited object by a copy, and whether
+    an actual type is of the kind that a formal type like `range <>` requires,
+    which is not checked for other types either.
 * **Inherited operations.** `Pkg.Op (X)`, where `Op` is only inherited by a type
   of `Pkg`, becomes `Op (X)` with `Op` looked up through the operand types.
   Untagged derived types find the operations of all their ancestors, unless
@@ -609,9 +631,11 @@ were missing. Both were added on 2026-12-26:
 * Renaming a slice makes a copy, and sometimes stops code generation (C85006*).
 * In an instance, a formal `"<"` also captures `"<"` on other operands if the
   actual type is the same type. The run-time library avoids it.
-* An integer type behind a private type still accepts literals outside the
-  package. Library units use a record instead. The predefined operators of the
-  full type are also accepted there, in expressions and in renamings.
+* `A < B` is ambiguous in an instance with a formal function `"<"`, if the
+  actual type and its own `"<"` are declared in a package within a subprogram.
+* In a generic package, an enumeration literal as the actual parameter of a
+  nested instance is "not visible" when the outer one is instantiated
+  (B74304C).
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).

@@ -3334,7 +3334,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Value := Id (Number (2 .. Number'Last) & "000", Pos);
          end;
       end if;
-      return Invocation.Make
+      return Result : constant Optional_Tree := Invocation.Make
         (Kind => Invocation.Class_Aggregate,
          Prefix => Qualified_Name.Make
            (Prefix =>
@@ -3345,7 +3345,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Operands => Lists.Make
            ((1 => Reference.Make
                (Key => Id ("Value", Pos), Referent => Value))),
-         Source_Pos => Pos);
+         Source_Pos => Pos)
+      do
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+      end return;
    end Address_Attribute;
 
    function Is_Real (Sym : Sym_Ptr) return Boolean is
@@ -3481,7 +3484,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       then
          return Null_Optional_Tree;
       end if;
-      return Invocation.Make
+      return Result : constant Optional_Tree := Invocation.Make
         (Kind => Invocation.General_Invocation,
          Prefix => Selection.Make
            (Prefix => Selection.Make
@@ -3491,7 +3494,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Operands => Lists.Make
            ((1 => Selection.Make
                (Prefix => Object, Selector => Id ("Id@", Pos)))),
-         Source_Pos => Pos);
+         Source_Pos => Pos)
+      do
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+      end return;
    end Task_Identity;
 
    function Position_Of (Str, Pattern : String) return Natural is
@@ -5661,7 +5667,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Call
                  (Member (Sym, """check_range""", From, Pos),
                   Lists.Make ((Name, Low, High)), Pos),
-               Copy_Tree (Name), Source_Pos => Pos);
+               Copy_Tree (Name), Source_Pos => Pos, Is_Predefined => True);
          end if;
       end if;
       return Standard_True (Pos);

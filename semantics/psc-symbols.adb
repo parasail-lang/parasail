@@ -680,7 +680,7 @@ package body PSC.Symbols is
                end loop;
                if Oldest /= null and then First /= null
                  and then
-                   (Oldest.Index <= Seen (I).Syms.Num_Visible
+                   (Is_Visible_Outside (Oldest)
                     or else
                       (First.Kind in Module_Sym_Kind | Operation_Sym_Kind
                        and then not Lists.Is_Empty (First.Import_Clauses)))
@@ -722,6 +722,11 @@ package body PSC.Symbols is
         and then Strings.To_String (Strs (Strs'First)) = "Standard"
         and then Strings.To_String (Strs (Strs'Last)) = "*";
    end Is_Standard_Import;
+
+   function Is_Visible_Outside (Sym : Sym_Ptr) return Boolean is
+     (Sym.Index <= Sym.Enclosing_Region.Syms.Num_Visible
+      and then (Is_Null (Sym.Definition)
+                or else not Tree_Ptr_Of (Sym.Definition).From_Private_Part));
 
    function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean is
    --  Return True if Region is within a unit parsed as strict Ada, which
@@ -1019,8 +1024,7 @@ package body PSC.Symbols is
                         Sym := Next_Homonym_In_Region (Sym);
                      end loop;
                      if Sym /= null
-                       and then Sym.Index
-                                  <= Sym.Enclosing_Region.Syms.Num_Visible
+                       and then Is_Visible_Outside (Sym)
                      then
                         --  The name is right
                         return "; there is one in "

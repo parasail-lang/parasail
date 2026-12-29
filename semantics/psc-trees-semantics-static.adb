@@ -7627,12 +7627,78 @@ package body PSC.Trees.Semantics.Static is
    --  is overridden for a type of strict Ada.  In a call, the choice between
    --  the two is made later.
 
+   View_Region : Region_Ptr := null;
+   --  The innermost region for which Second_Pass was called, which determines
+   --  whether a private type is seen as such
+
+   type Comparison_Kind is (No_Comparison, Equality, Ordering);
+   Comparison : Comparison_Kind := No_Comparison;
+   --  The kind of the operator whose call of "=?" is analyzed
+
+   function Hidden_View
+     (Of_Type : Type_Sem_Ptr; From : Region_Ptr) return Optional_Tree;
+   --  If Of_Type is a private type of strict Ada, or an untagged type derived
+   --  from one, whose full declaration is not visible in From, then return
+   --  the declaration of the private type.  Otherwise return a null tree.
+
+   function View_Here (Of_Type : Type_Sem_Ptr) return Optional_Tree is
+     (if View_Region = null or else Of_Type = null
+        or else not Is_Strict_Ada_Region (View_Region)
+      then Null_Optional_Tree
+      else Hidden_View (Of_Type, View_Region));
+
+   function Is_Private_Here (Of_Type : Type_Sem_Ptr) return Boolean is
+     (Not_Null (View_Here (Of_Type)));
+
+   function Is_Limited_Here (Of_Type : Type_Sem_Ptr) return Boolean;
+   --  Return True if only a limited private declaration of Of_Type is visible
+
+   function Are_Related (Left, Right : Type_Sem_Ptr) return Boolean;
+   --  Return True if one of two untagged types is derived from the other, or
+   --  both from the same type, as far as that is visible here
+
+   procedure Check_Discrete
+     (Of_Type : Type_Sem_Ptr; Position : Optional_Tree) is
+   --  Complain if Of_Type is a private type here
+   begin
+      if Is_Private_Here (Of_Type) then
+         Sem_Error
+           (Position, "Expecting a discrete type, but "
+            & Type_Image (Of_Type) & " is private");
+      end if;
+   end Check_Discrete;
+
+   function Is_Predefined_Name (Name : String) return Boolean is
+   --  Return True for the name in the library of a predefined operation that
+   --  a private type does not have
+     ((Name'Length > 2 and then Name (Name'First) = '"'
+      and then
+        (Name in """+""" | """-""" | """*""" | """/""" | """mod""" | """rem"""
+           | """**""" | """abs""" | """and""" | """or""" | """xor"""
+           | """not""" | """&""" | """indexing""" | """var_indexing"""
+           | """slicing""" | """var_slicing""" | """deref"""
+           | """new_object"""
+         or else (Comparison = Ordering and then Name = """=?""")))
+      or else Name in "@First" | "@Last" | "@Length" | "@Pos" | "@Val"
+        | "@Succ" | "@Pred" | "@Max" | "@Min");
+
+   function May_Override (Op : Optional_Tree) return Boolean;
+   --  Return True if Op has a parameter or result of a derived type, so it
+   --  might override an inherited operation, which is visible
+
+   function Parent_Of (Of_Type : Type_Sem_Ptr) return Type_Sem_Ptr;
+   --  Return the type from which Of_Type is derived, or null
+
    function Is_In_Private_Part (Sym : Symbols.Sym_Ptr) return Boolean is
    --  Return True if Sym is declared in the private part of a package of
-   --  strict Ada
+   --  strict Ada.  Return False if the parser has moved it to the visible
+   --  part and it might override an inherited operation.
      (Is_Strict_Ada_Region (Sym.Enclosing_Region)
-      and then Symbols.Sym_Index'Pos (Sym.Index)
-        > Symbols.Sym_Index'Pos (Sym.Enclosing_Region.Syms.Num_Visible));
+      and then not Symbols.Is_Visible_Outside (Sym)
+      and then not
+        (Not_Null (Sym.Definition)
+         and then Tree_Ptr_Of (Sym.Definition).From_Private_Part
+         and then May_Override (Sym.Definition)));
 
    procedure Add_Operation_Interps
      (Interps : in out Interpretations.Interp_Tree;
@@ -7876,6 +7942,21 @@ package body PSC.Trees.Semantics.Static is
                        and then (Is_Strict_Ada_Region (Originating_Region)
                                  or else Hide_Overridden)
                        and then Is_Overridden_For_Derived_Type (Op_Sem)
+                     then
+                        Use_Interp := False;
+                     end if;
+
+                     if Use_Interp
+                       and then not Is_Strict_Ada_Region (Originating_Region)
+                       and then Is_Predefined_Name
+                         (Strings.To_String (Operation_Name))
+                       and then Is_Private_Here (Type_Sem_Ptr (Type_Region))
+                     then
+                        Use_Interp := False;
+                     elsif Use_Interp and then Comparison = Equality
+                       and then Strings.To_String (Operation_Name) =
+                         """=?"""
+                       and then Is_Limited_Here (Type_Sem_Ptr (Type_Region))
                      then
                         Use_Interp := False;
                      end if;
@@ -8902,7 +8983,12 @@ package body PSC.Trees.Semantics.Static is
            (" Create_Null_Value_Interp: target-type = " &
             Type_Image (Target_Type));
       end if;
-      if not Interpretations.Has_Type_Region
+      if Tree_Ptr_Of (Lit_Sem.Definition).Is_Written
+        and then Is_Private_Here (Target_Type)
+      then
+         --  A private type has no literals
+         null;
+      elsif not Interpretations.Has_Type_Region
           (Lit_Sem.Interps, U_Base_Type_Region (Target_Type))
       then
          --  Create a "null" with the appropriate type
@@ -11361,6 +11447,122 @@ package body PSC.Trees.Semantics.Static is
          else Strict_Ada.Type_Symbol
            (Identifier.Make (Sym.Str), Sym.Enclosing_Region));
    end Strict_Type_Symbol;
+
+   function Is_Tagged_Type (Of_Type : Type_Sem_Ptr) return Boolean is
+     (Of_Type.Is_Polymorphic
+      or else
+        (Strict_Type_Symbol (Of_Type) /= null
+         and then Strict_Ada.Is_Tagged (Strict_Type_Symbol (Of_Type))));
+
+   function Partial_View (Of_Type : Type_Sem_Ptr) return Optional_Tree is
+   --  Return the declaration of the private type that Of_Type completes
+      Sym : constant Sym_Ptr := Strict_Type_Symbol (Of_Type.U_Base_Type);
+   begin
+      return
+        (if Sym = null or else Is_Null (Sym.Definition)
+           or else Tree_Ptr_Of (Sym.Definition).all not in Type_Decl.Tree
+         then Null_Optional_Tree
+         else Type_Decl.Tree
+           (Tree_Ptr_Of (Sym.Definition).all).Partial_View);
+   end Partial_View;
+
+   function Is_Hidden_From
+     (Of_Type : Type_Sem_Ptr; Region : Region_Ptr) return Boolean is
+   --  Return True if Of_Type itself has a full declaration that is not
+   --  visible in Region
+     (Not_Null (Partial_View (Of_Type))
+      and then not Region_Encloses_Region
+        (Encloser =>
+           Strict_Type_Symbol (Of_Type.U_Base_Type).Enclosing_Region,
+         Enclosed => Region));
+
+   function Parent_Of (Of_Type : Type_Sem_Ptr) return Type_Sem_Ptr is
+   --  Return the type from which Of_Type is derived, or null
+     (if Of_Type.U_Base_Type = null
+        or else Of_Type.U_Base_Type.New_Type_Counter =
+          Anonymous_Type_Indicator
+      then null
+      else Of_Type.U_Base_Type.Parent_Type);
+
+   function May_Override (Op : Optional_Tree) return Boolean is
+   --  Return True if Op has a parameter or result of a derived type, so it
+   --  might override an inherited operation, which is visible
+
+      function Is_Derived (Param : Optional_Tree) return Boolean is
+         Of_Type : constant Type_Sem_Ptr :=
+           (if Sem_Info (Param) = null
+              or else Sem_Info (Param).all not in
+                Operand_Semantic_Info'Class
+            then null else Resolved_Type (Param));
+      begin
+         return Of_Type /= null and then Of_Type.U_Base_Type /= null
+           and then (Strict_Type_Symbol (Parent_Of (Of_Type)) /= null
+                     or else
+                       (Of_Type.Associated_Module /= null
+                        and then Of_Type.Associated_Module.Parent_Module
+                          /= null));
+      end Is_Derived;
+   begin
+      return Not_Null (Op) and then Tree_Ptr_Of (Op).all in Operation.Tree
+        and then
+          ((for some I in 1 .. Lists.Length
+              (Operation.Tree (Tree_Ptr_Of (Op).all).Operation_Inputs) =>
+                Is_Derived (Lists.Nth_Element (Operation.Tree
+                  (Tree_Ptr_Of (Op).all).Operation_Inputs, I)))
+           or else
+           (for some I in 1 .. Lists.Length
+              (Operation.Tree (Tree_Ptr_Of (Op).all).Operation_Outputs) =>
+                Is_Derived (Lists.Nth_Element (Operation.Tree
+                  (Tree_Ptr_Of (Op).all).Operation_Outputs, I))));
+   end May_Override;
+
+   function Hidden_View
+     (Of_Type : Type_Sem_Ptr; From : Region_Ptr) return Optional_Tree is
+      Next : Type_Sem_Ptr := Of_Type;
+      Sym : Sym_Ptr;
+      Region : Region_Ptr := From;
+   begin
+      while Next /= null and then Next.U_Base_Type /= null loop
+         Sym := Strict_Type_Symbol (Next.U_Base_Type);
+         exit when Sym = null;
+         if Is_Hidden_From (Next, Region) then
+            return Partial_View (Next);
+         end if;
+         Region := Sym.Enclosing_Region;
+         Next := Parent_Of (Next);
+      end loop;
+      return Null_Optional_Tree;
+   end Hidden_View;
+
+   function Is_Limited_Here (Of_Type : Type_Sem_Ptr) return Boolean is
+      View : constant Optional_Tree := View_Here (Of_Type);
+   begin
+      return Not_Null (View)
+        and then Module.Tree (Tree_Ptr_Of (Invocation.Tree (Tree_Ptr_Of
+          (Type_Decl.Tree (Tree_Ptr_Of (View).all).Type_Definition).all)
+            .Prefix).all).Is_Limited;
+   end Is_Limited_Here;
+
+   function Are_Related (Left, Right : Type_Sem_Ptr) return Boolean is
+      function Next_Ancestor (Of_Type : Type_Sem_Ptr) return Type_Sem_Ptr is
+        (if Is_Hidden_From (Of_Type, View_Region) then null
+         else Parent_Of (Of_Type));
+
+      From_Left : Type_Sem_Ptr := Left;
+      From_Right : Type_Sem_Ptr;
+   begin
+      while From_Left /= null and then From_Left.U_Base_Type /= null loop
+         From_Right := Right;
+         while From_Right /= null and then From_Right.U_Base_Type /= null loop
+            if From_Left.U_Base_Type = From_Right.U_Base_Type then
+               return True;
+            end if;
+            From_Right := Next_Ancestor (From_Right);
+         end loop;
+         From_Left := Next_Ancestor (From_Left);
+      end loop;
+      return False;
+   end Are_Related;
 
    function Is_Universal_Call (Interp : Optional_Tree) return Boolean is
    --  Return True if Interp is a call on an operator of universal_integer or
@@ -16822,6 +17024,32 @@ package body PSC.Trees.Semantics.Static is
          and then Is_Dot_Dot (Reference.Tree (Tree_Ptr_Of (OT).all).Key));
       
    begin  --  Create_Class_Agg_Interp
+      if Tree_Ptr_Of (Agg_Sem.Definition).Is_Written
+        and then Target_Type.Associated_Module /= null
+      then
+         declare
+            Level : Module_Sem_Ptr :=
+              Target_Type.Associated_Module.Parent_Module;
+         begin
+            while Level /= null loop
+               if Level.Cur_Inst_Sem /= null
+                 and then Is_Private_Here (Level.Cur_Inst_Sem)
+               then
+                  --  An extension aggregate is needed for an extension of a
+                  --  private type (RM 4.3.1(8))
+                  return;
+               end if;
+               Level := Level.Parent_Module;
+            end loop;
+         end;
+      end if;
+
+      if Is_Private_Here (Target_Type)
+        and then not Tree_Ptr_Of (Agg_Sem.Definition).Sees_Full_View
+      then
+         --  A private type does not have aggregates
+         return;
+      end if;
 
       if Debug_Second_Pass then
          Put_Line
@@ -17751,6 +17979,11 @@ package body PSC.Trees.Semantics.Static is
                   then Result else Null_Optional_Tree);
             end if;
          end;
+      end if;
+
+      if Is_Private_Here (To_Type) then
+         --  A private type has no literals
+         return Null_Optional_Tree;
       end if;
 
       if Tree_Ptr_Of (Operand).all in Identifier.Tree
@@ -19092,6 +19325,12 @@ package body PSC.Trees.Semantics.Static is
          else Strings.Null_U_String);
    end First_Name;
 
+   function Is_Direct_Name (Name : Optional_Tree) return Boolean is
+   --  Return True if Name starts with one that is made by the front end
+   --  (Symbols.Direct_Name)
+     (Ada.Strings.Fixed.Index
+        (Strings.To_String (First_Name (Name)), "!!") = 1);
+
    procedure Find_Interps_Of_Identifier
      (Decl_Region : Region_Ptr; Context : Context_Enum;
       T : in out Identifier.Tree; Prefix : Optional_Tree;
@@ -19143,6 +19382,35 @@ package body PSC.Trees.Semantics.Static is
       end;
       Use_Position := Former;
    end Set_Identifier_Sem_Info;
+
+   function Is_Only_In_Private_Part
+     (Sym : Sym_Ptr; From : Region_Ptr) return Boolean is
+   --  Return True if Sym and its homonyms are declared in the private part
+   --  of a package of strict Ada, which is not visible in From
+      Next : Sym_Ptr := Sym;
+   begin
+      if (for some C of Sym_Name (Sym) => C = '@')
+        or else Sym_Name (Sym) = """="""  --  There is a predefined one
+        or else Region_Encloses_Region
+          (Encloser => Sym.Enclosing_Region, Enclosed => From)
+      then
+         return False;
+      end if;
+      while Next /= null loop
+         if not Is_In_Private_Part (Next)
+           or else May_Override (Next.Definition)
+           or else Next.Kind = Module_Sym_Kind  --  Perhaps a child unit
+           or else (Next.Sem_Info /= null
+                    and then Next.Sem_Info.all in Semantic_Info'Class
+                    and then Sem_Ptr (Next.Sem_Info).Context =
+                      Standalone_Item_Context)
+         then
+            return False;
+         end if;
+         Next := Next_Homonym_In_Region (Next);
+      end loop;
+      return True;
+   end Is_Only_In_Private_Part;
 
    procedure Find_Interps_Of_Identifier
      (Decl_Region : Region_Ptr; Context : Context_Enum;
@@ -19434,6 +19702,15 @@ package body PSC.Trees.Semantics.Static is
                         Type_Image (Prefix_Type));
                   end if;
                else
+                  if Is_Strict_Ada_Region (Decl_Region)
+                    and then Is_Only_In_Private_Part (Id_Sym, Decl_Region)
+                  then
+                     Sem_Error
+                       (T, Subtree_Image (T) &
+                        " is declared in the private part of " &
+                        Subtree_Image (Prefix));
+                  end if;
+
                   --  Look for first sym that is from a visible part
                   loop
                      --  Found "Id" in region of Prefix
@@ -26820,6 +27097,17 @@ package body PSC.Trees.Semantics.Static is
                Visitor.Context := Operand_Context;
                Visit_And_Resolve_Expr (T.Operand, Visitor);
 
+               if Is_Strict (Visitor)
+                 and then Is_Private_Here
+                   (Resolved_Type (Resolved_Tree (T.Operand)))
+               then
+                  Sem_Error
+                    (T.Operand, "This is compared with null, but its type "
+                     & Type_Image
+                         (Resolved_Type (Resolved_Tree (T.Operand)))
+                     & " is private");
+               end if;
+
                Comp_Sem.Resolved_Type := Boolean_Type;
                Comp_Sem.Resolved_Interp := Comp_Sem.Definition;
 
@@ -27495,7 +27783,18 @@ package body PSC.Trees.Semantics.Static is
          Annotation.Add_Annotations (Equiv_Invocation, From => T);
 
          --  Pass the buck to a visit of the equiv invocation
-         Visit (Equiv_Invocation, Visitor);
+         declare
+            Outer_Comparison : constant Comparison_Kind := Comparison;
+         begin
+            Comparison :=
+              (if T.Operator not in Relational_Ops or else
+                 (T.Is_Predefined and then not T.Is_Written)
+               then No_Comparison  --  Part of a range check or a membership
+               elsif T.Operator in Equal_Op | NEQ_Op then Equality
+               else Ordering);
+            Visit (Equiv_Invocation, Visitor);
+            Comparison := Outer_Comparison;
+         end;
 
          if Is_Strict (Visitor) and then T.Operator in Times_Op | Divide_Op
            and then Sem_Info (Equiv_Invocation) /= null
@@ -27790,6 +28089,39 @@ package body PSC.Trees.Semantics.Static is
                   Visitor.Context := Context;
                   Visit (Equiv, Visitor);
                   T.Sem_Info := Sem_Info (Equiv);
+                  return;
+               end if;
+            end;
+         end if;
+
+         if Is_Strict (Visitor)
+           and then Id_Str in "@First" | "@Last" | "@Length" | "@Pos" | "@Val"
+             | "@Succ" | "@Pred" | "@Max" | "@Min" | "@Range" | "@Value"
+             | "@Width" | "@Digits" | "@Delta" | "@Small" | "@Aft" | "@Fore"
+             | "@Modulus" | "@Scale" | "@Machine_Radix" | "@Machine_Mantissa"
+             | "@Machine_Emin" | "@Machine_Emax" | "@Machine_Rounds"
+             | "@Machine_Overflows" | "@Model_Mantissa" | "@Model_Emin"
+             | "@Model_Epsilon" | "@Model_Small" | "@Safe_First"
+             | "@Safe_Last" | "@Floor" | "@Ceiling" | "@Rounding"
+             | "@Truncation"
+           and then not Is_Direct_Name (T.Operand)
+           and then Strict_Ada.Type_Symbol
+             (T.Operand, Visitor.Decl_Region) /= null
+         then
+            declare
+               Prefix : Optional_Tree := Copy_Tree (T.Operand);
+               Of_Type : Type_Sem_Ptr;
+            begin
+               Second_Pass
+                 (Visitor.Decl_Region, Prefix, Context => Type_Context);
+               Of_Type := Get_Type
+                 (Visitor.Decl_Region, Prefix,
+                  Complain_If_Not_A_Type => False);
+               if Is_Private_Here (Of_Type) then
+                  Sem_Error
+                    (T.Operand, "The prefix of '"
+                     & Id_Str (Id_Str'First + 1 .. Id_Str'Last)
+                     & " is a private type");
                   return;
                end if;
             end;
@@ -28338,6 +28670,7 @@ package body PSC.Trees.Semantics.Static is
       begin
          if LHS_Type = null or else LHS_Type.Associated_Symbol = null
            or else not Strict_Ada.Is_Array (LHS_Type.Associated_Symbol)
+           or else Is_Private_Here (LHS_Type)
          then
             return;
          end if;
@@ -28426,6 +28759,13 @@ package body PSC.Trees.Semantics.Static is
                            Source_Pos => Find_Source_Pos (T.RHS));
                      end if;
                      if Is_Strict (Visitor) then
+                        if T.Is_Written and then Is_Limited_Here
+                          (Resolved_Type (Resolved_Tree (T.LHS)))
+                        then
+                           Sem_Error
+                             (Original_LHS, "Assignment to an object of a "
+                              & "limited private type");
+                        end if;
                         if Not_Null (Resolved_Tree (T.LHS))
                           and then Sem_Info (Resolved_Tree (T.LHS)) /= null
                           and then Resolved_Type
@@ -28459,7 +28799,9 @@ package body PSC.Trees.Semantics.Static is
                      --  Use LHS type to resolve RHS
                      Visit_And_Resolve_Expr
                        (T.RHS, Visitor, Resolved_Type (Resolved_Tree (T.LHS)));
-                     if Operand_Sem_Ptr (Sem_Info (T.RHS)).Resolved_Type = null
+                     if Sem_Info (T.RHS) /= null
+                       and then Operand_Sem_Ptr (Sem_Info (T.RHS))
+                         .Resolved_Type = null
                      then
                         Sem_Error (T.RHS, "Cannot resolve type");
                      end if;
@@ -28580,11 +28922,37 @@ package body PSC.Trees.Semantics.Static is
          end;
       end if;
 
+      if (Is_Private_Here (Source) or else Is_Private_Here (Target))
+        and then not Call.Sees_Full_View
+        and then not Is_Direct_Name (Type_Name)
+        and then not Is_Tagged_Type (Source)
+        and then not Is_Tagged_Type (Target)
+        and then not Are_Related (Source, Target)
+      then
+         Sem_Error
+           (Opnd, "Illegal conversion of a private type, from "
+            & Type_Image (Source) & " to " & Type_Image (Target));
+         declare
+            --  Continue as if the conversion were legal
+            New_Sem_Info : constant Operand_Sem_Ptr :=
+              new Computation_Semantic_Info;
+         begin
+            New_Sem_Info.Definition := Optional (Call);
+            New_Sem_Info.Resolved_Type := Target;
+            Call.Sem_Info := Root_Sem_Ptr (New_Sem_Info);
+         end;
+         return Null_Optional_Tree;
+      end if;
+
       if Numeric_Class_Of (Target) = Other
         or else Numeric_Class_Of (Source) = Other
         or else Source.U_Base_Type = Target.U_Base_Type
+        or else Is_Private_Here (Source)
+        or else Is_Private_Here (Target)
       then
-         --  TBD: Check that the types are related
+         --  Related private types have the same representation, and no
+         --  conversion from or to a universal type.
+         --  TBD: Check that the types are related, if they are not private
          declare
             Resolved : constant Optional_Tree := Invocation.Make
               (Kind => Invocation.Type_Conversion,
@@ -30104,6 +30472,7 @@ package body PSC.Trees.Semantics.Static is
                            Right_Operand => Lists.Nth_Element (T.Operands, 2),
                            Source_Pos => Pos,
                            Is_Predefined => True);
+                        Tree_Ptr_Of (Equiv).Is_Written := True;
                      end if;
                      Visitor.Context := Call_Context;
                      Visit (Equiv, Visitor);
@@ -30527,7 +30896,13 @@ package body PSC.Trees.Semantics.Static is
                  (Invocation.Tree (Tree_Ptr_Of (Equiv_Invocation).all),
                   Ignore_Indexing => True);
 
-               Invocation_Sem := Call_Sem_Ptr (Sem_Info (Equiv_Invocation));
+               if Sem_Info (Equiv_Invocation) /= null
+                 and then Sem_Info (Equiv_Invocation).all in
+                   Call_Semantic_Info'Class
+               then
+                  Invocation_Sem :=
+                    Call_Sem_Ptr (Sem_Info (Equiv_Invocation));
+               end if;
 
                if not Include_Type_Prefixes
                  or else
@@ -31067,6 +31442,7 @@ package body PSC.Trees.Semantics.Static is
       Comp_Sem : constant Composite_Stmt_Sem_Ptr :=
         Composite_Stmt_Sem_Ptr (T.Sem_Info);
       Context : constant Context_Enum := Visitor.Context;
+      Outer_View : constant Region_Ptr := View_Region;
    begin
 
       if Not_Null (T.Package_Tree) then
@@ -31082,10 +31458,12 @@ package body PSC.Trees.Semantics.Static is
 
       --  Set region for nested block
       Visitor.Decl_Region := Comp_Sem.Nested_Region;
+      View_Region := Comp_Sem.Nested_Region;
       Visit_And_Resolve_Stmt (T.Block_Body, Visitor);
       Visit_And_Resolve_Expr (T.End_With_Values, Visitor);
 
       --  Restore region
+      View_Region := Outer_View;
       Visitor.Decl_Region := Comp_Sem.Nested_Region.Enclosing_Region;
    end Block_Stmt_Action;
 
@@ -31507,6 +31885,7 @@ package body PSC.Trees.Semantics.Static is
 
             return;
          end if;
+         Check_Discrete (Case_Sem.Case_Selector_Type, T.Case_Selector);
       end if;
 
       for I in 1 .. Lists.Length (T.Case_Alt_List) loop
@@ -31888,6 +32267,9 @@ package body PSC.Trees.Semantics.Static is
                if Resolve_As_Set_Iterator then
                   --  There is no separate container type
                   Iterator_Sem.Iteration_Type := Iterator_Sem.Index_Set_Type;
+                  if Strict_Ada.Is_Interval (T.Obj_Value) then
+                     Check_Discrete (Iterator_Sem.Resolved_Type, T.Obj_Value);
+                  end if;
                end if;
 
             when Iterator.Container_Iterator =>
@@ -31895,6 +32277,16 @@ package body PSC.Trees.Semantics.Static is
                --  "for each [Key => Value] of Container" or
                Resolve_Expression
                  (Visitor, T.Obj_Value, Iterator_Sem.Iteration_Type);
+
+               if Is_Private_Here (Iterator_Sem.Iteration_Type)
+                 and then Strict_Ada.Is_Array
+                   (Strict_Type_Symbol (Iterator_Sem.Iteration_Type))
+               then
+                  Sem_Error
+                    (T.Obj_Value, "Expecting an array, but "
+                     & Type_Image (Iterator_Sem.Iteration_Type)
+                     & " is private");
+               end if;
 
                if Iterator_Sem.Iteration_Type /= null then
                   --  "indexing" operator determines type of Key and Value.
@@ -32136,6 +32528,59 @@ package body PSC.Trees.Semantics.Static is
       --  (in Ada-ish languages, we then go on to look for a prefixed-view
       --  call, and only complain about the hidden component if that fails).
 
+      function Is_Hidden_Component
+        (Prefix_Type : Type_Sem_Ptr; Name : Strings.U_String;
+         Origin : Module_Sem_Ptr) return Boolean is
+      --  Return True if Prefix_Type or an ancestor is a private type here
+      --  and the component with the given Name, which is declared for the
+      --  type with module Origin, is therefore not visible.
+
+         function View_Tree (View : Optional_Tree) return Trees.Tree_Ptr is
+           (Tree_Ptr_Of (Invocation.Tree (Tree_Ptr_Of (Type_Decl.Tree
+              (Tree_Ptr_Of (View).all).Type_Definition).all).Prefix));
+         --  The module in the declaration of the private type
+
+         function Has_Discriminant (View : Optional_Tree) return Boolean is
+           (for some I in 1 .. Lists.Length
+              (Module.Tree (View_Tree (View).all).Module_Exports) =>
+                Tree_Ptr_Of (Lists.Nth_Element
+                  (Module.Tree (View_Tree (View).all).Module_Exports, I)).all
+                    in Obj_Decl.Tree
+                and then Strings."="
+                  (Obj_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                     (Module.Tree (View_Tree (View).all).Module_Exports,
+                      I)).all).Name.Str, Name));
+
+         View : Optional_Tree := View_Here (Prefix_Type);
+         Level : Module_Sem_Ptr := Prefix_Type.Associated_Module;
+      begin
+         if Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
+           and then Sym_Name (Identifier.Tree
+             (Tree_Ptr_Of (T.Prefix).all)) (1) = '@'
+         then
+            --  The front end itself refers to @Ancestor.Comp
+            return False;
+         end if;
+         loop
+            if Not_Null (View) then
+               if Has_Discriminant (View) then
+                  return False;
+               elsif Is_Null
+                 (Module.Tree (View_Tree (View).all).Extends_Interface)
+               then
+                  return True;
+               end if;
+               --  A private extension has the visible components of its parent
+            end if;
+            exit when Origin = null
+              or else Interface_Part (Level) = Interface_Part (Origin)
+              or else Level.Parent_Module = null;
+            Level := Level.Parent_Module;
+            View := View_Here (Level.Cur_Inst_Sem);
+         end loop;
+         return Not_Null (View);
+      end Is_Hidden_Component;
+
       function Make_Selection
         (Assoc_Type_Region : Type_Region_Ptr; Prefix_Interp : Optional_Tree)
          return Optional_Tree is
@@ -32211,6 +32656,16 @@ package body PSC.Trees.Semantics.Static is
                                (Result_Sem.Comp_Decl.Resolved_Type,
                                 U_Base_Type_Region (Prefix_Type));
                            Set_Sem_Info (Result, Root_Sem_Ptr (Result_Sem));
+
+                           if Is_Strict (Visitor)
+                             and then Prefix_Type /= null
+                             and then Is_Hidden_Component
+                               (Prefix_Type, Selector_Str,
+                                Result_Sem.Comp_Decl.Originating_Module)
+                           then
+                              Hidden_Component_Found := True;
+                              return Null_Optional_Tree;
+                           end if;
 
                            if not Region_Encloses_Region
                                (Encloser => Prefix_Module.Nested_Region,
@@ -32525,7 +32980,16 @@ package body PSC.Trees.Semantics.Static is
                   if Interpretations.Has_Interp
                       (Operand_Sem_Ptr (Prefix_Sem).Interps)
                   then
-                     if Hidden_Component_Found then
+                     if Hidden_Component_Found
+                       and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+                     then
+                        Unknown_Name_Error
+                          ('"' & Subtree_Image (Id_Tree) & '"' &
+                           " is not a visible component of " &
+                           Subtree_Image (T.Prefix),
+                           Find_Source_Pos (T.Selector), Visitor.Decl_Region,
+                           Id_Tree.Str);
+                     elsif Hidden_Component_Found then
                         Sem_Error
                           (T,
                            Subtree_Image (Id_Tree) &
@@ -32820,6 +33284,7 @@ package body PSC.Trees.Semantics.Static is
          null;
       else
          declare
+            Outer_Region : constant Region_Ptr := View_Region;
             Second_Pass_Visitor : Sem_Second_Pass_Visitor;
             use type PSC.Languages.Language_Enum;
          begin
@@ -32840,6 +33305,7 @@ package body PSC.Trees.Semantics.Static is
             Second_Pass_Visitor.Mode := Mode;
             Second_Pass_Visitor.May_Override := May_Override;
             Second_Pass_Visitor.Decl_For_Annotations := Decl_For_Annotations;
+            View_Region := R;
             if Context in Statement_Contexts then
                --  Complain if Resolved_Type is not null.
                Visit_And_Resolve_Stmt (Decl_Copy, Second_Pass_Visitor);
@@ -32848,6 +33314,11 @@ package body PSC.Trees.Semantics.Static is
             else
                Visit (Decl_Copy, Second_Pass_Visitor);
             end if;
+            View_Region := Outer_Region;
+         exception
+            when others =>
+               View_Region := Outer_Region;
+               raise;
          end;
       end if;
    end Second_Pass;

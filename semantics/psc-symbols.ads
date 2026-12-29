@@ -333,6 +333,10 @@ package PSC.Symbols is
    --  or operation including Starting_Region.  Return empty list
    --  if none.
 
+   function Is_Visible_Outside (Sym : Sym_Ptr) return Boolean;
+   --  Return True unless Sym is declared in the private part of a package of
+   --  strict Ada
+
    function Is_Strict_Ada_Region (Region : Region_Ptr) return Boolean;
    --  Return True if Region is within a unit parsed as strict Ada
 
