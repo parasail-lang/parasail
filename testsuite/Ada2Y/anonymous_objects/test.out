@@ -209,3 +209,77 @@ choices, iterated
   list 3, in use: 0
 end
 Exit status 0
+*** conversions
+prefix
+  new 1
+  X 1, in use: 0
+  new 1
+  X 7, in use: 0
+  new 2
+  X 2, in use: 0
+  new 3
+  X 3, in use: 0
+prefix, wrong tag
+  new 3
+  failed 0, in use: 0
+initial value
+  new 2
+  new 3
+  new 4
+  new 5
+  A 2, in use: 4
+  B 3, in use: 4
+  C 4, in use: 4
+  D 5, in use: 4
+assignment
+  new 2
+  T 2, in use: 1
+  new 3
+  P 3, in use: 2
+  T 3, in use: 2
+  new 4
+  T 4, in use: 2
+result
+  new 4
+  result 4, in use: 1
+  new 5
+  result 5, in use: 1
+  new 6
+  T 6, in use: 1
+  result 6, in use: 1
+  new 4
+  new 5
+  T 4, in use: 2
+  C 5, in use: 2
+parameter
+  new 7
+  look 7, in use: 1
+  new 7
+  look 7, in use: 1
+  new 8
+  class 7, in use: 1
+  new 8
+  class 7, in use: 1
+  new 9
+  class 0, in use: 1
+component
+  new 1
+  new 2
+  new 3
+  W 1, in use: 3
+  R 2, in use: 3
+  W 3, in use: 3
+renaming
+  new 1
+  new 2
+  T 1, in use: 2
+  N 7, in use: 2
+membership
+  new 1
+  permit 1, in use: 0
+  new 1
+  permit class 1, in use: 0
+  new 1
+  not a ticket 1, in use: 0
+end
+Exit status 0

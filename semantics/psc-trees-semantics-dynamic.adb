@@ -9383,6 +9383,31 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
    end Finish_Branch;
 
+   procedure Emit_And_Register
+     (Visitor : in out Code_Gen_Visitor; OT : Optional_Tree) is
+   --  Emit code for an expression of which only a part or a view is used, or
+   --  a test.  If it is a new object, it is finalized with the current scope.
+   --  There is no target object, and it is not evaluated as an lvalue.
+      use Interpreter;
+      Its_Type : constant Type_Sem_Ptr := Resolved_Type (Resolved_Tree (OT));
+      Is_Controlled : constant Boolean := Static.Has_Controlled_Part (Its_Type);
+      Location : Object_Locator :=
+        (Local_Area, Visitor.Target_Local_Offset, Visitor.Target_VM_Info);
+   begin
+      Start_Branch
+        (Visitor, OT,
+         (Are_Registered => Is_Controlled, Scope => Current_Scope));
+      Emit_Code_For_Resolved_Tree (OT, Visitor);
+      Visitor.New_Results := (others => <>);
+      if Is_Controlled and then not Visitor.Gen_Parallel_Invocations_Only
+        and then Is_New_Object (OT)
+      then
+         Copy_To_Variable (Visitor, Location, Its_Type, Find_Source_Pos (OT));
+         Emit_Lifetime
+           (Visitor, Register_Temp, Location, Find_Source_Pos (OT));
+      end if;
+   end Emit_And_Register;
+
    function Is_Inside_Operation (Op : Sym_Ptr) return Boolean is
       Reg : Region_Ptr := Op.Enclosing_Region;
    begin
@@ -19052,6 +19077,14 @@ package body PSC.Trees.Semantics.Dynamic is
          return;
       elsif not Source.Is_Polymorphic then
          --  The tag is known
+         if Is_New_Object (Opnd) then
+            --  Call the function anyway
+            Visitor.Target_Object := Null_Object_Locator;
+            Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+            Emit_And_Register (Visitor, Opnd);
+            Visitor.Target_VM_Info := Target_VM_Info;
+            Visitor.Target_Local_Offset := Offset;
+         end if;
          Emit
            (Visitor,
             (Store_Int_Lit_Op,
@@ -19076,7 +19109,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Part_VM_Info := Assign_VM_Obj_Id (Visitor);
       Visitor.Target_Object := Null_Object_Locator;
       Visitor.Target_VM_Info := Poly_VM_Info;
-      Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+      Emit_And_Register (Visitor, Opnd);
       Visitor.Target_Local_Offset := Offset;
       Emit
         (Visitor,
@@ -19111,6 +19144,8 @@ package body PSC.Trees.Semantics.Dynamic is
    --  Emit code for a conversion in strict Ada that does not change the
    --  representation.  If the operand is class-wide then this might have to
    --  check its tag, and has to look inside the object that holds the tag.
+   --  If the operand is a new object that needs finalization, then the result
+   --  is a view of it, or a copy if there is a target object.
       use Interpreter;
       Opnd : constant Optional_Tree := Lists.Nth_Element (T.Operands, 1);
       Conv_Sem : constant Operand_Sem_Ptr := Operand_Sem_Ptr (T.Sem_Info);
@@ -19131,11 +19166,16 @@ package body PSC.Trees.Semantics.Dynamic is
         and then not Static.Is_Ancestor
           (Ancestor => Target.Associated_Module,
            Descendant => Source.Associated_Module);
+      Has_Temp : constant Boolean :=
+        Static.Has_Controlled_Part (Source)
+        and then not Visitor.Gen_Parallel_Invocations_Only
+        and then (Is_New_Object (Opnd) or else Has_Branches (Opnd));
       Temp : constant Offset_Within_Area :=
         (if Is_Lvalue then Offset else Offset + 1);
       --  Temp is not at Offset if that might identify the target region
       Poly_VM_Info : VM_Obj_Id_Type;
       Part_VM_Info : VM_Obj_Id_Type;
+      Result : Object_Locator;
 
       procedure Check_Tag (Poly_Obj : Object_Locator) is
       --  Check that the tag of Poly_Obj identifies a descendant of Target
@@ -19169,21 +19209,29 @@ package body PSC.Trees.Semantics.Dynamic is
          Check_And_Set_Local_Offset (Visitor, Offset + 3);
          Visitor.Target_Local_Offset := Offset;
       end Check_Tag;
-   begin
-      if Source = null or else not Source.Is_Polymorphic
+
+      Is_View_Conversion : constant Boolean :=
+        Source = null or else not Source.Is_Polymorphic
         or else Visitor.Gen_Parallel_Invocations_Only
         or else (Opnd_Sem.all in Operand_Semantic_Info'Class
                  and then Operand_Sem_Ptr (Opnd_Sem).Target_Result_Type
-                   /= null)
-      then
-         --  Nothing to check or select
+                   /= null);
+      --  Whether there is nothing to check or select
+
+      Is_Same_Object : constant Boolean :=
+        Is_View_Conversion
+        or else
+          (Target.Is_Polymorphic
+           and then not (Needs_Check
+                         and then
+                           (Target.Associated_Module.Is_Abstract
+                            or else Source.Associated_Module.Is_Abstract)));
+      --  Whether the result is the operand itself rather than a part of it
+   begin
+      if Is_View_Conversion and then not Has_Temp then
          Emit_Code_For_Resolved_Tree (Opnd, Visitor);
 
-      elsif Target.Is_Polymorphic
-        and then not (Needs_Check
-                      and then (Target.Associated_Module.Is_Abstract
-                                or else Source.Associated_Module.Is_Abstract))
-      then
+      elsif Is_Same_Object and then not Has_Temp then
          Emit_Code_For_Resolved_Tree (Opnd, Visitor);
          if Needs_Check then
             Check_Tag
@@ -19202,37 +19250,39 @@ package body PSC.Trees.Semantics.Dynamic is
          Visitor.Target_Object := Null_Object_Locator;
          Visitor.Target_VM_Info := Poly_VM_Info;
          Check_And_Set_Local_Offset (Visitor, Temp);
-         Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+         Emit_And_Register (Visitor, Opnd);
          Visitor.Target_Local_Offset := Offset;
-         if Needs_Check then
+         if Needs_Check and then not Is_View_Conversion then
             Check_Tag ((Local_Area, Temp, Poly_VM_Info));
          end if;
-         Emit
-           (Visitor,
-            (Select_Polymorphic_Ancestor_Part_Op,
-             Source_Pos => Pos,
-             Destination => (Local_Area, Temp, Part_VM_Info),
-             Dest_Name => Strings.Null_U_String_Index,
-             Source => (Local_Area, Temp, Poly_VM_Info),
-             Might_Be_Null => True,
-             Type_Info => Run_Time_Type_Info
-               (Target, Referring_Module => Enc_Module),
-             Polymorphic_Ancestor_Lvalue => True));
+         if Is_Same_Object then
+            Result := (Local_Area, Temp, Poly_VM_Info);
+         else
+            Emit
+              (Visitor,
+               (Select_Polymorphic_Ancestor_Part_Op,
+                Source_Pos => Pos,
+                Destination => (Local_Area, Temp, Part_VM_Info),
+                Dest_Name => Strings.Null_U_String_Index,
+                Source => (Local_Area, Temp, Poly_VM_Info),
+                Might_Be_Null => True,
+                Type_Info => Run_Time_Type_Info
+                  (Target, Referring_Module => Enc_Module),
+                Polymorphic_Ancestor_Lvalue => True));
+            Result :=
+              (Phys_Base_Register (Temp), 0, Indir_VM_Obj_Id (Part_VM_Info));
+         end if;
          Visitor.Is_Lvalue_Context := Is_Lvalue;
          Visitor.Target_Object := Target_Object;
          Visitor.Target_VM_Info := Target_VM_Info;
          if Is_Lvalue then
-            Visitor.Lvalue_Location :=
-              (Phys_Base_Register (Temp), 0,
-               Indir_VM_Obj_Id (Part_VM_Info));
+            Visitor.Lvalue_Location := Result;
          else
             Emit_Copy_Obj_Or_Word
               (Visitor,
                Destination => (Local_Area, Offset, Target_VM_Info),
                Dest_Name => Visitor.Dest_Name,
-               Source =>
-                 (Phys_Base_Register (Temp), 0,
-                  Indir_VM_Obj_Id (Part_VM_Info)),
+               Source => Result,
                Target_Object => Target_Object,
                Opnd_Sem => Conv_Sem,
                Source_Pos => Pos);
@@ -22003,28 +22053,6 @@ package body PSC.Trees.Semantics.Dynamic is
               Assign_VM_Obj_Id (Visitor);
             Ancestor_Lvalue : Boolean := False;
 
-            procedure Evaluate_Prefix is
-            --  Evaluate the prefix, and register it if it is a new object
-               Location : Object_Locator;
-            begin
-               Start_Branch
-                 (Visitor, T.Prefix,
-                  (Are_Registered => Static.Has_Controlled_Part (Prefix_Type),
-                   Scope => Current_Scope));
-               Emit_Code_For_Resolved_Tree (T.Prefix, Visitor);
-               Visitor.New_Results := (others => <>);
-               if Is_New_Object (T.Prefix)
-                 and then Static.Has_Controlled_Part (Prefix_Type)
-               then
-                  Location := (Local_Area, Result_Offset, Prefix_VM_Info);
-                  Copy_To_Variable
-                    (Visitor, Location, Prefix_Type,
-                     Selection.Find_Source_Pos (T));
-                  Emit_Lifetime
-                    (Visitor, Register_Temp, Location,
-                     Selection.Find_Source_Pos (T));
-               end if;
-            end Evaluate_Prefix;
          begin
             if Comp_Offset = Offset_Within_Area'Last then
                --  This is the indicator from Component_Offset that this
@@ -22066,7 +22094,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_VM_Info := Prefix_VM_Info;
 
                --  Evaluate Prefix
-               Evaluate_Prefix;
+               Emit_And_Register (Visitor, T.Prefix);
 
                Emit
                  (Visitor,
@@ -22123,7 +22151,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_VM_Info := Prefix_VM_Info;
 
                --  Evaluate Prefix
-               Evaluate_Prefix;
+               Emit_And_Register (Visitor, T.Prefix);
 
                Emit
                  (Visitor,
@@ -22149,7 +22177,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_VM_Info := Prefix_VM_Info;
 
                --  Evaluate Prefix
-               Evaluate_Prefix;
+               Emit_And_Register (Visitor, T.Prefix);
 
             end if;
 

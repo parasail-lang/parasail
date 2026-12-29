@@ -1,7 +1,7 @@
 #  Correct programs: objects without a name, of which only a part is used, are
 #  finalized.  They produce the same output with GNAT, except where a comment
 #  in the program says so.
-for unit in selection scopes; do
+for unit in selection scopes conversions; do
   echo "*** $unit"
   a2xi $unit.adb -run
   echo "Exit status $?"
