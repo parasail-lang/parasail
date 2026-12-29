@@ -419,6 +419,13 @@ package body PSC.Trees.Semantics.Instances is
       Op : Operation.Tree renames
         Operation.Tree (Tree_Ptr_Of (Decl).all);
 
+      function Needs_Function (Name : String) return Boolean is
+      --  The type of the exponent is another one in the library, and the
+      --  operators for arrays need the array type
+        (Is_Relational (Name)
+         or else Name in """**""" | """&""" | """and""" | """or""" | """xor"""
+           | """not""");
+
       function Param (N : Positive) return Optional_Tree is
         (Id (Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
               (Lists.Nth_Element (Op.Operation_Inputs, N)).all).Name),
@@ -475,10 +482,11 @@ package body PSC.Trees.Semantics.Instances is
             return Decl;
          end;
       elsif (Simple'Length > 0 and then
-          Is_Relational
+          Needs_Function
             (if Simple (Simple'First) = '!'
              then Simple (Simple'First + 1 .. Simple'Last) else Simple))
-        and then Lists.Length (Op.Operation_Inputs) = 2
+        and then not Lists.Is_Empty (Op.Operation_Outputs)
+        and then Lists.Length (Op.Operation_Inputs) in 1 .. 2
       then
          Op.Op_Equiv := Null_Optional_Tree;
          Op.Is_Def := True;
@@ -489,7 +497,10 @@ package body PSC.Trees.Semantics.Instances is
             Operands => Lists.Make ((1 => Invocation.Make
               (Kind => Invocation.Operation_Call,
                Prefix => Renamed,
-               Operands => Lists.Make ((Param (1), Param (2))),
+               Operands =>
+                 (if Lists.Length (Op.Operation_Inputs) = 1
+                  then Lists.Make ((1 => Param (1)))
+                  else Lists.Make ((Param (1), Param (2)))),
                Source_Pos => Find_Source_Pos (Renamed)))),
             Source_Pos => Find_Source_Pos (Renamed));
          return Decl;

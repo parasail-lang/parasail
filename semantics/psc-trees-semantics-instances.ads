@@ -135,8 +135,9 @@ package PSC.Trees.Semantics.Instances is
    function Operator_Renaming (Decl, Renamed : Optional_Tree)
      return Optional_Tree;
    --  Return the declaration Decl of a function as a renaming of Renamed.
-   --  If that is a relational operator, return an expression function that
-   --  calls it, since these are not operations in the library.
+   --  If that is a relational or logical operator, "**" or "&", return an
+   --  expression function that calls it, since these are not operations in
+   --  the library, or not ones that can be called without the type.
 
    function Copy_Unanalyzed (OT : Optional_Tree) return Optional_Tree;
    --  Return a complete copy of a tree, without semantic information

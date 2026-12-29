@@ -3032,6 +3032,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
       then
          return False;
       end if;
+      Next := Name_Symbol (Name, From);
+      if Next /= null and then Next.Kind = Type_Sym_Kind then
+         --  This is a type conversion
+         return False;
+      end if;
       declare
          T : Selection.Tree renames Selection.Tree (Tree_Ptr_Of (Name).all);
       begin

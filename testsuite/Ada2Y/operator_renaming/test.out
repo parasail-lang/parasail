@@ -1,0 +1,79 @@
+*** actuals.adb
+ 4
+ 8
+TRUE
+ 7
+-1 8 8 16
+Exit status 0
+*** concatenation.adb
+abab
+ab 3
+Exit status 0
+*** conversion.adb
+ 1
+Exit status 0
+*** hidden.adb
+ 2
+ 2
+Exit status 0
+*** inherited.adb
+ 102
+ 7
+ 6
+FALSEFALSETRUE
+ 2
+y 1
+z 1
+ 102
+ 6
+Exit status 0
+*** inherited_calls.adb
+ 10202 102 1006
+ 101 101
+TRUEFALSEFALSE
+Exit status 0
+*** numeric_types.adb
+ 16 16
+ 8 8
+ 1
+ 2.3
+abcde
+ 2-2
+-3-2 2 3
+Exit status 0
+*** overridden.adb
+ 102 104 0
+TRUEFALSE
+Exit status 0
+*** predefined.adb
+ 7-3-2 32 4 2-1
+FALSE
+ 3
+TRUEFALSETRUE
+ 2
+TRUEFALSE
+TRUETRUE
+TRUEFALSETRUE
+Exit status 0
+*** same_names.adb
+ 7 3-5
+TRUE 42
+TRUEFALSE
+FALSE
+ 9 4 3 6x
+Exit status 0
+*** within_operator.adb
+ 4
+-2
+ 2
+ 3
+ 3
+TRUE
+TRUE
+FALSE
+TRUE
+FALSE
+FALSE
+TRUE
+a-b
+Exit status 0

@@ -314,6 +314,17 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   overridden (`Is_Overridden_For_Derived_Type`). Limit: if `procedure P (X : E;
   Y : D)` has both a type `D` and its derived type `E`, a type derived from `E`
   wrongly inherits it with both parameters replaced.
+* **Implicit operators.** `P."+"` need not be declared in `P`: it can be the
+  predefined one, or an inherited one, for a type of `P`. In a renaming or a
+  call, first the declarations in `P` are tried, then the operators found where
+  the types of the parameters or operands are declared (`Implicit_Operation`,
+  `Found_With_Types`), and never what is directly visible, which is often the
+  very operator being declared. A renaming of a relational or logical operator,
+  `"**"` or `"&"`, also as actual parameter of an instance, is an expression
+  function (`Operator_Renaming`), so for these the constraints of the
+  parameters in the renaming are checked, rather than those of the original.
+  An operation of a derived type hides one inherited from its parent, wherever
+  the two are declared (`Is_More_Derived`).
 * A component of an untagged record type is compared with the predefined `"="`,
   even if the user declared another.
 * Type conversions have a type as prefix, not an operation. The pass before code
@@ -599,7 +610,8 @@ were missing. Both were added on 2026-12-26:
 * In an instance, a formal `"<"` also captures `"<"` on other operands if the
   actual type is the same type. The run-time library avoids it.
 * An integer type behind a private type still accepts literals outside the
-  package. Library units use a record instead.
+  package. Library units use a record instead. The predefined operators of the
+  full type are also accepted there, in expressions and in renamings.
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).
@@ -657,6 +669,16 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 * An operator as actual parameter of an instance always meant the predefined one,
   unless it was relational; a library-level instance with a predefined operator
   as actual caused an internal error.
+* `function "+" (L, R : P.T) return P.T renames P."+";` was rejected if `T` is a
+  derived type or another one with predefined operators, and a renaming of a
+  relational operator under its own name called itself for ever. The same
+  recursion happened with `P."<" (L, R)` in the body of a user-defined `"<"`.
+* `P."-" (X)` was not found if any user-defined `"-"` was visible.
+* A renaming of `"&"`, or of a logical operator for arrays, failed when called
+  with an access check, and `"**"` could not be renamed or be an actual
+  parameter. `X ** N` was rejected if a `"**"` had been declared somewhere.
+* A type conversion `P.T (X)` was rejected if `P` also has a type derived from a
+  user-declared one (`Is_Inherited_Operation`).
 * Two subprograms with the same types in an instance: the body was matched with
   the wrong declaration (A83009B).
 

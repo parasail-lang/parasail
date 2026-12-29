@@ -7622,6 +7622,11 @@ package body PSC.Trees.Semantics.Static is
    --  Return True if Region is a package within a subprogram (see
    --  Local_Package)
 
+   Hide_Overridden : Boolean := False;
+   --  True if Add_Operation_Interps is to leave out a predefined operator that
+   --  is overridden for a type of strict Ada.  In a call, the choice between
+   --  the two is made later.
+
    function Is_In_Private_Part (Sym : Symbols.Sym_Ptr) return Boolean is
    --  Return True if Sym is declared in the private part of a package of
    --  strict Ada
@@ -7704,7 +7709,10 @@ package body PSC.Trees.Semantics.Static is
                     or else
                       (Old_Type.U_Base_Type /= New_Type.U_Base_Type
                        and then
-                         (Old_Type.U_Base_Type /= Originating_Type.U_Base_Type
+                         ((Old_Type.U_Base_Type /= Originating_Type.U_Base_Type
+                           and then Old_Type.U_Base_Type /=
+                             Originating_Type.Associated_Module.Cur_Inst_Sem
+                               .U_Base_Type)
                           or else New_Type.U_Base_Type /=
                             Derived.U_Base_Type))
                   then
@@ -7865,7 +7873,8 @@ package body PSC.Trees.Semantics.Static is
                      if Use_Interp
                        and then Originating_Type /=
                          Type_Sem_Ptr (Type_Region)
-                       and then Is_Strict_Ada_Region (Originating_Region)
+                       and then (Is_Strict_Ada_Region (Originating_Region)
+                                 or else Hide_Overridden)
                        and then Is_Overridden_For_Derived_Type (Op_Sem)
                      then
                         Use_Interp := False;
@@ -11258,6 +11267,69 @@ package body PSC.Trees.Semantics.Static is
           (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Enclosing_Region);
    end Calls_Strict;
 
+   function Is_More_Derived (Left, Right : Optional_Tree) return Boolean is
+   --  Return True if Left and Right are calls on operations declared in strict
+   --  Ada with corresponding parameters, but where that of Right has a type,
+   --  that of Left has one derived from it.  So the operation of Right is an
+   --  inherited one, which is hidden by that of Left.
+      Num_Derived : Natural := 0;
+
+      function Match (Left_Params, Right_Params : Lists.List) return Boolean is
+      begin
+         if Lists.Length (Left_Params) /= Lists.Length (Right_Params) then
+            return False;
+         end if;
+         for I in 1 .. Lists.Length (Left_Params) loop
+            declare
+               Left_Type : constant Type_Sem_Ptr :=
+                 Resolved_Type (Lists.Nth_Element (Left_Params, I));
+               Right_Type : constant Type_Sem_Ptr :=
+                 Resolved_Type (Lists.Nth_Element (Right_Params, I));
+            begin
+               if Left_Type = null or else Right_Type = null
+                 or else Left_Type.U_Base_Type = null
+                 or else Right_Type.U_Base_Type = null
+               then
+                  return False;
+               elsif Left_Type.U_Base_Type /= Right_Type.U_Base_Type then
+                  if not Has_Parent (Left_Type, Right_Type.U_Base_Type) then
+                     return False;
+                  end if;
+                  Num_Derived := Num_Derived + 1;
+               end if;
+            end;
+         end loop;
+         return True;
+      end Match;
+
+      Left_Call : constant Optional_Tree := Without_Selectors (Left);
+      Right_Call : constant Optional_Tree := Without_Selectors (Right);
+   begin
+      if not Calls_Strict (Left_Call) or else not Calls_Strict (Right_Call)
+      then
+         return False;
+      end if;
+      declare
+         Left_Def : constant Optional_Tree := Call_Sem_Ptr
+           (Underlying_Sem_Info (Left_Call)).Op_Sem.Definition;
+         Right_Def : constant Optional_Tree := Call_Sem_Ptr
+           (Underlying_Sem_Info (Right_Call)).Op_Sem.Definition;
+      begin
+         if Tree_Ptr_Of (Left_Def).all not in Operation.Tree
+           or else Tree_Ptr_Of (Right_Def).all not in Operation.Tree
+         then
+            return False;
+         end if;
+         return Match
+             (Operation.Tree (Tree_Ptr_Of (Left_Def).all).Operation_Inputs,
+              Operation.Tree (Tree_Ptr_Of (Right_Def).all).Operation_Inputs)
+           and then Match
+             (Operation.Tree (Tree_Ptr_Of (Left_Def).all).Operation_Outputs,
+              Operation.Tree (Tree_Ptr_Of (Right_Def).all).Operation_Outputs)
+           and then Num_Derived > 0;
+      end;
+   end Is_More_Derived;
+
    function Strict_Type_Symbol (To_Type : Type_Sem_Ptr) return Sym_Ptr is
    --  Return the symbol to which the aspects of a type declared in strict
    --  Ada belong, or null.
@@ -11448,6 +11520,10 @@ package body PSC.Trees.Semantics.Static is
            (if Calls_Primitive (Prior_Interp) then Prefer_Prior
             else Prefer_New);
 
+      elsif Is_More_Derived (Prior_Interp, New_Interp) then
+         return Prefer_Prior;
+      elsif Is_More_Derived (New_Interp, Prior_Interp) then
+         return Prefer_New;
       elsif Hides (Prior_Interp, New_Interp) then
          return Prefer_Prior;
       elsif Hides (New_Interp, Prior_Interp) then
@@ -18527,6 +18603,31 @@ package body PSC.Trees.Semantics.Static is
         (Str (Str'First + 1 .. Str'Last), Find_Source_Pos (Name));
    end Without_Mark;
 
+   function Implicit_Operation
+     (Name : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
+   --  If Name is the expanded name P.Op in strict Ada, where P is a package,
+   --  then return a new tree for Op, without semantic information.  Otherwise
+   --  return a null tree.
+   begin
+      if not Is_Strict_Ada_Region (Region)
+        or else Tree_Ptr_Of (Name).all not in Selection.Tree
+      then
+         return Null_Optional_Tree;
+      end if;
+      declare
+         T : Selection.Tree renames Selection.Tree (Tree_Ptr_Of (Name).all);
+      begin
+         if Tree_Ptr_Of (T.Selector).all not in Identifier.Tree
+           or else not Strict_Ada.Denotes_Package (T.Prefix, Region)
+         then
+            return Null_Optional_Tree;
+         end if;
+         return Identifier.Make
+           (Identifier.Tree (Tree_Ptr_Of (T.Selector).all).Str,
+            Find_Source_Pos (Name));
+      end;
+   end Implicit_Operation;
+
    procedure Resolve_Operation_Name
      (Op_Name : Optional_Tree; Signature : Operation_Sem_Ptr;
       Chosen_Assoc_Type_Region : out Type_Region_Ptr;
@@ -24874,6 +24975,42 @@ package body PSC.Trees.Semantics.Static is
 
       Chosen_Assoc_Type_Region : Type_Region_Ptr;
 
+      Selected : Optional_Tree;
+      --  Op, if this is a renaming of P.Op in strict Ada
+
+      Use_Selected : Boolean := False;
+      --  True if P.Op has been replaced by Selected, whose interpretations
+      --  have been found
+
+      function Has_Signature (Name : Optional_Tree) return Boolean is
+      --  Return True if Name, which has been visited, has an interpretation
+      --  with the signature of the operation
+         Interp : Optional_Tree;
+         Assoc_Type_Region : Type_Region_Ptr;
+         Ambiguity : Ambiguity_List := null;
+      begin
+         if Sem_Info (Name) /= null then
+            Find_Interp_Of_Signature
+              (Name, Op_Sem, Interp, Assoc_Type_Region, Ambiguity, null,
+               Require_Exact_Type_Match => False);
+         end if;
+         return Not_Null (Interp);
+      end Has_Signature;
+
+      function Is_Found_With_Types (Name : Optional_Tree) return Boolean is
+      --  Find the interpretations of Name, which has no semantic information,
+      --  only where the types of the parameters and the result are declared.
+      --  Return True if there is one with the signature of the operation.
+      begin
+         Set_Sem_Info (Name, new Sym_Reference_Info);
+         Sem_Info (Name).Definition := Name;
+         Hide_Overridden := True;
+         Add_Param_Regions_For_Operation_Name (Name, T.Operation_Inputs);
+         Add_Param_Regions_For_Operation_Name (Name, T.Operation_Outputs);
+         Hide_Overridden := False;
+         return Has_Signature (Name);
+      end Is_Found_With_Types;
+
       use type Operation.Operation_Kind_Enum;
 
    begin
@@ -25470,7 +25607,18 @@ package body PSC.Trees.Semantics.Static is
             --  An operator that is the actual parameter of an instance is
             --  marked (see Instances).  If the user has not declared it for
             --  these types, then it is the predefined one, without the mark.
-            loop
+            --  P."+" might be an operation that is not declared explicitly
+            --  within P, but is predefined or inherited for a type of P.
+            Selected := Implicit_Operation (T.Op_Equiv, Visitor.Decl_Region);
+            if Not_Null (Selected)
+              and then Strict_Ada.Name_Symbol
+                (T.Op_Equiv, Visitor.Decl_Region) = null
+              and then Is_Found_With_Types (Selected)
+            then
+               T.Op_Equiv := Selected;
+               Use_Selected := True;
+            end if;
+            while not Use_Selected loop
                --  Make sure that sem-info starts out empty
                Set_Sem_Info (T.Op_Equiv, null);
 
@@ -25491,20 +25639,18 @@ package body PSC.Trees.Semantics.Static is
                Add_Param_Regions_For_Operation_Name
                  (T.Op_Equiv, T.Operation_Outputs);
 
-               exit when not Is_Marked_Operator (T.Op_Equiv);
-               declare
-                  Interp : Optional_Tree;
-                  Ambiguity : Ambiguity_List := null;
-               begin
-                  if Sem_Info (T.Op_Equiv) /= null then
-                     Find_Interp_Of_Signature
-                       (T.Op_Equiv, Op_Sem, Interp, Chosen_Assoc_Type_Region,
-                        Ambiguity, null, Require_Exact_Type_Match => False);
-                  end if;
-                  exit when Not_Null (Interp);
-               end;
+               exit when not Is_Marked_Operator (T.Op_Equiv)
+                 or else Has_Signature (T.Op_Equiv);
                T.Op_Equiv := Without_Mark (T.Op_Equiv);
             end loop;
+
+            if Not_Null (Selected) and then not Use_Selected
+              and then not Has_Signature (T.Op_Equiv)
+              and then Is_Found_With_Types (Selected)
+            then
+               --  P has other operations with the same name
+               T.Op_Equiv := Selected;
+            end if;
 
             --  Now resolve the Op_Equiv operation name
             Resolve_Operation_Name
@@ -26730,14 +26876,21 @@ package body PSC.Trees.Semantics.Static is
    Being_Tried : Trees.Tree_Ptr := null;
    --  Call of an operator that is being visited by User_Operator_Call
 
+   Found_With_Types : Trees.Tree_Ptr := null;
+   --  Name of an operation in a call that is to be looked up only where the
+   --  types of the operands are declared, or null
+
    function User_Operator_Call
      (Operator : Optional_Tree; Operands : Lists.List; Region : Region_Ptr;
-      Context : Context_Enum; Pos : Source_Positions.Source_Position)
+      Context : Context_Enum; Pos : Source_Positions.Source_Position;
+      With_Types : Boolean := False)
       return Optional_Tree is
    --  If a visible operator that is declared in strict Ada applies to
    --  Operands, then return a call on it, which has been visited.  Otherwise
    --  return a null tree.  Operator is an identifier, possibly marked (see
-   --  Instances), or an expanded name.
+   --  Instances), or an expanded name.  If With_Types is True, then it is
+   --  an identifier, and is looked up only where the types of the operands
+   --  are declared.
       Simple : constant String := Sym_Name
         (Identifier.Tree (Tree_Ptr_Of
           (if Tree_Ptr_Of (Operator).all in Selection.Tree
@@ -26759,6 +26912,10 @@ package body PSC.Trees.Semantics.Static is
       end loop;
       Call := Strict_Ada.Call (Copy_Tree (Operator), Copies, Pos);
       Being_Tried := Tree_Ptr_Of (Call);
+      if With_Types then
+         Found_With_Types := Tree_Ptr_Of
+           (Invocation.Tree (Tree_Ptr_Of (Call).all).Prefix);
+      end if;
       Second_Pass (Region, Call, Context => Context);
       if Sem_Info (Call) /= null
         and then Sem_Info (Call).all in Operand_Semantic_Info'Class
@@ -26788,8 +26945,14 @@ package body PSC.Trees.Semantics.Static is
      return Binary.Binary_Operator_Enum_With_Null is
    --  Return the operator with the given name, or Not_An_Op.  If Is_Selected
    --  is False, then return only relational operators, since the parser
-   --  leaves the others as they are.
-     (if not Is_Selected then Relational_Operator (Name)
+   --  leaves the others as they are, and those that are the actual parameter
+   --  of an instance (see Instances.Operator_Renaming).
+     (if Name'Length > 1 and then Name (Name'First) = '!'
+        and then Name in "!""**""" | "!""&""" | "!""and""" | "!""or"""
+          | "!""xor"""
+      then Predefined_Operator
+        (Name (Name'First + 1 .. Name'Last), Is_Selected => True)
+      elsif not Is_Selected then Relational_Operator (Name)
       elsif Name = """+""" then Binary.Plus_Op
       elsif Name = """-""" then Binary.Minus_Op
       elsif Name = """*""" then Binary.Times_Op
@@ -26802,6 +26965,38 @@ package body PSC.Trees.Semantics.Static is
       elsif Name = """xor""" then Binary.Xor_Op
       elsif Name = """&""" then Binary.Ampersand_Op
       else Relational_Operator (Name));
+
+   function Exponent (Value : Optional_Tree) return Optional_Tree is
+   --  Return the right operand of a predefined "**" of strict Ada.  It is of
+   --  type Integer in Ada, but not in the library.  The parser does the same,
+   --  unless there might be a user-defined "**".
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+      T : Trees.Tree'Class renames Tree_Ptr_Of (Value).all;
+   begin
+      if (T in Identifier.Tree
+          and then Sym_Name (Identifier.Tree (T)) (1) in '0' .. '9')
+        or else
+          (T in Invocation.Tree
+           and then Tree_Ptr_Of (Invocation.Tree (T).Prefix).all in
+             Property.Tree
+           and then Sym_Name (Identifier.Tree (Tree_Ptr_Of (Property.Tree
+             (Tree_Ptr_Of (Invocation.Tree (T).Prefix).all)
+                .Property_Id).all)) = "@Pos")
+      then
+         return Value;
+      end if;
+      return Invocation.Make
+        (Kind => Invocation.General_Invocation,
+         Prefix => Property.Make
+           (Operand => Selection.Make
+              (Prefix => Identifier.Make ("Standard", Pos),
+               Selector => Identifier.Make ("Integer", Pos)),
+            Property_Id => Identifier.Make ("@Pos", Pos),
+            Source_Pos => Pos),
+         Operands => Lists.Make ((1 => Strict_Ada.Unresolved_Copy (Value))),
+         Source_Pos => Pos);
+   end Exponent;
 
    function Is_Class_Wide (Operand : Optional_Tree) return Boolean is
    --  Return True if Operand, which has been visited, is of a class-wide type
@@ -27209,6 +27404,30 @@ package body PSC.Trees.Semantics.Static is
                return; ---- all done ----
             end;
 
+         when Power_Op =>
+            if Is_Strict (Visitor)
+              and then (T.Is_Predefined
+                        or else Declared_Operators.Contains ("""**"""))
+            then
+               if not T.Is_Predefined then
+                  declare
+                     Call : constant Optional_Tree := User_Operator_Call
+                       (Identifier.Make
+                          (Op_Name, Binary.Find_Source_Pos (T)),
+                        Lists.Make ((T.Left_Operand, T.Right_Operand)),
+                        Visitor.Decl_Region, Context,
+                        Binary.Find_Source_Pos (T));
+                  begin
+                     if Not_Null (Call) then
+                        Visitor.Context := Context;
+                        T.Sem_Info := Sem_Info (Call);
+                        return; ---- all done ----
+                     end if;
+                  end;
+               end if;
+               T.Right_Operand := Exponent (T.Right_Operand);
+            end if;
+
          when others =>
             --  Fall through
             null;
@@ -27235,6 +27454,10 @@ package body PSC.Trees.Semantics.Static is
               Operands => Lists.Make ((T.Left_Operand, T.Right_Operand)),
               Source_Pos => T.Source_Pos);
       begin
+         if T.Is_Predefined and then T.Operator not in Relational_Ops then
+            Found_With_Types := Tree_Ptr_Of (Op_Tree);
+         end if;
+
          --  Add additional call on top, if appropriate
          case T.Operator is
             when Relational_Ops =>
@@ -29804,13 +30027,17 @@ package body PSC.Trees.Semantics.Static is
          --  True for a call Pkg.Op (...) in strict Ada, where Op might belong
          --  to a derived type of Pkg.  It is changed to a call Op (...).
 
+         Is_Found_With_Types : constant Boolean :=
+           Found_With_Types /= null
+           and then Tree_Ptr_Of (T.Prefix) = Found_With_Types;
+
          Expanded_Name : Optional_Tree;
          --  The original name Pkg.Op, if that is declared in Pkg
          --  Whether to look for the operation where the types of the
          --  operands are declared
       begin
          if Is_Strict (Visitor) and then T.Sem_Info = null
-           and then Lists.Length (T.Operands) = 2
+           and then Lists.Length (T.Operands) in 1 .. 2
            and then Tree_Ptr_Of (Optional (T'Access)) /= Being_Tried
            and then (Op_Tree in Identifier.Tree
                      or else Op_Tree in Selection.Tree)
@@ -29818,38 +30045,66 @@ package body PSC.Trees.Semantics.Static is
             --  Handle a call like "<" (X, Y), which the parser changes to
             --  X < Y only if there cannot be a user-defined operator
             declare
+               Is_Selected : constant Boolean := Op_Tree in Selection.Tree;
+               Designator : constant Optional_Tree :=
+                 (if Is_Selected then Selection.Tree (Op_Tree).Selector
+                  else T.Prefix);
+               Name : constant String :=
+                 Sym_Name (Identifier.Tree (Tree_Ptr_Of (Designator).all));
+               Is_Unary : constant Boolean := Lists.Length (T.Operands) = 1;
                Op : constant Binary.Binary_Operator_Enum_With_Null :=
-                 Predefined_Operator
-                   (Is_Selected => Op_Tree in Selection.Tree,
-                    Name => Sym_Name (Identifier.Tree (Tree_Ptr_Of
-                      (if Op_Tree in Identifier.Tree then T.Prefix
-                       else Selection.Tree (Op_Tree).Selector).all)));
+                 (if Is_Unary then Binary.Not_An_Op
+                  else Predefined_Operator (Name, Is_Selected));
                Pos : constant Source_Positions.Source_Position :=
                  Find_Source_Pos (T.Prefix);
-               Equiv : Optional_Tree;
+               Equiv : Optional_Tree := Null_Optional_Tree;
                use type Binary.Binary_Operator_Enum_With_Null;
             begin
-               if Op /= Binary.Not_An_Op
-                 and then (for all I in 1 .. 2 =>
+               if (Op /= Binary.Not_An_Op
+                   or else
+                     (Is_Unary
+                      and then
+                        (Name = "!""not"""
+                         or else
+                           (Is_Selected and then Name in
+                              """+""" | """-""" | """abs""" | """not"""))))
+                 and then (for all I in 1 .. Lists.Length (T.Operands) =>
                    Tree_Ptr_Of (Lists.Nth_Element (T.Operands, I)).all
                      not in Reference.Tree)
                then
-                  Equiv := User_Operator_Call
-                    ((if Op_Tree in Selection.Tree
-                        and then Strict_Ada.Name_Symbol
-                          (T.Prefix, Visitor.Decl_Region) = null
-                      then
-                        --  It might be inherited by a type of the package
-                        Copy_Tree (Selection.Tree (Op_Tree).Selector)
-                      else T.Prefix),
-                     T.Operands, Visitor.Decl_Region, Call_Context, Pos);
+                  if not Is_Selected
+                    or else Strict_Ada.Name_Symbol
+                      (T.Prefix, Visitor.Decl_Region) /= null
+                  then
+                     Equiv := User_Operator_Call
+                       (T.Prefix, T.Operands, Visitor.Decl_Region,
+                        Call_Context, Pos);
+                  end if;
+                  if Is_Null (Equiv) and then Is_Selected then
+                     --  It might be inherited by a type of the package.  Do
+                     --  not look at what is directly visible, for example the
+                     --  operator whose body has the call.
+                     Equiv := User_Operator_Call
+                       (Copy_Tree (Designator), T.Operands,
+                        Visitor.Decl_Region, Call_Context, Pos,
+                        With_Types => True);
+                  end if;
                   if Is_Null (Equiv) then
-                     Equiv := Binary.Make
-                       (Operator => Op,
-                        Left_Operand => Lists.Nth_Element (T.Operands, 1),
-                        Right_Operand => Lists.Nth_Element (T.Operands, 2),
-                        Source_Pos => Pos,
-                        Is_Predefined => True);
+                     if Is_Unary then
+                        Equiv := Strict_Ada.Call
+                          ((if Is_Marked_Operator (Designator)
+                            then Without_Mark (Designator)
+                            else Copy_Tree (Designator)), T.Operands, Pos);
+                        Found_With_Types := Tree_Ptr_Of
+                          (Invocation.Tree (Tree_Ptr_Of (Equiv).all).Prefix);
+                     else
+                        Equiv := Binary.Make
+                          (Operator => Op,
+                           Left_Operand => Lists.Nth_Element (T.Operands, 1),
+                           Right_Operand => Lists.Nth_Element (T.Operands, 2),
+                           Source_Pos => Pos,
+                           Is_Predefined => True);
+                     end if;
                      Visitor.Context := Call_Context;
                      Visit (Equiv, Visitor);
                   end if;
@@ -30298,7 +30553,7 @@ package body PSC.Trees.Semantics.Static is
             if Not_Null (Expanded_Name) then
                Visit (Expanded_Name, Visitor);
                Set_Sem_Info (T.Prefix, Sem_Info (Expanded_Name));
-            elsif Is_Inherited_Op then
+            elsif Is_Inherited_Op or else Is_Found_With_Types then
                --  Look only at the types of the operands
                Set_Sem_Info
                  (T.Prefix,
