@@ -27978,6 +27978,22 @@ package body PSC.Trees.Semantics.Static is
          return True;
       end Try_Fixed_Product;
    begin
+      if T.Operator = Closed_Interval_Op and then Is_Strict (Visitor)
+        and then Not_Null (T.Left_Operand)
+        and then Not_Null (T.Right_Operand)
+      then
+         declare
+            Equiv : Optional_Tree := Strict_Ada.Range_Of_Object
+              (T.Left_Operand, T.Right_Operand, Visitor.Decl_Region,
+               Binary.Find_Source_Pos (T));
+         begin
+            if Not_Null (Equiv) then
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return; ---- all done ----
+            end if;
+         end;
+      end if;
 
       case T.Operator is
 

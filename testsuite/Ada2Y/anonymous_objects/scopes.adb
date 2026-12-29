@@ -1,5 +1,7 @@
 --  An anonymous object is finalized at the end of the innermost range,
---  initial value or association, and not only with the enclosing statement
+--  initial value or association, and not only with the enclosing statement.
+--  GNAT 15 finalizes the objects of "Integer range L .. H" in a loop, and of
+--  lists of choices, only at the end of the statement.
 with Tickets; use Tickets; use Tickets.Office;
 procedure Scopes is
    type Numbers is array (Integer range <>) of Integer;

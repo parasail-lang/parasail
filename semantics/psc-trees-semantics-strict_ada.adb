@@ -625,24 +625,29 @@ package body PSC.Trees.Semantics.Strict_Ada is
    --  Return False if evaluating the expression again might create another
    --  object, or give another value, because it has a function call or an
    --  allocator
+      function Is_Literal (Func_Body : Optional_Tree) return Boolean is
+      --  Return True for (#Red), the body of an enumeration literal
+        (Not_Null (Func_Body)
+         and then Tree_Ptr_Of (Func_Body).all in Invocation.Tree
+         and then Invocation."="
+           (Invocation.Tree (Tree_Ptr_Of (Func_Body).all).Kind,
+            Invocation.Class_Aggregate)
+         and then Lists.Length
+           (Invocation.Tree (Tree_Ptr_Of (Func_Body).all).Operands) = 1
+         and then Tree_Ptr_Of (Lists.Nth_Element
+           (Invocation.Tree (Tree_Ptr_Of (Func_Body).all).Operands, 1)).all in
+             Identifier.Tree
+         and then Strings.To_String (Identifier.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (Invocation.Tree
+              (Tree_Ptr_Of (Func_Body).all).Operands, 1)).all).Str) (1) = '#');
+
       function Is_Function (Name : Optional_Tree) return Boolean is
          Sym : constant Sym_Ptr := Name_Symbol (Name, From);
       begin
          return Sym /= null and then Sym.Kind = Operation_Sym_Kind
            and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
-           --  Exclude the literals of enumerations, which are also defined by
-           --  an aggregate
-           and then not
-             (Ada.Strings.Fixed.Tail (Sym_Name (Sym), 5) /= "@Init"
-              and then Not_Null (Operation.Tree
-                (Tree_Ptr_Of (Sym.Definition).all).Statements)
-              and then Tree_Ptr_Of (Operation.Tree
-                (Tree_Ptr_Of (Sym.Definition).all).Statements).all in
-                  Invocation.Tree
-              and then Invocation."="
-                (Invocation.Tree (Tree_Ptr_Of (Operation.Tree
-                   (Tree_Ptr_Of (Sym.Definition).all).Statements).all).Kind,
-                 Invocation.Class_Aggregate));
+           and then not Is_Literal
+             (Operation.Tree (Tree_Ptr_Of (Sym.Definition).all).Statements);
       end Is_Function;
    begin
       if Is_Null (OT) then
@@ -722,6 +727,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end;
    end Is_Evaluated_Once;
 
+   function Object_Of_Range
+     (Low, High : Optional_Tree; From : Region_Ptr) return Optional_Tree;
+   --  Return X if Low .. High is X'Range and X calls a function, else null
+
+   function Rename_In_Declare
+     (Name : String; Obj, Value : Optional_Tree; Pos : Position)
+      return Optional_Tree;
+   --  Return (declare Name : ... renames Obj; begin Value)
+
+   function Bound_Of_Object
+     (Bound : Optional_Tree; Pos : Position) return Optional_Tree;
+   --  Return a copy of a bound of X'Range, with "@Prefix" instead of X
+
    function Fill
      (Sym : Sym_Ptr; Arr, First, Last, Value : Optional_Tree;
       From : Region_Ptr; Pos : Position; Index_Name : String := "@Index")
@@ -729,7 +747,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
    --  Return a call that returns Arr with components First .. Last replaced
    --  by Value, evaluated for each of them.  Sym is the array type.  Value
    --  can use Index_Name for the index.
-     (Call
+     (if Not_Null (Object_Of_Range (First, Last, From))
+      then Rename_In_Declare
+        ("@Prefix", Object_Of_Range (First, Last, From),
+         Fill
+           (Sym, Arr, Bound_Of_Object (First, Pos),
+            Bound_Of_Object (Last, Pos), Value, From, Pos, Index_Name), Pos)
+      else Call
         (Member (Sym, """fill_range""", From, Pos),
          Lists.Make
            ((Arr, First, Last,
@@ -1739,6 +1763,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Result := Call
               (Member (Sym, """create""", From, Pos),
                Lists.Make ((Interval (Low, High, Pos), Comp_Value)), Pos);
+         elsif Is_Fixed
+           and then Not_Null (Object_Of_Range (Low, High, From))
+         then
+            Result := Rename_In_Declare
+              ("@Prefix", Object_Of_Range (Low, High, From),
+               Call
+                 (Member (Sym, """put_range""", From, Pos),
+                  Lists.Make
+                    ((Result, Bound_Of_Object (Low, Pos),
+                      Bound_Of_Object (High, Pos), Comp_Value)), Pos),
+               Pos);
          elsif Is_Fixed then
             Result := Call
               (Member (Sym, """put_range""", From, Pos),
@@ -2370,6 +2405,101 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Null_Optional_Tree;
    end Unqualified_Boolean;
 
+   function Attribute_Of (Bound : Optional_Tree) return Optional_Tree is
+   --  Return X'First for X'First, X'First (N), or T'(X'First), else null
+     (if Is_Null (Bound) then Null_Optional_Tree
+      elsif Tree_Ptr_Of (Bound).all in Property.Tree then Bound
+      elsif Tree_Ptr_Of (Bound).all in Invocation.Tree
+        and then Invocation."="
+          (Invocation.Tree (Tree_Ptr_Of (Bound).all).Kind,
+           Invocation.Class_Aggregate)
+        and then Lists.Length
+          (Invocation.Tree (Tree_Ptr_Of (Bound).all).Operands) = 1
+      then Attribute_Of (Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Bound).all).Operands, 1))
+      elsif Tree_Ptr_Of (Bound).all in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Bound).all).Prefix)
+        and then Tree_Ptr_Of (Invocation.Tree
+          (Tree_Ptr_Of (Bound).all).Prefix).all in Property.Tree
+      then Invocation.Tree (Tree_Ptr_Of (Bound).all).Prefix
+      else Null_Optional_Tree);
+
+   function Object_Of_Range
+     (Low, High : Optional_Tree; From : Region_Ptr) return Optional_Tree is
+   --  The parser has replaced X'Range by X'First .. X'Last, so that both
+   --  bounds have the same source position, unlike those of a range that is
+   --  written like that.
+      First : constant Optional_Tree := Attribute_Of (Low);
+      Last  : constant Optional_Tree := Attribute_Of (High);
+
+      function Is_Bound (Attribute : Optional_Tree; Name : String)
+        return Boolean is
+        (Tree_Ptr_Of (Property.Tree
+           (Tree_Ptr_Of (Attribute).all).Property_Id).all in Identifier.Tree
+         and then Sym_Name (Identifier.Tree (Tree_Ptr_Of (Property.Tree
+           (Tree_Ptr_Of (Attribute).all).Property_Id).all)) = Name);
+   begin
+      if Is_Null (First) or else Is_Null (Last)
+        or else not Is_Bound (First, "@First")
+        or else not Is_Bound (Last, "@Last")
+      then
+         return Null_Optional_Tree;
+      end if;
+      declare
+         Obj : constant Optional_Tree :=
+           Property.Tree (Tree_Ptr_Of (First).all).Operand;
+         Other : constant Optional_Tree :=
+           Property.Tree (Tree_Ptr_Of (Last).all).Operand;
+      begin
+         return
+           (if Not_Null (Obj) and then Not_Null (Other)
+              and then PSC.Source_Positions."="
+                (Find_Source_Pos (Obj), Find_Source_Pos (Other))
+              and then not Is_Evaluated_Once (Obj, From)
+            then Obj else Null_Optional_Tree);
+      end;
+   end Object_Of_Range;
+
+   function Rename_In_Declare
+     (Name : String; Obj, Value : Optional_Tree; Pos : Position)
+      return Optional_Tree is
+     (For_Loop_Construct.Make_Declare
+        (Prologue => Lists.Make
+           ((1 => Obj_Decl.Make
+               (Name => Identifier.Tree (Tree_Ptr_Of (Id (Name, Pos)).all),
+                Is_Var => False,
+                Is_Const => False,
+                Is_Ref => True,
+                Is_Optional => False,
+                Obj_Type => Null_Optional_Tree,
+                Obj_Value => Unresolved_Copy (Obj)))),
+         Value => Value,
+         Source_Pos => Pos));
+
+   function Bound_Of_Object
+     (Bound : Optional_Tree; Pos : Position) return Optional_Tree is
+      Result : constant Optional_Tree := Unresolved_Copy (Bound);
+   begin
+      Property.Tree (Tree_Ptr_Of (Attribute_Of (Result)).all).Operand :=
+        Id ("@Prefix", Pos);
+      return Result;
+   end Bound_Of_Object;
+
+   function Range_Of_Object
+     (Low, High : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree
+   is
+      Obj : constant Optional_Tree := Object_Of_Range (Low, High, From);
+   begin
+      return
+        (if Is_Null (Obj) then Obj
+         else Rename_In_Declare
+           ("@Prefix", Obj,
+            Interval
+              (Bound_Of_Object (Low, Pos), Bound_Of_Object (High, Pos), Pos),
+            Pos));
+   end Range_Of_Object;
+
    function Membership
      (Value, Choices : Optional_Tree; From : Region_Ptr; Pos : Position;
       Ignore_Predicates : Boolean) return Optional_Tree;
@@ -2411,6 +2541,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
       elsif Is_Interval (Choices) then
          Low := Binary.Tree (Tree_Ptr_Of (Choices).all).Left_Operand;
          High := Binary.Tree (Tree_Ptr_Of (Choices).all).Right_Operand;
+         if Not_Null (Object_Of_Range (Low, High, From)) then
+            return Rename_In_Declare
+              ("@Prefix", Object_Of_Range (Low, High, From),
+               Membership
+                 (Value,
+                  Interval (Bound_Of_Object (Low, Pos),
+                            Bound_Of_Object (High, Pos), Pos), From, Pos),
+               Pos);
+         end if;
          if Not_Null (Unqualified_Boolean (Low))
            and then Not_Null (Unqualified_Boolean (High))
            and then Is_Null (Unqualified_Boolean (Value))

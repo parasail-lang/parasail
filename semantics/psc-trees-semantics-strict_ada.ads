@@ -504,6 +504,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  or array aggregates that need the bounds of a component, then set Result
    --  to an equivalent aggregate, else to a null tree.
 
+   function Range_Of_Object
+     (Low, High : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  If Low .. High is X'Range, and X calls a function, return a declare
+   --  expression that evaluates X just once, else return a null tree.
+   --  Low might be T'(X'First).
+
    function Membership
      (Value, Choices : Optional_Tree; From : Symbols.Region_Ptr;
       Pos : Position) return Optional_Tree;

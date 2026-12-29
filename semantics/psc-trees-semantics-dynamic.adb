@@ -21635,13 +21635,41 @@ package body PSC.Trees.Semantics.Dynamic is
                   Scope : Scope_State;
                   Temp_Scope : constant Scope_Number :=
                     Visitor.Finalizable_Temp_Scope;
+                  Has_Own_Temps : Boolean := False;
                begin
                   Start_Scope (Scope, Is_Own_Scope => Is_Ada_Range);
+                  if Is_Ada_Range and then Visitor.Finalizable_Temp_Offset = 0
+                    and then Num_Finalizable_Temps (T.Obj_Value) > 0
+                    and then not Visitor.Gen_Parallel_Invocations_Only
+                  then
+                     --  There are no temporaries of an enclosing expression
+                     Allocate_Finalizable_Temps
+                       (Visitor, Num_Finalizable_Temps (T.Obj_Value));
+                     Has_Own_Temps := True;
+                  end if;
                   Visitor.Finalizable_Temp_Scope :=
                     (if Is_Ada_Range then Current_Scope else Temp_Scope);
                   Emit_Code_For_Resolved_Tree (T.Obj_Value, Visitor);
+                  if Has_Own_Temps then
+                     --  Move the range to its place
+                     Emit
+                       (Visitor,
+                        (Copy_Word_Op,
+                         Source_Pos => Iterator.Find_Source_Pos (T),
+                         Destination => Iterator_Sem.Info.Obj_Location,
+                         Dest_Name => Initial_Dest_Name,
+                         Source => (Local_Area,
+                                    Visitor.Target_Local_Offset - 1,
+                                    Iterator_Sem.Info.Obj_Location.VM_Obj_Id),
+                         Might_Be_Null => True));
+                     Visitor.Finalizable_Temp_Offset := 0;
+                  end if;
                   Visitor.Finalizable_Temp_Scope := Temp_Scope;
                   Finish_Scope (Visitor, Scope, Construct => T.Obj_Value);
+                  if Has_Own_Temps then
+                     Check_And_Set_Local_Offset
+                       (Visitor, Iterator_Sem.Info.Obj_Location.Offset);
+                  end if;
                end;
                Visitor.Target_Object := Null_Object_Locator;
                if Static.Type_Is_Concurrent (Iterator_Obj_Type) then
