@@ -67,6 +67,11 @@ of them.
 | 21 | `C_Variadic_n` | B.3 | convention not known | small |
 | 22 | Containers: operations with both a container and a cursor | A.18 | missing | small |
 
+GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
+(`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0
+(`~/.local/share/gnat_extra/gnat_native_16.2.0_832e08ad`). Everything is to move to the latest version later, when the
+user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACATS_2Y directories.
+
 ## 3. Details
 
 * `Object_Size` of a subtype is accepted and gives the value that was specified, but
