@@ -16,6 +16,7 @@
 ------------------------------------------------------------------------------
 
 with PSC.Symbols;
+with PSC.Trees.Invocation;
 with PSC.Trees.Obj_Decl;
 with PSC.Trees.Semantics.Info;
 with PSC.Trees.Type_Decl;
@@ -43,5 +44,24 @@ package PSC.Trees.Semantics.Interface_Rules is
      (Mark : Optional_Tree; From : Symbols.Region_Ptr; What : String);
    --  Report it if the type that Mark denotes is abstract.  What is something
    --  like "The type of an object".
+
+   procedure Check_Requeue
+     (Call : Invocation.Tree; From : Symbols.Region_Ptr);
+   --  If Call is what the parser has made for a requeue statement, then check
+   --  that the target has no parameters, or the same as the entry or accept
+   --  statement that it is in, RM 9.5.4 (5).  Do this before the call of
+   --  Strict_Ada.Resolve_Requeue.
+
+   procedure Check_Select_Target
+     (Call : Invocation.Tree; From : Symbols.Region_Ptr);
+   --  Call is the first statement of an alternative of a select statement, but
+   --  not a call of an entry or of a primitive procedure of a limited
+   --  interface.  Check that it can be a call of an entry that is renamed as a
+   --  procedure, RM 9.7.2 (3.2/3).
+
+   procedure Check_Trigger
+     (Call : Invocation.Tree; From : Symbols.Region_Ptr);
+   --  If Call is the triggering statement of an asynchronous select, then
+   --  check the same, RM 9.7.4 (4)
 
 end PSC.Trees.Semantics.Interface_Rules;

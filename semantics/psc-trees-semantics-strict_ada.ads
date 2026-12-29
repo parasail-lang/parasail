@@ -641,6 +641,26 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  access parameter.  Change its name so that it is not visible, unless
    --  the designated type is a tagged type declared in From.
 
+   function Object_Or_Designated_Type
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Symbols.Sym_Ptr;
+   --  Return the type of the object Name, or the type that it designates.
+   --  Return null if Name is not an object.
+
+   function Concurrent_Entity
+     (Sym : Symbols.Sym_Ptr; Suffix : String; Its_Type : out Symbols.Sym_Ptr)
+      return Symbols.Sym_Ptr;
+   --  Return the hidden entity of the task or protected type Sym, or null.
+   --  Its_Type is the ancestor of Sym that it belongs to, if it is not Sym
+   --  or a subtype.
+
+   function Primitive_Named
+     (Name : String; Its_Type : Symbols.Sym_Ptr; Index : Positive;
+      Count : Natural; Key : Optional_Tree := Null_Optional_Tree;
+      Depth : Natural := 0) return Symbols.Sym_Ptr;
+   --  Return an operation Name of Its_Type or of one of its ancestors that has
+   --  at least Count parameters, where the one at Index, or with the name
+   --  Key, is of that type.  Return null if there is none.
+
    function Is_Timed_Name (Name : String) return Boolean;
    --  Return True for the name of an operation that is declared by
    --  With_Timed_Calls in ada_strict.y, for a timed call or a requeue

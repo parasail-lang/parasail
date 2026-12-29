@@ -115,6 +115,8 @@
       Is_Aliased : Boolean := False;
       Is_Constant : Boolean := False;
       Is_Not_Null : Boolean := False;
+      Is_Overriding : Boolean := False;
+      Is_Not_Overriding : Boolean := False;
     end record;
 
     type yystype(Kind : yystype_enum := One_Tree) is record
@@ -934,8 +936,12 @@ subprogram_spec :
   ;
 
 overriding_indicator :
-    OVERRIDING_kw
-  | NOT_kw OVERRIDING_kw
+    OVERRIDING_kw {
+        $$ := (Flags, (Is_Overriding => True, others => False));
+    }
+  | NOT_kw OVERRIDING_kw {
+        $$ := (Flags, (Is_Not_Overriding => True, others => False));
+    }
   ;
 
 designator :
@@ -1012,7 +1018,10 @@ parameter_mode : {
 
 subprogram_item :
     plain_subprogram_item { $$ := $1; }
-  | overriding_indicator plain_subprogram_item { $$ := $2; }
+  | overriding_indicator plain_subprogram_item {
+        $$ := $2;
+        Set_Indicator ($$.List, $1.Flag);
+    }
   ;
 
 --  Aspects are allowed both before and after "is"
@@ -1488,6 +1497,7 @@ entry_item :
         Check_Aspects ($3.List, An_Entry);
         Mark (Entry_Mark, Find_Source_Pos ($2.Def_Tree));
         $$ := (One_List, Declare_Entry ($2, $3.List));
+        Set_Indicator ($$.List, $1.Flag);
     }
   | entry_heading opt_aspects WHEN_kw expression IS_kw decl_part
       body_part opt_designator ';' {
@@ -7456,6 +7466,9 @@ package body Ada_Strict_Parser is
                      Param.Kind := Param_Decl.Var_Param;
                   end if;
                   Param.Param_Type := Copy_Tree (Mark);
+                  Param.Param_Default := Null_Optional_Tree;
+                  --  It would be of the access type.  A call that uses it
+                  --  calls P itself; see Make_Access_Call.
                   if Changed = 0 then
                      Changed := I;
                   end if;
@@ -9599,6 +9612,20 @@ package body Ada_Strict_Parser is
       return Null_Optional_Tree;
    end Type_Of_Range;
 
+   procedure Set_Indicator (Items : Lists.List; Flag : Flag_Set) is
+   --  Items has the declarations made for a subprogram or entry, which has
+   --  an overriding indicator
+   begin
+      for I in 1 .. Lists.Length (Items) loop
+         if Is_Operation (Lists.Nth_Element (Items, I)) then
+            Operation.Tree (Tree_Ptr_Of (Lists.Nth_Element (Items, I)).all)
+              .Indicator :=
+                (if Flag.Is_Overriding then Operation.Overriding_Op
+                 else Operation.Not_Overriding_Op);
+         end if;
+      end loop;
+   end Set_Indicator;
+
    function Declare_Entry (Heading : YYSType; Aspects : Lists.List)
      return Lists.List is
    --  Return a procedure Name@Entry, for Declare_Concurrent.  The first
@@ -9636,6 +9663,7 @@ package body Ada_Strict_Parser is
         (Lists.Nth_Element (Result, Lists.Length (Result))).all);
    begin
       Last.Aspects := Op.Aspects;
+      Last.Indicator := Op.Indicator;
       Last.Is_Entry := Is_Entry;
    end Copy_Aspects;
 

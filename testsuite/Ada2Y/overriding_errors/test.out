@@ -1,0 +1,70 @@
+*** conformance.adb
+conformance.adb:10:28: Error: A overrides an inherited subprogram, but the modes or subtypes of the parameters are not the same:
+conformance.adb:10:28: Info:   A
+conformance.adb:11:28: Error: B overrides an inherited subprogram, but the modes or subtypes of the parameters are not the same:
+conformance.adb:11:28: Info:   B
+conformance.adb:21:17: Error: Synchronization can only be specified for a primitive procedure of a synchronized tagged type:
+conformance.adb:21:17: Info:   Give
+conformance.adb:31:20: Error: the modes or subtypes of the parameters of Take are not those of the procedure of interface Lock that it implements:
+conformance.adb:31:20: Info:   Bad@Op@take
+conformance.adb:33:20: Error: Wait must be an entry, since Synchronization is By_Entry for the inherited procedure:
+conformance.adb:33:20: Info:   Bad@Op@wait
+conformance.adb:34:20: Error: a protected procedure cannot implement Drop of interface Lock, whose first parameter does not allow updates:
+conformance.adb:34:20: Info:   Bad@Op@drop
+conformance.adb:41:17: Error: Conflicts with prior declaration: procedure Take
+  (in out L : Both; 
+   N : Integer) is ...
+:
+conformance.adb:41:17: Info:   procedure Take(in out L : Both; N : Integer)
+conformance.adb:41:17: Error: Has same signature as operation declared on line 38:
+conformance.adb:41:17: Error: a call Both_Object.Take would be ambiguous, since the protected type has an operation with the same profile:
+conformance.adb:41:17: Info:   Take
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1
+*** indicators.adb
+indicators.adb:11:32: Error: B overrides an inherited subprogram:
+indicators.adb:11:32: Info:   B
+indicators.adb:12:28: Error: C does not override an inherited subprogram:
+indicators.adb:12:28: Info:   C
+indicators.adb:22:31: Error: Wait implements an inherited subprogram:
+indicators.adb:22:31: Info:   Mutex@Op@wait
+indicators.adb:23:27: Error: pass does not implement an inherited subprogram:
+indicators.adb:23:27: Info:   Mutex@Op@pass
+indicators.adb:28:31: Error: Take does not implement an inherited subprogram:
+indicators.adb:28:31: Info:   Plain@Op@take
+indicators.adb:34:31: Error: Wait implements an inherited subprogram:
+indicators.adb:34:31: Info:   Server@Op@wait
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
+*** missing.adb
+missing.adb:14:12: Error: Area of Shape must be overridden, since it is abstract:
+missing.adb:14:12: Info:   Circle
+missing.adb:17:12: Error: Copy of Middle must be overridden, since it is abstract:
+missing.adb:17:12: Info:   Square
+missing.adb:29:22: Error: Take of Lock must be overridden, since it is abstract:
+missing.adb:29:22: Info:   Mutex
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** targets.adb
+targets.adb:21:10: Error: the target of a requeue statement must have no parameters, or the same modes and subtypes of parameters as the enclosing entry body or accept statement:
+targets.adb:21:10: Info:   Cell@Requeue@b(Self@, Standard.Boolean::(#False))
+targets.adb:29:10: Error: the target of a requeue statement must have no parameters, or the same modes and subtypes of parameters as the enclosing entry body or accept statement:
+targets.adb:29:10: Info:   Cell@Requeue@a(Self@, Standard.Boolean::(#False))
+targets.adb:47:10: Error: the target of a requeue statement must have no parameters, or the same modes and subtypes of parameters as the enclosing entry body or accept statement:
+targets.adb:47:10: Info:   To.Requeue@get(Standard.Boolean::(#False))
+targets.adb:53:23: Error: the target of a requeue statement must be an entry of a variable, not of a constant:
+targets.adb:53:23: Info:   Cell::(Local)
+targets.adb:71:10: Error: a call of an entry is expected here, or a call of a primitive procedure of a limited interface that has the interface as its first parameter:
+targets.adb:71:10: Info:   Class_Wide(S, 1)
+targets.adb:76:12: Error: a call of an entry is expected here, or a call of a primitive procedure of a limited interface that has the interface as its first parameter:
+targets.adb:76:12: Info:   C.Set(1)
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

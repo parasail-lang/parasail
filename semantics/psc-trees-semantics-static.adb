@@ -31340,6 +31340,12 @@ package body PSC.Trees.Semantics.Static is
                     (Invocation.Tree (Tree_Ptr_Of
                        (Lists.Nth_Element (T.Operands, 1)).all),
                      Visitor.Decl_Region, Is_Renamed);
+                  if Is_Renamed then
+                     Interface_Rules.Check_Select_Target
+                       (Invocation.Tree (Tree_Ptr_Of
+                          (Lists.Nth_Element (T.Operands, 1)).all),
+                        Visitor.Decl_Region);
+                  end if;
                   Equiv := Identifier.Make
                     ((if Is_Renamed then "#True" else "#False"),
                      T.Source_Pos);
@@ -31356,6 +31362,8 @@ package body PSC.Trees.Semantics.Static is
                Strict_Ada.Resolve_Timed_Call
                  (T, Visitor.Decl_Region, Is_Renamed);
             end;
+            Interface_Rules.Check_Requeue (T, Visitor.Decl_Region);
+            Interface_Rules.Check_Trigger (T, Visitor.Decl_Region);
             Strict_Ada.Resolve_Requeue (T, Visitor.Decl_Region);
             if Is_Internal_Call (Optional (T'Access), "until") then
                declare

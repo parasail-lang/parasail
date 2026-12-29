@@ -4949,7 +4949,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Object := Selection.Tree (Tree_Ptr_Of (Selected).all).Prefix;
       Sym := Extended_Type (Object, From);
       if Sym = null then
-         return Null_Optional_Tree;
+         --  Perhaps an access discriminant or parameter
+         Sym := Designated_By_Object (Object, From);
+         if Sym = null then
+            return Null_Optional_Tree;
+         end if;
+         Object := Call
+           (Id ("""deref""", Pos), Lists.Make ((1 => Object)), Pos);
       end if;
       declare
          Op_Name : constant String := Operation_Name
@@ -10811,6 +10817,39 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Lists.Make ((1 => Actual)), Find_Source_Pos (Actual)));
 
       Count : constant Natural := Lists.Length (Operands);
+
+      function Is_Incomplete_At (Sym : Sym_Ptr; Pos : Position)
+        return Boolean is
+      --  Return True if the full declaration of the type follows Pos.  Such a
+      --  call cannot dispatch, RM 3.10.1 (10).
+        (Sym /= null and then Sym.Enclosing_Region = From
+         and then Strings."=" (Sym.Source_Pos.File, Pos.File)
+         and then Source_Positions.">" (Sym.Source_Pos.Line, Pos.Line));
+
+      function Has_Enough (Companion : Sym_Ptr) return Boolean is
+      --  Return True if there is such a companion, and the call does not use
+      --  the default expression of a controlling access parameter.  The
+      --  companion has no default expression for these.
+         Num_Needed : Natural := 0;
+      begin
+         if Companion = null then
+            return False;
+         end if;
+         declare
+            Inputs : Lists.List renames Operation.Tree
+              (Tree_Ptr_Of (Companion.Definition).all).Operation_Inputs;
+         begin
+            for I in 1 .. Lists.Length (Inputs) loop
+               if Is_Null (Param_Decl.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (Inputs, I)).all).Param_Default)
+               then
+                  Num_Needed := Num_Needed + 1;
+               end if;
+            end loop;
+         end;
+         return Num_Needed <= Count;
+      end Has_Enough;
+
       Last : Optional_Tree;
       Found : Boolean := False;
       New_Operands : Lists.List;
@@ -10858,10 +10897,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
                New_Operand := Operand;
                if Not_Null (Actual) then
                   Object := Object_Of (Actual);
-                  if Primitive_Named
-                    (Op_Name & Companion_Suffix,
-                     Declared_Type (Extended_Type (Object, From)), I,
-                     Count, Key) /= null
+                  if not Is_Incomplete_At
+                    (Declared_Type (Extended_Type (Object, From)),
+                     Find_Source_Pos (Actual))
+                    and then Has_Enough
+                      (Primitive_Named
+                         (Op_Name & Companion_Suffix,
+                          Declared_Type (Extended_Type (Object, From)), I,
+                          Count, Key))
                   then
                      Found := True;
                      New_Operand :=
@@ -11073,6 +11116,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          then Control_Stmt.Tree (Tree_Ptr_Of (Op.Statements).all).Values
          else Op.Statements);
    begin
+      Op.Is_Implementation := True;
       if Unit_Type /= null then
          Visit_Ancestors (Unit_Type, 0);
       end if;

@@ -58,6 +58,9 @@ package PSC.Trees.Operation is
    Max_Implementations : constant := 3;
    --  See Implementation below
 
+   type Indicator_Enum is (Unspecified, Overriding_Op, Not_Overriding_Op);
+   --  The overriding indicator of a subprogram or entry of strict Ada
+
    type Tree is new Trees.Tree with record
       Name : Optional_Tree; --  Qualified or Identifier
       Loop_Part : Loop_Body_Enum := Not_A_Loop_Body;
@@ -93,11 +96,14 @@ package PSC.Trees.Operation is
       Is_Import : Boolean := False;
       Is_Entry : Boolean := False;
       --  True for the operation that calls an entry of strict Ada
+      Indicator : Indicator_Enum := Unspecified;
       Implementation : Natural := 0;
       --  Not 0 for a primitive subprogram that stands for an entry or a
       --  protected operation of a type with progenitors, until the first
       --  pass.  These are numbered, since one entry can implement subprograms
       --  that differ in their first parameter.
+      Is_Implementation : Boolean := False;
+      --  True for such a subprogram, after the first pass
       Companion_Param : Natural := 0;
       --  Not 0 for the companion of a subprogram with an access parameter,
       --  until the first pass.  It has the designated object instead.  This

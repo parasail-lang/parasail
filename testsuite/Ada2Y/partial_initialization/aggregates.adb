@@ -31,6 +31,9 @@ procedure Aggregates is
       type Extended is new Part with record
          C, D : Part;
       end record;
+      overriding function Make (N : Natural) return Extended is
+        (Part'(Make (N)) with C | D => <>);
+      overriding function Same (P : Extended) return Extended is (P);
       type Any is access Part'Class;
       type Three_Ptr is access Three;
       type Holder (Size : Natural) is record

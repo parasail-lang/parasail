@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: steps 1 to 7.**
+**Done: steps 1 to 8.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -171,6 +171,38 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
   view is all that is known here. `stt/work` has the partial views.
 * All of B394A02 to B394A05, B394001, B393009, B393013, B730008, B730009, B730018, B732001, B732C01, B732C02 and BC55002
   passes. B394A01 lacks two lines, which use names that F394A00 does not declare.
+
+### Step 8 (2026-12-29)
+
+* The parser keeps `overriding` and `not overriding` in the component `Indicator` of `Operation.Tree`. For an entry or
+  protected subprogram it is in the operation `<Unit>@Op@<name>`.
+* `Interface_Rules` compares profiles with `Compare_Profiles`. The result is one of `Different`, `Not_Known`,
+  `Type_Conformant` and `Subtype_Conformant`. No error is given for `Not_Known`, such as access-to-subprogram types.
+  Constraints of composite subtypes and null exclusions are not compared (11 of 12 lines of B392003).
+* Checked now: overriding indicators (8.3.1); modes and subtypes of overriding (3.9.2 (10)) and implementing (9.1, 9.4)
+  subprograms; the first parameter of what a protected subprogram implements (9.4 (11)); subprograms declared outside of a
+  unit that hide its operations; `Synchronization` (9.5), also that it is only for synchronized tagged types.
+* Added, since B940011 needs it: a nonabstract type must override the abstract subprograms that it inherits, and
+  a nonnull extension must override functions with a controlling result (3.9.3 (4-6)). Until now nothing was reported.
+* Only subprograms in the same package specification as the type are primitive for this. That excludes formal types: a function
+  in a generic package that returns the formal type is not inherited by an extension of it (CC50A01, CC51007).
+* The target of a requeue statement was never checked. Now its parameters must conform with those of the enclosing entry
+  body or accept statement, and it cannot be an entry of a constant (9.5.4). Requeue through an access discriminant did
+  not work (`requeue D.E`); it does now.
+* The call in a timed, conditional or asynchronous select must be a call of an entry, of an entry renamed as a procedure,
+  or of a primitive procedure of a limited interface (9.7.2 (3.2), 9.7.4).
+* Two errors that step 2 had introduced are fixed: a default expression for a controlling access parameter was
+  rejected (B610001), and G (O2) was accepted where O2 designates T'Class and T is still incomplete (B3A1011).
+* An error in an instance, such as B831004 lines 364 to 367, is reported at the place in the generic unit.
+* Tests: `testsuite/Ada2Y/overriding_errors`. The messages are on the same lines as with GNAT 16.2, except that GNAT accepts
+  a class-wide procedure in a conditional entry call (issue 9 in the file of GNAT issues) and gives none for `Mutex` in
+  `missing.adb`.
+* Passing now: B940008 to B940011, B950002, B952005, B954001, B954005, and all tests of `Tests_RM_3_9_4`. Of the
+  440 B tests that passed in the last full run, all still do.
+* Found, but old and not fixed: `Y : access T'Class := X;`, where `X` is of the type `access T`, overflows the stack of the
+  compiler (`Visit_Resolved` in `Dynamic`). It happens in `stt/work` too.
+* B393005 line 138 and B393008 line 101 are not detected: a function with a controlling result that is inherited by an
+  abstract null extension becomes abstract, so a nonabstract type derived from that one must override it.
 
 ### Step 6 (2026-12-29)
 
