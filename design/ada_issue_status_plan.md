@@ -19,8 +19,8 @@ the highest:
 |---|---|---|
 | Proto | `work item` | the ARG has started to work on it |
 | ARG | `ARG Approved` | approved by the ARG, to be forwarded to WG9 |
-| WG9 | `WG9 Approved` | approved by WG9, the Ada working group of ISO SC22 |
-| Std | `Amendment-1` | in the first Amendment, so effectively part of Ada 2022 |
+| Ada2Y | `WG9 Approved` | approved by WG9, the Ada working group of ISO SC22, so on its way into the next standard |
+| Ada22 | `Amendment-1` | in the first Amendment, so effectively part of Ada 2022 |
 
 A value that is not in this list must stop the script that makes the table (section 3), so that
 someone decides what it means, rather than be taken for one of the four.
@@ -37,12 +37,12 @@ never needs the network.
 
 ## 4. Logging a use
 
-    type AI_Status is (Proto, ARG, WG9, Std);
+    type AI_Status is (Proto, ARG, Ada2Y, Ada22);
 
     procedure Log_Use (AI : String; Pos : Source_Position);
 
 * The parser calls it for new syntax, and the semantic phase for what only it can recognize.
-* If the status is `Std`, nothing is reported.
+* If the status is `Ada22`, nothing is reported.
 * If the status is lower than the level that the user requires, it is an error, and the exit
   status is 1. Otherwise it is a warning.
 * The first warning of a run is followed by a line that tells how to turn the
@@ -60,8 +60,8 @@ For example (the status is invented):
 
 | Flag | Meaning |
 |---|---|
-| `-require-status proto\|arg\|wg9\|std` | the lowest level that is allowed; `proto` is the default, which allows everything |
-| `-allow-status proto\|arg\|wg9` | no warnings for AIs that have at least this status; `proto` turns off all of them |
+| `-require-status proto\|arg\|ada2y\|ada22` | the lowest level that is allowed; `proto` is the default, which allows everything |
+| `-allow-status proto\|arg\|ada2y` | no warnings for AIs that have at least this status; `proto` turns off all of them |
 | `-all-ai-uses` | report every use, not only the first of each AI |
 
 They would be handled in `PSC.Syntax`, next to `-share` and `-all-errors`.
@@ -94,4 +94,6 @@ They would be handled in `PSC.Syntax`, next to `-share` and `-all-errors`.
 
 * 2026-12-28, by the user: all features that are implemented are allowed by default, but
   with a warning. The first one includes instructions on how to turn the warning off.
+* 2026-12-29, by the user: the levels are named Proto, ARG, Ada2Y and Ada22, rather than
+  Proto, ARG, WG9 and Std, so that it is clear which standard is meant.
 * Open: is one level enough, or should single AIs be allowed by name as well?
