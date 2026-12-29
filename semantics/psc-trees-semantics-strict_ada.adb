@@ -420,11 +420,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Modulus_Of (Sym : Sym_Ptr) return Optional_Tree;
    --  Return M if Sym is declared by "type T is mod M", else null
 
+   function Has_Numeric_Range (Sym : Sym_Ptr) return Boolean;
+
    function Is_Scalar (Sym : Sym_Ptr) return Boolean is
       Next : Sym_Ptr := Sym;
    begin
       if Find (Sym, "First") /= null
         or else not Lists.Is_Empty (Literals_Of (Sym))
+        or else Has_Numeric_Range (Sym)
       then
          return True;
       end if;
