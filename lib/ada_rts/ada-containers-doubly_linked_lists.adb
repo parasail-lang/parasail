@@ -510,13 +510,20 @@ package body Ada.Containers.Doubly_Linked_Lists is
 
    function Iterate (Container : List)
      return List_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
-     (Iterator'(Firsts => null, Data => Container.Data, Start => null));
+   begin
+      return Result : Iterator do
+         Result.Data := Container.Data;
+      end return;
+   end Iterate;
 
    function Iterate (Container : List; Start : Cursor)
      return List_Iterator_Interfaces.Reversible_Iterator'Class is
    begin
       Check_Cursor (Container, Start);
-      return Iterator'(Firsts => null, Data => Container.Data, Start => Start.Ptr);
+      return Result : Iterator do
+         Result.Data := Container.Data;
+         Result.Start := Start.Ptr;
+      end return;
    end Iterate;
 
    overriding function First (Object : Iterator) return Cursor is

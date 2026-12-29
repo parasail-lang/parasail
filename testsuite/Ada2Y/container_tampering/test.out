@@ -1,0 +1,80 @@
+*** vector_ends.adb
+a temporary
+  finalize 1
+  finalize 2
+  finalize 1
+  finalize 2
+  Program_Error
+an empty temporary
+  Program_Error
+a loop over the elements of a temporary
+  finalize 1
+  finalize 2
+  element 1
+  element 2
+  finalize 1
+  finalize 2
+assignment in a loop
+  finalize 1
+  finalize 2
+  finalize 3
+  finalize 1
+  finalize 2
+  finalize 1
+  finalize 2
+  finalize 3
+  Program_Error
+ 1 FALSE
+assignment after the loop
+  finalize 1
+ 1
+end
+  finalize 1
+Exit status 0
+*** vectors.adb
+inside a loop
+  Append: Program_Error
+  Append none: Program_Error
+  Prepend: Program_Error
+  Insert: Program_Error
+  Delete: Program_Error
+  Delete_First: Program_Error
+  Delete_Last: Program_Error
+  Delete with wrong index: Program_Error
+  Clear: Program_Error
+  Set_Length: Program_Error
+  Reserve_Capacity: Program_Error
+  Assign: Program_Error
+  Move to: Program_Error
+  Move from: Program_Error
+  TRUEFALSE
+   30 21 10 c bb aaa
+  Replace_Element: allowed
+  Swap: allowed
+  Reverse_Elements: allowed
+  Sort: allowed
+  Append: Program_Error
+  Merge: Program_Error
+   30 21 10 aaa bb one
+inside a procedure given to Iterate
+  Append: Program_Error
+  Append: Program_Error
+inside a procedure given to Update_Element
+  TRUETRUE
+  Replace_Element: Program_Error
+  Swap: Program_Error
+  Reverse_Elements: Program_Error
+  Sort: Program_Error
+  Append: Program_Error
+  Merge: Program_Error
+   11 21 5 xaa bb one
+ways to leave a loop
+  FALSE
+  FALSE
+  10
+  20
+   12 22 6 99 xaa bb one
+an iterator object
+  Append to an empty vector: Program_Error
+end
+Exit status 0

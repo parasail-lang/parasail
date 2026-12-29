@@ -454,14 +454,19 @@ package body Ada.Containers.Ordered_Sets is
    function Iterate (Container : Set)
      return Set_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
    begin
-      return Iterator'(Firsts => null, Data => Container.Data, Start => null);
+      return Result : Iterator do
+         Result.Data := Container.Data;
+      end return;
    end Iterate;
 
    function Iterate (Container : Set; Start : Cursor)
      return Set_Iterator_Interfaces.Reversible_Iterator'Class is
    begin
       Check_Cursor (Container, Start);
-      return Iterator'(Firsts => null, Data => Container.Data, Start => Start.Node);
+      return Result : Iterator do
+         Result.Data := Container.Data;
+         Result.Start := Start.Node;
+      end return;
    end Iterate;
 
    function First (Object : Iterator) return Cursor is

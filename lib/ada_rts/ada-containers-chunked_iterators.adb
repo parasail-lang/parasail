@@ -1,7 +1,19 @@
+with Ada.Unchecked_Deallocation;
+
 package body Ada.Containers.Chunked_Iterators is
 
+   procedure Free is new
+     Ada.Unchecked_Deallocation (Cursor_Array, Cursor_Array_Access);
+
+   overriding procedure Finalize (Object : in out Chunk_Table) is
+   begin
+      if Object.Firsts /= null then
+         Free (Object.Firsts);
+      end if;
+   end Finalize;
+
    function Is_Split (Object : Splitter) return Boolean is
-     (Object.Firsts /= null);
+     (Object.Chunks.Firsts /= null);
 
    procedure Split_Into_Chunks
      (Object     : in out Splitter;
@@ -18,12 +30,12 @@ package body Ada.Containers.Chunked_Iterators is
          Position := Next (Splitter'Class (Object), Position);
       end loop;
       Count := Natural'Max (1, Natural'Min (Length, Max_Chunks));
-      Object.Firsts := new Cursor_Array (1 .. Count);
+      Object.Chunks.Firsts := new Cursor_Array (1 .. Count);
       Position := First (Splitter'Class (Object));
       for I in 0 .. Length - 1 loop
          if Chunk < Count and then I = Chunk_Start (Chunk, Count, Length) then
             Chunk := Chunk + 1;
-            Object.Firsts (Chunk) := Position;
+            Object.Chunks.Firsts (Chunk) := Position;
          end if;
          Position := Next (Splitter'Class (Object), Position);
       end loop;
@@ -32,7 +44,7 @@ package body Ada.Containers.Chunked_Iterators is
    procedure Check_Is_Split
      (Object : Splitter'Class; Is_Split : Boolean := True) is
    begin
-      if (Object.Firsts /= null) /= Is_Split then
+      if (Object.Chunks.Firsts /= null) /= Is_Split then
          raise Program_Error;
       end if;
    end Check_Is_Split;
@@ -41,17 +53,17 @@ package body Ada.Containers.Chunked_Iterators is
      (Object : Splitter) return Interfaces.Chunk_Index is
    begin
       Check_Is_Split (Object);
-      return Object.Firsts'Length;
+      return Object.Chunks.Firsts'Length;
    end Chunk_Count;
 
    function First
      (Object : Splitter; Chunk : Interfaces.Chunk_Index) return Cursor is
    begin
       Check_Is_Split (Object);
-      if Chunk > Object.Firsts'Last then
+      if Chunk > Object.Chunks.Firsts'Last then
          raise Program_Error;
       end if;
-      return Object.Firsts (Chunk);
+      return Object.Chunks.Firsts (Chunk);
    end First;
 
    function Next
@@ -64,10 +76,10 @@ package body Ada.Containers.Chunked_Iterators is
       No_Element : Cursor;
    begin
       Check_Is_Split (Object);
-      if Chunk > Object.Firsts'Last then
+      if Chunk > Object.Chunks.Firsts'Last then
          raise Program_Error;
-      elsif Chunk < Object.Firsts'Last
-        and then Result = Object.Firsts (Chunk + 1)
+      elsif Chunk < Object.Chunks.Firsts'Last
+        and then Result = Object.Chunks.Firsts (Chunk + 1)
       then
          return No_Element;
       end if;

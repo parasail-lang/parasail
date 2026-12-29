@@ -444,13 +444,12 @@ package body Ada.Containers.Multiway_Trees is
      (Iterate_Subtree (Root (Container)));
 
    function Iterate_Subtree (Position : Cursor)
-     return Tree_Iterator_Interfaces.Parallel_Iterator'Class
-   is
-      Result : Subtree_Iterator;
+     return Tree_Iterator_Interfaces.Parallel_Iterator'Class is
    begin
       Check_Node (Position);
-      Result.Top := Position;
-      return Result;
+      return Result : Subtree_Iterator do
+         Result.Top := Position;
+      end return;
    end Iterate_Subtree;
 
    overriding function First (Object : Subtree_Iterator) return Cursor is
@@ -496,13 +495,12 @@ package body Ada.Containers.Multiway_Trees is
    end Reverse_Iterate_Children;
 
    function Iterate_Children (Container : Tree; Parent : Cursor)
-     return Tree_Iterator_Interfaces.Parallel_Reversible_Iterator'Class
-   is
-      Result : Child_Iterator;
+     return Tree_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
    begin
       Check_Node (Container, Parent);
-      Result.Parent := Parent;
-      return Result;
+      return Result : Child_Iterator do
+         Result.Parent := Parent;
+      end return;
    end Iterate_Children;
 
    overriding function First (Object : Child_Iterator) return Cursor is

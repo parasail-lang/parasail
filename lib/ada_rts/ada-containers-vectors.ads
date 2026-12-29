@@ -3,10 +3,10 @@
 --  Element_Type can be indefinite, so that Indefinite_Vectors is the same
 --  package.  A vector refers to a separate object, which stays where it is
 --  while the vector is passed around, so that cursors can refer to it.
---  TBD: There are no checks for tampering with cursors or elements.
 
 with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
+with Ada.Containers.Tampering;
 with Ada.Iterator_Interfaces;
 with Ada.Strings.Text_Buffers;
 
@@ -43,6 +43,15 @@ is
      Ada.Iterator_Interfaces (Cursor, Has_Element);
 
    overriding function "=" (Left, Right : Vector) return Boolean;
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : Vector) return Boolean
+     with Global => null, Use_Formal => null;
+   function Tampering_With_Elements_Prohibited
+     (Container : Vector) return Boolean
+     with Global => null, Use_Formal => null;
+   --  False if Element_Type is definite, since an element is then replaced
+   --  without moving it
 
    function Empty_Vector return Vector
      with Global => null;
@@ -244,15 +253,16 @@ private
    type Element_Array is array (Positive range <>) of Element_Access;
    type Array_Access is access Element_Array;
 
-   type Vector_Data is record
-      Items : Array_Access;
-      Size  : Natural := 0;  --  Length of Items.all
-      Last  : Natural := 0;  --  Number of elements
+   type Vector_Data is limited record
+      Items  : Array_Access;
+      Size   : Natural := 0;  --  Length of Items.all
+      Last   : Natural := 0;  --  Number of elements
+      Counts : aliased Tampering.Tamper_Counts;
    end record;
    type Data_Access is access Vector_Data;
 
    type Vector is new Ada.Finalization.Controlled with record
-      Data : Data_Access;  --  Null for an empty vector
+      Data : Data_Access;  --  Can be null for an empty vector
    end record
      with Put_Image => Put_Image;
    procedure Put_Image

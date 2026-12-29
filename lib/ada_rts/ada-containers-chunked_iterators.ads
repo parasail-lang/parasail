@@ -4,6 +4,8 @@
 --  same for all containers.  A chunk is a sequence of elements that ends
 --  where the next one begins.
 
+with Ada.Containers.Tampering;
+with Ada.Finalization;
 with Ada.Iterator_Interfaces;
 
 generic
@@ -17,9 +19,16 @@ package Ada.Containers.Chunked_Iterators is
    type Cursor_Array is array (Positive range <>) of Cursor;
    type Cursor_Array_Access is access Cursor_Array;
 
-   type Splitter is abstract new Interfaces.Parallel_Iterator with record
+   type Chunk_Table is new Ada.Finalization.Limited_Controlled with record
       Firsts : Cursor_Array_Access;
+   end record;
+   overriding procedure Finalize (Object : in out Chunk_Table);
+
+   type Splitter is abstract new Interfaces.Parallel_Iterator with record
+      Chunks : Chunk_Table;
       --  The first element of each chunk.  Null if it is not split.
+      Mark   : Tampering.Mark;
+      --  Prohibits tampering with the cursors of the container
    end record;
 
    overriding function Is_Split (Object : Splitter) return Boolean;

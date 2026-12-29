@@ -49,6 +49,56 @@ package body Ada.Containers.Vectors is
       Check_Cursor (Position);
    end Check_Cursor;
 
+   ---------------
+   -- Tampering --
+   ---------------
+
+   function Is_Definite return Boolean is (Element_Type'Definite);
+
+   function Tampering_With_Cursors_Prohibited
+     (Container : Vector) return Boolean is
+     (Container.Data /= null
+      and then Tampering.Cursors_Prohibited (Container.Data.Counts));
+
+   function Tampering_With_Elements_Prohibited
+     (Container : Vector) return Boolean is
+     (not Is_Definite and then Container.Data /= null
+      and then Tampering.Elements_Prohibited (Container.Data.Counts));
+
+   procedure Check_Cursors (Container : Vector) is
+   begin
+      if Container.Data /= null then
+         Tampering.Check_Cursors (Container.Data.Counts);
+      end if;
+   end Check_Cursors;
+
+   procedure Check_Elements (Container : Vector) is
+   begin
+      if Container.Data /= null and then not Is_Definite then
+         Tampering.Check_Elements (Container.Data.Counts);
+      end if;
+   end Check_Elements;
+
+   function Has_References (Container : Vector) return Boolean is
+     (Tampering.Elements_Prohibited (Container.Data.Counts));
+   --  Return True if there might be a reference to an element, so that the
+   --  elements, which are then of a definite type, have to stay in place
+
+   type Constant_Access is access constant Vector;
+   type Variable_Access is access all Vector;
+   function To_Variable (Ptr : Constant_Access) return Variable_Access
+     with Import, External_Name => "#same_word";
+
+   function Data_Of (Container : Vector) return Data_Access is
+   --  Return the data, for an iterator.  An empty vector might not have it
+   --  yet.
+   begin
+      if Container.Data = null then
+         To_Variable (Container'Unchecked_Access).Data := new Vector_Data;
+      end if;
+      return Container.Data;
+   end Data_Of;
+
    procedure Grow (Container : in out Vector; Size : Natural) is
    --  Make room for at least Size elements
       New_Size : Natural := Size;
@@ -181,9 +231,14 @@ package body Ada.Containers.Vectors is
          for I in 1 .. Container.Data.Last loop
             Free (Container.Data.Items (I));
          end loop;
+         Container.Data.Last := 0;
          if Container.Data.Items /= null then
             Free (Container.Data.Items);
          end if;
+         Container.Data.Size := 0;
+         --  If the check fails, the rest has to remain for the iterator.  A
+         --  vector that is assigned to is empty then.
+         Check_Cursors (Container);
          Free (Container.Data);
       end if;
    end Finalize;
@@ -267,6 +322,7 @@ package body Ada.Containers.Vectors is
 
    procedure Assign (Target : in out Vector; Source : Vector) is
    begin
+      Check_Cursors (Target);
       if Target.Data /= Source.Data or else Target.Data = null then
          Target := Source;
       end if;
@@ -286,8 +342,9 @@ package body Ada.Containers.Vectors is
 
    procedure Move (Target : in out Vector; Source : in out Vector) is
    begin
+      Check_Cursors (Target);
+      Check_Cursors (Source);
       if Target.Data /= Source.Data then
-         Clear (Target);
          Finalize (Target);
          Target.Data := Source.Data;
          Source.Data := null;
@@ -305,6 +362,7 @@ package body Ada.Containers.Vectors is
    procedure Reserve_Capacity
      (Container : in out Vector; Capacity : Count_Type) is
    begin
+      Check_Cursors (Container);
       if Capacity > 0 then
          Grow (Container, Natural (Capacity));
       end if;
@@ -316,6 +374,7 @@ package body Ada.Containers.Vectors is
    procedure Set_Length (Container : in out Vector; Length : Count_Type) is
       Old : constant Natural := Size_Of (Container);
    begin
+      Check_Cursors (Container);
       if Natural (Length) < Old then
          Delete_At (Container, Natural (Length) + 1, Count_Type (Old));
       elsif Natural (Length) > Old then
@@ -332,6 +391,7 @@ package body Ada.Containers.Vectors is
 
    procedure Clear (Container : in out Vector) is
    begin
+      Check_Cursors (Container);
       if Container.Data /= null then
          Delete_At (Container, 1, Count_Type (Container.Data.Last));
       end if;
@@ -366,6 +426,10 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; N : Positive; New_Item : Element_Type) is
       Old : Element_Access := Container.Data.Items (N);
    begin
+      if Has_References (Container) then
+         Old.all := New_Item;
+         return;
+      end if;
       Container.Data.Items (N) := new Element_Type'(New_Item);
       Free (Old);
    end Replace_At;
@@ -374,6 +438,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Index : Index_Type;
       New_Item : Element_Type) is
    begin
+      Check_Elements (Container);
       Replace_At (Container, Checked_Position (Container, Index), New_Item);
    end Replace_Element;
 
@@ -381,6 +446,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Position : Cursor;
       New_Item : Element_Type) is
    begin
+      Check_Elements (Container);
       Check_Cursor (Container, Position);
       Replace_At (Container, Position.N, New_Item);
    end Replace_Element;
@@ -388,32 +454,40 @@ package body Ada.Containers.Vectors is
    procedure Query_Element
      (Container : Vector; Index : Index_Type;
       Process : not null access procedure (Element : Element_Type)) is
+      N    : constant Positive := Checked_Position (Container, Index);
+      Mark : Tampering.Mark;
    begin
-      Process
-        (Container.Data.Items (Checked_Position (Container, Index)).all);
+      Mark.Start (Container.Data.Counts'Access, With_Elements => True);
+      Process (Container.Data.Items (N).all);
    end Query_Element;
 
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure (Element : Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Cursor (Position);
+      Mark.Start (Position.Data.Counts'Access, With_Elements => True);
       Process (Position.Data.Items (Position.N).all);
    end Query_Element;
 
    procedure Update_Element
      (Container : in out Vector; Index : Index_Type;
       Process : not null access procedure (Element : in out Element_Type)) is
+      N    : constant Positive := Checked_Position (Container, Index);
+      Mark : Tampering.Mark;
    begin
-      Process
-        (Container.Data.Items (Checked_Position (Container, Index)).all);
+      Mark.Start (Container.Data.Counts'Access, With_Elements => True);
+      Process (Container.Data.Items (N).all);
    end Update_Element;
 
    procedure Update_Element
      (Container : in out Vector; Position : Cursor;
       Process : not null access procedure (Element : in out Element_Type)) is
+      Mark : Tampering.Mark;
    begin
       Check_Cursor (Container, Position);
+      Mark.Start (Container.Data.Counts'Access, With_Elements => True);
       Process (Container.Data.Items (Position.N).all);
    end Update_Element;
 
@@ -451,20 +525,24 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Before : Extended_Index;
       New_Item : Vector) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, Position_Before (Container, Before), New_Item);
    end Insert;
 
    procedure Insert
      (Container : in out Vector; Before : Cursor; New_Item : Vector) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, Position_Before (Container, Before), New_Item);
    end Insert;
 
    procedure Insert
      (Container : in out Vector; Before : Cursor; New_Item : Vector;
       Position : out Cursor) is
-      N : constant Positive := Position_Before (Container, Before);
+      N : Positive;
    begin
+      Check_Cursors (Container);
+      N := Position_Before (Container, Before);
       Insert_At (Container, N, New_Item);
       Position := (Container.Data, N);
    end Insert;
@@ -473,6 +551,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Before : Extended_Index;
       New_Item : Element_Type; Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Insert_At
         (Container, Position_Before (Container, Before), New_Item, Count);
    end Insert;
@@ -481,6 +560,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Before : Cursor;
       New_Item : Element_Type; Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Insert_At
         (Container, Position_Before (Container, Before), New_Item, Count);
    end Insert;
@@ -488,14 +568,17 @@ package body Ada.Containers.Vectors is
    procedure Insert
      (Container : in out Vector; Before : Cursor; New_Item : Element_Type;
       Position : out Cursor; Count : Count_Type := 1) is
-      N : constant Positive := Position_Before (Container, Before);
+      N : Positive;
    begin
+      Check_Cursors (Container);
+      N := Position_Before (Container, Before);
       Insert_At (Container, N, New_Item, Count);
       Position := (Container.Data, N);
    end Insert;
 
    procedure Prepend (Container : in out Vector; New_Item : Vector) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, 1, New_Item);
    end Prepend;
 
@@ -503,11 +586,13 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; New_Item : Element_Type;
       Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, 1, New_Item, Count);
    end Prepend;
 
    procedure Append (Container : in out Vector; New_Item : Vector) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, Size_Of (Container) + 1, New_Item);
    end Append;
 
@@ -520,6 +605,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; New_Item : Element_Type;
       Count : Count_Type) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, Size_Of (Container) + 1, New_Item, Count);
    end Append;
 
@@ -545,11 +631,13 @@ package body Ada.Containers.Vectors is
 
    procedure Prepend_Vector (Container : in out Vector; New_Item : Vector) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, 1, New_Item);
    end Prepend_Vector;
 
    procedure Append_Vector (Container : in out Vector; New_Item : Vector) is
    begin
+      Check_Cursors (Container);
       Insert_At (Container, Size_Of (Container) + 1, New_Item);
    end Append_Vector;
 
@@ -558,6 +646,7 @@ package body Ada.Containers.Vectors is
       Count : Count_Type := 1) is
       N : constant Integer := To_Position (Index);
    begin
+      Check_Cursors (Container);
       if N not in 1 .. Size_Of (Container) + 1 then
          raise Constraint_Error with "Index is out of range";
       end if;
@@ -568,6 +657,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Position : in out Cursor;
       Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Check_Cursor (Container, Position);
       Delete_At (Container, Position.N, Count);
       Position := No_Element;
@@ -576,6 +666,7 @@ package body Ada.Containers.Vectors is
    procedure Delete_First
      (Container : in out Vector; Count : Count_Type := 1) is
    begin
+      Check_Cursors (Container);
       Delete_At (Container, 1, Count);
    end Delete_First;
 
@@ -583,6 +674,7 @@ package body Ada.Containers.Vectors is
      (Container : in out Vector; Count : Count_Type := 1) is
       Old : constant Natural := Size_Of (Container);
    begin
+      Check_Cursors (Container);
       if Count >= Count_Type (Old) then
          Clear (Container);
       else
@@ -593,6 +685,15 @@ package body Ada.Containers.Vectors is
    procedure Swap_At (Container : in out Vector; I, J : Positive) is
       Old : constant Element_Access := Container.Data.Items (I);
    begin
+      if Has_References (Container) then
+         declare
+            Copy : constant Element_Type := Old.all;
+         begin
+            Old.all := Container.Data.Items (J).all;
+            Container.Data.Items (J).all := Copy;
+         end;
+         return;
+      end if;
       Container.Data.Items (I) := Container.Data.Items (J);
       Container.Data.Items (J) := Old;
    end Swap_At;
@@ -600,6 +701,7 @@ package body Ada.Containers.Vectors is
    procedure Reverse_Elements (Container : in out Vector) is
       Last : constant Natural := Size_Of (Container);
    begin
+      Check_Elements (Container);
       for I in 1 .. Last / 2 loop
          Swap_At (Container, I, Last + 1 - I);
       end loop;
@@ -607,12 +709,14 @@ package body Ada.Containers.Vectors is
 
    procedure Swap (Container : in out Vector; I, J : Index_Type) is
    begin
+      Check_Elements (Container);
       Swap_At (Container, Checked_Position (Container, I),
                Checked_Position (Container, J));
    end Swap;
 
    procedure Swap (Container : in out Vector; I, J : Cursor) is
    begin
+      Check_Elements (Container);
       Check_Cursor (Container, I);
       Check_Cursor (Container, J);
       Swap_At (Container, I.N, J.N);
@@ -743,7 +847,11 @@ package body Ada.Containers.Vectors is
    procedure Iterate
      (Container : Vector;
       Process : not null access procedure (Position : Cursor)) is
+      Mark : Tampering.Mark;
    begin
+      if Size_Of (Container) > 0 then
+         Mark.Start (Container.Data.Counts'Access);
+      end if;
       for I in 1 .. Size_Of (Container) loop
          Process ((Container.Data, I));
       end loop;
@@ -752,7 +860,11 @@ package body Ada.Containers.Vectors is
    procedure Reverse_Iterate
      (Container : Vector;
       Process : not null access procedure (Position : Cursor)) is
+      Mark : Tampering.Mark;
    begin
+      if Size_Of (Container) > 0 then
+         Mark.Start (Container.Data.Counts'Access);
+      end if;
       for I in reverse 1 .. Size_Of (Container) loop
          Process ((Container.Data, I));
       end loop;
@@ -761,14 +873,21 @@ package body Ada.Containers.Vectors is
    function Iterate (Container : Vector)
      return Vector_Iterator_Interfaces.Parallel_Reversible_Iterator'Class is
    begin
-      return Iterator'(Firsts => null, Data => Container.Data, Start => 0);
+      return Result : Iterator do
+         Result.Data := Data_Of (Container);
+         Result.Mark.Start (Result.Data.Counts'Access);
+      end return;
    end Iterate;
 
    function Iterate (Container : Vector; Start : Cursor)
      return Vector_Iterator_Interfaces.Reversible_Iterator'Class is
    begin
       Check_Cursor (Container, Start);
-      return Iterator'(Firsts => null, Data => Container.Data, Start => Start.N);
+      return Result : Iterator do
+         Result.Data := Container.Data;
+         Result.Start := Start.N;
+         Result.Mark.Start (Result.Data.Counts'Access);
+      end return;
    end Iterate;
 
    function First (Object : Iterator) return Cursor is
@@ -799,10 +918,10 @@ package body Ada.Containers.Vectors is
         Natural'Max (1, Natural'Min (Length, Max_Chunks));
    begin
       Chunked.Check_Is_Split (Object, False);
-      Object.Firsts := new Chunked.Cursor_Array (1 .. Count);
+      Object.Chunks.Firsts := new Chunked.Cursor_Array (1 .. Count);
       if Length > 0 then
          for I in 1 .. Count loop
-            Object.Firsts (I) :=
+            Object.Chunks.Firsts (I) :=
               (Object.Data,
                Natural'Max (1, Object.Start)
                + Chunked.Chunk_Start (I - 1, Count, Length));
@@ -832,10 +951,14 @@ package body Ada.Containers.Vectors is
          Last : constant Natural := Size_Of (Container);
          Width : Positive := 1;
          From, To : Array_Access;
+         Places   : Array_Access;
          Low, Middle, High, Left, Right : Natural;
       begin
+         Check_Elements (Container);
          if Last < 2 then
             return;
+         elsif Has_References (Container) then
+            Places := new Element_Array'(Container.Data.Items.all);
          end if;
          From := new Element_Array'(1 .. Last => null);
          To := Container.Data.Items;
@@ -865,11 +988,25 @@ package body Ada.Containers.Vectors is
             end loop;
             Width := 2 * Width;
          end loop;
+         if Places /= null then
+            --  Give each place its new value, rather than another element
+            for I in 1 .. Last loop
+               From (I) := new Element_Type'(To (I).all);
+            end loop;
+            for I in 1 .. Last loop
+               Places (I).all := From (I).all;
+               Free (From (I));
+               To (I) := Places (I);
+            end loop;
+            Free (Places);
+         end if;
          Free (From);
       end Sort;
 
       procedure Merge (Target : in out Vector; Source : in out Vector) is
       begin
+         Check_Cursors (Target);
+         Check_Cursors (Source);
          if Target.Data = Source.Data then
             if Target.Data = null then
                return;

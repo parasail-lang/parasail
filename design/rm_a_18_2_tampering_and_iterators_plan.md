@@ -165,3 +165,37 @@ Should `for C in F (X).Iterate` raise `Program_Error` with a warning at compile 
 work as with GNAT (A with C)? Steps 1 to 5 are the same for both.
 
 *Answer of the user, 2026-12-29:* `Program_Error` with a warning, so A with E, by the steps of section 6.
+
+## 8. State, and what was learned
+
+Steps 1 to 3 are done (2026-12-29).
+
+*Step 1.* Two more errors came up: a loop over an iterator that has a name copied the iterator and
+finalized the copy once too often, and `return;` inside an extended return of a class-wide function lost
+the result. An iterator type may now also have the interface as a progenitor.
+
+*Step 2.* `Ada.Containers.Tampering` holds two counts, `Marks` (all that prohibit tampering with cursors) and
+`Elements` (those that prohibit tampering with elements as well). They are part of the record that is
+allocated for the container, never of the container itself. In support of it, the attribute
+`Definite` (RM 12.5.1 (22)) is new.
+
+*Step 3, vectors,* and rules for the others:
+
+* **Definite elements.** Since Ada 2022, `Tampering_With_Elements_Prohibited` is always False for the
+  definite containers, because an element can be replaced in its place. The definite and indefinite containers
+  are one generic unit here, so this depends on `Element_Type'Definite`: `Replace_Element`, `Swap` and
+  `Sort` normally exchange pointers, but assign to the elements in their places while there is
+  a reference. An `Indefinite_...` container of a definite type therefore behaves like the
+  definite one, which is more liberal than the RM.
+* **A busy container that is finalized** is emptied, so its elements are finalized. The record with the counts
+  stays allocated for the iterator (it is small, and leaked), and `Program_Error` is raised. After a failed
+  assignment, the target is empty, and can be used again when the iterator is gone.
+* **An empty container** gets its data when it is first marked by an iterator function. The container is an `in`
+  parameter, so its access value is changed through an unchecked conversion (`"#same_word"`).
+* The check comes before everything else, also if the operation would do nothing, such as `Append` with
+  `Count => 0`, or if a cursor is wrong (RM A.18.2 (97.1/5)). GNAT is not consistent here.
+* `Generic_Sorting.Merge` checks the cursors of both vectors.
+* The bounded errors for actual subprograms such as `"="` that tamper with the container (RM A.18.2 (239/2)) are
+  not detected.
+* Cost: starting a loop takes 0.08 ms more in the debugging build of the interpreter; reading and writing
+  elements takes the same time as before.
