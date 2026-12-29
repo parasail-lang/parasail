@@ -10482,6 +10482,9 @@ package body Ada_Strict_Parser is
             Obj_Type => Tasking_Name ("Handle", Pos),
             Obj_Value => Tasking_Call ("New_Master", Lists.Empty_List, Pos)));
       end if;
+      if not Lists.Is_Empty (Progenitors) then
+         Declare_Class_Image (Unit_Type, True, Result);
+      end if;
       Discriminant_Names.Clear;
       Progenitors := Lists.Empty_List;
       return Result;

@@ -1,3 +1,40 @@
+*** contracts.adb
+size 1
+worker 7
+size 5
+ 2
+worker 3
+ 5
+Pre'Class
+Pre'Class
+no exception
+worker 0
+no exception
+Exit status 0
+*** features.adb
+cell 6
+got 1
+got 2
+worker 5
+ 4
+TRUE
+cell 4
+a cell
+worker 6
+a buffer
+TRUE
+Exit status 0
+*** images.adb
+IMAGES.P.CELL'
+TRUE
+TRUE
+IMAGES.P.WORKER'
+TRUE
+TRUE
+IMAGES.LOCAL'
+TRUE
+TRUE
+Exit status 0
 *** protected_types.adb
 total 113 named cell 100
 after C.Extra 1
@@ -16,6 +53,13 @@ Exit status 0
 waiter: event
 got 99
 waiter: finished
+Exit status 0
+*** tags.adb
+TAGS.P.LREC
+TAGS.P.LREC
+TAGS.P.L2
+TAGS.P.MID
+TAGS.P.I2
 Exit status 0
 *** task_attributes.adb
 1 TRUE FALSE

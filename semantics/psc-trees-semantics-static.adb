@@ -30217,7 +30217,13 @@ package body PSC.Trees.Semantics.Static is
             --  because it contains a type-decl somewhere within it.
 
             Enclosing_Construct_Is_Abstract : constant Boolean :=
-              Inside_Abstract_Construct (Visitor.Decl_Region);
+              Inside_Abstract_Construct (Visitor.Decl_Region)
+              or else
+                (Languages.Language in Languages.Ada_Ish
+                 and then Module_Sym /= null
+                 and then Sym_Name (Module_Sym) = "Type_Tags");
+            --  An abstract type T is acceptable as an actual type here, or
+            --  in Type_Tags, which is used for T'Tag and X'Tag
 
          begin
 

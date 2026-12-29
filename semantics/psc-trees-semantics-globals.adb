@@ -870,6 +870,44 @@ package body PSC.Trees.Semantics.Globals is
    function Declaration (Op_Sem : Operation_Sem_Ptr) return Operation_Sem_Ptr
      is (if Op_Sem.Spec_Sem /= null then Op_Sem.Spec_Sem else Op_Sem);
 
+   function Represented (Op_Sem : Operation_Sem_Ptr) return Operation_Sem_Ptr
+   is
+   --  A call of a subprogram P can be changed to a call of a hidden one, such
+   --  as P@Access, P@Checked, P@Timed, P@Access@Timed or P@Requeue; see
+   --  ada_strict.y.  If Op_Sem is that of a hidden one, then return that of P,
+   --  which has the same source position, else Op_Sem.
+      Name : constant String :=
+        (if Op_Sem.Associated_Symbol = null then ""
+         else Sym_Name (Op_Sem.Associated_Symbol));
+      At_Pos : constant Natural := Ada.Strings.Fixed.Index (Name, "@");
+      Suffix : constant String :=
+        (if At_Pos <= Name'First then ""
+         else Lower (Name
+           (Ada.Strings.Fixed.Index (Name, "@", Ada.Strings.Backward)
+              .. Name'Last)));
+      Sym : Sym_Ptr;
+   begin
+      if Suffix not in "@access" | "@checked" | "@timed" | "@requeue"
+        or else Op_Sem.Associated_Symbol.Enclosing_Region = null
+      then
+         return Op_Sem;
+      end if;
+      Sym := Lookup_In_Region
+        (Op_Sem.Associated_Symbol.Enclosing_Region,
+         Strings.String_Lookup (Name (Name'First .. At_Pos - 1)));
+      while Sym /= null loop
+         if Sym.Kind = Operation_Sym_Kind
+           and then Op_Of (Sym) /= null
+           and then Source_Positions."="
+             (Sym.Source_Pos, Op_Sem.Associated_Symbol.Source_Pos)
+         then
+            return Declaration (Op_Of (Sym));
+         end if;
+         Sym := Next_Homonym_In_Region (Sym);
+      end loop;
+      return Op_Sem;
+   end Represented;
+
    function Aspects_Of (Op_Sem : Operation_Sem_Ptr) return Lists.List is
      (if Is_Null (Op_Sem.Definition)
         or else Op_Tree (Op_Sem).all not in Operation.Tree
@@ -948,6 +986,9 @@ package body PSC.Trees.Semantics.Globals is
       for I in 1 .. 20 loop
          exit when Next = null;
          Next := Declaration (Next);
+         if Next_Equivalent (Next) = null then
+            Next := Represented (Next);
+         end if;
          if Not_Null (Own_Aspect (Next, Class_Wide)) then
             return Set_Of (Own_Aspect (Next, Class_Wide), Region_Of (Next));
          elsif Next_Equivalent (Next) = null then
@@ -1086,6 +1127,9 @@ package body PSC.Trees.Semantics.Globals is
       for I in 1 .. 20 loop
          exit when Next = null or else Depth > 20;
          Next := Declaration (Next);
+         if Next_Equivalent (Next) = null then
+            Next := Represented (Next);
+         end if;
          if Not_Null (Next.Definition)
            and then Op_Tree (Next).all in Operation.Tree
            and then Operation."="
@@ -1286,15 +1330,17 @@ package body PSC.Trees.Semantics.Globals is
    end Has_Task;
 
    function Callee_Name (Name : String) return String is
-   --  An operation Op of a synchronized type T is T@Op@Op
+   --  An operation Op of a synchronized type T is T@Op@Op.  See Represented
+   --  for the others.
       Pos : constant Natural :=
         Ada.Strings.Fixed.Index (Name, "@Op@", Ada.Strings.Backward);
+      First : constant Positive :=
+        (if Pos = 0 then Name'First else Pos + 4);
+      Suffix : constant Natural := Ada.Strings.Fixed.Index
+        (Name (First .. Name'Last), "@");
    begin
-      return
-        (if Pos = 0 then Name
-         elsif Ada.Strings.Fixed.Tail (Name, 7) = "@Select"
-         then Name (Pos + 4 .. Name'Last - 7)
-         else Name (Pos + 4 .. Name'Last));
+      return Name
+        (First .. (if Suffix <= First then Name'Last else Suffix - 1));
    end Callee_Name;
 
    function Is_Unknown_Formal (Op_Sem : Operation_Sem_Ptr) return Boolean is
@@ -2222,7 +2268,8 @@ package body PSC.Trees.Semantics.Globals is
       if C.Op_Sem /= null and then not Missing.Is_Empty then
          Complain
            (C, Where,
-            "This call of " & Subtree_Image (Name, Use_Short_Form => True)
+            "This call of "
+            & Callee_Name (Subtree_Image (Name, Use_Short_Form => True))
             & " might "
             & (if Missing (1).Updates then "update " else "read ")
             & Image (Missing (1)) & ", which the Global aspect of "
@@ -2246,6 +2293,9 @@ package body PSC.Trees.Semantics.Globals is
       for I in 1 .. 20 loop
          exit when Next = null;
          Next := Declaration (Next);
+         if Next_Equivalent (Next) = null then
+            Next := Represented (Next);
+         end if;
          Value := Own_Aspect (Next);
          if Not_Null (Value) then
             return not Is_Unspecified (Value) and then Image (Value) /= "null"
@@ -3235,6 +3285,9 @@ package body PSC.Trees.Semantics.Globals is
       for I in 1 .. 20 loop
          exit when Next = null;
          Next := Declaration (Next);
+         if Next_Equivalent (Next) = null then
+            Next := Represented (Next);
+         end if;
          declare
             Value : constant Optional_Tree :=
               Aspect_Value (Aspects_Of (Next), "parallel_calls");
@@ -3319,6 +3372,34 @@ package body PSC.Trees.Semantics.Globals is
          end;
       end loop;
    end Check_Parallel_Type;
+
+   function Implementation_Error
+     (Unit_Op, Old : Sym_Ptr; Name, Whose : String) return String is
+   begin
+      if Op_Of (Unit_Op) = null or else Op_Of (Old) = null then
+         return "";
+      elsif Allows_Blocking (Op_Of (Unit_Op))
+        and then not Allows_Blocking (Op_Of (Old))
+      then
+         return
+           (if Is_Entry (Op_Of (Unit_Op)) then "entry " & Name & " cannot implement "
+              & "the procedure of interface " & Whose & ", which is "
+              & "nonblocking"
+            else Name & " must be nonblocking, since it implements a "
+              & "nonblocking subprogram of interface " & Whose);
+      end if;
+      declare
+         Missing : constant Item_Vectors.Vector := Difference
+           (Set_For (Op_Of (Unit_Op)), Set_For (Op_Of (Old), Class_Wide => True));
+      begin
+         return
+           (if Missing.Is_Empty then ""
+            else "The Global'Class aspect of " & Name & " of interface "
+              & Whose & " does not allow this operation to "
+              & (if Missing (1).Updates then "update " else "read ")
+              & Image (Missing (1)));
+      end;
+   end Implementation_Error;
 
    procedure Check_Aspects
      (Op_Sem : Operation_Sem_Ptr; From : Region_Ptr)
@@ -3516,6 +3597,8 @@ package body PSC.Trees.Semantics.Globals is
       Construct : aliased Construct_Info;
    begin
       if Is_Null (Op.Statements) or else Op_Sem.Associated_Symbol = null
+        or else Op.Is_Implementation
+        --  See Implementation_Error
         or else Is_In_Library (Op_Sem)
         or else
           (Is_Part (Op, Op_Sem.Associated_Symbol)

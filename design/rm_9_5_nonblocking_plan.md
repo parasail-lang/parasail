@@ -105,3 +105,4 @@ aspect anywhere else. A parallel loop with a procedural iterator is a call with 
 parameter; both the body and the call are in the parallel construct, so the iterator procedure
 has to be nonblocking. The message says that the aspect is needed. `B950007` still waits for
 synchronized interfaces.
+* `B950007` passes since synchronized interfaces are supported; see `rm_3_9_4_synchronized_interfaces_plan.md`, step 9.

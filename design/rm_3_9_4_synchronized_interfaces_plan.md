@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: steps 1 to 8.**
+**Done: steps 1 to 9.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -203,6 +203,29 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
   compiler (`Visit_Resolved` in `Dynamic`). It happens in `stt/work` too.
 * B393005 line 138 and B393008 line 101 are not detected: a function with a controlling result that is inherited by an
   abstract null extension becomes abstract, so a nonabstract type derived from that one must override it.
+
+### Step 9 (2026-12-29)
+
+* Global and Nonblocking: a call that is changed to one of a hidden operation (`P@Access`, `P@Checked`, `P@Timed`,
+  `P@Requeue`) is checked with the aspects of P (`Represented` in `Globals`, by name and source position). Before,
+  a timed call through an interface was not checked for Global, and since step 2, no call with a controlling access
+  parameter was checked for either aspect.
+* Added, since it is the counterpart of a rule for overriding: an entry cannot implement a nonblocking procedure, and a
+  protected subprogram that implements one must be nonblocking, 9.5 (54); the same for Global'Class
+  (`Globals.Implementation_Error`). B950007 passes now.
+* `X'Image` for a class-wide X whose type is a task or protected type raised Program_Error, since `@Class_Image` had no
+  body for these types.
+* `X'Tag` was rejected if the type of X is T'Class and T is an interface with a progenitor, or an abstract
+  extension; also `T'Tag`. This is older, and not only about synchronized interfaces.
+* `Pre'Class` of an interface is checked for dispatching calls, but not for a direct call `X.P` of an entry or
+  protected procedure. GNAT does the same: `P` of the task or protected type is not the primitive subprogram that the
+  aspect applies to.
+* No change was needed for formal interfaces and formal derived types with such actuals, `Unchecked_Deallocation`, containers of
+  references, and `-share all`: Ada2Y passes with `A2XI_SHARE=all`.
+* Tests: `contracts`, `features`, `images` and `tags` in `testsuite/Ada2Y/synchronized_interfaces`; `access_parameters`,
+  `global_calls`, `implementing` and `nonblocking_calls` in `synchronized_interface_errors`.
+* Not done, and not about interfaces: the body of an entry is not checked for Global (that of a protected procedure
+  is), so neither is a requeue statement in it. `for all R of V` over a container is next on the list of the user.
 
 ### Step 6 (2026-12-29)
 

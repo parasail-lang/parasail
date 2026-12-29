@@ -27,6 +27,17 @@ abstract_types.adb:50:16: Info:   Abs_T
 ---- All done ----
 
 Exit status 1
+*** access_parameters.adb
+access_parameters.adb:23:9: Error: This call of Chk might update Count, which the Global aspect of G does not allow
+access_parameters.adb:24:9: Error: This call of Acc might update Count, which the Global aspect of G does not allow
+access_parameters.adb:25:7: Error: This call of Acc might update Count, which the Global aspect of G does not allow
+access_parameters.adb:31:9: Error: This call of Chk might block, so it is not allowed in N, which is nonblocking
+access_parameters.adb:32:9: Error: This call of Acc might block, so it is not allowed in N, which is nonblocking
+access_parameters.adb:33:7: Error: This call of Acc might block, so it is not allowed in N, which is nonblocking
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
 *** formals.adb
 formals.adb:49:30: Error: the actual type for I must be a synchronized interface:
 formals.adb:49:30: Info:   !Lim
@@ -47,6 +58,26 @@ formals.adb:38:29: Info:   Sync
 formals.adb:39:34: Error: a limited type cannot be derived from Plain, which is a nonlimited interface:
 formals.adb:39:34: Info:   Plain
  9 semantic errors found
+---- All done ----
+
+Exit status 1
+*** global_calls.adb
+global_calls.adb:15:9: Error: This call of Put might update Count, which the Global aspect of A does not allow
+global_calls.adb:22:12: Error: This call of Put might update Count, which the Global aspect of T does not allow
+global_calls.adb:36:12: Error: This call of Put might update Count, which the Global aspect of U does not allow
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** implementing.adb
+implementing.adb:10:16: Error: entry Set cannot implement the procedure of interface Buffer, which is nonblocking:
+implementing.adb:10:16: Info:   Cell@Op@set
+implementing.adb:11:20: Error: The Global'Class aspect of Two of interface Buffer does not allow this operation to update Count:
+implementing.adb:11:20: Info:   Cell@Op@two
+implementing.adb:14:16: Error: entry Set cannot implement the procedure of interface Buffer, which is nonblocking:
+implementing.adb:14:16: Info:   Tsk@Op@set
+implementing.adb:16:73: Error: The Global'Class aspect of the overridden subprogram does not allow Two to update Count
+ 4 semantic errors found
 ---- All done ----
 
 Exit status 1
@@ -86,6 +117,19 @@ kinds.adb:42:32: Info:   Tasks
 kinds.adb:43:27: Error: Root is not an interface:
 kinds.adb:43:27: Info:   Root
  17 semantic errors found
+---- All done ----
+
+Exit status 1
+*** nonblocking_calls.adb
+nonblocking_calls.adb:13:20: Error: Set must be nonblocking, since it implements a nonblocking subprogram of interface Buffer:
+nonblocking_calls.adb:13:20: Info:   Cell@Op@set
+nonblocking_calls.adb:31:9: Error: This call of Put might block, so it is not allowed in A, which is nonblocking
+nonblocking_calls.adb:32:9: Error: This call of Free might block, so it is not allowed in A, which is nonblocking
+nonblocking_calls.adb:37:7: Error: A select statement is not allowed in T, which is nonblocking
+nonblocking_calls.adb:38:12: Error: This call of Put might block, so it is not allowed in T, which is nonblocking
+nonblocking_calls.adb:46:7: Error: A select statement is not allowed in C, which is nonblocking
+nonblocking_calls.adb:47:12: Error: This call of Put might block, so it is not allowed in C, which is nonblocking
+ 7 semantic errors found
 ---- All done ----
 
 Exit status 1

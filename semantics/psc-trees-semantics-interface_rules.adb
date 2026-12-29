@@ -1087,6 +1087,16 @@ package body PSC.Trees.Semantics.Interface_Rules is
                end if;
             end;
          end if;
+         if Globals.Is_Used then
+            declare
+               Message : constant String := Globals.Implementation_Error
+                 (Op_Sym, Old, Its_Name, Sym_Name (Ancestor));
+            begin
+               if Message /= "" then
+                  Error (Message);
+               end if;
+            end;
+         end if;
          case Synchronization_Of (Old_Op) is
             when Not_Specified | Optional_Kind =>
                null;

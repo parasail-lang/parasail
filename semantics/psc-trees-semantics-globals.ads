@@ -51,6 +51,14 @@ package PSC.Trees.Semantics.Globals is
    --  Check the aspect Global of a package or an access-to-subprogram type.
    --  Nothing but the errors in the aspect itself is checked.
 
+   function Implementation_Error
+     (Unit_Op, Old : Symbols.Sym_Ptr; Name, Whose : String)
+      return String;
+   --  Unit_Op is the entry or protected subprogram Name, and implements Old,
+   --  a primitive subprogram of the interface Whose.  Return a message if its
+   --  aspect Nonblocking (RM 9.5 (54/5)) or Global (RM 6.1.2) does not allow
+   --  that, else "".
+
    procedure Check_Body (Op_Sem : Info.Operation_Sem_Ptr);
    --  Op_Sem is a subprogram, entry or task whose body has been resolved.
    --  Check that the variables it uses are identified by its Global aspect,
