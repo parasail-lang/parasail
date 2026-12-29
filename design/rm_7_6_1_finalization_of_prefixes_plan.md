@@ -1,6 +1,6 @@
 # Finalization of the result in `F (X).C` (RM 7.6.1)
 
-Plan of 2026-12-29, for item (B) of `ada_2022_gaps.md`. Not approved yet; section 6 has the questions.
+Plan of 2026-12-29, for item (B) of `ada_2022_gaps.md`. Questions 1 and 2 of section 6 are answered; question 3 is open.
 How finalization works in general is in `ada_exceptions_and_finalization.md`.
 
 If a function call or an aggregate is an operand of a call, or the initial value of an object, it is
@@ -71,7 +71,11 @@ Each step is a commit, with its tests in `testsuite/Ada2Y/anonymous_objects`.
 6. *Tasks* (question 2). `Register_Temp` binds the new tasks to its scope, as `Register_Object` does.
    This is a small change in `psc-interpreter-finalization.adb`, to be agreed with the session that
    works on finalization.
-7. The suites, a sample of the ACATS and all of ACATS_2Y; notes; the full ACATS and the check of
+7. *Explicitly aliased parameters.* `W (F (X))`, where the parameter of the function W is explicitly
+   aliased: the object of `F (X)` has to live as long as the result of W (13/3, 13.f). Today it is
+   finalized when W returns, also if the result is renamed or is the iterator of a loop. See
+   section 7.
+8. The suites, a sample of the ACATS and all of ACATS_2Y; notes; the full ACATS and the check of
    compiled code at the end.
 
 Step 1 is most of the benefit.
@@ -94,9 +98,7 @@ the enclosing type or at the parent type, but not at both).
 
 * *More calls of `Finalize`* in programs that ran without them. That is the purpose, but a wrong
   `Finalize`, or one that is called for a copy without `Adjust`, now shows.
-* *`for C in F (X).Iterate`*: the container is finalized when `Iterate` returns, as today, because
-  this function call is a master itself. So the cursors are of no use, and the program gets
-  `Program_Error`. GNAT keeps the container until the end of the loop. See question 3.
+* *`for C in F (X).Iterate`*: see section 7.
 * *Condition of a conditional expression* within a statement: its objects are finalized as soon
   as the condition is known, not at the end of the statement as the RM says. This is so today for
   operands of calls. Only a program that watches its finalization can see it. It remains so.
@@ -105,10 +107,46 @@ the enclosing type or at the parent type, but not at both).
 
 ## 6. Questions
 
-1. Should steps 4 and 5 be part of this work? They are a separate error, but `Finalize` is called as
-   often as the function is, so the results for membership tests and ranges are wrong without them.
-   Recommended: yes.
-2. Should tasks (step 6) be done now? Functions that return tasks are rare, and GNAT doesn't
-   await them either. Recommended: yes, since it is small, if the other session agrees.
+1. Should steps 4 and 5 be part of this work? *Answer of the user (2026-12-29):* yes, it is important
+   that the expression of a membership test is evaluated only once.
+2. Should tasks (step 6) be done now? *Answer:* yes, if it is straightforward.
 3. Should `for C in F (X).Iterate` follow the RM, or keep the container until the end of the loop as
-   GNAT does? Recommended: the RM, as for class-wide invariants.
+   GNAT does? *Open.* The user agrees that the call of `Iterate` is a master, and asked for an example
+   that shows what the programmer did to deserve `Program_Error`. It is in section 7, and changes
+   the recommendation: keep the container.
+
+## 7. The example for question 3
+
+The result of the iterator function has to refer to the container somehow:
+
+    type Walker (Over : not null access constant List) is
+      limited new Iters.Forward_Iterator with null record;
+
+    function Walk (L : ... List) return Walker is
+    begin
+       return (Over => ...);
+    end Walk;
+
+    for C in Walk (F (X)) loop
+
+| Parameter | `Over =>` | RM | GNAT 15 | `a2xi` today |
+|---|---|---|---|---|
+| `L : List` | `L'Access` | illegal: the result would outlive the parameter | rejected | accepted, which is an error |
+| `L : aliased List` | `L'Access` | legal, and `F (X)` lives until the end of the loop (7.6.1(13/3), 13.f) | right | **wrong**: finalized before the loop |
+| `L : List` | `L'Unchecked_Access` | `F (X)` is finalized when `Walk` returns; the iterator dangles | kept until the end | finalized before the loop |
+
+So without `Unchecked_Access` the language lets the author of `Walk` do it only in the way that works,
+and there we have an error (step 7). In the third case the author of `Walk` deserves
+`Program_Error`.
+
+The containers of the language are the third case, but there the client is not to blame.
+`Iterate (Container : in Vector)` has a plain parameter, and its implementation needs something
+like `Unchecked_Access` (`Unrestricted_Access` in GNAT; here the iterator shares the data of the vector).
+By the letter, the vector `F (X)` is finalized before the first iteration, so all cursors are
+invalid, and the loop is erroneous as soon as it calls `Has_Element` (A.18.2(248-249)). A client who
+writes `for C in F.Iterate loop` can't see that, and `for E of F loop` works.
+
+*Recommendation:* since execution is erroneous, an implementation may do what it likes. Treat the
+container parameter of `Iterate` in the library as if it were explicitly aliased, with a mark that
+does not change its profile. Then the loop works, as with GNAT. For iterators of the user the rules
+of the table apply, without exception.
