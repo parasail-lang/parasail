@@ -51,6 +51,9 @@ package PSC.Trees.Obj_Decl is
       --  For a component of an array type with bounds that depend on the
       --  discriminants, T (...) with the index constraint.  This is never
       --  analyzed either.
+      Partial_View : Optional_Tree;
+      --  In strict Ada, the deferred constant that this one completes, or
+      --  null.  It is not analyzed.
    end record;
 
    function Make

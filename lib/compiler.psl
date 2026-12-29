@@ -2977,10 +2977,12 @@ class PSC::Translate is
                      const Op     := "%_op"     | UI;
                      const Frame  := "@_psc_enclosing_frame_or_type";
                      Get_Routine_Names (Routine, Module, Op);
-                     TLO.Declare(Frame, "i64* `(Frame)(i64, i64, i64*)");
+                     TLO.Declare(Frame,
+                       "i64* `(Frame)(i64*, i64, i64, i64*, i64*)");
                      Static_Link_Reg := "%_call`(UI)_Frame";
                      TLO |= Static_Link_Reg | " = call i64* " | Frame |
-                       "(i64 `(Module), i64 `(Op), i64* " | Type_Reg | ")";
+                       "(i64* %_Context, i64 `(Module), i64 `(Op), i64* " |
+                       Type_Reg | ", i64* %_Local_Area)";
                   end if
                else
                   //  Static link refers to an enclosing stack frame
@@ -4528,9 +4530,9 @@ class PSC::Translate is
                const Op     := "%_op"     | UI;
                const Record := "@_psc_record_enclosing_frame";
                Get_Routine_Names (Target_Routine, Module, Op);
-               TLO.Declare(Record, "void `(Record)(i64, i64, i64*)");
-               TLO |= "call void `(Record)(i64 `(Module), i64 `(Op), i64* " |
-                 Operation_Static_Link | ")";
+               TLO.Declare(Record, "void `(Record)(i64*, i64, i64, i64*)");
+               TLO |= "call void `(Record)(i64* %_Context, i64 `(Module), " |
+                 "i64 `(Op), i64* " | Operation_Static_Link | ")";
                TLO.Next_PSIR_Instr();
                return;
             end if

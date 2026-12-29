@@ -35,6 +35,9 @@ link, and no strict Ada program could be compiled.
 | A failed conversion `T'Class (X)` gave a null that compiled code did not recognize, so there was no exception. | `Unwrapped_Polymorphic_Value` returns the null of the type. |
 | Objects of wrapper types were created wrongly. | `Create_Object_Exported` unwraps the type first. |
 | Operations nested in a type of a subprogram did not find the frame. | `Record_Enclosing_Frame`, `Enclosing_Frame_Or_Type`. |
+| They found that of another task, or one that was gone after a recursive call. | `PSC.Interpreter.Elaborations`, for the interpreter as well. |
+| Rarely, "Large object has null region chunk" in programs with many threads. | The range of valid addresses was extended without a lock, and counted the last chunk in words, not bytes; `Address_Bounds`. |
+| A compiled routine called by the run-time could have at most 5 parameters. | `Call_With_Many` in `Call_Compiled_Routine`; now 61. |
 
 ## 3. The compiler (`lib/compiler.ps?`, `lib/reflection.ps?`)
 
@@ -51,6 +54,13 @@ link, and no strict Ada program could be compiled.
   operations through a type, inlining of nested routines, homonyms.
 - New options `--main=NAME`, `--main-file=FILE`, `--closure=FILE`,
   `--exclude=DIR/`.
+
+- A constant that is only a copy of another one, such as a formal object whose
+  actual is `ASCII.NUL`, was named in the object file as it is written
+  (`_ASCII.NUL`), and nothing defines that symbol, so linking failed.  It now
+  has the full name of the original, `_Standard.ASCII.NUL`
+  (`Name_Of_Selected_Const` in `psc-trees-semantics-dynamic.adb`).  This
+  applies to strict Ada and package Standard only.
 
 ## 4. Building
 
@@ -86,11 +96,12 @@ link, and no strict Ada program could be compiled.
 
 ## 6. Seen but not fixed
 
-- Finalization in compiled code (step 1 of the plan).
-  `Ada.Containers.Multiway_Trees` cannot be used without it, since a tree is made
-  by `Initialize`.
-- Arrays in a protected object, in compiled code: an element gets a wrong value,
-  or its index fails the check.
+- Once, on a busy machine, the compiled compiler stopped with a
+  `Constraint_Error` ("discriminant ...", `aaa.a2i:4007`) for
+  `generic_sharing/use_library_instances.adb`.  Five more runs passed.  Not
+  explained; probably a race.
+- `user_defined_literal_errors/aspects.adb` is the one program for which
+  `compiled.py` still finds a difference.
 - Arrays of more than 65,533 elements in strict Ada.
 - `lib/parascope.psl` does not compile.
 - `pragma Import` in strict Ada is reported as not supported.

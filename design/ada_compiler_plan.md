@@ -91,20 +91,21 @@ objects of library packages are created again when the program starts.
 
 Add a mode to `testsuite/ACATS` that compiles and links each executable test.
 The goal is that no test passes when interpreted and fails when compiled.
-In chapter 7 that is so for all but 4 tests of 36.  In C9 (2026-12-28) it is so
-for all but these, which failed before library-level tasks worked, too:
+In chapter 7 that is so for all but 4 tests of 36.  In C9 it is so for all tests
+(2026-12-28): 201 of 259 pass.  C93005E and C980001 depend on timing.
 
-- C910002: a type declared in a task body or subprogram has one descriptor, with one
-  pointer to the enclosing frame.  If two tasks execute that body at the same time,
-  the operations of the type, here the body of a nested task type, may see the
-  objects of the wrong one.
-- C95082G: `Call_Through_Operation_Desc_Exported` can pass at most 5 parameters,
-  which is not enough for some accept bodies (`Too_Many_Inputs`).
-- C954013, C954016: a requeued call and `abort`; the program hangs.  Not examined.
+Several of the C9 tests used to fail for one of these reasons:
 
-C940005, C940007, C954A02, C954A03, C960002, C974001 and C974013 end with "access
-check failed" in the front end (`Nth_Type_Area_Element`), with the interpreter as
-well.  They used to hang.
+- The operations of a type of a subprogram, and the bodies of its task types, found
+  the frame of another task (`ada_exceptions_and_finalization.md`, "Local types").
+- An accept statement kept its state in the task.  The caller executes the accept
+  body, and if it was fast, it requeued the call or executed a nested accept
+  statement before the accepting task went on, which then waited for the wrong
+  rendezvous.  Now each accept statement has its own `Accept_Info`.
+- An asynchronous select statement in an accept body was never triggered, since
+  abort is deferred there.  `Region_Info.Defer` says what level is normal for it.
+- Accept bodies with more than 5 parameters, up-level pointers included.
+- A local constant that is a copy of a constant of a package.
 
 A script that takes the
 arguments of `a2xi`, but compiles, links and runs, can be given to `run_acats.py`
@@ -178,12 +179,15 @@ and 5.  (The type descriptor plan, steps 1 to 3, has been carried out.)  Measuri
 
 ## 4. Things to know
 
+- To try a change of the front end on a small program, build the interpreter with
+  `make build_ada202x DEBUG=off` and use `bin/a2xc.csh -i`, which interprets the
+  compiler: under two minutes, rather than a full bootstrap.  A bootstrap
+  and `compiled.py` are still needed at the end.
 - The compiler is loaded into the same environment as the user's program, and
   units are searched for in the user's directory.  A ParaSail file there that
   happens to have the name of something the compiler uses is loaded as well.
-- `Enclosing_Frame`, by which a nested operation passed as a parameter finds
-  its frame, is overwritten by recursion and by other threads.  The
-  interpreter has the same limitation.
+- An operation of a type that is declared in a subprogram finds its frame as
+  described in `ada_exceptions_and_finalization.md`, "Local types".
 - Both `a2xc.csh -b1` and `pslc.csh -b1` write `lib/aaa.psi.o`.  The result of
   the first works for ParaSail programs; the other way around was not tried.
 - In strict Ada an array can have at most 65,533 elements, interpreted or

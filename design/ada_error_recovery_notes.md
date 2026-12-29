@@ -120,9 +120,8 @@ these are fixed:
 * An exception that ends a task is not mentioned anywhere. Names of
   predefined exceptions are printed like `STORAGE_ERROR`.
 * Not reported: a nonabstract type that does not override an inherited abstract
-  operation; a literal outside the range of a modular type; some uses of a
-  private type before its full declaration; some ambiguous comparisons of
-  string literals.
+  operation; a literal outside the range of a modular type; some ambiguous
+  comparisons of string literals.
 * Priorities have no effect.
 
 ## Regressions, and what they show
@@ -149,6 +148,12 @@ these are fixed:
 * The other directories have correct programs, by topic. Each was compared with
   GNAT, so `test.out` is what GNAT prints too, apart from the lines of the test
   script. `examples` runs `ada_examples`.
+* To find errors that are missed or wrongly reported, small packages were
+  generated, each with one declaration, in the visible part, the private part and
+  a generic package, and the result was compared with GNAT's. For privacy and
+  freezing this found much more than the ACATS did. But only the ACATS showed
+  that correct programs were rejected, so run a large sample of the C tests too
+  after adding a check.
 * Tests must not depend on what the implementation defines: `Integer` has 64
   bits here and 32 in GNAT, and tasks have to be synchronized for a definite
   order of output.

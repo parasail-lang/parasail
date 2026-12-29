@@ -106,6 +106,9 @@ package body PSC.Interpreter.Tasking is
       Is_Triggered : Boolean := False;
       Excep        : Word_Type := Null_Virtual_Address;
       Excep_Raised : Boolean := False;
+      Defer        : Natural := 0;
+      --  The value of Defer while the abortable part is being executed.  It
+      --  is not zero if the statement is within an accept body.
       Outer        : Region_Ptr;
    end record;
 
@@ -142,6 +145,7 @@ package body PSC.Interpreter.Tasking is
    type Rendezvous_Info is record
       Server       : Thread_Server_Index;
       --  The server that waits for the end of the rendezvous
+      Serial       : Elaborations.Serial_Number := Elaborations.Last_Serial;
       Is_Done      : Boolean := False;
       Excep        : Word_Type := Null_Virtual_Address;
       Excep_Raised : Boolean := False;
@@ -153,6 +157,19 @@ package body PSC.Interpreter.Tasking is
       --  True if the accepting task has been aborted
    end record;
    type Rendezvous_Ptr is access Rendezvous_Info;
+
+   type Accept_Info is record
+      --  An accept or select statement being executed
+      Server  : Thread_Server_Index;
+      --  Normally that of the task.  It is another one if the statement is
+      --  nested in an accept statement.
+      Choices : Selection;
+      Meeting : Rendezvous_Ptr;
+      --  Null until a call has been selected
+      Number  : Word_Type := 0;
+      --  The number of its alternative
+   end record;
+   type Accept_Ptr is access all Accept_Info;
 
    type Call_Info is record
       Caller       : Object_Ptr;
@@ -199,6 +216,8 @@ package body PSC.Interpreter.Tasking is
             Priority       : Word_Type := 15;
             Creator        : Object_Ptr;
             Creator_Server : Server_Or_None := 0;
+            Serial         : Elaborations.Serial_Number :=
+                               Elaborations.Last_Serial;
             Activator      : Server_Or_None := 0;
             Is_Bound       : Boolean := False;
             Master_Server  : Server_Or_None := 0;
@@ -210,13 +229,11 @@ package body PSC.Interpreter.Tasking is
             Failed         : Boolean := False;
             --  True if the activation failed
             Is_Aborted     : Boolean := False with Atomic;
-            Is_Selecting   : Boolean := False;
-            Accept_Server  : Server_Or_None := 0;
-            --  The server that executes the select statement.  It is another
-            --  one if the statement is nested in an accept statement.
-            Choices        : Selection;
-            Chosen         : Call_Ptr;
-            Chosen_Number  : Word_Type := 0;
+            Accepting      : Accept_Ptr;
+            --  Not null if the task waits for a call, and none has been
+            --  selected yet.  What comes after the selection is only in the
+            --  Accept_Info, since the caller can execute another accept
+            --  statement of the task, or be requeued, before this one goes on.
             Must_Terminate : Boolean := False;
             Region         : Region_Ptr;
             --  Not null if this is not a task, but the triggering statement
@@ -299,6 +316,41 @@ package body PSC.Interpreter.Tasking is
    function Acting (Server : Thread_Server_Index) return Object_Ptr is
      (if Info (Server).Acting = null then Env_Task
       else Info (Server).Acting);
+
+   function Meetings (Server_Index : Thread_Server_Index) return Origin_Array
+   is
+      --  The accepting servers wait, so this does not change
+      Meeting : constant Rendezvous_Ptr := Info (Server_Index).Meeting;
+   begin
+      if Meeting = null then
+         return (1 .. 0 => <>);
+      else
+         return Origin'(Meeting.Server, Meeting.Serial)
+           & Meetings (Meeting.Server);
+      end if;
+   end Meetings;
+
+   function Creations (Server_Index : Thread_Server_Index) return Origin_Array
+   is
+      function Creations_Of (T : Object_Ptr) return Origin_Array;
+
+      function Creations_Of (T : Object_Ptr) return Origin_Array is
+         Server : constant Server_Or_None :=
+           (if T = null then 0
+            elsif T.Region /= null then T.Region.Server
+            else T.Creator_Server);
+      begin
+         if Server = 0 then
+            return (1 .. 0 => <>);
+         else
+            return Origin'(Server, T.Serial) & Creations_Of (T.Creator);
+         end if;
+      end Creations_Of;
+   begin
+      return Creations_Of
+        (if Info (Server_Index).Helper /= null then Info (Server_Index).Helper
+         else Acting (Server_Index));
+   end Creations;
 
    function Helper_Region (Server : Thread_Server_Index) return Region_Ptr is
      (if Info (Server).Helper = null then null
@@ -398,15 +450,36 @@ package body PSC.Interpreter.Tasking is
                  and then Info (Server).Meeting.Is_Aborted);
    end Update_Pending;
 
+   function Task_Is_Aborted (Server : Thread_Server_Index) return Boolean is
+     ((Info (Server).Aborted and then Info (Server).Defer = 0)
+      or else
+        --  The caller executes the accept body for the aborted task
+        (Info (Server).Meeting /= null
+         and then Info (Server).Meeting.Is_Aborted
+         and then Info (Server).Defer = Info (Server).Meeting.Defer));
+   --  Return True if the task has been aborted, and abort is not deferred
+
+   function Must_Abort (Server : Thread_Server_Index) return Boolean;
+   --  Return True if what the server executes has to be aborted now
+
    function Must_Abort (Server : Thread_Server_Index) return Boolean is
-     (Abort_Pending (Server) and then not Is_Aborting (Server)
-        and then
-          (Info (Server).Defer = 0
-           or else
-             --  The caller executes the accept body for the aborted task
-             (Info (Server).Meeting /= null
-              and then Info (Server).Meeting.Is_Aborted
-              and then Info (Server).Defer = Info (Server).Meeting.Defer)));
+      Region : Region_Ptr;
+   begin
+      if not Abort_Pending (Server) or else Is_Aborting (Server) then
+         return False;
+      elsif Task_Is_Aborted (Server) then
+         return True;
+      end if;
+      Region := Info (Server).Region;
+      while Region /= null loop
+         if Region.Is_Triggered and then Region.Defer = Info (Server).Defer
+         then
+            return True;
+         end if;
+         Region := Region.Outer;
+      end loop;
+      return False;
+   end Must_Abort;
 
    procedure Check_Abort (Context : in out Exec_Context) is
    begin
@@ -525,8 +598,8 @@ package body PSC.Interpreter.Tasking is
            not Belongs_To (T, Server, Frame, Scope)
            or else
              ((T.State = Completed
-               or else (T.Is_Selecting and then T.Choices.Terminates
-                        and then T.Chosen = null))
+               or else (T.Accepting /= null
+                        and then T.Accepting.Choices.Terminates))
               and then All_Quiet (T.Server)));
    end All_Quiet;
 
@@ -546,7 +619,9 @@ package body PSC.Interpreter.Tasking is
          then
             T.Must_Terminate := True;
             Terminate_All (T.Server);
-            Signal (T.Accept_Server);
+            if T.Accepting /= null then
+               Signal (T.Accepting.Server);
+            end if;
          end if;
       end loop;
    end Terminate_All;
@@ -1216,20 +1291,20 @@ package body PSC.Interpreter.Tasking is
    ---------- Entry calls ----------
 
    procedure Choose
-     (T : Object_Ptr; Call : Call_Ptr; Chosen : out Boolean);
-   --  Accept the call if T has an open alternative for it
+     (Item : in out Accept_Info; Call : Call_Ptr; Chosen : out Boolean);
+   --  Accept the call if the statement has an open alternative for it
 
    procedure Choose
-     (T : Object_Ptr; Call : Call_Ptr; Chosen : out Boolean) is
+     (Item : in out Accept_Info; Call : Call_Ptr; Chosen : out Boolean) is
    begin
       Chosen := False;
-      for Alt of T.Choices.Accepts loop
+      for Alt of Item.Choices.Accepts loop
          if Alt.Index = Call.Index and then Alt.Family = Call.Family then
             Chosen := True;
-            Call.Rendezvous := new Rendezvous_Info'
-              (Server => T.Accept_Server, others => <>);
-            T.Chosen := Call;
-            T.Chosen_Number := Alt.Number;
+            Item.Meeting := new Rendezvous_Info'
+              (Server => Item.Server, others => <>);
+            Item.Number := Alt.Number;
+            Call.Rendezvous := Item.Meeting;
             Call.Code := Alt.Code;
             Call.State := Selected;
             exit;
@@ -1313,12 +1388,12 @@ package body PSC.Interpreter.Tasking is
                Monitor.Release;
                Raise_Tasking_Error (Context, "the called task is completed");
             end if;
-            if Object.Is_Selecting and then Object.Chosen = null
-              and then not Object.Must_Terminate
+            if Object.Accepting /= null and then not Object.Must_Terminate
             then
-               Choose (Object, Call, Is_Chosen);
+               Choose (Object.Accepting.all, Call, Is_Chosen);
                if Is_Chosen then
-                  Signal (Object.Accept_Server);
+                  Signal (Object.Accepting.Server);
+                  Object.Accepting := null;
                end if;
             end if;
             if Call.State = Queued then
@@ -1459,82 +1534,70 @@ package body PSC.Interpreter.Tasking is
    is
       Me : constant Thread_Server_Index := Context.Server_Index;
       T : constant Object_Ptr := Acting (Me);
-      Result : Word_Type := 0;
+      Item : aliased Accept_Info :=
+        (Server => Me, Choices => Info (Me).Building, others => <>);
       Is_Chosen : Boolean := False;
       Position : Natural := 0;
-      Call : Call_Ptr;
       Meeting : Rendezvous_Ptr;
    begin
-      if Info (Me).Building.Accepts.Is_Empty and then not Has_Else
-        and then not Info (Me).Building.Has_Delay
-        and then not Info (Me).Building.Terminates
+      if Item.Choices.Accepts.Is_Empty and then not Has_Else
+        and then not Item.Choices.Has_Delay
+        and then not Item.Choices.Terminates
       then
          Raise_Predefined_Exception
            (Context, Program_Failure, "all guards are closed");
       end if;
       Seize_Or_Abort (Context);
-      declare
-         Outer_Choices : constant Selection := T.Choices;
-      begin
-         T.Choices := Info (Me).Building;
-         T.Chosen := null;
-         T.Must_Terminate := False;
-         T.Accept_Server := Me;
-         for I in 1 .. T.Calls.Last_Index loop
-            Choose (T, T.Calls (I), Is_Chosen);
-            if Is_Chosen then
-               Position := I;
+      T.Must_Terminate := False;
+      for I in 1 .. T.Calls.Last_Index loop
+         Choose (Item, T.Calls (I), Is_Chosen);
+         if Is_Chosen then
+            Position := I;
+            exit;
+         end if;
+      end loop;
+
+      if Position > 0 then
+         Signal (T.Calls (Position).Server);
+         T.Calls.Delete (Position);
+      elsif not Has_Else then
+         T.Accepting := Item'Unchecked_Access;
+         if Item.Choices.Terminates then
+            Wake_Masters;
+         end if;
+         while Item.Meeting = null loop
+            if Must_Abort (Me) then
+               T.Accepting := null;
+               Monitor.Release;
+               Check_Abort (Context);
+            elsif T.Must_Terminate then
+               T.Accepting := null;
+               Monitor.Release;
+               Info (Me).Aborted := True;
+               Abort_Pending (Me) := True;
+               Info (Me).Defer := 0;
+               Check_Abort (Context);
+            elsif Item.Choices.Has_Delay
+              and then Clock >= Item.Choices.Deadline
+            then
+               T.Accepting := null;
                exit;
             end if;
+            Wait_For_Signal (Me, Item.Choices.Deadline);
          end loop;
+      end if;
 
-         if Position > 0 then
-            Signal (T.Calls (Position).Server);
-            T.Calls.Delete (Position);
-         elsif not Has_Else then
-            T.Is_Selecting := True;
-            if T.Choices.Terminates then
-               Wake_Masters;
-            end if;
-            while T.Chosen = null loop
-               if Must_Abort (Me) then
-                  T.Is_Selecting := False;
-                  Monitor.Release;
-                  Check_Abort (Context);
-               elsif T.Must_Terminate then
-                  T.Is_Selecting := False;
-                  Monitor.Release;
-                  Info (Me).Aborted := True;
-                  Abort_Pending (Me) := True;
-                  Info (Me).Defer := 0;
-                  Check_Abort (Context);
-               elsif T.Choices.Has_Delay
-                 and then Clock >= T.Choices.Deadline
-               then
-                  exit;
-               end if;
-               Wait_For_Signal (Me, T.Choices.Deadline);
-            end loop;
-            T.Is_Selecting := False;
-         end if;
-
-         if T.Chosen = null then
-            Result := (if Has_Else then 0 else T.Choices.Delay_Number);
-            T.Choices := Outer_Choices;
-            Monitor.Release;
-            return Result;
-         end if;
-
-         --  Wait for the end of the rendezvous
-         Call := T.Chosen;
-         Result := T.Chosen_Number;
-         T.Choices := Outer_Choices;
-         Meeting := Call.Rendezvous;
-         while not Meeting.Is_Done loop
-            Wait_For_Signal (Me);
-         end loop;
+      Meeting := Item.Meeting;
+      if Meeting = null then
          Monitor.Release;
-      end;
+         return (if Has_Else then 0 else Item.Choices.Delay_Number);
+      end if;
+
+      --  Wait for the end of the rendezvous
+      while not Meeting.Is_Done loop
+         Wait_For_Signal (Me);
+      end loop;
+      Monitor.Release;
       if Meeting.Excep_Raised then
          declare
             Excep : Word_Type := Meeting.Excep;
@@ -1543,7 +1606,7 @@ package body PSC.Interpreter.Tasking is
          end;
       end if;
       Check_Abort (Context);
-      return Result;
+      return Item.Number;
    end Accept_Call;
 
    ---------- Asynchronous select ----------
@@ -1558,7 +1621,8 @@ package body PSC.Interpreter.Tasking is
    is
       Me : constant Thread_Server_Index := Context.Server_Index;
       Region : constant Region_Ptr := new Region_Info'
-        (Server => Me, Outer => Info (Me).Region, others => <>);
+        (Server => Me, Outer => Info (Me).Region, Defer => Info (Me).Defer,
+         others => <>);
       Helper : constant Object_Ptr := new Object_Info'
         (Is_Task => True, Code => Trigger, Region => Region,
          Creator => Acting (Me), others => <>);
@@ -1602,7 +1666,7 @@ package body PSC.Interpreter.Tasking is
             Run (Context, Abortable, Args);
          exception
             when Raised_In_Program =>
-               if Is_Aborting (Me) and then not Info (Me).Aborted
+               if Is_Aborting (Me) and then not Task_Is_Aborted (Me)
                  and then Region.Is_Triggered
                then
                   Is_Aborting (Me) := False;

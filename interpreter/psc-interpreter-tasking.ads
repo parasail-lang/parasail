@@ -24,6 +24,8 @@
 -- S. Tucker Taft.                                                          --
 ------------------------------------------------------------------------------
 
+with PSC.Interpreter.Elaborations;
+
 package PSC.Interpreter.Tasking is
    pragma Elaborate_Body;
    --  Tasks and protected objects of strict Ada (RM 9).
@@ -43,6 +45,22 @@ package PSC.Interpreter.Tasking is
    function In_Use return Boolean;
    pragma Inline (In_Use);
    --  True once a task has been created
+
+   type Origin is record
+      Server : Thread_Server_Index;
+      Serial : Elaborations.Serial_Number;
+      --  The last elaboration at that time
+   end record;
+   type Origin_Array is array (Positive range <>) of Origin;
+
+   function Meetings (Server_Index : Thread_Server_Index) return Origin_Array;
+   --  If the server executes an accept body, return the server of the task
+   --  that accepts the call, and the time when the call was selected, then the
+   --  same for that server, and so on
+
+   function Creations (Server_Index : Thread_Server_Index) return Origin_Array;
+   --  Return where and when the task was created on behalf of which the server
+   --  executes, then the same for the task that has created it, and so on
 
    procedure Bind
      (Server_Index : Thread_Server_Index;

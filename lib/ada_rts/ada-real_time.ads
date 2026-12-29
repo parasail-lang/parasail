@@ -23,13 +23,24 @@ is
    function "-" (Left : Time; Right : Time_Span) return Time;
    function "-" (Left : Time; Right : Time) return Time_Span;
 
-   --  "<", "<=", ">" and ">=" for both types, "+", "-" and "abs" for
-   --  Time_Span are the predefined ones of the full types
+   function "<" (Left, Right : Time) return Boolean;
+   function "<=" (Left, Right : Time) return Boolean;
+   function ">" (Left, Right : Time) return Boolean;
+   function ">=" (Left, Right : Time) return Boolean;
 
+   function "+" (Left, Right : Time_Span) return Time_Span;
+   function "-" (Left, Right : Time_Span) return Time_Span;
+   function "-" (Right : Time_Span) return Time_Span;
+   function "abs" (Right : Time_Span) return Time_Span;
    function "*" (Left : Time_Span; Right : Integer) return Time_Span;
    function "*" (Left : Integer; Right : Time_Span) return Time_Span;
    function "/" (Left, Right : Time_Span) return Integer;
    function "/" (Left : Time_Span; Right : Integer) return Time_Span;
+
+   function "<" (Left, Right : Time_Span) return Boolean;
+   function "<=" (Left, Right : Time_Span) return Boolean;
+   function ">" (Left, Right : Time_Span) return Boolean;
+   function ">=" (Left, Right : Time_Span) return Boolean;
 
    function To_Duration (TS : Time_Span) return Duration;
    function To_Time_Span (D : Duration) return Time_Span;

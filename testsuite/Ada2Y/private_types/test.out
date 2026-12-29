@@ -1,0 +1,26 @@
+*** children
+ 5
+ 8 1 9 0
+ 4
+Exit status 0
+*** uses
+ 15 10
+TRUETRUETRUETRUEFALSETRUE
+ 10 10 10
+xy 10FALSETRUE
+xy 35
+ 5 0
+ 5 5 5
+less
+Exit status 0
+*** views
+ 9 9 3 1
+ 4 16 8
+ 6 7
+ 6 16 7 9
+ 7FALSETRUE
+ 6TRUEFALSE
+TRUETRUETRUE
+ 25 1FALSE
+TRUETRUETRUE
+Exit status 0

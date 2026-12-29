@@ -372,7 +372,7 @@ package body PSC.Interpreter.Heap is
            (Context, Desig, Val,
             Stg_Rgn_Of => Null_For_Stg_Rgn (Global_Data_Stg_Rgn)));
       if not Is_Small (Desig) then
-         Finalization.Register_Permanent (Ptr.Value'Access);
+         Finalization.Register_Allocated (Context, Ptr.Value'Access);
       end if;
       Store_Word
         (Params, 0, To_Address (Ptr.Value'Access)

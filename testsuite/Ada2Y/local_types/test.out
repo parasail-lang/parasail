@@ -1,0 +1,21 @@
+*** collections.adb
+ 6 0
+ 0
+Exit status 0
+*** concurrent.adb
+done
+Exit status 0
+*** recursion.adb
+Show 3 300 3
+Show 2 200 2
+Show 1 100 1
+Show 1 100 1
+Direct 1 100 1
+Show 1 101 1
+Show 2 200 2
+Direct 2 200 2
+Show 2 201 2
+Show 3 300 3
+Direct 3 300 3
+Show 3 301 3
+Exit status 0

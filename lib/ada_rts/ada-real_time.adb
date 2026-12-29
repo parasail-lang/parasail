@@ -14,6 +14,23 @@ package body Ada.Real_Time is
    function "-" (Left : Time; Right : Time) return Time_Span is
      (Time_Span (Integer (Left) - Integer (Right)));
 
+   function "<" (Left, Right : Time) return Boolean is
+     (Integer (Left) < Integer (Right));
+   function "<=" (Left, Right : Time) return Boolean is
+     (Integer (Left) <= Integer (Right));
+   function ">" (Left, Right : Time) return Boolean is
+     (Integer (Left) > Integer (Right));
+   function ">=" (Left, Right : Time) return Boolean is
+     (Integer (Left) >= Integer (Right));
+
+   function "+" (Left, Right : Time_Span) return Time_Span is
+     (Time_Span (Integer (Left) + Integer (Right)));
+   function "-" (Left, Right : Time_Span) return Time_Span is
+     (Time_Span (Integer (Left) - Integer (Right)));
+   function "-" (Right : Time_Span) return Time_Span is
+     (Time_Span (-Integer (Right)));
+   function "abs" (Right : Time_Span) return Time_Span is
+     (Time_Span (abs Integer (Right)));
    function "*" (Left : Time_Span; Right : Integer) return Time_Span is
      (Time_Span (Integer (Left) * Right));
    function "*" (Left : Integer; Right : Time_Span) return Time_Span is
@@ -22,6 +39,15 @@ package body Ada.Real_Time is
      (Integer (Left) / Integer (Right));
    function "/" (Left : Time_Span; Right : Integer) return Time_Span is
      (Time_Span (Integer (Left) / Right));
+
+   function "<" (Left, Right : Time_Span) return Boolean is
+     (Integer (Left) < Integer (Right));
+   function "<=" (Left, Right : Time_Span) return Boolean is
+     (Integer (Left) <= Integer (Right));
+   function ">" (Left, Right : Time_Span) return Boolean is
+     (Integer (Left) > Integer (Right));
+   function ">=" (Left, Right : Time_Span) return Boolean is
+     (Integer (Left) >= Integer (Right));
 
    function To_Duration (TS : Time_Span) return Duration is
      (Duration (Integer (TS) / 10 ** 9)

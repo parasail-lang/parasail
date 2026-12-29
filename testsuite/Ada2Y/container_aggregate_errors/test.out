@@ -25,7 +25,6 @@ uses.adb:18:9: Info: Plain is record ... is no array type and does not have the 
 uses.adb:18:9: Error: Cannot resolve type:
 uses.adb:19:9: Error: does not resolve to Set is new Ada.Finalization.Controlled with record ...:
 uses.adb:19:9: Info:   (1, 2)
-uses.adb:19:9: Info: too many actual operands; last formal is var Data : Implementation.Table_Access
 uses.adb:19:9: Error: Cannot resolve type:
 uses.adb:20:9: Error: does not resolve to Set is new Ada.Finalization.Controlled with record ...:
 uses.adb:20:9: Info:   [1 => 2]

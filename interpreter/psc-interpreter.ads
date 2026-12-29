@@ -1925,7 +1925,7 @@ package PSC.Interpreter is
 
    Too_Many_Inputs : exception;
    --  This exception is raised when the number of inputs exceeds
-   --  the number supported by Call_Compiled_Routine (currently 5 inputs)
+   --  the number supported by Call_Compiled_Routine (currently 61 inputs)
 
    type Routine_Code_Address is access procedure
      (Context : in out Exec_Context;
@@ -1972,8 +1972,9 @@ package PSC.Interpreter is
 
       Enclosing_Frame     : Word_Ptr := null;
       --  For a nested routine that is an operation of a type (in strict Ada),
-      --  this is the local area where it was most recently elaborated.  It is
+      --  this is not null while it is elaborated in some local area, which is
       --  the static link for a call that finds the routine through the type.
+      --  See PSC.Interpreter.Elaborations.
 
       Convention          : Languages.Convention_Enum :=
                               Languages.Convention_Enum'First;
@@ -2105,20 +2106,23 @@ package PSC.Interpreter is
                   "_psc_register_compiled_operations");
 
    procedure Record_Enclosing_Frame
-     (Module_Name    : Word_Type;
+     (Context        : in out Exec_Context;
+      Module_Name    : Word_Type;
       Operation_Name : Word_Type;
       Frame          : Word_Ptr);
    --  Record where a compiled operation of a type that is declared within
-   --  a subprogram is elaborated (see Routine.Enclosing_Frame).
+   --  a subprogram is elaborated (see PSC.Interpreter.Elaborations).
    --  Names are elements of the string table of the file.
    pragma Export (Ada, Record_Enclosing_Frame, "_psc_record_enclosing_frame");
 
    function Enclosing_Frame_Or_Type
-     (Module_Name    : Word_Type;
+     (Context        : in out Exec_Context;
+      Module_Name    : Word_Type;
       Operation_Name : Word_Type;
-      Static_Link    : Word_Ptr) return Word_Ptr;
-   --  Return the frame recorded for the given operation,
-   --  or Static_Link if there is none.
+      Static_Link    : Word_Ptr;
+      Local_Area     : Word_Ptr) return Word_Ptr;
+   --  Return the frame recorded for the given operation that a call from code
+   --  with the given local area refers to, or Static_Link if there is none.
    pragma Export (Ada, Enclosing_Frame_Or_Type,
                   "_psc_enclosing_frame_or_type");
 

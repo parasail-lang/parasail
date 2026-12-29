@@ -220,9 +220,10 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * **Local packages** (`Block_Stmt.Package_Tree`) are a block whose
   declarations live in the enclosing frame, so each call of the enclosing
   subprogram has its own.
-* **Private types** are transparent: after the package specification the full
-  type is used everywhere (`Complete_Private_Types`), so breaking privacy is
-  not detected. Strict types are never `Is_Limited`.
+* **Private types.** After the package specification the full type is used
+  everywhere (`Complete_Private_Types`), also for code generation. What a
+  program may do with it outside the package is checked separately; see
+  "Views of private types" below.
 * **`use`**: all packages used are searched, and overloads are combined.
   `Num_Visible` ends the visible part of a region.
 * When overloads come from several packages, the type region that belongs to
@@ -308,17 +309,70 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * **Private types.** The partial and full view share one symbol. When the
   operations in the visible part are analyzed, the full type has not been, so
   they wait in `Deferred_Operations` until it is.
+* **Views of private types.** The full `Type_Decl` keeps the private declaration
+  as `Partial_View`, which is not analyzed. The declarations of the private part
+  that the parser moves into the visible part have `From_Private_Part`.
+  `Hidden_View (T, Region)` returns the partial view if `T`, or a type from
+  which it is derived, is private in `Region`; `View_Region` is the region being
+  analyzed. For such a type there are no literals, aggregates, components other
+  than discriminants, attributes of scalar types and arrays, predefined
+  operators other than `"="`, or conversions other than between types derived
+  from each other. An assignment to a limited one is an error. A component
+  inherited from a type that is not private here is visible in a private
+  extension (`Is_Hidden_Component`).
+  * Only what is *written* is checked. The front end itself adds literals,
+    comparisons, conversions and assignments that see the full type, so
+    `Is_Written` marks the constructs written by the user, and `Sees_Full_View`
+    or `Is_Predefined` those that are added. If a copy of a tree loses the mark,
+    then an error is missed, but a correct program is not rejected.
+  * An operation in the private part that might override an inherited one can be
+    named from outside (`May_Override`); this is not exact.
+  * Not checked: the initialization of a limited object by a copy, and whether
+    an actual type is of the kind that a formal type like `range <>` requires,
+    which is not checked for other types either.
 * **Inherited operations.** `Pkg.Op (X)`, where `Op` is only inherited by a type
   of `Pkg`, becomes `Op (X)` with `Op` looked up through the operand types.
   Untagged derived types find the operations of all their ancestors, unless
   overridden (`Is_Overridden_For_Derived_Type`). Limit: if `procedure P (X : E;
   Y : D)` has both a type `D` and its derived type `E`, a type derived from `E`
   wrongly inherits it with both parameters replaced.
+* **Implicit operators.** `P."+"` need not be declared in `P`: it can be the
+  predefined one, or an inherited one, for a type of `P`. In a renaming or a
+  call, first the declarations in `P` are tried, then the operators found where
+  the types of the parameters or operands are declared (`Implicit_Operation`,
+  `Found_With_Types`), and never what is directly visible, which is often the
+  very operator being declared. A renaming of a relational or logical operator,
+  `"**"` or `"&"`, also as actual parameter of an instance, is an expression
+  function (`Operator_Renaming`), so for these the constraints of the
+  parameters in the renaming are checked, rather than those of the original.
+  An operation of a derived type hides one inherited from its parent, wherever
+  the two are declared (`Is_More_Derived`).
+  In an instance, a formal subprogram hides one that is found through the types
+  of the operands (`Hides`). A formal `"<"` with the default `<>` means the
+  operator declared with the type, if none is directly visible, since `use type`
+  is not looked at; the predefined one is the last choice.
 * A component of an untagged record type is compared with the predefined `"="`,
   even if the user declared another.
 * Type conversions have a type as prefix, not an operation. The pass before code
   generation must not visit it.
 
+* **Freezing.** Since the parser moves the full declaration of a private type or
+  deferred constant to the end of the visible part, what comes before it in the
+  source can use it. `Check_Object_Freezing` and `Check_Type_Freezing` report the
+  uses that are illegal because they freeze it (RM 13.14(17)): objects, derived
+  types, extensions, actual parameters, and values that are computed. They
+  compare the position of the use with those of the two declarations; what is
+  declared in an instance counts as being where the instance is. The actual for
+  a formal incomplete type (`Is_Incomplete`) is not frozen, nor is anything by a
+  default expression or an expression function.
+  * A constrained subtype, `subtype S is Priv (2)` or `Acc (2)`, freezes nothing,
+    but the parser makes a hidden object `S@Constraint` for it, which has to be
+    left out. Seven correct ACATS programs were rejected before that.
+  * What is declared in a generic unit is checked as well, apart from its formal
+    part.
+  * After an error, an expression can contain itself, so the search in values and
+    types needs a guard (`Enclosing_Values`, `Being_Checked`).
+  * Not reported: `X : Boolean := Priv'Size > 0`.
 * **Private part of a package.** Its operations are analyzed like those of the
   visible part, so that the rest of the package can use them. `Num_Visible`
   tells them apart (`Is_In_Private_Part`). The copy in the module of a tagged
@@ -598,8 +652,14 @@ were missing. Both were added on 2026-12-26:
 * Renaming a slice makes a copy, and sometimes stops code generation (C85006*).
 * In an instance, a formal `"<"` also captures `"<"` on other operands if the
   actual type is the same type. The run-time library avoids it.
-* An integer type behind a private type still accepts literals outside the
-  package. Library units use a record instead.
+* `type Ac is access P` is an error ("Parameters to module instantiation not
+  all compile-time known") in the package of the private type `P` if its full
+  type, further down, is an enumeration type (B74103G, B74103I).
+* An expression function in the visible part cannot use a deferred constant
+  ("Object not yet assigned a location"). In a package within a subprogram, a
+  constant is unknown there and in a formal parameter's default.
+* `'Value` for a character type in an instance raises `Constraint_Error` ("not an
+  enumeration literal", C35507E).
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * Operations that an interface inherits from its second progenitor are not found for a class-wide
@@ -658,6 +718,24 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
 * An operator as actual parameter of an instance always meant the predefined one,
   unless it was relational; a library-level instance with a predefined operator
   as actual caused an internal error.
+* `function "+" (L, R : P.T) return P.T renames P."+";` was rejected if `T` is a
+  derived type or another one with predefined operators, and a renaming of a
+  relational operator under its own name called itself for ever. The same
+  recursion happened with `P."<" (L, R)` in the body of a user-defined `"<"`.
+* `P."-" (X)` was not found if any user-defined `"-"` was visible.
+* A renaming of `"&"`, or of a logical operator for arrays, failed when called
+  with an access check, and `"**"` could not be renamed or be an actual
+  parameter. `X ** N` was rejected if a `"**"` had been declared somewhere.
+* A type conversion `P.T (X)` was rejected if `P` also has a type derived from a
+  user-declared one (`Is_Inherited_Operation`).
+* `A < B` was ambiguous in an instance with a formal `"<"`, if the actual type and
+  its `"<"` are declared in a package within a subprogram.
+* An enumeration literal of a private part could not be the actual parameter of an
+  instance nested in the same package. A character literal was looked up where
+  the formal type is declared, not the actual one.
+* `subtype S is T range L .. F` in an instance stopped code generation if the
+  actual for `L` or `F` is a constant like `ASCII.DEL` (C35507P). The value of a
+  constant can be a reference to another module's constant; it is followed now.
 * Two subprograms with the same types in an instance: the body was matched with
   the wrong declaration (A83009B).
 
@@ -748,6 +826,8 @@ with the `.a2x` dialect too.
   without a terminal it cancels and runs nothing. Move the file away first.
 * The programs that `gnatmake` starts need `realpath` on macOS, or the script
   that stands for the assembler waits forever.
+
+Rules that the ACATS seems not to test are listed in `acats_gaps.md`.
 
 Error recovery, spelling, and the tests in `testsuite/Ada2Y` have their own
 notes: `ada_error_recovery_notes.md`. The plan for shared instances of generic

@@ -1,0 +1,20 @@
+*** renamings.adb
+renamings.adb:12:51: Error: "+" is not defined in P<>:
+renamings.adb:12:51: Info:   "+"
+renamings.adb:12:51: Error: Operation name P."+" not resolved:
+renamings.adb:12:51: Info:   P."+"
+renamings.adb:14:55: Error: "+" is not defined in P<>:
+renamings.adb:14:55: Info:   "+"
+renamings.adb:14:55: Error: Operation name P."+" not resolved:
+renamings.adb:14:55: Info:   P."+"
+renamings.adb:16:53: Error: use of P."and" not resolved:
+renamings.adb:16:53: Info:   (P."and"(L, R))
+renamings.adb:18:53: Error: "mod" is not defined in P<>:
+renamings.adb:18:53: Info:   "mod"
+renamings.adb:18:53: Error: Operation name P."mod" not resolved:
+renamings.adb:18:53: Info:   P."mod"
+renamings.adb:20:46: Error: "Nothing" is not declared in P
+ 8 semantic errors found; there may be more after correcting the names
+---- All done ----
+
+Exit status 1

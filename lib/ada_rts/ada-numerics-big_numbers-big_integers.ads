@@ -103,6 +103,4 @@ private
    function Val (Arg : Big_Integer) return Univ;
    --  Return the value, or raise Program_Error if there is none
 
-   function From_Val (Arg : Univ) return Big_Integer is (Value => Arg);
-
 end Ada.Numerics.Big_Numbers.Big_Integers;

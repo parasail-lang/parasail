@@ -76,6 +76,32 @@ the boundary of the thread, releases its region.
 After the objects of a frame come the allocated objects whose `Finalize` is
 declared in that frame, since it cannot be called any more later.
 
+## Local types
+
+A type has one descriptor, even if the subprogram that declares it is recursive or
+several tasks execute it. Its operations use the objects of the frame that has
+elaborated the type. A call that finds the operation through the descriptor (a
+dispatching call, `Finalize`, the body of a local task type) has to find the frame,
+too. `PSC.Interpreter.Elaborations` does that, for the interpreter and for
+compiled code. There used to be a single pointer for each operation, to the frame
+that had elaborated it last. So another task could get the wrong frame, and after
+a recursive call there was a pointer to a frame that was gone.
+
+Now each server has a stack of its elaborations, and leaving a frame removes those
+of that frame. With only one elaboration of the operation, that is the one. With
+several, `Find` takes the first of these that exists:
+
+1. the frame of the caller, or one that encloses it according to the static links;
+2. the last elaboration by the task that makes the call. If its server executes an
+   accept body, then what was elaborated within the accept body comes first, then
+   that of the accepting task;
+3. the last one by the task that created this one, from before that time, and so on.
+
+One case remains wrong: a recursive subprogram makes a dispatching call for an
+object that belongs to an outer execution of itself, for example one it was passed
+as a class-wide parameter. The object does not say which execution that was, so the
+operation gets the innermost frame.
+
 ## 4. What was learned
 
 About exceptions:

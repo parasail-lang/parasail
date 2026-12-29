@@ -5,6 +5,12 @@ each feature, run with `a2xi`, and with GNAT 15.1.2 where GNAT knows the
 feature. It does not cover every rule of the RM. The gaps in sections 2 and 3 were
 tried again on 2026-12-28, at 594ea74, and the note was rearranged then.
 
+`stt/work` at e26c087 was merged into `stt/ada2022` on 2026-12-29. This brought the privacy of private
+types (their components, literals and predefined operators are not visible outside the package), the
+reports about premature uses of private types and deferred constants, and renamings of predefined
+operators such as `Ada.Calendar.">"`. An image shows the components of a private type nevertheless:
+the trees that the front end makes for it have `Sees_Full_View`.
+
 Everything in section 1 is on the branch `stt/ada2022` only, except for the first
 five rows, which are on `stt/work` as well. Only the interpreter was tried for the
 others, not `a2xc.csh`: that waits for finalization in compiled code.
@@ -107,11 +113,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * A renaming of, or a loop over, a component that depends on the discriminant of an object that can
   change it is accepted (8.5.1, 5.5.2; found 2026-12-29).
 * `O.X'Size` raises no exception if O does not have the component X (4.1.3).
-* The components of a private type are visible outside its package.
 * `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
   `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
-* `function ">" (Left, Right : Time) return Boolean renames Ada.Calendar.">";` calls itself: `Storage_Error`
-  (8.5.4; C960002; found 2026-12-29). b9c8c74 on `stt/work` might correct it.
 * `return Item (P.all);`, where P designates an extension of Item and Item is the result type, gives a value that
   is not equal to the original one (3.9, 6.5; CC50A01; found 2026-12-29).
 * A constant whose value is the expanded name of another constant, `S : constant String := K.S;`, was an internal
@@ -123,6 +126,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * A nonabstract type derived from an abstract null extension has to override an inherited function with a
   controlling result, which is not checked (3.9.3 (4); B393005, B393008; found 2026-12-29).
 * The body of an entry is not checked for its aspect Global (6.1.2; found 2026-12-29).
+* The image of `array (1 .. 2) of T` is `[ 1 => ...,  2 => ...]`, whereas GNAT omits the indexes, since the lower
+  bound is that of the index subtype (4.10; found 2026-12-29).
 * `package L is new Ada.Containers.Doubly_Linked_Lists (T)` is rejected ("not resolved: L.Next"), since the name of the
   instance hides a local variable L in the body of the generic package (8.3, 12.3; found 2026-12-29).
 * `Ada.Containers.Indefinite_Holders` is missing (A.18.18).

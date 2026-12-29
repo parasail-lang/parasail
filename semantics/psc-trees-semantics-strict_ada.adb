@@ -3626,6 +3626,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
                      (Reference_To (Sym, From, Pos), Operand, Pos)
                    else Operand))), Pos));
 
+   function Image_Component (Object, Selector : Optional_Tree)
+     return Optional_Tree is
+   --  Return the given component of Object for use in an image, which shows
+   --  the components of a private type even where they are not visible
+   begin
+      return Result : constant Optional_Tree := Selection.Make
+        (Prefix => Unresolved_Copy (Object), Selector => Selector)
+      do
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+      end return;
+   end Image_Component;
+
    function Image_Call
      (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
       Pos : Position) return Optional_Tree
@@ -3870,7 +3882,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Array_Text
      (Sym : Sym_Ptr; Object : Optional_Tree; From : Region_Ptr;
       Pos : Position; Level : Natural) return Optional_Tree is
-   --  Return the image of an array.  Object is the name of an object.
+   --  Return the image of an array.  Object is the name of an object.  The
+   --  result sees the full view of its type, which might be private.
       Num_Dims : Positive := 1;
       Is_String : Boolean := False;
       Suffix   : constant String :=
@@ -4003,15 +4016,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Is_String := Num_Dims = 1 and then Find (Sym, "Comp") /= null
         and then Is_Character_Type (Find (Sym, "Comp"));
       Text := Dimension_Text (Unresolved_Copy (Object), 1);
+      Tree_Ptr_Of (Text).Sees_Full_View := True;
       if Is_String then
          return Text;
       end if;
-      return Conditional.Make
+      return Result : constant Optional_Tree := Conditional.Make
         (Source_Pos => Pos,
          Kind => Conditional.If_Expr,
          Cond => Is_Empty,
          Then_Part => Null_Text (1),
-         Else_Part => Text);
+         Else_Part => Text)
+      do
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+      end return;
    end Array_Text;
 
    function Presence_Test
@@ -4040,10 +4057,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
       for J in 1 .. Num_Discriminants loop
          Lists.Append
-           (Operands, Selection.Make
-              (Prefix => Unresolved_Copy (Object),
-               Selector => Identifier.Make
-                 (Nth_Component (Sym, J).Str, Pos)));
+           (Operands, Image_Component
+              (Object, Identifier.Make (Nth_Component (Sym, J).Str, Pos)));
       end loop;
       Lists.Append
         (Operands, Id
@@ -4065,9 +4080,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Comp : Sym_Ptr;
 
       function Selected (Comp : Sym_Ptr) return Optional_Tree is
-        (Selection.Make
-           (Prefix => Unresolved_Copy (Object),
-            Selector => Identifier.Make (Comp.Str, Pos)));
+        (Image_Component (Object, Identifier.Make (Comp.Str, Pos)));
 
       function Is_Internal (Comp : Sym_Ptr) return Boolean is
       --  Return True for the additional components of tasks and protected
@@ -4223,9 +4236,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                then Core_Call
                  ("Task_Image",
                   Lists.Make
-                    ((Selection.Make
-                        (Prefix => Unresolved_Copy (Object),
-                         Selector => Id ("Id@", Pos)),
+                    ((Image_Component (Object, Id ("Id@", Pos)),
                       (if Is_Null (Result) then String_Literal ("", Pos)
                        else Result))), Pos)
                elsif Concurrent_Component (Sym, "Lock@") /= null
@@ -4755,6 +4766,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
       then
          return False;
       end if;
+      Next := Name_Symbol (Name, From);
+      if Next /= null and then Next.Kind = Type_Sym_Kind then
+         --  This is a type conversion
+         return False;
+      end if;
       declare
          T : Selection.Tree renames Selection.Tree (Tree_Ptr_Of (Name).all);
       begin
@@ -5091,7 +5107,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Value := Id (Number (2 .. Number'Last) & "000", Pos);
          end;
       end if;
-      return Invocation.Make
+      return Result : constant Optional_Tree := Invocation.Make
         (Kind => Invocation.Class_Aggregate,
          Prefix => Qualified_Name.Make
            (Prefix =>
@@ -5102,7 +5118,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Operands => Lists.Make
            ((1 => Reference.Make
                (Key => Id ("Value", Pos), Referent => Value))),
-         Source_Pos => Pos);
+         Source_Pos => Pos)
+      do
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+      end return;
    end Address_Attribute;
 
    function Is_Real (Sym : Sym_Ptr) return Boolean is
@@ -5245,7 +5264,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Number := Selection.Make
            (Prefix => Object, Selector => Id ("Id@", Pos));
       end if;
-      return Invocation.Make
+      return Result : constant Optional_Tree := Invocation.Make
         (Kind => Invocation.General_Invocation,
          Prefix => Selection.Make
            (Prefix => Selection.Make
@@ -5253,7 +5272,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Selector => Id ("Task_Identification", Pos)),
             Selector => Id ("Task_Id", Pos)),
          Operands => Lists.Make ((1 => Number)),
-         Source_Pos => Pos);
+         Source_Pos => Pos)
+      do
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+      end return;
    end Task_Identity;
 
    function Position_Of (Str, Pattern : String) return Natural is

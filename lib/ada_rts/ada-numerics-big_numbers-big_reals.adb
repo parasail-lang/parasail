@@ -1,3 +1,4 @@
+with Ada.Numerics.Big_Numbers.Big_Integers.Values;
 package body Ada.Numerics.Big_Numbers.Big_Reals is
 
    subtype Univ_Real is A2X.Core.Univ_Real.Univ_Real;
@@ -99,8 +100,8 @@ package body Ada.Numerics.Big_Numbers.Big_Reals is
 
    function "/" (Num, Den : Big_Integers.Valid_Big_Integer)
      return Valid_Big_Real is
-      N : constant Univ := Big_Integers.Val (Num);
-      D : constant Univ := Big_Integers.Val (Den);
+      N : constant Univ := Big_Integers.Values.Value_Of (Num);
+      D : constant Univ := Big_Integers.Values.Value_Of (Den);
    begin
       Check_Divisor (D);
       return Operation (Op_Make, N, D, 0, 1);
@@ -110,19 +111,19 @@ package body Ada.Numerics.Big_Numbers.Big_Reals is
      return Big_Integers.Valid_Big_Integer is
    begin
       Check (Arg);
-      return Big_Integers.From_Val (Arg.Num);
+      return Big_Integers.Values.To_Big_Integer (Arg.Num);
    end Numerator;
 
    function Denominator (Arg : Valid_Big_Real)
      return Big_Integers.Big_Positive is
    begin
       Check (Arg);
-      return Big_Integers.From_Val (Arg.Den);
+      return Big_Integers.Values.To_Big_Integer (Arg.Den);
    end Denominator;
 
    function To_Big_Real (Arg : Big_Integers.Valid_Big_Integer)
      return Valid_Big_Real is
-     (Num => Big_Integers.Val (Arg), Den => 1);
+     (Num => Big_Integers.Values.Value_Of (Arg), Den => 1);
 
    function To_Real (Arg : Integer) return Valid_Big_Real is
      (Num => Integer'Pos (Arg), Den => 1);

@@ -1,0 +1,264 @@
+*** components
+components.adb:22:12: Error: "T1" is not a visible component of VT
+components.adb:22:12: Error: "T1" is not visible
+components.adb:23:13: Error: "T2" is not a visible component of Vdt
+components.adb:23:13: Error: "T2" is not visible
+components.adb:24:13: Error: "T1" is not a visible component of Vdt
+components.adb:24:13: Error: "T1" is not visible
+components.adb:25:75: Error: "T1" is not a visible component of X
+components.adb:25:75: Error: "T1" is not visible
+components.adb:26:83: Error: does not resolve to Ext is new Pk.Tag with record ...:
+components.adb:26:83: Info:   (T1 => 1, Z => 2)
+components.adb:28:10: Error: does not resolve to (Pk<>.)Tag is record ...:
+components.adb:28:10: Info:   (T1 => 1)
+components.adb:28:10: Error: Cannot resolve type:
+components.adb:29:7: Error: Assignment to an object of a limited private type:
+components.adb:29:7: Info:   Pk.L(Vl)
+components.adb:30:16: Error: "X" is not a visible component of Vr
+components.adb:30:16: Error: "X" is not visible
+components.adb:31:13: Error: use of op "*" not resolved:
+components.adb:31:13: Info:   Vf * 2.0
+components.adb:31:13: Error: Cannot resolve type:
+components.adb:32:12: Error: use of op "/=" not resolved:
+components.adb:32:12: Info:   Vm /= 3
+components.adb:32:12: Error: Cannot resolve type:
+components.adb:33:10: Error: use of op ">" not resolved:
+components.adb:33:10: Info:   Vi > Wi
+components.adb:34:13: Error: use of op "<=" not resolved:
+components.adb:34:13: Info:   Vi <= Wi
+components.adb:35:13: Error: The prefix of 'Value is a private type:
+components.adb:35:13: Info:   Pk.I
+components.adb:35:14: Error: use of Pk.I'Value not resolved:
+components.adb:35:14: Info:   Pk.I'Value(Standard'"value_arg"("1"))
+components.adb:35:14: Info: operation name Pk.I'Value has no interpretation
+components.adb:35:14: Error: Cannot resolve type:
+ 30 semantic errors found
+---- All done ----
+
+Exit status 1
+*** names
+names.adb:22:12: Error: Hidden is declared in the private part of Pk:
+names.adb:22:12: Info:   Hidden
+names.adb:23:9: Error: "Hidden" is not visible
+names.adb:24:12: Error: Secret is declared in the private part of Pk:
+names.adb:24:12: Info:   Secret
+names.adb:25:9: Error: "Secret" is not visible
+names.adb:26:10: Error: "red" is not visible; did you mean "rem"?
+names.adb:27:19: Error: Helper is declared in the private part of Pk:
+names.adb:27:19: Info:   Helper
+names.adb:28:16: Error: "Helper" is not visible
+names.adb:29:16: Error: Hidden is declared in the private part of Pk:
+names.adb:29:16: Info:   Hidden
+names.adb:29:29: Error: "T1" is not a visible component of VT
+names.adb:29:29: Error: "T1" is not visible
+names.adb:30:13: Error: Expecting an array, but (Pk<>.)A is new # 6 Array_Type<> is private:
+names.adb:30:13: Info:   Va
+names.adb:30:8: Error: (Pk<>.)A is new # 6 Array_Type<> does not support forward iteration:
+names.adb:30:8: Info:   X of Va forward
+names.adb:30:8: Error: No "indexing" op defined for container:
+ 19 semantic errors found
+---- All done ----
+
+Exit status 1
+*** operations
+operations.adb:22:13: Error: use of op "+" not resolved:
+operations.adb:22:13: Info:   Vi + Wi
+operations.adb:22:13: Error: Cannot resolve type:
+operations.adb:23:13: Error: use of general invocation not resolved:
+operations.adb:23:13: Info:   Pk."+"(Vi, Wi)
+operations.adb:23:13: Error: Cannot resolve type:
+operations.adb:24:11: Error: not resolved:
+operations.adb:24:11: Info:   -Vi
+operations.adb:24:11: Info: operand's type (Univ_Character<>.)Univ_Character is private does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:24:11: Info: operand "indexing"("-", "to_univ"(Vi)) is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:24:11: Error: Cannot resolve type:
+operations.adb:25:14: Error: not resolved:
+operations.adb:25:14: Info:   abs Vi
+operations.adb:25:14: Info: operand's type (Univ_Character<>.)Univ_Character is private does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:25:14: Info: operand "indexing"("abs", "to_univ"(Vi)) is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:25:14: Error: Cannot resolve type:
+operations.adb:26:13: Error: use of op "**" not resolved:
+operations.adb:26:13: Info:   Vi ** 2
+operations.adb:26:13: Error: Cannot resolve type:
+operations.adb:28:12: Error: use of op "<" not resolved:
+operations.adb:28:12: Info:   Vi < Wi
+operations.adb:28:12: Error: Cannot resolve type:
+operations.adb:32:12: Error: use of general invocation not resolved:
+operations.adb:32:12: Info:   Pk."<"(Vi, Wi)
+operations.adb:32:12: Error: Cannot resolve type:
+operations.adb:33:10: Error: not resolved:
+operations.adb:33:10: Info:   1
+operations.adb:33:10: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:33:10: Info: operand 1 is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:34:13: Error: use of op "*" not resolved:
+operations.adb:34:13: Info:   Vi * 1
+operations.adb:34:15: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:34:15: Info: operand 1 is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:34:15: Info: operand 1 does not match Y : I
+operations.adb:34:13: Error: Cannot resolve type:
+operations.adb:35:12: Error: use of op "=" not resolved:
+operations.adb:35:12: Info:   Vi = 1
+operations.adb:35:12: Error: Cannot resolve type:
+operations.adb:36:18: Error: Illegal conversion of a private type, from (Pk<>.)I is new # 4 Integer<> to ((Core<>.)Integers<>.)Integer<>:
+operations.adb:36:18: Info:   Vi
+operations.adb:36:9: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+operations.adb:36:9: Info:   Integer(Vi)
+operations.adb:37:16: Error: Illegal conversion of a private type, from ((Core<>.)Integers<>.)Integer<> to (Pk<>.)I is new # 4 Integer<>:
+operations.adb:37:16: Info:   N
+operations.adb:37:13: Error: does not resolve to (Pk<>.)I is new # 4 Integer<>:
+operations.adb:37:13: Info:   Pk.I(N)
+operations.adb:40:16: Error: not resolved:
+operations.adb:40:16: Info:   1
+operations.adb:40:16: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:40:16: Info: operand 1 is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:40:15: Error: not resolved:
+operations.adb:40:15: Info:   Pk.I::(1)
+operations.adb:41:12: Error: The prefix of 'Pos is a private type:
+operations.adb:41:12: Info:   Pk.I
+operations.adb:41:13: Error: use of Pk.I'Pos not resolved:
+operations.adb:41:13: Info:   Pk.I'Pos(Vi)
+operations.adb:41:13: Info: operation name Pk.I'Pos has no interpretation
+operations.adb:41:13: Error: Cannot resolve type:
+operations.adb:42:13: Error: The prefix of 'First is a private type:
+operations.adb:42:13: Info:   Pk.I
+operations.adb:43:13: Error: The prefix of 'Succ is a private type:
+operations.adb:43:13: Info:   Pk.I
+operations.adb:43:14: Error: use of Pk.I'Succ not resolved:
+operations.adb:43:14: Info:   Pk.I'Succ(Vi)
+operations.adb:43:14: Info: operation name Pk.I'Succ has no interpretation
+operations.adb:43:14: Error: Cannot resolve type:
+operations.adb:44:13: Error: The prefix of 'Max is a private type:
+operations.adb:44:13: Info:   Pk.I
+operations.adb:44:14: Error: use of Pk.I'Max not resolved:
+operations.adb:44:14: Info:   Pk.I'Max(Vi, Wi)
+operations.adb:44:14: Info: operation name "indexing" has no interpretation
+operations.adb:44:14: Error: Cannot resolve type:
+operations.adb:47:12: Error: use of op ">=" not resolved:
+operations.adb:47:12: Info:   Vi >= 1
+operations.adb:47:12: Error: use of op "<=" not resolved:
+operations.adb:47:12: Info:   Vi <= 3
+operations.adb:49:16: Error: Expecting a discrete type, but (Pk<>.)I is new # 4 Integer<> is private:
+operations.adb:49:16: Info:   !!14::(Vi) .. Wi
+operations.adb:50:9: Error: Expecting a discrete type, but (Pk<>.)I is new # 4 Integer<> is private:
+operations.adb:50:9: Info:   Vi
+operations.adb:51:13: Error: use of op "/" not resolved:
+operations.adb:51:13: Info:   Vf / Vf
+operations.adb:51:13: Error: Cannot resolve type:
+operations.adb:52:10: Error: not resolved:
+operations.adb:52:10: Info:   1.0
+operations.adb:52:10: Info: operand's type (Univ_Real<>.)Univ_Real<> does not match param type (Pk<>.)F is new # 3 Float
+operations.adb:52:10: Info: operand 1.0 is of univ type *not* convertible to (Pk<>.)F is new # 3 Float
+operations.adb:53:12: Error: use of op ">" not resolved:
+operations.adb:53:12: Info:   Vf > Vf
+operations.adb:53:12: Error: Cannot resolve type:
+operations.adb:54:18: Error: Illegal conversion of a private type, from (Pk<>.)F is new # 3 Float to ((Core<>.)Integers<>.)Integer<>:
+operations.adb:54:18: Info:   Vf
+operations.adb:54:9: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
+operations.adb:54:9: Info:   Integer(Vf)
+operations.adb:55:13: Error: red is declared in the private part of Pk:
+operations.adb:55:13: Info:   red
+operations.adb:56:12: Error: use of op "<" not resolved:
+operations.adb:56:12: Info:   Ve < Ve
+operations.adb:56:12: Error: Cannot resolve type:
+operations.adb:57:13: Error: The prefix of 'Val is a private type:
+operations.adb:57:13: Info:   Pk.E
+operations.adb:57:14: Error: use of Pk.E'Val not resolved:
+operations.adb:57:14: Info:   Pk.E'Val(0)
+operations.adb:57:14: Info: operation name Pk.E'Val has no interpretation
+operations.adb:57:14: Error: Cannot resolve type:
+operations.adb:58:13: Error: use of op "and" not resolved:
+operations.adb:58:13: Info:   Vm and Vm
+operations.adb:58:13: Error: Cannot resolve type:
+operations.adb:59:14: Error: not resolved:
+operations.adb:59:14: Info:   not Vm
+operations.adb:59:14: Info: operand's type (Univ_Character<>.)Univ_Character is private does not match param type (Pk<>.)M is new # 1 Modular<>
+operations.adb:59:14: Info: operand "indexing"("not", "to_univ"(Vm)) is of univ type *not* convertible to (Pk<>.)M is new # 1 Modular<>
+operations.adb:59:14: Error: Cannot resolve type:
+operations.adb:60:9: Error: use of Va not resolved:
+operations.adb:60:9: Info:   Va(1)
+operations.adb:60:9: Error: Cannot resolve type:
+operations.adb:61:10: Error: does not resolve to (Pk<>.)A is new # 6 Array_Type<>:
+operations.adb:61:10: Info:   ( ..  => True)
+operations.adb:61:10: Error: Cannot resolve type:
+operations.adb:62:13: Error: use of op "and" not resolved:
+operations.adb:62:13: Info:   Va and Va
+operations.adb:62:13: Error: Cannot resolve type:
+operations.adb:63:14: Error: use of op "not" not resolved:
+operations.adb:63:14: Info:   not Va
+operations.adb:63:14: Error: Cannot resolve type:
+operations.adb:64:11: Error: use of operation not resolved:
+operations.adb:64:11: Info:   Va'Length
+operations.adb:64:11: Info: no interpretations for: Va'Length
+operations.adb:64:11: Error: Cannot resolve type:
+operations.adb:65:4: Error: "Set_Slice" is not visible
+operations.adb:66:7: Error: "X" is not a visible component of Vr
+operations.adb:67:10: Error: does not resolve to (Pk<>.)R is record ...:
+operations.adb:67:10: Info:   (X => 1)
+operations.adb:67:10: Error: Cannot resolve type:
+operations.adb:69:10: Error: does not resolve to (Pk<>.)Ptr is new # 1 Access_Type<>:
+operations.adb:69:10: Info:   null
+operations.adb:69:10: Info: identifier null is not defined
+operations.adb:69:10: Error: Cannot resolve type:
+operations.adb:70:12: Error: use of "deref" not resolved:
+operations.adb:70:12: Info:   "deref"(Vp)
+operations.adb:70:12: Error: Cannot resolve type:
+operations.adb:71:10: Error: not resolved:
+operations.adb:71:10: Info:   "new_object"(Integer'Default_Object)
+operations.adb:71:10: Info: operand's type (Univ_Character<>.)Univ_Character is private does not match param type (Pk<>.)Ptr is new # 1 Access_Type<>
+operations.adb:71:10: Info: operand "indexing"("new_object", null) is of univ type *not* convertible to (Pk<>.)Ptr is new # 1 Access_Type<>
+operations.adb:71:10: Error: Cannot resolve type:
+operations.adb:72:9: Error: This is compared with null, but its type (Pk<>.)Ptr is new # 1 Access_Type<> is private:
+operations.adb:72:9: Info:   Vp
+operations.adb:73:12: Error: use of op "=" not resolved:
+operations.adb:73:12: Info:   Vl = Wl
+operations.adb:73:12: Error: Cannot resolve type:
+operations.adb:74:4: Error: Assignment to an object of a limited private type:
+operations.adb:74:4: Info:   Vl
+operations.adb:76:12: Error: "X" is not a visible component of Vd
+operations.adb:76:12: Error: "X" is not visible
+operations.adb:78:10: Error: not resolved:
+operations.adb:78:10: Info:   "abc"
+operations.adb:78:10: Info: operand's type (Univ_String<>.)Univ_String<> does not match param type (Pk<>.)S is new # 7 String
+operations.adb:78:10: Info: operand "abc" is of univ type *not* convertible to (Pk<>.)S is new # 7 String
+operations.adb:79:13: Error: use of op "&" not resolved:
+operations.adb:79:13: Info:   Vs & Vs
+operations.adb:79:13: Error: Cannot resolve type:
+operations.adb:80:12: Error: use of op "<" not resolved:
+operations.adb:80:12: Info:   Vs < Vs
+operations.adb:80:12: Error: Cannot resolve type:
+operations.adb:81:52: Error: use of op "+" not resolved:
+operations.adb:81:52: Info:   V + V
+operations.adb:81:52: Error: Cannot resolve type:
+operations.adb:83:41: Error: not resolved:
+operations.adb:83:41: Info:   1
+operations.adb:83:41: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type J is new # 9 I
+operations.adb:83:41: Info: operand 1 is of univ type *not* convertible to J is new # 9 I
+operations.adb:84:36: Error: not resolved:
+operations.adb:84:36: Info:   1
+operations.adb:84:36: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:84:36: Info: operand 1 is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:84:41: Error: not resolved:
+operations.adb:84:41: Info:   3
+operations.adb:84:41: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Pk<>.)I is new # 4 Integer<>
+operations.adb:84:41: Info: operand 3 is of univ type *not* convertible to (Pk<>.)I is new # 4 Integer<>
+operations.adb:85:34: Error: The prefix of 'First is a private type:
+operations.adb:85:34: Info:   Pk.I
+operations.adb:85:34: Error: The prefix of 'Last is a private type:
+operations.adb:87:62: Error: "+" is not defined in Pk<>:
+operations.adb:87:62: Info:   "+"
+operations.adb:87:62: Error: Operation name Pk."+" not resolved:
+operations.adb:87:62: Info:   Pk."+"
+operations.adb:89:65: Error: use of Pk."<" not resolved:
+operations.adb:89:65: Info:   (Pk."<"(L, R))
+operations.adb:91:53: Error: Operation name "+" not resolved:
+operations.adb:91:53: Info:   "+"
+operations.adb:93:12: Error: The prefix of 'Digits is a private type:
+operations.adb:93:12: Info:   Pk.F
+operations.adb:94:12: Error: The prefix of 'Machine_Radix is a private type:
+operations.adb:94:12: Info:   Pk.F
+operations.adb:95:12: Error: The prefix of 'Width is a private type:
+operations.adb:95:12: Info:   Pk.I
+ 112 semantic errors found
+---- All done ----
+
+Exit status 1
