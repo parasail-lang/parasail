@@ -1,0 +1,164 @@
+# `for C in F (X).Iterate`, and tampering with containers (RM A.18.2)
+
+Plan of 2026-12-28, for the question that was left open in
+`rm_7_6_1_finalization_of_prefixes_plan.md` (section 7). Nothing of it is implemented. It overlaps with
+items 8 and 9 of `ada_2022_gaps.md` (`Stable`, `Tampering_With_Cursors_Prohibited`).
+
+## 1. The problem
+
+    function F (X : Integer) return Vector;
+    for C in F (X).Iterate loop ... Element (C) ... end loop;
+
+`Iterate` returns an object with a copy of the access value `Container.Data`. Nothing tells the
+container that such a copy exists. The function call `F (X).Iterate` is a master, so the
+vector is finalized before the first iteration, and frees the data. The loop then fails with
+
+    PROGRAM_ERROR dereference of an access value whose object has been freed
+
+The same is true of lists and sets (tried), and by their source of maps and trees. The interpreter
+detects the freed object reliably, so nothing is corrupted, but the message does not say what is wrong.
+
+The temporary is only the visible case. The mark is missing for every container:
+
+| In a loop `for C in V.Iterate` | RM | GNAT 15 | `a2xi` today |
+|---|---|---|---|
+| `V.Append (...)` | `Program_Error` | `Program_Error` | accepted |
+| `V := ...` | `Program_Error` | `Program_Error` | accepted; the *next* iteration raises `Program_Error`, for the freed object |
+| `V.Replace_Element (C, ...)` | allowed | allowed | allowed |
+| `for C in F (X).Iterate` | `Program_Error`, see section 2 | works | `Program_Error`, for the freed object |
+
+These are the cases that always work, today as well:
+
+    for E of F (X) loop                                  -- the loop keeps the container
+    declare V : Vector renames F (X); begin for C in V.Iterate loop
+
+## 2. What the RM says
+
+* Tampering with the cursors of the container is prohibited while the iterator object exists, and "the
+  iterator object needs finalization" (A.18.2(230.2/5)).
+* While it is prohibited for V, *the finalization of V* propagates `Program_Error`, as do the calls that
+  tamper (introduction of A.18.2, before 91/5).
+* So for `F (X).Iterate`: the iterator exists, the master of `F (X)` ends, its finalization raises
+  `Program_Error`, and that is raised immediately after leaving the master (7.6.1(17.2/1)), before the
+  first iteration.
+
+This corrects section 7 of the other plan, which said that the loop is erroneous, and that an implementation
+may therefore do what it likes. That would be so without the mark. With it the outcome is defined,
+and it is the one the user described: `Program_Error` from `Finalize`. GNAT has the check in its
+`Finalize`, but its loop keeps the temporary until the end, so the check never fails there.
+
+## 3. Alternatives
+
+### A. The iterator marks the container, and `Finalize` checks the mark
+
+A count of "busy" iterators in the shared data: `Iterate` adds one, `Finalize` of the iterator subtracts
+one. Operations that tamper, and `Finalize` of the container, raise `Program_Error` if it is not zero.
+
+* `F (X).Iterate` raises `Program_Error` before the first iteration, by the letter of the RM.
+* It also corrects the first two rows of the table, and provides `Tampering_With_Cursors_Prohibited`.
+* A program that works with GNAT is rejected at run time.
+* It needs the two corrections of section 4 first.
+
+### B. The container and the iterator share the data
+
+`Finalize` of the container does not free the data while an iterator exists; the iterator frees it.
+
+* `F (X).Iterate` works, also if the iterator is kept in an object.
+* It contradicts "the finalization of V propagates `Program_Error`" for every container, also a declared one.
+  An iterator that outlives its container is a mistake that should be reported.
+* The elements would be finalized later than the container.
+
+### C. The loop keeps the container
+
+`Expand_One_Loop` declares a hidden object for `F (X)`, as it does already for `for E of F (X)`:
+
+    @Container : constant Vector := F (X);
+    @Iterator  : ... := @Container.Iterate;
+
+* `F (X).Iterate` works, as in GNAT, and the change is small and in one place.
+* The container lives longer than the RM says. It can only be done for the containers of the
+  language: with an iterator of the user the program could see the wrong order of `Finalize`.
+* Only the loop is covered, not `I : ... renames F (X).Iterate`. Treating the parameter of `Iterate` as
+  explicitly aliased (step 7 of the other plan) would cover that too.
+* Alone it corrects nothing else in the table. With A it prevents the exception in this one case.
+
+### D. Iterate over a stable view or copy
+
+`Stable` helps in one of the two forms of loop only:
+
+| Loop | Role of `Stable` |
+|---|---|
+| `for E of V` | The RM asks for it: `Iterator_View => Stable.Vector`, and 5.5.2(12/6) makes a view of V, not a copy, for the loop. It prohibits tampering once instead of for each element |
+| `for C in V.Iterate` | None. `Iterator_View` does not apply, and C is a `Vectors.Cursor` that has to designate an element *of V*: with a copy `V.Replace_Element (C, ...)` would raise `Program_Error` or be lost |
+| `for C in F (X).Iterate` | A copy would work, but the result of `F (X)` already is an object that nobody else can change. Keeping it (C) has the same effect without copying |
+
+`Stable.Iterate` has the same problem with a temporary, `Stable.Copy (V).Iterate`, and the same answer.
+So `Stable` should follow A, which it needs for its own mark, but it does not replace A.
+
+### E. A warning at compile time
+
+"The container is finalized before the loop starts; use `for ... of`, or rename the function result".
+It is a small addition to A, for an iterator function of the language's containers that is called directly for
+a function result.
+
+## 4. What is wrong in the engine first
+
+A prototype of A, as a package of a user, showed that the count never went down. Both errors are
+older than this work, and concern all programs:
+
+| Error | Effect here |
+|---|---|
+| An object whose declared type is `T'Class` for an *interface* T is never finalized if its type is controlled itself. (It is finalized if only a component is controlled) | `Iterate` returns `...Reversible_Iterator'Class`, an interface. After one loop the container would remain busy |
+| `return R : T do ... end return;` in a function that returns `T'Class`: the object is copied, and the original finalized. For a limited type this is wrong; for others it is a needless `Adjust` and `Finalize` | An iterator that is returned like that is finalized before the loop. `return T'(...)` is right |
+
+With an iterator function that uses `return T'(...)`, as our library does, the prototype raised `Program_Error` for the temporary at the right
+place, and the loop over a container that is kept worked.
+
+A third error was found, but the containers do not need it: `for C in Fun (X)` is rejected if Fun
+returns a specific type `new Limited_Controlled and Forward_Iterator`, with the interface not as the parent.
+
+## 5. Recommendation
+
+**A, with E.** A is what the RM says and it is needed in any case for items 8 and 9. E tells the
+author what to write instead, before the program runs. C is possible on top of A at any time, if programs
+written for GNAT should run unchanged; it is left out because it gives up the `Program_Error` that the
+RM asks for. B is not recommended.
+
+## 6. Work, for A and E
+
+Each step is a commit, with tests.
+
+1. *The first two errors of section 4*, with tests that have nothing to do with containers, also in compiled
+   code. This is the only step that changes the code generator.
+2. *A shared unit* `Ada.Containers.Tampering` (not in the RM, like `Chunked_Iterators`): the counts for
+   cursors and for elements, the checks, and a limited controlled type that holds a mark. The counts
+   have to be atomic, since several tasks may read the same container.
+3. *Vectors.* `Iterate`, the procedures with a `Process` parameter, all operations that tamper, assignment,
+   `Finalize`, and the two functions `Tampering_With_..._Prohibited`. `Chunked_Iterators.Splitter`
+   becomes controlled, and can then also free its array of chunks.
+4. *The other containers*: lists; maps and sets, hashed and ordered; trees.
+5. *Tampering with elements by `Reference`*: the reference types become controlled. This costs time for
+   each `V (I) := ...`, and should be measured first.
+6. *The warning.*
+
+Then `Stable` (item 8) with `Iterator_View`, by its own plan.
+
+Points to watch:
+
+* `Finalize` of a container that is busy still has to finalize the elements, but the record with the
+  counts must remain until the last iterator is gone, or that iterator would change a freed object.
+* An empty container has no data (`Data = null`), so there is nowhere to count. Either it gets its data when
+  it is first marked, which an `in` parameter does not allow, or it always has data. Until then,
+  `Append` in the presence of an iterator over an empty vector would not be detected.
+* The message should name tampering. An exception of a `Finalize` is replaced by "Finalize
+  raised an exception" today.
+
+*Tests.* In the ACATS, 45 tests mention tampering. Most do not compile yet for other
+reasons (bounded containers, `Generic_Keys`, `Constant_Reference` in prefixed notation), so they
+will show little at first; CXAI032 fails only because the check is missing. New tests are needed for
+`F (X).Iterate`, all ways to leave a loop, nested and parallel loops, and an iterator that is declared.
+
+## 7. Question
+
+Should `for C in F (X).Iterate` raise `Program_Error` with a warning at compile time (A with E, recommended), or
+work as with GNAT (A with C)? Steps 1 to 5 are the same for both.

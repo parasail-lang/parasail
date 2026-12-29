@@ -45,14 +45,14 @@ of them.
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
 | 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
-| 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized; planned in `rm_7_6_1_finalization_of_prefixes_plan.md` | small to medium |
+| 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | done 2026-12-28, except for tasks in the result and explicitly aliased parameters; see `rm_7_6_1_finalization_of_prefixes_plan.md` | small |
 | 3 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
 | 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
 | 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
-| 9 | Containers: `Tampering_With_Cursors_Prohibited` | A.18 | missing | small |
+| 9 | Containers: `Tampering_With_Cursors_Prohibited`, and the checks that go with it | A.18 | missing; planned in `rm_a_18_2_tampering_and_iterators_plan.md`, should precede 8 | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |
@@ -103,10 +103,14 @@ of them.
 * An assignment to a component of a variant that does not exist does not raise
   `Constraint_Error`. In a delta aggregate it does.
 * The components of a private type are visible outside its package.
-* `F (X).C`, where F returns an object with controlled parts: the result is
-  never finalized. See `rm_7_6_1_finalization_of_prefixes_plan.md`.
-* The tested expression of a membership test, and the prefix of `F (X)'Range`, are evaluated two
-  or more times (4.5.2, 3.6.2; found 2026-12-29). Part of the same plan.
+* `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
+  `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
+* An object of the type `T'Class`, where T is an interface, is never finalized if its own type is
+  controlled (7.6.1; found 2026-12-28).
+* `return R : T do` in a function that returns `T'Class` copies R and finalizes the original, also if T is
+  limited (6.5, 7.6; found 2026-12-28).
+* `for C in Fun (X)`, where Fun returns a specific type that has the iterator interface as a progenitor
+  but not as its parent, is rejected (5.5.2; found 2026-12-28).
 * Implicit dereference of a whole object or function result, `X := Ref_Obj;` (4.1.5; found
   2026-12-29). It works as a prefix, and for the indexing of containers.
 * Objects allocated for a local access type to a library-level type are finalized only at the end

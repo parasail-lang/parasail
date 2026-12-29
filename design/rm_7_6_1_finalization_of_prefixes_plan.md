@@ -1,6 +1,8 @@
 # Finalization of the result in `F (X).C` (RM 7.6.1)
 
-Plan of 2026-12-29, for item (B) of `ada_2022_gaps.md`. Questions 1 and 2 of section 6 are answered; question 3 is open.
+Plan of 2026-12-29, for item (B) of `ada_2022_gaps.md`. Steps 1 to 5 were
+done on 2026-12-28 (section 8); 6 and 7 are open. Question 3 has its own plan now,
+`rm_a_18_2_tampering_and_iterators_plan.md`.
 How finalization works in general is in `ada_exceptions_and_finalization.md`.
 
 If a function call or an aggregate is an operand of a call, or the initial value of an object, it is
@@ -111,9 +113,8 @@ the enclosing type or at the parent type, but not at both).
    that the expression of a membership test is evaluated only once.
 2. Should tasks (step 6) be done now? *Answer:* yes, if it is straightforward.
 3. Should `for C in F (X).Iterate` follow the RM, or keep the container until the end of the loop as
-   GNAT does? *Open.* The user agrees that the call of `Iterate` is a master, and asked for an example
-   that shows what the programmer did to deserve `Program_Error`. It is in section 7, and changes
-   the recommendation: keep the container.
+   GNAT does? *Open*, see `rm_a_18_2_tampering_and_iterators_plan.md`. The user agrees that the call of `Iterate` is a master, and asked for an example
+   that shows what the programmer did to deserve `Program_Error`. It is in section 7.
 
 ## 7. The example for question 3
 
@@ -142,11 +143,29 @@ and there we have an error (step 7). In the third case the author of `Walk` dese
 The containers of the language are the third case, but there the client is not to blame.
 `Iterate (Container : in Vector)` has a plain parameter, and its implementation needs something
 like `Unchecked_Access` (`Unrestricted_Access` in GNAT; here the iterator shares the data of the vector).
-By the letter, the vector `F (X)` is finalized before the first iteration, so all cursors are
-invalid, and the loop is erroneous as soon as it calls `Has_Element` (A.18.2(248-249)). A client who
-writes `for C in F.Iterate loop` can't see that, and `for E of F loop` works.
+By the letter, the vector `F (X)` is finalized before the first iteration. A client who writes
+`for C in F.Iterate loop` can't see that, and `for E of F loop` works.
 
-*Recommendation:* since execution is erroneous, an implementation may do what it likes. Treat the
-container parameter of `Iterate` in the library as if it were explicitly aliased, with a mark that
-does not change its profile. Then the loop works, as with GNAT. For iterators of the user the rules
-of the table apply, without exception.
+This section used to recommend keeping the container, since the loop would be erroneous. That is not so if
+the iterator marks the container, as A.18.2 requires: then its finalization raises `Program_Error`. The
+alternatives are in `rm_a_18_2_tampering_and_iterators_plan.md`.
+
+## 8. State
+
+| Step | Commit | Remarks |
+|---|---|---|
+| 1 Selection | dcb8ffe | |
+| 2 Scopes | cc191e3, 206e5c3 | GNAT 15 finalizes some of these objects later than the RM says |
+| 3 Conversions | c48cbb0 | also the operand of a tag test |
+| 4 Memberships | be22c38 | the operand is renamed in a declare expression |
+| 5 `'Range` | 3c0c23b | loops, memberships, slices, choices of array aggregates; GNAT 15 calls the function twice in some of them |
+
+What is left:
+
+* The bounds of a subtype or of an object, `subtype S is Integer range F (X)'Range` and
+  `A : Vec (F (X)'Range)`, still call F twice.
+* In a membership test whose choices do not determine a type, with an overloaded function as the operand,
+  the operand is still evaluated more than once. So is a volatile or atomic variable.
+* Tasks (step 6): C761016 fails only for them.
+
+New tests that pass: C761013, C761014 and C761015.
