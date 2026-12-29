@@ -1329,6 +1329,8 @@ package body PSC.Syntax is
 
                elsif Command_Arg = "-fold-case" then
                   Fold_Case := True;
+               elsif Command_Arg = "-compiling" then
+                  Interpreter.Is_Compiling := True;
 
                elsif Is_Command_Flag (Command_Arg) then
                   --  Rest of line is a command, which is executed

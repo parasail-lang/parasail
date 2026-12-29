@@ -1438,7 +1438,34 @@ package body PSC.Trees.Semantics is
       Num_Errors : Natural := 0;
    begin
       --  Do semantic analysis and execute the command(s)
-      Num_Errors := Analyze_Library (Command_To_Execute);
+      begin
+         Num_Errors := Analyze_Library (Command_To_Execute);
+      exception
+         when Interpreter.Raised_In_Program =>
+            --  The elaboration of a library package raised an exception, which
+            --  has been reported.  Finalize what has been elaborated, as at
+            --  the end of a program.
+            Messages.Number_Of_Run_Time_Errors :=
+              Messages.Number_Of_Run_Time_Errors + 1;
+            if not Interpreter.Is_Compiling then
+               begin
+                  Interpreter.Finalize_Library_Objects
+                    (Interpreter.Initial_Context.all);
+               exception
+                  when Interpreter.Raised_In_Program =>
+                     null;
+               end;
+            end if;
+
+         when E : others =>
+            --  Report it here, since the program does not end, and so nothing
+            --  is reported, before the servers have been shut down.
+            Put_Line
+              (Standard_Error,
+               "Error: Internal: raised " &
+               Ada.Exceptions.Exception_Information (E));
+            Num_Errors := 1;
+      end;
 
       --  Shut down thread servers
       if Command_To_Execute'Length = 0 then

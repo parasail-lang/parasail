@@ -1,0 +1,38 @@
+*** failed_activation
+aaa.a2i: Runtime error: raised A2X.Core.Exceptions.Tasking_Error : activation of a task failed
+Exit status 3
+*** in_generics
+ 4
+ 10
+ 20
+ 4
+ 10
+store is empty
+g
+Exit status 0
+*** in_packages
+counter 131
+second is closed
+slot 7
+slot 7
+slot 7
+sum 1007
+echo 10
+echo 20
+echo 30
+TRUE TRUE
+Exit status 0
+*** with_finalization
+ 1
+ 2
+main is done
+nobody refers to this task
+finalize 5 77
+Exit status 0
+*** with_statements
+ 42
+Constraint_Error
+ 99 43
+FALSE
+TRUE
+Exit status 0

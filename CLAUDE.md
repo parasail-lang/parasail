@@ -127,7 +127,8 @@ program is of no use: `make build_ada202x DEBUG=off`, then `bin/a2xc.csh -i -O2 
 same holds after changing the components of a type in the sources of the compiler
 (`lib/compiler.ps?`, `lib/llvm_printer.ps?`). Compiled code finalizes objects as the
 interpreter does, also after exceptions (`design/ada_exceptions_and_finalization.md`).
-Tasks and protected objects of library packages do not work yet in compiled code.
+Library packages are elaborated by the compiler (`-compiling`), so the statements of
+a package body cannot call an entry of a library-level task in compiled code.
 See `design/ada_compiler_plan.md`.
 
 ## Architecture

@@ -21133,10 +21133,16 @@ package body PSC.Interpreter is
      (Addr : Object_Virtual_Address;
       Type_Desc : Type_Descriptor_Ptr;
       Name : Strings.U_String;
-      Module : Type_Descriptor_Ptr := null) is
+      Module : Type_Descriptor_Ptr := null)
+   is
+      Suffix : constant String := "@Constraint";
    begin
       if Type_Desc /= null and then Addr /= Null_Virtual_Address
         and then not Is_Small (Type_Desc)
+        and then Ada.Strings.Fixed.Tail
+          (Strings.To_String (Name), Suffix'Length) /= Suffix
+        --  T@Constraint only holds the discriminants of T.  Its other parts
+        --  belong to another object.
       then
          Finalization.Register_Permanent
            (Virtual_To_Physical_Address (Addr), Name, Module);
@@ -21167,6 +21173,12 @@ package body PSC.Interpreter is
    Library_Objects   : Name_Vectors.Vector;
    Library_Constants : Constant_Maps.Map;
 
+   type Task_Names is array (Library_Task_Item) of Strings.U_String_Index;
+   package Task_Name_Maps is new Ada.Containers.Ordered_Maps
+     (Strings.U_String_Index, Task_Names, Strings."<");
+   Library_Tasks : Task_Name_Maps.Map;
+   --  Indexed by the name of the task type
+
    procedure Add_Library_Object (Name : Word_Type) is
    begin
       Library_Objects.Append (Strings.U_String_Index (Name));
@@ -21178,7 +21190,93 @@ package body PSC.Interpreter is
       Library_Constants.Include (Strings.U_String_Index (Name), Object);
    end Define_Library_Constant;
 
-   procedure Register_Library_Objects is
+   function Nth_Library_Task_Name
+     (Index : Positive; Item : Library_Task_Item) return Strings.U_String
+   is
+      T : constant Tasking.Library_Task := Tasking.Nth_Library_Task (Index);
+      Code : Routine_Ptr;
+      Link : Type_Descriptor_Ptr;
+   begin
+      if T.Type_Desc = null then
+         return Strings.Null_U_String;
+      end if;
+      Code := Nth_Routine
+        (Routine_Index
+           (Fetch_Word
+              (Virtual_To_Physical_Address (T.Code),
+               Large_Obj_Header_Size + 1)));
+      case Item is
+         when Task_Type =>
+            return T.Type_Desc.Name;
+         when Body_Module =>
+            return Code.Full_Module_Name;
+         when Body_Name =>
+            return Routine_Name_With_Overloading_Index (Code);
+         when Static_Link =>
+            Link := Nth_Library_Task_Module (Index);
+            return (if Link = null then Strings.String_Lookup ("")
+                    else Link.Name);
+      end case;
+   end Nth_Library_Task_Name;
+
+   function Nth_Library_Task_Module
+     (Index : Positive) return Type_Descriptor_Ptr
+   is
+      T : constant Tasking.Library_Task := Tasking.Nth_Library_Task (Index);
+   begin
+      return (if T.Type_Desc = null then null
+              else To_Type_Desc_Or_Op_Map
+                (Word_To_Word_Ptr
+                   (Fetch_Word
+                      (Virtual_To_Physical_Address (T.Code),
+                       Large_Obj_Header_Size + 2))));
+   end Nth_Library_Task_Module;
+
+   procedure Add_Library_Task
+     (Type_Name, Module_Name, Operation_Name, Link_Name : Word_Type) is
+   begin
+      Library_Tasks.Include
+        (Strings.U_String_Index (Type_Name),
+         (Strings.U_String_Index (Type_Name),
+          Strings.U_String_Index (Module_Name),
+          Strings.U_String_Index (Operation_Name),
+          Strings.U_String_Index (Link_Name)));
+   end Add_Library_Task;
+
+   function Library_Task_Body
+     (Context : in out Exec_Context; Type_Name : Strings.U_String)
+      return Word_Type
+   is
+      Index : constant Strings.U_String_Index := Strings.Index (Type_Name);
+   begin
+      if not Library_Tasks.Contains (Index) then
+         return 0;
+      end if;
+      declare
+         Names : constant Task_Names := Library_Tasks (Index);
+         Code  : constant Routine_RW_Ptr := Get_Routine_By_Global_Id
+           ((Module_Name    => Names (Body_Module),
+             Operation_Name => Names (Body_Name),
+             Is_Builtin     => False));
+         Link  : constant Type_Descriptor_Ptr := Get_Type_Desc_By_Name
+           (Strings.To_U_String (Names (Static_Link)));
+         Desc  : Word_Type;
+      begin
+         if Code.Routine_Addr = null then
+            return 0;
+         end if;
+         Desc := Create_Operation_Desc
+           (Context, Null_Object_Locator, Null_Object_Locator,
+            Null_Object_Locator, Code.Conv_Desc,
+            SL_Addr     =>
+              (if Link = null then 0
+               else Word_Ptr_To_Word (To_Word_Ptr (Link))),
+            Target_Addr => Routine_Code_Address_To_Word (Code.Routine_Addr));
+         return Copy_To_Global (Desc, Context.Server_Index);
+      end;
+   end Library_Task_Body;
+
+   procedure Register_Library_Objects (Context : in out Exec_Context) is
    begin
       for Index of Library_Objects loop
          declare
@@ -21193,12 +21291,18 @@ package body PSC.Interpreter is
                  (Strings.String_Lookup (Image (Image'First .. Pos - 1))));
          begin
             if Library_Constants.Contains (Index) then
+               Tasking.Recreate_Parts (Context, Library_Constants (Index));
                Finalization.Register_Permanent (Library_Constants (Index));
             elsif Type_Desc /= null and then not Type_Desc.Has_Op_Map
               and then Type_Desc.Nested_Objs /= null
             then
                for Info of Type_Desc.Nested_Objs.all loop
                   if Info.Name = Name then
+                     if not Is_Small (Info.Data.Type_Desc) then
+                        Tasking.Recreate_Parts
+                          (Context,
+                           Virtual_To_Physical_Address (Info.Data.Addr));
+                     end if;
                      Register_Library_Object
                        (Info.Data.Addr, Info.Data.Type_Desc, Name);
                   end if;
@@ -22500,6 +22604,15 @@ package body PSC.Interpreter is
       exception
          when Raised_In_Program =>
             Failed := True;
+         when E : others =>
+            --  A check has failed in compiled code
+            Failed := True;
+            begin
+               Raise_Failure_In_Program (Context, E);
+            exception
+               when Raised_In_Program =>
+                  null;
+            end;
       end;
       Server_Info_Array (Server_Index).Current_State := (others => <>);
       Free_Initial_Tcb (Initial_Tcb, Server_Index => Server_Index);

@@ -126,7 +126,7 @@ begin
 
    --  Call the per-file global constructors
    Interpreter.Invoke_Per_File_Initializers;
-   Interpreter.Register_Library_Objects;
+   Interpreter.Register_Library_Objects (Context.all);
    Is_Elaborated := True;
 
    --  Used if the main program is written in strict Ada

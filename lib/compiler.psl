@@ -6489,12 +6489,25 @@ class PSC::Translate is
       end if
 
       if Has_Main then
-         //  Library-level objects that are to be finalized must exist, even if
-         //  nothing in the program refers to them.
+         //  Library-level objects that are to be finalized, or that have tasks
+         //  or protected parts, must exist, even if nothing in the program
+         //  refers to them.
          var N : Univ_Integer := 1;
          while Reflection::Type_Descriptor::Nth_Library_Object (N) not null loop
             const Module :=
               Reflection::Type_Descriptor::Library_Object_Module (N);
+            if Module not null then
+               const Type_Index := LL.PFT.Get_Local_Index (Module);
+            end if
+            N += 1;
+         end loop
+
+         //  The same for the static links of the bodies of library-level tasks
+         N := 1;
+         while Reflection::Type_Descriptor::Library_Task_Name (N, 1) not null
+         loop
+            const Module :=
+              Reflection::Type_Descriptor::Library_Task_Module (N);
             if Module not null then
                const Type_Index := LL.PFT.Get_Local_Index (Module);
             end if
@@ -6711,7 +6724,8 @@ class PSC::Translate is
 
       if Has_Main then
          //  Tell the run-time which library-level objects of the program are
-         //  to be finalized, in the order of elaboration.
+         //  to be finalized, or have tasks or protected parts, in the order of
+         //  elaboration.
          const Add_Object := "@_psc_add_library_object";
          var N : Univ_Integer := 1;
          var Object : optional Univ_String :=
@@ -6731,6 +6745,33 @@ class PSC::Translate is
 
          if N > 1 then
             LL.Declare (Add_Object, "void `(Add_Object)(i64)");
+         end if
+
+         //  Tell it where the bodies of the library-level tasks are, since the
+         //  program has to create these tasks again.
+         const Add_Task := "@_psc_add_library_task";
+         N := 1;
+         while Reflection::Type_Descriptor::Library_Task_Name (N, 1) not null
+         loop
+            var Params : Univ_String := "";
+            for Item in 1 .. 4 forward loop
+               const Name : optional Univ_String :=
+                 Reflection::Type_Descriptor::Library_Task_Name (N, Item);
+               const Str_Index := LL.PFS.Get_Local_Index (Name);
+               const Id := "%_task" | N | "_" | Item;
+               Init_Func |= Ind | Id | "_ptr" |
+                 " = getelementptr i64, i64* %_Str_Tab, i64 " |
+                 Str_Index-1 | '\n';
+               Init_Func |= Ind | Id | " = load i64, i64* " | Id |
+                 "_ptr\n";
+               Params |= (Item == 1? "i64 " : ", i64 ") | Id;
+            end loop
+            Init_Func |= Ind | "call void `(Add_Task)(" | Params | ")\n";
+            N += 1;
+         end loop
+
+         if N > 1 then
+            LL.Declare (Add_Task, "void `(Add_Task)(i64, i64, i64, i64)");
          end if
       end if
 

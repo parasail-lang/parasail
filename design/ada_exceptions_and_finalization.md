@@ -111,6 +111,12 @@ About finalization:
 - *Library-level objects are elaborated by the compiler*, so the program needs a list
   of them, by name. Positions differ from one compilation to the next. And the
   compiler must not finalize them, or start tasks, when it is run itself.
+- *What a value refers to by number does not exist in the program.* Tasks and
+  protected objects of library packages are created again when it starts, by going
+  through the values (`Tasking.Recreate_Parts`).
+- *A value can be there twice.* `T@Constraint` holds the parts of the object of
+  which it only describes the discriminants. Whoever goes through all library-level
+  objects has to leave it out.
 - *The compiler contains its own types.* After a change of the components of a type
   in its sources, the old compiler program creates objects that are too small.
   Build it with the interpreter first (`a2xc.csh -i`).

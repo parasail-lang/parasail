@@ -3459,6 +3459,11 @@ package PSC.Interpreter is
    --  number of the server identifies the task, so another server must not
    --  steal a pico-thread, such as the one for statements with a handler.
 
+   Is_Compiling : Boolean := False;
+   --  Set by "-compiling".  True means that this is the compiler, which
+   --  elaborates the library packages of strict Ada for the program that it
+   --  compiles, but must not activate their tasks.
+
    type Server_Flags is array (Thread_Server_Index) of Boolean
      with Atomic_Components;
 
@@ -3554,14 +3559,15 @@ package PSC.Interpreter is
       Module : Type_Descriptor_Ptr := null);
    --  Finalize the library-level object at the given address when
    --  Finalize_Library_Objects is called, if it has controlled parts.
+   --  Remember its name if it has controlled parts, tasks or protected parts.
    --  Type_Desc is null if it is an operation.  Module is the type descriptor
    --  that has the object among its Nested_Objs, if any.
 
    function Nth_Library_Object (Index : Positive) return Strings.U_String;
    function Nth_Library_Object_Module
      (Index : Positive) return Type_Descriptor_Ptr;
-   --  Return the name of an object given to Register_Library_Object that has
-   --  controlled parts, counting in the order of elaboration, or Null_U_String
+   --  Return the name of an object given to Register_Library_Object whose name
+   --  was remembered, counting in the order of elaboration, or Null_U_String
    --  if there are fewer; and the type descriptor that it belongs to, or null.
 
    function Is_Library_Object (Addr : Object_Virtual_Address) return Boolean;
@@ -3579,10 +3585,35 @@ package PSC.Interpreter is
    pragma Export
      (Ada, Define_Library_Constant, "_psc_define_library_constant");
 
-   procedure Register_Library_Objects;
+   type Library_Task_Item is
+     (Task_Type, Body_Module, Body_Name, Static_Link);
+
+   function Nth_Library_Task_Name
+     (Index : Positive; Item : Library_Task_Item) return Strings.U_String;
+   function Nth_Library_Task_Module
+     (Index : Positive) return Type_Descriptor_Ptr;
+   --  For a type of which there are library-level tasks: return the name of
+   --  its type descriptor, the two names that identify the routine of the task
+   --  body, and the name of the type descriptor that is the static link of the
+   --  body; and that type descriptor.  Return Null_U_String or null if there
+   --  are fewer such types.
+
+   procedure Add_Library_Task
+     (Type_Name, Module_Name, Operation_Name, Link_Name : Word_Type);
+   --  Called while a compiled program starts, with the names that
+   --  Nth_Library_Task_Name returned in the compiler
+   pragma Export (Ada, Add_Library_Task, "_psc_add_library_task");
+
+   function Library_Task_Body
+     (Context : in out Exec_Context; Type_Name : Strings.U_String)
+      return Word_Type;
+   --  Return an operation descriptor for the body of the task type, as given
+   --  by Add_Library_Task, or 0 if it is not in the program
+
+   procedure Register_Library_Objects (Context : in out Exec_Context);
    --  Call Register_Library_Object for the objects given to
-   --  Add_Library_Object, once all type descriptors exist.  Ignore those that
-   --  are not in the program.
+   --  Add_Library_Object, once all type descriptors exist, and create their
+   --  tasks and protected parts.  Ignore objects that are not in the program.
 
    procedure Compiled_Lifetime_Op
      (Context    : in out Exec_Context;

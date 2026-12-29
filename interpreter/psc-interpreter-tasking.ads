@@ -69,6 +69,31 @@ package PSC.Interpreter.Tasking is
    procedure Finish_Main (Context : in out Exec_Context);
    --  Wait for the tasks that belong to library packages
 
+   --  The compiler elaborates library packages, so it creates their tasks and
+   --  protected objects, and their numbers get into the compiled program.
+   --  The program has to create them again.
+
+   function Has_Parts (Value : Word_Type) return Boolean;
+   --  Return True if the object Value might have parts that are tasks or
+   --  protected objects
+
+   procedure Recreate_Parts
+     (Context : in out Exec_Context; Object : Word_Ptr);
+   --  Create the tasks and protected objects within the object held by the
+   --  given word, and store their numbers.  The tasks will be activated by
+   --  Start_Main.
+
+   type Library_Task is record
+      Type_Desc : Non_Op_Map_Type_Ptr := null;
+      --  The task type
+      Code      : Word_Type := 0;
+      --  Operation descriptor of the task body
+   end record;
+
+   function Nth_Library_Task (Index : Positive) return Library_Task;
+   --  Return a type of which there are library-level tasks, and its body, or
+   --  (others => <>) if there are fewer
+
    procedure Check_Abort (Context : in out Exec_Context);
    --  Raise Raised_In_Program if the current task has been aborted.  No
    --  handler will be invoked.

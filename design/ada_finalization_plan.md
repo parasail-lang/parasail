@@ -629,7 +629,7 @@ whole of ACATS is run when a major task is complete, so after steps 2 and 8.
    interpreter pass compiled as well, and the others fail in the same way as with
    the interpreter. Of the tests of finalization (C760 and C761) only C761001 is
    different. The four have causes that have nothing to do with finalization:
-   - C761001: a task or protected object at library level; see below.
+   - C761001: a task or protected object at library level; see below (done since).
    - C730A01 and C730A02: endless recursion (`Storage_Error`) in an operation that a
      private extension of a generic formal type inherits.
    - C730004: `llc` rejects the code, since two functions have the name
@@ -652,20 +652,60 @@ Done when all programs of `compiled.py` print the same as with the interpreter,
 `overflow_with_task`, which needs a stack check in compiled code (step 2 of
 `ada_compiler_plan.md`).
 
-### Not done: tasks and protected objects at library level, compiled
+### Tasks and protected objects at library level, compiled
 
 The compiler elaborates library packages, so it also creates their tasks and
 protected objects. Only the *number* of such an object gets into the program,
-where nothing with that number exists. A call then raises `Program_Error` ("null
-task or protected object"). It is worse if the program has created another object
-that got the same number: then both share a lock and queues, without any message.
-Two files compiled separately can use the same number, too, so the numbers cannot
-simply be kept.
+where nothing with that number exists. So the program creates these objects again
+when it starts, before the library-level tasks are activated:
 
-The program would have to create these objects again when it starts, as it does now
-for the finalization of library-level objects: list all objects that contain a task
-or protected object, not only those with controlled parts; go through each value
-and give every such part a new number; and for a task, find its body by name.
+- `Register_Library_Object` in the front end also remembers the names of objects
+  with parts that are tasks or protected objects. They are in the same list as the
+  objects to be finalized, so the file with the main program names them
+  (`_psc_add_library_object`) and has their type descriptors.
+- `Tasking.Recreate_Parts` goes through the value of each object. A component of
+  type `A2X.Core.Tasking.Handle` marks a task, and one of type `Lock` a protected
+  object; the component before it is the number, and gets a new one.
+- For each type of which there are library-level tasks, the file with the main
+  program also names the routine of the body and its static link
+  (`_psc_add_library_task`). `Library_Task_Body` makes an operation descriptor.
+- `a2xc.csh` runs the front end with `-compiling`. Without that, a package body with
+  statements activates its tasks before them, as it should, but in the compiler.
+  With it, such tasks stay as they are, and the program activates them.
+
+`T@Constraint`, a hidden constant with the discriminants of `X : T (3)`, holds the
+same task as `X`. It is not registered any more. So a controlled object with a
+discriminant constraint at library level is no longer finalized twice, which
+happened in the interpreter as well.
+
+Tests: `testsuite/Ada2Y/library_tasks`, and `library_finalization/constrained.adb`.
+
+What still differs, since the compiler elaborates library packages:
+
+- The statements of a package body are executed by the compiler, before the tasks
+  start. If they call an entry of a library-level task, then `Program_Error` is
+  raised, in the compiler. Only elaboration by the program itself would solve this.
+  (An exception in the elaboration of a package used to leave the interpreter and
+  the compiler hanging, since nobody stopped its servers. `Analyze` does it now, and
+  the exit status is 3; test `library_finalization/in_elaboration`.)
+- `P : Ptr := new T;` at library level leaves an address of the compiler in the
+  program (see step 5), also if `T` is or has a task or protected object.
+
+*Checked:* all language suites; `compiled.py`, and 20 times for the topics with
+tasks and finalization; 250 tests of ACATS 4.2 and all of ACATS_2Y interpreted; and
+for the first time all of C9 *compiled* (with C761001 and CXC). That found, and
+this step also corrects:
+
+- `delay until` was rejected with `-fold-case`, so always when compiling.
+  `Until_Time` was missing from the names with a fixed spelling (`tasks/delays.adb`).
+- A check that fails in a compiled barrier or protected operation is a plain Ada
+  exception, which `Tasking` did not expect, so the program could hang
+  (`tasks/failed_checks.adb`).
+- Any other exception that leaves `Analyze_Library` is reported now, rather than
+  leaving the compiler hanging.
+
+What remains is listed in step 3 of `ada_compiler_plan.md`. The compiler of the
+commit before this one fails for the same tests.
 
 ### Risks
 
