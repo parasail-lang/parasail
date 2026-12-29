@@ -15,3 +15,12 @@ finished 6
 -1-2
 finished-2
 Exit status 0
+*** timed_calls.adb
+closed gate: else delay skipped
+open gate: 5 delay skipped
+cell: 55 55 not skipped
+counter: 1 2 skipped
+doubler: 2 4 skipped
+server: 77
+Next  3
+Exit status 0

@@ -641,6 +641,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  access parameter.  Change its name so that it is not visible, unless
    --  the designated type is a tagged type declared in From.
 
+   function Is_Timed_Name (Name : String) return Boolean;
+   --  Return True for the name of an operation that is declared by
+   --  With_Timed_Calls in ada_strict.y
+
    function Is_Companion_Name (Name : String) return Boolean;
    --  Return True for the name of such a companion
 
@@ -657,11 +661,15 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  ada_strict.y for the call Object.E of a timed or conditional entry
    --  call, and there is such an operation
 
-   procedure Restore_Renamed_Call
-     (Call : in out Invocation.Tree; From : Symbols.Region_Ptr);
-   --  If Call was changed by Selected_Call, but does not call an entry
-   --  directly, then change it back.  This is for P.Proc (X), where Proc is
-   --  an entry renamed as a procedure.
+   procedure Resolve_Timed_Call
+     (Call : in out Invocation.Tree; From : Symbols.Region_Ptr;
+      Is_Renamed : out Boolean);
+   --  If Call was made by Selected_Call in ada_strict.y for a timed or
+   --  conditional call, and does not call an entry directly, then change it
+   --  to call the hidden operation P@Timed of a limited interface (see
+   --  With_Timed_Calls), if there is one for the procedure P.  Otherwise
+   --  change it back.  This is for P.Proc (X), where Proc is an entry renamed
+   --  as a procedure, and Is_Renamed is True then.
 
    function Tag_Attribute
      (Tagged_Type : Symbols.Sym_Ptr; Object : Optional_Tree;

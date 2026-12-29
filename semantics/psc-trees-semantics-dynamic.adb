@@ -17525,6 +17525,14 @@ package body PSC.Trees.Semantics.Dynamic is
                               Emit (Cg_Visitor, Info.Code.Instrs (I),
                                 VM_Checks_Off => True);
                            end loop;
+
+                           --  Num_Locals is for the whole routine.  The
+                           --  compiler numbers the registers of inlined calls
+                           --  from there (see Inlining_Reg_Adjustment).
+                           Routine_Code.Num_Locals :=
+                             VM_Obj_Unique_Num'Max
+                               (Routine_Code.Num_Locals,
+                                Info.Code.Num_Locals);
                            Info.Code := null;
                         end;
                      end loop;

@@ -108,6 +108,8 @@
       Is_Tagged : Boolean := False;
       Is_Limited : Boolean := False;
       Is_Synchronized : Boolean := False;
+      Is_Limited_Interface : Boolean := False;
+      --  For an interface; Is_Limited is not set, see Make_Module for types
       Is_Aliased : Boolean := False;
       Is_Constant : Boolean := False;
       Is_Not_Null : Boolean := False;
@@ -574,6 +576,8 @@ type_definition :
                              Is_Limited => False,
                              --  See Make_Module for types
                              Is_Synchronized => $1.Flag.Is_Synchronized,
+                             Is_Limited_Interface => $1.Flag.Is_Limited
+                               or else $1.Flag.Is_Synchronized,
                              others => False),
                others => <>);
     }
@@ -2653,6 +2657,10 @@ package body Ada_Strict_Parser is
    package Identifier renames PSC.Trees.Identifier;
 
    package Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
+
+   Limited_Interfaces : Name_Sets.Set;
+   --  The names of all limited interfaces.  Other types can have the same
+   --  names; see Adapt_Companion in the semantic phase.
 
    Local_Packages : Name_Sets.Set;
 
@@ -6220,6 +6228,9 @@ package body Ada_Strict_Parser is
             declare
                Others_List : Lists.List;
             begin
+               if Def.Def_Flags.Is_Limited_Interface then
+                  Limited_Interfaces.Include (Lower (Id_Str (Name)));
+               end if;
                for I in 2 .. Lists.Length (Def.Def_List) loop
                   Lists.Append
                     (Others_List, Lists.Nth_Element (Def.Def_List, I));
@@ -7272,6 +7283,23 @@ package body Ada_Strict_Parser is
      (Decls : Lists.List; Statements : Optional_Tree; Token : YYSType)
       return Optional_Tree;
 
+   function Param_Names (Params : Lists.List) return Lists.List;
+
+   function Standard_Name (Name : String; Pos : Src_Pos)
+     return Optional_Tree;
+
+   function Subprogram_Body
+     (Name : Optional_Tree; Inputs : Lists.List; Result_Type : Optional_Tree;
+      Statements : Optional_Tree) return Optional_Tree;
+
+   function "&" (Left, Right : Lists.List) return Lists.List;
+
+   function Wait_Param (Pos : Src_Pos) return Optional_Tree is
+   --  The last parameter of a hidden procedure for timed calls
+     (Make_Parameter
+        (Id_Tree ("Wait@", Pos), Param_Decl.Default_Param,
+         Standard_Name ("Duration", Pos), Null_Optional_Tree));
+
    function With_Companions (Decls, Other_Decls : Lists.List)
      return Lists.List is
    --  Return the declarations Decls of a package, with a companion after each
@@ -7460,12 +7488,81 @@ package body Ada_Strict_Parser is
       return Result;
    end With_Companions;
 
+   function With_Timed_Calls (Decls : Lists.List) return Lists.List is
+   --  Return the declarations Decls of a package, with a hidden procedure
+   --  P@Timed (X; ...; Wait@ : Duration) after each primitive procedure
+   --  P (X; ...) of a limited interface.  It is for a timed or conditional
+   --  call of P, RM 9.7.2 (3/2).  Its body calls P, which is right unless P is
+   --  implemented by an entry.  In that case it is overridden (see
+   --  Declare_Implementation).
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Decls) loop
+         Lists.Append (Result, Lists.Nth_Element (Decls, I));
+         if Not_Null (Lists.Nth_Element (Decls, I))
+           and then Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all in
+             Operation.Tree
+         then
+            declare
+               Op : Operation.Tree renames Operation.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all);
+               Is_Candidate : constant Boolean :=
+                 Is_Id (Op.Name) and then Is_Null (Op.Op_Equiv)
+                 and then Op.Implementation = 0
+                 and then Lists.Is_Empty (Op.Operation_Outputs)
+                 and then not Lists.Is_Empty (Op.Operation_Inputs)
+                 and then
+                   (Op.Companion_Param > 0
+                    or else (for all C of Id_Str (Op.Name) => C /= '@'));
+               Mark : constant Optional_Tree :=
+                 (if Is_Candidate
+                  then Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                    (Op.Operation_Inputs, 1)).all).Param_Type
+                  else Null_Optional_Tree);
+               Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
+               Actuals : Lists.List;
+               Timed : Optional_Tree;
+            begin
+               if Not_Null (Mark) and then Is_Id (Mark)
+                 and then Limited_Interfaces.Contains (Lower (Id_Str (Mark)))
+               then
+                  Actuals := Param_Names (Op.Operation_Inputs);
+                  Actuals := Lists.Replace_Nth_Element
+                    (Actuals, 1, Invocation.Make
+                    (Kind => Invocation.General_Invocation,
+                     Prefix => Qualifier.Qualify
+                       ((Qualifier.Is_Polymorphic => True, others => False),
+                        Copy_Tree (Mark)),
+                     Operands => Lists.Make
+                       ((1 => Lists.Nth_Element (Actuals, 1))),
+                     Source_Pos => Pos));
+                  Timed := Subprogram_Body
+                    (Id_Tree (Id_Str (Op.Name) & "@Timed", Pos),
+                     Copy_List (Op.Operation_Inputs)
+                       & Lists.Make ((1 => Wait_Param (Pos))),
+                     Null_Optional_Tree,
+                     Invocation.Make
+                       (Kind => Invocation.Operation_Call,
+                        Prefix => Copy_Tree (Op.Name),
+                        Operands => Actuals,
+                        Source_Pos => Pos));
+                  Operation.Tree (Tree_Ptr_Of (Timed).all).Companion_Param :=
+                    1;
+                  Lists.Append (Result, Timed);
+               end if;
+            end;
+         end if;
+      end loop;
+      return Result;
+   end With_Timed_Calls;
+
    function Declare_Package
      (Name : Optional_Tree; Visible_Part, Private_Part : Lists.List)
       return YYSType is
-      Exports : Lists.List := With_Companions (Visible_Part, Private_Part);
-      Implements : Lists.List :=
-        With_Companions (Private_Part, Visible_Part);
+      Exports : Lists.List := With_Timed_Calls
+        (With_Companions (Visible_Part, Private_Part));
+      Implements : Lists.List := With_Timed_Calls
+        (With_Companions (Private_Part, Visible_Part));
 
       procedure Set_Place (Decls : Lists.List; Place : Package_Part) is
       begin
@@ -8476,9 +8573,6 @@ package body Ada_Strict_Parser is
    function Make_Block (Decls : Lists.List; Statements : Optional_Tree;
      Pos : Src_Pos) return Optional_Tree;
 
-   function Standard_Name (Name : String; Pos : Src_Pos)
-     return Optional_Tree;
-
    function Check_Chunks (Chunks, Statement : Optional_Tree)
      return Optional_Tree is
    --  Check the maximum number of chunks of a parallel block, which has no
@@ -8883,10 +8977,6 @@ package body Ada_Strict_Parser is
          Prefix => Loop_Name (Name, Pos),
          Operands => Operands,
          Source_Pos => Pos));
-
-   function Subprogram_Body
-     (Name : Optional_Tree; Inputs : Lists.List; Result_Type : Optional_Tree;
-      Statements : Optional_Tree) return Optional_Tree;
 
    function Integer_Variable (Name, Value : Optional_Tree)
      return Optional_Tree is
@@ -9580,6 +9670,12 @@ package body Ada_Strict_Parser is
    --  For the operation of an entry that is used by timed and conditional
    --  calls.  Its last parameter, Wait@, is how long to wait.
 
+   function Has_Family (Op : Operation.Tree) return Boolean is
+   --  Return True for an entry family
+     (not Lists.Is_Empty (Op.Operation_Inputs)
+      and then Id_Str (Param_Decl.Tree (Tree_Ptr_Of
+        (Lists.Nth_Element (Op.Operation_Inputs, 1)).all).Name) = "Family@");
+
    procedure Declare_Entry_Operations
      (Unit : String; Unit_Type : Optional_Tree; Is_Task : Boolean;
       Index : Positive; Op : Operation.Tree; Name : String;
@@ -9741,9 +9837,7 @@ package body Ada_Strict_Parser is
       Append_Call ("", Lists.Empty_List, Lists.Empty_List);
       Append_Call
         (Select_Suffix,
-         Lists.Make ((1 => Make_Parameter
-           (Id_Tree ("Wait@", Pos), Param_Decl.Default_Param,
-            Standard_Name ("Duration", Pos), Null_Optional_Tree))),
+         Lists.Make ((1 => Wait_Param (Pos))),
          Lists.Make ((1 => Tasking_Call
            ("Begin_Timed_Call", Lists.Make ((1 => Id_Tree ("Wait@", Pos))),
             Pos))));
@@ -9877,45 +9971,59 @@ package body Ada_Strict_Parser is
            (if Name'Length > 6
               and then Name (Name'Last - 5 .. Name'Last) = "@Entry"
             then Name (Name'First .. Name'Last - 6) else Name);
+
+         procedure Declare_All (Suffix : String; Is_Timed : Boolean) is
+         --  Declare those that implement subprograms named Plain & Suffix
+            Extra : constant Lists.List :=
+              (if Is_Timed then Lists.Make ((1 => Wait_Param (Pos)))
+               else Lists.Empty_List);
+         begin
+            for I in 1 .. (if Suffix = "" then Operation.Max_Implementations
+                           else 2)
+            loop
+               --  Only those without a suffix can have access parameters
+               declare
+                  Call : constant Optional_Tree := Invocation.Make
+                    (Kind => Invocation.Operation_Call,
+                     Prefix => Unit_Entity
+                       (Unit, "Op@" & Lower (Plain)
+                          & (if Is_Timed then Select_Suffix else ""), Pos),
+                     Operands => Lists.Make ((1 => Self_Name (Pos)))
+                       & Param_Names (Op.Operation_Inputs)
+                       & Param_Names (Extra));
+               begin
+                  Lists.Append (To, Subprogram_Body
+                    (Id_Tree (Plain & Suffix, Find_Source_Pos (Op.Name)),
+                     Lists.Make ((1 => Self_Param
+                       (Unit_Type,
+                        Is_Var => not Is_Function and then not Is_Task)))
+                       & Copy_List (Op.Operation_Inputs) & Copy_List (Extra),
+                     (if Is_Function
+                      then Copy_Tree (Param_Decl.Tree (Tree_Ptr_Of
+                        (Lists.Nth_Element
+                           (Op.Operation_Outputs, 1)).all).Param_Type)
+                      else Null_Optional_Tree),
+                     (if Is_Function
+                      then Make_Control
+                        (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+                         Null_Optional_Tree, Call,
+                         (One_Token, Pos, PSC.Strings.Null_U_String))
+                      else Call)));
+                  Operation.Tree (Tree_Ptr_Of
+                    (Lists.Nth_Element (To, Lists.Length (To))).all)
+                      .Implementation := I;
+               end;
+            end loop;
+         end Declare_All;
       begin
-         for I in 1 .. 2 * Operation.Max_Implementations loop
-            --  The second half is for companions of inherited subprograms with
-            --  access parameters; see With_Companions
-            declare
-               Is_Companion : constant Boolean :=
-                 I > Operation.Max_Implementations;
-               Call : constant Optional_Tree := Invocation.Make
-                 (Kind => Invocation.Operation_Call,
-                  Prefix => Unit_Entity (Unit, "Op@" & Lower (Plain), Pos),
-                  Operands => Lists.Make ((1 => Self_Name (Pos)))
-                    & Param_Names (Op.Operation_Inputs));
-            begin
-               Lists.Append (To, Subprogram_Body
-                 (Id_Tree
-                    ((if Is_Companion then Plain & "@Access" else Plain),
-                     Find_Source_Pos (Op.Name)),
-                  Lists.Make ((1 => Self_Param
-                    (Unit_Type,
-                     Is_Var => not Is_Function and then not Is_Task)))
-                    & Copy_List (Op.Operation_Inputs),
-                  (if Is_Function
-                   then Copy_Tree (Param_Decl.Tree (Tree_Ptr_Of
-                     (Lists.Nth_Element
-                        (Op.Operation_Outputs, 1)).all).Param_Type)
-                   else Null_Optional_Tree),
-                  (if Is_Function
-                   then Make_Control
-                     (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
-                      Null_Optional_Tree, Call,
-                      (One_Token, Pos, PSC.Strings.Null_U_String))
-                   else Call)));
-               Operation.Tree (Tree_Ptr_Of
-                 (Lists.Nth_Element (To, Lists.Length (To))).all)
-                   .Implementation :=
-                     (if Is_Companion then I - Operation.Max_Implementations
-                      else I);
-            end;
-         end loop;
+         Declare_All ("", Is_Timed => False);
+         Declare_All ("@Access", Is_Timed => False);
+         --  See With_Companions
+         if Plain /= Name then
+            --  An entry; see With_Timed_Calls
+            Declare_All ("@Timed", Is_Timed => True);
+            Declare_All ("@Access@Timed", Is_Timed => True);
+         end if;
       end Declare_Implementation;
 
       procedure Add_Component (Comp_Name : String;
@@ -10095,7 +10203,9 @@ package body Ada_Strict_Parser is
                      Declare_Protected_Operation
                        (Unit, Unit_Type, Op, Items, Discriminants, Result);
                   end if;
-                  if not Lists.Is_Empty (Progenitors) then
+                  if not Lists.Is_Empty (Progenitors)
+                    and then not Has_Family (Op)
+                  then
                      Declare_Implementation (Op, Result);
                   end if;
                   if Last_Visible < Natural'Last then
@@ -10510,9 +10620,10 @@ package body Ada_Strict_Parser is
    --  call that waits for the duration Wait.  A conditional call does not
    --  wait, which is the same as waiting for 0.0, RM 9.7.3 (3).
    --  X.E (A) becomes X.Op@e@Select (A, Wait@ => Wait), so that the call is
-   --  timed only after A has been evaluated, RM 9.7.2 (4/2).  If X.E is not an
-   --  entry, but an entry renamed as a procedure, the semantic phase restores
-   --  it (see Restore_Renamed_Call), and "is_renamed" is True.
+   --  timed only after A has been evaluated, RM 9.7.2 (4/2).  P (A) becomes
+   --  P (A, Wait@ => Wait).  The semantic phase decides what is called (see
+   --  Resolve_Timed_Call).  Only for an entry renamed as a procedure
+   --  "is_renamed" is True.
       Result : Lists.List;
       Begin_Call : constant Optional_Tree := Tasking_Call
         ("Begin_Timed_Call", Lists.Make ((1 => Wait)), Pos);
@@ -10522,28 +10633,37 @@ package body Ada_Strict_Parser is
       loop
          Name := Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix;
       end loop;
-      if Is_Null (Name) or else Tree_Ptr_Of (Name).all not in Selection.Tree
-        or else Tree_Ptr_Of (Call).all not in Invocation.Tree
-        or else not Is_Id
-          (Selection.Tree (Tree_Ptr_Of (Name).all).Selector)
+      if Is_Null (Name) or else Tree_Ptr_Of (Call).all not in Invocation.Tree
+        or else
+          (if Tree_Ptr_Of (Name).all in Selection.Tree
+           then not Is_Id (Selection.Tree (Tree_Ptr_Of (Name).all).Selector)
+           else not Is_Id (Name))
       then
          return Lists.Make ((Begin_Call, Call));
       end if;
+      if Tree_Ptr_Of (Name).all in Selection.Tree then
+         declare
+            Sel : Selection.Tree renames
+              Selection.Tree (Tree_Ptr_Of (Name).all);
+         begin
+            Sel.Selector := Id_Tree
+              ("Op@" & Id_Str (Sel.Selector) & Select_Suffix,
+               Find_Source_Pos (Sel.Selector));
+         end;
+      end if;
       declare
-         Sel : Selection.Tree renames Selection.Tree (Tree_Ptr_Of (Name).all);
+         New_Call : constant Optional_Tree := With_Operand
+           (Call, Reference.Make
+              (Key => Id_Tree ("Wait@", Pos), Referent => Copy_Tree (Wait)));
       begin
-         Sel.Selector := Id_Tree
-           ("Op@" & Id_Str (Sel.Selector) & Select_Suffix,
-            Find_Source_Pos (Sel.Selector));
          Lists.Append (Result, Make_If
            (Invocation.Make
               (Kind => Invocation.Operation_Call,
                Prefix => Id_Tree ("""is_renamed""", Pos),
-               Operands => Lists.Make ((1 => Copy_Tree (Name))),
+               Operands => Lists.Make ((1 => Copy_Tree (New_Call))),
                Source_Pos => Pos),
             Begin_Call, Null_Optional_Tree, Pos));
-         Lists.Append (Result, With_Operand (Call, Reference.Make
-           (Key => Id_Tree ("Wait@", Pos), Referent => Copy_Tree (Wait))));
+         Lists.Append (Result, New_Call);
       end;
       return Result;
    end Selected_Call;

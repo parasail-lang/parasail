@@ -23573,7 +23573,8 @@ package body PSC.Trees.Semantics.Static is
       function Is_Primitive_Name (Name : String) return Boolean is
       --  Return True if an operation with this name, which has an "@" and is
       --  not used by streams, belongs in the module of the type
-        (Strict_Ada.Is_Companion_Name (Name));
+        (Strict_Ada.Is_Companion_Name (Name)
+         or else Strict_Ada.Is_Timed_Name (Name));
 
       Must_Be_Overriding : constant Boolean :=
         Context not in Any_Interface_Item_Contexts
@@ -28619,7 +28620,8 @@ package body PSC.Trees.Semantics.Static is
    end Attribute_Of_Subtype;
 
    procedure Add_Implicit_Dereference
-     (Name : in out Optional_Tree; Region : Region_Ptr);
+     (Name : in out Optional_Tree; Region : Region_Ptr;
+      Is_Prefix : Boolean := False);
    --  If Name, which has not been visited, denotes an access object, then
    --  replace it by Name.all
 
@@ -29868,10 +29870,24 @@ package body PSC.Trees.Semantics.Static is
          Source_Pos => Find_Source_Pos (Ptr)));
 
    procedure Add_Implicit_Dereference
-     (Name : in out Optional_Tree; Region : Region_Ptr) is
+     (Name : in out Optional_Tree; Region : Region_Ptr;
+      Is_Prefix : Boolean := False)
+   is
       Name_Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (Name);
       Trial : Trial_State;
       Ignored : Boolean;
+
+      function Encloses (Sym : Sym_Ptr) return Boolean is
+         R : Region_Ptr := Region;
+      begin
+         while R /= null loop
+            if R.Associated_Symbol = Sym then
+               return True;
+            end if;
+            R := R.Enclosing_Region;
+         end loop;
+         return False;
+      end Encloses;
    begin
       if Tree_Ptr_Of (Name).all in Identifier.Tree
         and then Identifier.Tree (Tree_Ptr_Of (Name).all).Sem_Info = null
@@ -29881,7 +29897,14 @@ package body PSC.Trees.Semantics.Static is
             Sym : constant Sym_Ptr := Lookup_In_Region_Chain
               (Region, Identifier.Tree (Tree_Ptr_Of (Name).all).Str);
          begin
-            if Sym = null
+            if Is_Prefix and then Sym /= null
+              and then Sym.Kind = Operation_Sym_Kind
+              and then not Encloses (Sym)
+            then
+               --  F.Op (...) can mean Op (F.all, ...), where F is called
+               --  without parameters
+               Name_Copy := Called_If_Function (Name, Region);
+            elsif Sym = null
               or else
                 (Sym.Kind not in Param_Sym_Kind | Object_Sym_Kind
                  and then Strict_Ada.Subtype_Of (Name, Region) = null)
@@ -29903,7 +29926,7 @@ package body PSC.Trees.Semantics.Static is
       Second_Pass (Region, Name_Copy, Context => Selector_Prefix_Context);
       End_Trial (Trial, Ignored);
       if Denotes_Access_Object (Name_Copy) then
-         Name := Dereference_Of (Name);
+         Name := Dereference_Of (Called_If_Function (Name, Region));
       end if;
    end Add_Implicit_Dereference;
 
@@ -31222,12 +31245,16 @@ package body PSC.Trees.Semantics.Static is
             end if;
             if Is_Internal_Call (Optional (T'Access), "is_renamed") then
                declare
-                  Equiv : Optional_Tree := Identifier.Make
-                    ((if Strict_Ada.Is_Direct_Entry_Call
-                        (Lists.Nth_Element (T.Operands, 1),
-                         Visitor.Decl_Region)
-                      then "#False" else "#True"), T.Source_Pos);
+                  Is_Renamed : Boolean;
+                  Equiv : Optional_Tree;
                begin
+                  Strict_Ada.Resolve_Timed_Call
+                    (Invocation.Tree (Tree_Ptr_Of
+                       (Lists.Nth_Element (T.Operands, 1)).all),
+                     Visitor.Decl_Region, Is_Renamed);
+                  Equiv := Identifier.Make
+                    ((if Is_Renamed then "#True" else "#False"),
+                     T.Source_Pos);
                   Visitor.Context := Call_Context;
                   Visit (Equiv, Visitor);
                   T.Sem_Info := Sem_Info (Equiv);
@@ -31235,7 +31262,12 @@ package body PSC.Trees.Semantics.Static is
                   return;  ----  all done  ----
                end;
             end if;
-            Strict_Ada.Restore_Renamed_Call (T, Visitor.Decl_Region);
+            declare
+               Is_Renamed : Boolean;
+            begin
+               Strict_Ada.Resolve_Timed_Call
+                 (T, Visitor.Decl_Region, Is_Renamed);
+            end;
             if Is_Internal_Call (Optional (T'Access), "until") then
                declare
                   Equiv : Optional_Tree := Strict_Ada.Until_Call
@@ -31305,7 +31337,7 @@ package body PSC.Trees.Semantics.Static is
                --  P.Op (...) can mean Op (P.all, ...)
                Add_Implicit_Dereference
                  (Selection.Tree (Tree_Ptr_Of (T.Prefix).all).Prefix,
-                  Visitor.Decl_Region);
+                  Visitor.Decl_Region, Is_Prefix => True);
             end if;
             if T.Kind = General_Invocation
               and then not Lists.Is_Empty (T.Operands)
@@ -33751,7 +33783,9 @@ package body PSC.Trees.Semantics.Static is
       Visit (T.Prefix, Visitor);
       if Is_Strict (Visitor) and then Denotes_Access_Object (T.Prefix) then
          --  P.Comp means P.all.Comp
-         T.Prefix := Dereference_Of (Strict_Ada.Unresolved_Copy (T.Prefix));
+         T.Prefix := Dereference_Of
+           (Called_If_Function
+              (Strict_Ada.Unresolved_Copy (T.Prefix), Visitor.Decl_Region));
          Visitor.Context := Selector_Prefix_Context;
          Visit (T.Prefix, Visitor);
       end if;

@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: steps 1 to 3.**
+**Done: steps 1 to 4.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -152,6 +152,32 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 
 ## 8. Notes on the steps
 
+### Step 4 (2026-12-29)
+
+* `With_Timed_Calls` in `ada_strict.y` adds `P@Timed (S; ...; Wait@ : Duration)` after each primitive procedure P of a
+  limited interface. Its body is `P (Interface'Class (S), ...)`. An entry that implements P gives a wrapper for
+  `P@Timed` as well, which calls `T@Op@P@Select`. All other types inherit the body, and so P is called normally.
+  This is the name used instead of `Select@P` in 3.2.
+* `Resolve_Timed_Call` in `psc-trees-semantics-strict_ada.adb` looks at the call in the select statement. It is a direct
+  entry call, or P has a `P@Timed`, or it is an entry renamed as a procedure. Only in the last case is the mode set
+  before the parameters are evaluated.
+* The parser knows interfaces only by their simple names. `Adapt_Companion` hides `P@Timed` if the type is another one
+  with the same name.
+* A hidden name must be in `Is_Primitive_Name` in `static.adb`. Otherwise calls of it do not dispatch, without any error.
+* `F.P (A)` was rejected if F is a function without parameters that returns an access value. This is corrected; it is
+  not about interfaces.
+* For step 8: `select X.P; ...` is accepted if the type of X is not an interface and P is not an entry of X. It is
+  illegal by RM 9.7.2 (3/2).
+* For step 9: `Callee_Name` in `globals.adb` does not know `@Timed`.
+* Found by the compiled-code check, not about interfaces: `Num_Locals` of a routine did not include the registers of
+  its nested blocks, so that the compiler used the same numbers for inlined calls. A long routine did not compile
+  (`variant_checks/uses.adb`).
+* For step 8 as well, from the B-tests: `X.P` is accepted for a constant X if the first parameter of P is an
+  access-to-variable parameter (B413003), and a call with an actual of type `access T'Class` is accepted where T is still
+  incomplete, 3.10.1 (10.1/5) (B3A1011). Both errors were reported before only because legal calls were rejected too.
+* Found, not corrected, and older than this work: a task that is itself the result of a function is not activated if no
+  object is declared for it, so `F.E` waits forever (C413006). It works for a component of a function result.
+
 ### Step 3 (2026-12-29)
 
 What differs from the design below:
@@ -217,7 +243,7 @@ What differs from the design below:
   as a timed call with `Wait@ => 0.0`, so there is no special value. `Wait@` comes last, since the delay
   expression is evaluated after the parameters (RM 9.7.2 (4/2)).
 * `Selected_Call` in `ada_strict.y` makes the call. If the prefix is not a task or protected object, the
-  semantic phase restores it (`Restore_Renamed_Call`). This is for `P.Proc (X)`, where `Proc` is an entry renamed as a
+  semantic phase restores it (`Resolve_Timed_Call` since step 4). This is for `P.Proc (X)`, where `Proc` is an entry renamed as a
   procedure. These calls, and `Proc (X)`, still set the mode before the parameters are evaluated.
   Step 4 can use the same place for calls through a limited interface.
 * Error messages show the call as the user wrote it (`Without_Select` in `psc-messages.adb`).
