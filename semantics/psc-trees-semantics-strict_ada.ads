@@ -624,6 +624,16 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  subprogram that does Name (Operands), else a null tree.  Nothing has
    --  been visited.
 
+   procedure Adapt_Implementation
+     (Op : in out Operation.Tree; From : Symbols.Region_Ptr)
+     with Pre => Op.Implementation > 0;
+   --  Op was made by Declare_Implementation in ada_strict.y for an entry or
+   --  protected operation of a type with progenitors, and is about to be
+   --  declared in the region From.  If the entry implements inherited
+   --  subprograms, then give Op the profile of one of them, except for the
+   --  subtypes of the parameters.  If there are not that many, then change
+   --  the name of Op so that it is not visible.
+
    function Is_Direct_Entry_Call
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
    --  Return True if Name is Object.Op@E@Select, made by Selected_Call in

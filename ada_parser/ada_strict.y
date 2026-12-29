@@ -1443,20 +1443,25 @@ opt_TYPE_kw : {
 concurrent_definition :
     IS_kw decl_part opt_private_part END_kw opt_id {
         Visible_Items := $2.List;
+        Progenitors := Lists.Empty_List;
         $$ := $2;
         Append_List ($$.List, $3.List);
     }
   | IS_kw NEW_kw interface_names WITH_kw decl_part opt_private_part
       END_kw opt_id {
-        Not_Yet ("synchronized interface", $2);
+        Visible_Items := $5.List;
+        Progenitors := $3.List;
         $$ := $5;
         Append_List ($$.List, $6.List);
     }
   ;
 
 interface_names :
-    name
-  | interface_names AND_kw name
+    name { $$ := (One_List, Lists.Make ((1 => Subtype_Mark ($1)))); }
+  | interface_names AND_kw name {
+        $$ := $1;
+        Lists.Append ($$.List, Subtype_Mark ($3));
+    }
   ;
 
 entry_item :
@@ -2792,6 +2797,9 @@ package body Ada_Strict_Parser is
 
    Visible_Items : Lists.List;
    --  The visible part of the last task or protected declaration
+
+   Progenitors : Lists.List;
+   --  The names of the interfaces in that declaration
 
    Num_Named : Natural := 0;
    --  Number of hidden subtypes named by Named_Subtype
@@ -4650,7 +4658,9 @@ package body Ada_Strict_Parser is
             Is_Interface => True,
             Is_Abstract => Flags.Is_Abstract,
             Is_Private => Is_Private,
-            Is_Concurrent => Flags.Is_Synchronized,
+            Is_Concurrent => False,
+            --  Not even for a synchronized interface, since that is for the
+            --  concurrent types of ParaSail, which are locked by each call
             Is_Limited => False,
             --  The engine passes unassignable objects by value, even when
             --  they are small, and within its package a limited private
@@ -6223,10 +6233,8 @@ package body Ada_Strict_Parser is
                      else Lists.Nth_Element (Def.Def_List, 1)),
                   Components => Lists.Empty_List,
                   Interfaces => Others_List)));
-               if not Def.Def_Flags.Is_Synchronized then
-                  Lists.Append
-                    (Result, Default_Function (Name, Lists.Empty_List));
-               end if;
+               Lists.Append
+                 (Result, Default_Function (Name, Lists.Empty_List));
             end;
          when Array_Def =>
             Declare_Array (Name, Def, Result);
@@ -9648,8 +9656,56 @@ package body Ada_Strict_Parser is
       Pos : constant Src_Pos := Find_Source_Pos (Name);
       Unit_Type : constant Optional_Tree :=
         (if Is_Type then Name else Hidden (Name, "Unit"));
-      Result, Components, Init_Values : Lists.List;
+      Result, Components, Init_Values, Others_List : Lists.List;
       Num_Entries : Natural := 0;
+
+      procedure Declare_Implementation
+        (Op : Operation.Tree; To : in out Lists.List) is
+      --  For the entry or protected operation Op of a unit with progenitors,
+      --  declare the primitive subprograms with the same name that can
+      --  implement an inherited one, RM 9.1 (9.2/3), 9.4 (11.1/3).  The
+      --  semantic phase gives them the profile of what they implement, and
+      --  hides those that do not implement anything (see
+      --  Adapt_Implementation).
+         Is_Function : constant Boolean :=
+           not Lists.Is_Empty (Op.Operation_Outputs);
+         Name : constant String := Id_Str (Op.Name);
+         Plain : constant String :=
+           (if Name'Length > 6
+              and then Name (Name'Last - 5 .. Name'Last) = "@Entry"
+            then Name (Name'First .. Name'Last - 6) else Name);
+      begin
+         for I in 1 .. Operation.Max_Implementations loop
+            declare
+               Call : constant Optional_Tree := Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Unit_Entity (Unit, "Op@" & Lower (Plain), Pos),
+                  Operands => Lists.Make ((1 => Self_Name (Pos)))
+                    & Param_Names (Op.Operation_Inputs));
+            begin
+               Lists.Append (To, Subprogram_Body
+                 (Id_Tree (Plain, Find_Source_Pos (Op.Name)),
+                  Lists.Make ((1 => Self_Param
+                    (Unit_Type,
+                     Is_Var => not Is_Function and then not Is_Task)))
+                    & Copy_List (Op.Operation_Inputs),
+                  (if Is_Function
+                   then Copy_Tree (Param_Decl.Tree (Tree_Ptr_Of
+                     (Lists.Nth_Element
+                        (Op.Operation_Outputs, 1)).all).Param_Type)
+                   else Null_Optional_Tree),
+                  (if Is_Function
+                   then Make_Control
+                     (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+                      Null_Optional_Tree, Call,
+                      (One_Token, Pos, PSC.Strings.Null_U_String))
+                   else Call)));
+               Operation.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (To, Lists.Length (To))).all)
+                   .Implementation := I;
+            end;
+         end loop;
+      end Declare_Implementation;
 
       procedure Add_Component (Comp_Name : String;
         Comp_Type, Value : Optional_Tree) is
@@ -9729,10 +9785,18 @@ package body Ada_Strict_Parser is
          end;
       end loop;
 
+      for I in 2 .. Lists.Length (Progenitors) loop
+         Lists.Append (Others_List, Lists.Nth_Element (Progenitors, I));
+      end loop;
       Lists.Append (Result, Module_Type
         (Unit_Type, Discriminants, (Is_Limited => True, others => False),
-         Is_Private => False, Parent => Null_Optional_Tree,
-         Components => Components));
+         Is_Private => False,
+         Parent => (if Lists.Is_Empty (Progenitors) then Null_Optional_Tree
+                    else Lists.Nth_Element (Progenitors, 1)),
+         Components => Components, Interfaces => Others_List));
+      if not Lists.Is_Empty (Progenitors) then
+         Declare_Class_Image (Unit_Type, False, Result);
+      end if;
       Declare_Alias
         (Unit_Entity (Unit, "Self", Pos), Copy_Tree (Unit_Type), Result);
 
@@ -9820,6 +9884,9 @@ package body Ada_Strict_Parser is
                      Declare_Protected_Operation
                        (Unit, Unit_Type, Op, Items, Discriminants, Result);
                   end if;
+                  if not Lists.Is_Empty (Progenitors) then
+                     Declare_Implementation (Op, Result);
+                  end if;
                   if Last_Visible < Natural'Last then
                      for J in Last_Visible + 1 .. Lists.Length (Result) loop
                         if Tree_Ptr_Of (Lists.Nth_Element (Result, J)).all in
@@ -9888,6 +9955,7 @@ package body Ada_Strict_Parser is
             Obj_Value => Tasking_Call ("New_Master", Lists.Empty_List, Pos)));
       end if;
       Discriminant_Names.Clear;
+      Progenitors := Lists.Empty_List;
       return Result;
    end Declare_Concurrent;
 

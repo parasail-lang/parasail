@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: step 1.**
+**Done: steps 1 and 2.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -135,8 +135,10 @@ accepted, or get messages that do not name the rule.
 * If an interface has two progenitors, the operations of the second one are not found in a call through
   the class of this interface, or of a private extension of it: `X.Op_Of_B` after
   `type C is limited interface and A and B;`.
-* An operation whose controlling parameter is an access parameter cannot be called with a prefix
-  (`X.P` for `procedure P (X : access T)`), not even for ordinary tagged types.
+* An operation whose controlling parameter is an access parameter, `procedure P (X : access T)`, is not a
+  primitive operation for us, not even for ordinary tagged types (3.9.2). It cannot be called with a prefix, a
+  derived type does not inherit or override it, and there are no dispatching calls. The first
+  version of this plan had only the prefix. This is the larger part of step 3, and needs a design first.
 
 C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. Their cause is not known yet.
 
@@ -149,6 +151,42 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 * The name of an entry without a prefix, `E (X);` within the body of its own task, is not visible.
 
 ## 8. Notes on the steps
+
+### Step 3, design (2026-12-29)
+
+* A subprogram `P (X : access T; ...)` declared in a package gets a companion, `P@Access`, with the object itself
+  as its parameter (`in out T`; `in T` for `access constant T`). Its body is `P (X'Unchecked_Access, ...)`. It is
+  abstract or null if P is.
+* The parser makes companions, since `access T` is visible in the syntax. As in step 2, a hook in the first pass
+  gives a companion a hidden name if T is not a tagged type declared in that package.
+* The companion enters the module of the type, although its name has an "@", so it is inherited, overridden
+  and dispatched like any other primitive. The suffix must be recognized next to `Is_Used_By_Streams`.
+* A call of P is rewritten to `P@Access (A.all, ...)` if there is a companion with that number of parameters,
+  and the actual A designates T'Class or a type for which there is no P with its own access parameter. For an actual
+  `Obj'Access`, the operand is `Obj`. Calls with a specific type and a P of its own stay as they are.
+* `Obj.P (...)` and `Ptr.P (...)` are rewritten in the same way if there is no other P for a prefixed call.
+* A null access value must raise Constraint_Error in such a call (3.10.2; RM 3.9.2 has the parameter exclude null).
+* Wrappers of step 2 with an access parameter need companions too.
+* Messages must not show the suffix (`Without_Select` does this for step 1).
+* A program with P and its companion both written by hand gives the same output as with GNAT, for interfaces,
+  derived types and inherited subprograms. Functions with an access result (3.9.2 (4)) are not included.
+
+### Step 2 (2026-12-29)
+
+* `Declare_Implementation` in `ada_strict.y` makes three subprograms for each operation of a unit with progenitors.
+  When they are declared (first pass), `Adapt_Implementation` in `psc-trees-semantics-strict_ada.adb` looks for
+  inherited subprograms that conform. The Nth subprogram gets the profile of the Nth one that has a different
+  first parameter (`in`, `in out`, access). The rest get a hidden name.
+* The names of the parameters are those of the inherited subprogram (RM 9.4 (11.1/3)), but defaults are still
+  those of the entry.
+* Private operations implement subprograms as well. The RM has no exception for them.
+* The subprograms for access parameters are there, but they dispatch only after step 3.
+* `X.P (A)` calls the entry directly, so Pre'Class of an inherited P is not checked for it. For step 9.
+* Until step 8, a wrong B-test can report "Compiled code not available" for bodies that are missing.
+* GNAT 15 crashes if a protected type inherits a null procedure from a progenitor, and
+  `X in T'Class` or `X in T` can be False for a protected type T with progenitors.
+* A discriminant `G : access P`, used as `G.Op` in the body of a task or protected type, was rejected. This is
+  corrected; it is not about interfaces.
 
 ### Step 1 (2026-12-29)
 

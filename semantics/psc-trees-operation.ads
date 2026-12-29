@@ -55,6 +55,9 @@ package PSC.Trees.Operation is
    --  just the call of the iterating procedure.
    --  A return statement inside of these is for an enclosing operation.
 
+   Max_Implementations : constant := 3;
+   --  See Implementation below
+
    type Tree is new Trees.Tree with record
       Name : Optional_Tree; --  Qualified or Identifier
       Loop_Part : Loop_Body_Enum := Not_A_Loop_Body;
@@ -90,6 +93,11 @@ package PSC.Trees.Operation is
       Is_Import : Boolean := False;
       Is_Entry : Boolean := False;
       --  True for the operation that calls an entry of strict Ada
+      Implementation : Natural := 0;
+      --  Not 0 for a primitive subprogram that stands for an entry or a
+      --  protected operation of a type with progenitors, until the first
+      --  pass.  These are numbered, since one entry can implement subprograms
+      --  that differ in their first parameter.
       Accepted_Entry : Optional_Tree;
       --  For the body of an accept statement, the name of the operation that
       --  calls the entry; this is not an operand

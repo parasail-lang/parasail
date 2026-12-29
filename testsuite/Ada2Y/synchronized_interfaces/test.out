@@ -1,0 +1,17 @@
+*** protected_types.adb
+total 113 named cell 100
+after C.Extra 1
+swapped 2 1
+fill 1005
+Exit status 0
+*** single_objects.adb
+waiter: event
+got 99
+waiter: finished
+Exit status 0
+*** task_types.adb
+ 3 6
+finished 6
+-1-2
+finished-2
+Exit status 0

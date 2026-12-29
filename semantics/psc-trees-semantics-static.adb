@@ -4585,6 +4585,10 @@ package body PSC.Trees.Semantics.Static is
       use type Operation.Operation_Kind_Enum;
       use type Instances.Template_Index;
    begin
+      if T.Implementation > 0 then
+         Strict_Ada.Adapt_Implementation (T, Enc_Region);
+         New_Op.Str := Identifier.Tree (Tree_Ptr_Of (T.Name).all).Str;
+      end if;
       if Not_Null (T.Name) and then Is_Strict_Ada_Region (Enc_Region)
         and then Tree_Ptr_Of (T.Name).all in Identifier.Tree
         and then Sym_Name (Identifier.Tree (Tree_Ptr_Of (T.Name).all)) (1) =

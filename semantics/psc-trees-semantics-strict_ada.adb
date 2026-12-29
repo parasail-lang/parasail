@@ -4404,6 +4404,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
    begin
       if Sym = null or else Is_Null (Sym.Definition) then
          return null;
+      elsif Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+        and then Is_Null (Obj_Decl.Tree
+          (Tree_Ptr_Of (Sym.Definition).all).Obj_Type)
+        and then Not_Null (Obj_Decl.Tree
+          (Tree_Ptr_Of (Sym.Definition).all).Obj_Value)
+        and then Tree_Ptr_Of (Obj_Decl.Tree
+          (Tree_Ptr_Of (Sym.Definition).all).Obj_Value).all in Selection.Tree
+      then
+         --  A discriminant used in the body of a task or protected unit (see
+         --  Add_Components)
+         return Designated_By_Object
+           (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value,
+            Sym.Enclosing_Region);
       elsif Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree then
          return Designated_By
            (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Type,
@@ -10463,6 +10476,216 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end;
       end loop;
    end Visit_Overridden;
+
+   procedure Adapt_Implementation
+     (Op : in out Operation.Tree; From : Region_Ptr)
+   is
+      Str : constant Strings.U_String :=
+        Identifier.Tree (Tree_Ptr_Of (Op.Name).all).Str;
+      Pos : constant Position := Find_Source_Pos (Op.Name);
+      First_Param : constant Optional_Tree :=
+        Lists.Nth_Element (Op.Operation_Inputs, 1);
+      Unit_Mark : constant Optional_Tree := Param_Type (First_Param);
+      Unit_Type : constant Sym_Ptr := Type_Symbol (Unit_Mark, From);
+
+      function Kind_Of_Access (Mark : Optional_Tree) return String is
+      --  Return the name of the module for an anonymous access type, or ""
+         Def : constant Optional_Tree :=
+           (if Is_Null (Mark) then Mark else Qualifier.Unqualified_Tree (Mark));
+      begin
+         if Designated_By (Def, From) = null
+           and then
+             (Is_Null (Def)
+              or else Tree_Ptr_Of (Def).all not in Qualified_Name.Tree
+              or else Tree_Ptr_Of (Qualified_Name.Tree
+                (Tree_Ptr_Of (Def).all).Prefix).all not in Invocation.Tree)
+         then
+            return "";
+         end if;
+         return Subtree_Image (Invocation.Tree (Tree_Ptr_Of
+           (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Prefix).all).Prefix);
+      end Kind_Of_Access;
+
+      function Conforms
+        (Old_Mark, New_Mark : Optional_Tree; Old_From : Region_Ptr;
+         Ancestor : Sym_Ptr) return Boolean is
+      --  Return True if the types are the same, where Unit_Type takes the
+      --  place of Ancestor
+         Is_Access : constant Boolean := Kind_Of_Access (New_Mark) /= "";
+         Old_Type : constant Sym_Ptr := Declared_Type
+           (if Is_Access then Designated_By (Old_Mark, Old_From)
+            else Type_Symbol (Old_Mark, Old_From));
+         New_Type : constant Sym_Ptr := Declared_Type
+           (if Is_Access then Designated_By (New_Mark, From)
+            else Type_Symbol (New_Mark, From));
+      begin
+         if Kind_Of_Access (Old_Mark) /= Kind_Of_Access (New_Mark) then
+            return False;
+         elsif Old_Type = null and then New_Type = null then
+            --  Perhaps T'Class or an access-to-subprogram type
+            return Ada.Characters.Handling.To_Lower
+              (Subtree_Image (Old_Mark)) =
+                Ada.Characters.Handling.To_Lower (Subtree_Image (New_Mark));
+         end if;
+         return Old_Type = New_Type
+           or else (Old_Type = Ancestor and then New_Type = Unit_Type);
+      end Conforms;
+
+      type Form_List is
+        array (1 .. Operation.Max_Implementations) of Strings.U_String;
+      Forms : Form_List;
+      Num_Forms : Natural := 0;
+      --  The kinds of first parameters seen
+
+      procedure Add_Form (Form : Strings.U_String) is
+      begin
+         if Num_Forms < Forms'Last
+           and then (for all I in 1 .. Num_Forms =>
+                       Strings."/=" (Forms (I), Form))
+         then
+            Num_Forms := Num_Forms + 1;
+            Forms (Num_Forms) := Form;
+         end if;
+      end Add_Form;
+
+      Found : Optional_Tree;
+      --  The subprogram that Op implements
+
+      procedure Visit_Ancestors (Sym : Sym_Ptr; Depth : Natural);
+
+      procedure Visit (Ancestor : Sym_Ptr; Depth : Natural) is
+      --  Look at the operations of Ancestor and of its ancestors
+         Old_Sym : Sym_Ptr;
+      begin
+         if Ancestor = null or else Ancestor.Enclosing_Region = null
+           or else Depth > Max_Chain
+         then
+            return;
+         end if;
+         Old_Sym := Lookup_In_Region (Ancestor.Enclosing_Region, Str);
+         while Old_Sym /= null and then Is_Null (Found) loop
+            if Old_Sym.Kind = Operation_Sym_Kind
+              and then Not_Null (Old_Sym.Definition)
+              and then Tree_Ptr_Of (Old_Sym.Definition).all in Operation.Tree
+            then
+               declare
+                  Old : Operation.Tree renames
+                    Operation.Tree (Tree_Ptr_Of (Old_Sym.Definition).all);
+                  Count : constant Natural :=
+                    Lists.Length (Old.Operation_Inputs);
+                  First : constant Optional_Tree :=
+                    (if Count = 0 then Null_Optional_Tree
+                     else Param_Type
+                       (Lists.Nth_Element (Old.Operation_Inputs, 1)));
+                  Region : constant Region_Ptr := Old_Sym.Enclosing_Region;
+                  Is_Access : constant Boolean :=
+                    Not_Null (First) and then Kind_Of_Access (First) /= "";
+               begin
+                  if Count = Lists.Length (Op.Operation_Inputs)
+                    and then Lists.Length (Old.Operation_Outputs) =
+                      Lists.Length (Op.Operation_Outputs)
+                    and then Declared_Type
+                      (if Is_Access then Designated_By (First, Region)
+                       else Type_Symbol (First, Region)) = Ancestor
+                    and then
+                      (for all I in 2 .. Count => Conforms
+                         (Param_Type
+                            (Lists.Nth_Element (Old.Operation_Inputs, I)),
+                          Param_Type
+                            (Lists.Nth_Element (Op.Operation_Inputs, I)),
+                          Region, Ancestor))
+                    and then
+                      (Lists.Is_Empty (Old.Operation_Outputs)
+                       or else Conforms
+                         (Param_Type
+                            (Lists.Nth_Element (Old.Operation_Outputs, 1)),
+                          Param_Type
+                            (Lists.Nth_Element (Op.Operation_Outputs, 1)),
+                          Region, Ancestor))
+                  then
+                     Add_Form (Strings.String_Lookup
+                       (Kind_Of_Access (First) & " "
+                        & Param_Decl.Param_Kind'Image
+                          (Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                             (Old.Operation_Inputs, 1)).all).Kind)));
+                     if Num_Forms = Op.Implementation then
+                        Found := Old_Sym.Definition;
+                     end if;
+                  end if;
+               end;
+            end if;
+            Old_Sym := Next_Homonym_In_Region (Old_Sym);
+         end loop;
+         Visit_Ancestors (Ancestor, Depth + 1);
+      end Visit;
+
+      procedure Visit_Ancestors (Sym : Sym_Ptr; Depth : Natural) is
+      begin
+         Visit (Declared_Type (Record_Parent (Sym)), Depth);
+         for I in 1 .. Num_Progenitors (Sym) loop
+            exit when Not_Null (Found);
+            Visit (Progenitor (Sym, I), Depth);
+         end loop;
+      end Visit_Ancestors;
+
+      function Its_Call return Optional_Tree is
+        (if Tree_Ptr_Of (Op.Statements).all in Control_Stmt.Tree
+         then Control_Stmt.Tree (Tree_Ptr_Of (Op.Statements).all).Values
+         else Op.Statements);
+   begin
+      if Unit_Type /= null then
+         Visit_Ancestors (Unit_Type, 0);
+      end if;
+      if Is_Null (Found) then
+         Op.Name := Id
+           (Unit_Name (Unit_Type) & "@Unused@" & Strings.To_String (Str)
+            & Ada.Strings.Fixed.Trim
+                (Natural'Image (Op.Implementation), Ada.Strings.Left), Pos);
+         Op.Implementation := 0;
+         return;
+      end if;
+      declare
+         Old : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Found).all);
+         Actuals : Lists.List;
+      begin
+         for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+            declare
+               Old_Param : Param_Decl.Tree renames Param_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element
+                    (Old.Operation_Inputs, I)).all);
+               Param : Param_Decl.Tree renames Param_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element
+                    (Op.Operation_Inputs, I)).all);
+               Actual : Optional_Tree;
+            begin
+               Param.Name := Unresolved_Copy (Old_Param.Name);
+               Actual := Unresolved_Copy (Old_Param.Name);
+               if I = 1 then
+                  Param.Kind := Old_Param.Kind;
+                  if Kind_Of_Access (Old_Param.Param_Type) /= "" then
+                     Param.Param_Type := Unresolved_Copy
+                       (Qualifier.Unqualified_Tree (Old_Param.Param_Type));
+                     declare
+                        Module_Name : Invocation.Tree renames Invocation.Tree
+                          (Tree_Ptr_Of (Qualified_Name.Tree (Tree_Ptr_Of
+                             (Param.Param_Type).all).Prefix).all);
+                     begin
+                        Module_Name.Operands :=
+                          Lists.Make ((1 => Copy_Tree (Unit_Mark)));
+                     end;
+                     Actual := Call
+                       (Id ("""deref""", Pos), Lists.Make ((1 => Actual)),
+                        Pos);
+                  end if;
+               end if;
+               Lists.Append (Actuals, Actual);
+            end;
+         end loop;
+         Invocation.Tree (Tree_Ptr_Of (Its_Call).all).Operands := Actuals;
+      end;
+      Op.Implementation := 0;
+   end Adapt_Implementation;
 
    function Class_Expression
      (Old : Sym_Ptr; Is_Post : Boolean) return Optional_Tree is

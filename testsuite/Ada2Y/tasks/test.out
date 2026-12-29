@@ -1,3 +1,9 @@
+*** access_discriminants.adb
+open 3
+open 4
+open 5
+open 2
+Exit status 0
 *** contracts.adb
 Put: no exception
 Bad: exception
