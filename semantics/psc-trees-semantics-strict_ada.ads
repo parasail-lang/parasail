@@ -847,6 +847,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Class_Wide (OT : Optional_Tree) return Boolean;
    --  Return True for T'Class
 
+   function Is_Class_Wide_Subtype (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for "subtype S is T'Class", or a subtype of S, and for a
+   --  formal type in an instance whose actual type is class-wide
+
    function Is_Slice_Of_Variable
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
    --  Return True for V (Low .. High), if V can be updated

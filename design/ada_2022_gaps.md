@@ -123,6 +123,9 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * A nonabstract type derived from an abstract null extension has to override an inherited function with a
   controlling result, which is not checked (3.9.3 (4); B393005, B393008; found 2026-12-29).
 * The body of an entry is not checked for its aspect Global (6.1.2; found 2026-12-29).
+* `package L is new Ada.Containers.Doubly_Linked_Lists (T)` is rejected ("not resolved: L.Next"), since the name of the
+  instance hides a local variable L in the body of the generic package (8.3, 12.3; found 2026-12-29).
+* `Ada.Containers.Indefinite_Holders` is missing (A.18.18).
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).

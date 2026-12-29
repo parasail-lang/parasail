@@ -1378,7 +1378,9 @@ package body PSC.Trees.Semantics.Interface_Rules is
      (Not_Null (Mark) and then not Is_Class_Wide (Mark)
       and then Type_Named (Mark, From) /= null
       and then Category_Of (Type_Named (Mark, From)) /= Other_Type
-      and then Strict_Ada.Is_Abstract_Type (Type_Named (Mark, From)));
+      and then Strict_Ada.Is_Abstract_Type (Type_Named (Mark, From))
+      and then not Strict_Ada.Is_Class_Wide_Subtype
+        (Strict_Ada.Type_Symbol (Mark, From)));
 
    procedure Check_Not_Abstract
      (Mark : Optional_Tree; From : Symbols.Region_Ptr; What : String) is

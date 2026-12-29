@@ -3129,7 +3129,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
    end Has_Literal_Function;
 
    function Is_Class_Wide_Subtype (Sym : Sym_Ptr) return Boolean is
-   --  Return True for "subtype S is T'Class", or a subtype of S
       Next : Sym_Ptr := Sym;
       Defn : Optional_Tree;
    begin
