@@ -797,8 +797,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return null;
    end Owner;
 
-   function Record_Parent (Sym : Sym_Ptr) return Sym_Ptr;
-
    function Nth_Component (Rec : Sym_Ptr; N : Positive) return Sym_Ptr;
 
    function Inherits_Discriminants (Sym : Sym_Ptr) return Sym_Ptr is
@@ -5471,16 +5469,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    procedure Add_Predicate_Filter
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr);
-
-   function Module_Of (Sym : Sym_Ptr) return Optional_Tree;
-
-   function Param_Type (Param : Optional_Tree) return Optional_Tree;
-
-   function Progenitor (Sym : Sym_Ptr; N : Positive) return Sym_Ptr;
-   --  Return the Nth interface after the parent type in the declaration of
-   --  the type Sym, or null
-
-   function Num_Progenitors (Sym : Sym_Ptr) return Natural;
 
    function Num_Progenitors (Sym : Sym_Ptr) return Natural is
       Mod_Tree : constant Optional_Tree := Module_Of (Sym);

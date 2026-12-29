@@ -620,6 +620,7 @@ package body PSC.Trees.Semantics.Instances is
             do
                --  This is the aspect Nonblocking; see Formal_Type
                Tree_Ptr_Of (Result).Post_Annotation := T.Post_Annotation;
+               Type_Decl.Tree (Tree_Ptr_Of (Result).all).Formal := Formal;
             end return;
          end if;
 
@@ -707,6 +708,20 @@ package body PSC.Trees.Semantics.Instances is
          Operands => Lists.Empty_List,
          Source_Pos => Pos);
    end Any_Value;
+
+   function Is_Any_Value (Value : Optional_Tree) return Boolean is
+      Prefix : Optional_Tree;
+   begin
+      if Is_Null (Value) or else Tree_Ptr_Of (Value).all not in Invocation.Tree
+      then
+         return False;
+      end if;
+      Prefix := Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix;
+      return Not_Null (Prefix)
+        and then Tree_Ptr_Of (Prefix).all in Qualified_Name.Tree
+        and then Subtree_Image
+          (Qualified_Name.Tree (Tree_Ptr_Of (Prefix).all).Id) = """any""";
+   end Is_Any_Value;
 
    function Sample_Of (Formal : Optional_Tree) return Lists.List is
    --  Return the declarations that take the place of an actual parameter when

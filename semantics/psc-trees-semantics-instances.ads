@@ -157,4 +157,8 @@ package PSC.Trees.Semantics.Instances is
    --  subprogram.  This is needed if it completes a declaration, since there
    --  might be calls before it.
 
+   function Is_Any_Value (Value : Optional_Tree) return Boolean;
+   --  Return True if Value is what stands for the value of a formal object
+   --  when a generic unit itself is analyzed
+
 end PSC.Trees.Semantics.Instances;

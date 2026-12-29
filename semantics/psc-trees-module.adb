@@ -125,6 +125,7 @@ package body PSC.Trees.Module is
                       Generic_Place => Elsewhere,
                       Is_Shared => False,
                       Is_Tagged => Is_Tagged,
+                      Category => Other_Type,
                       Is_Private_Child => False,
                       Aspects => Lists.Empty_List));
    end Make;

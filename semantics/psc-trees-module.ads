@@ -25,6 +25,21 @@ package PSC.Trees.Module is
 
    use Lists;
 
+   type Category_Enum is
+     (Other_Type,
+      Nonlimited_Interface, Limited_Interface, Synchronized_Interface,
+      Task_Interface, Protected_Interface,
+      Record_Type, Limited_Record_Type,
+      --  Includes private types that are not extensions
+      Extension, Limited_Extension,
+      Private_Extension, Limited_Private_Extension,
+      Synchronized_Private_Extension,
+      Task_Type, Protected_Type);
+   --  How a type of strict Ada is declared; see Module_Type in ada_strict.y
+
+   subtype Interface_Category is Category_Enum
+     range Nonlimited_Interface .. Protected_Interface;
+
    type Tree is new Trees.Tree with record
       Name : Optional_Tree; --  Qualified_Name or Identifier
       Import_Clauses : List;
@@ -69,6 +84,8 @@ package PSC.Trees.Module is
 
       Is_Tagged : Boolean := False;
       --  True if this represents a tagged type or interface in strict Ada
+
+      Category : Category_Enum := Other_Type;
 
       Is_Private_Child : Boolean := False;
       --  True for a private child unit

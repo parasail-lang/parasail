@@ -42,7 +42,8 @@ package body PSC.Trees.Type_Decl is
                (Tree'(Trees.Tree with
                       Name => Name,
                       Is_New_Type => Is_New_Type,
-                      Type_Definition => Type_Definition));
+                      Type_Definition => Type_Definition,
+                      Partial_View | Formal => Null_Optional_Tree));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

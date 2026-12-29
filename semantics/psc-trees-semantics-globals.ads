@@ -86,6 +86,10 @@ package PSC.Trees.Semantics.Globals is
    --  T gives a formal type its meaning in an instance.  Check that the
    --  actual type is nonblocking if the formal type is.
 
+   function Is_Local_Package_Region (Region : Symbols.Region_Ptr)
+     return Boolean;
+   --  Return True for the region of a package within a subprogram
+
    procedure Check_Object (Obj : Obj_Decl.Tree; From : Symbols.Region_Ptr);
    --  Obj, which is declared in package region From, has been resolved.
    --  Check the access-to-subprogram values in its initial value.

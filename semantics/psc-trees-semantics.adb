@@ -672,6 +672,13 @@ package body PSC.Trees.Semantics is
      return Boolean is
      (Reported_Lines.Contains (Line_Of (Pos)));
 
+   procedure Skip_Other_Errors (Pos : Source_Positions.Source_Position) is
+   begin
+      if not Messages.Is_Capturing and then not Report_All_Errors then
+         Reported_Lines.Include (Line_Of (Pos));
+      end if;
+   end Skip_Other_Errors;
+
    procedure Note_Unknown_Name
      (Pos : Source_Positions.Source_Position;
       Region : Symbols.Region_Ptr; Str : Strings.U_String) is

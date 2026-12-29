@@ -27,6 +27,12 @@ package PSC.Trees.Type_Decl is
       Name : Optional_Tree;   --  Name is optional on param
       Is_New_Type : Boolean := False;
       Type_Definition : Optional_Tree;
+      Partial_View : Optional_Tree;
+      --  In strict Ada, the declaration of the private type or private
+      --  extension that this one completes, or null.  It is not analyzed.
+      Formal : Optional_Tree;
+      --  In an instance of a generic unit of strict Ada, the declaration of
+      --  the formal type, if this gives its actual type, or null
    end record;
 
    function Make

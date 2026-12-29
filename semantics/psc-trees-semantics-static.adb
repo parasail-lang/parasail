@@ -48,6 +48,7 @@ with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Globals;
+with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
@@ -4024,21 +4025,54 @@ package body PSC.Trees.Semantics.Static is
                       (Enc_Region, Module_Being_Extended_Name,
                        Region_For_Imports => Mod_Region);
 
-                  if Mod_Sem.Parent_Module = null
-                    and then Symbols.Is_Strict_Ada_Region (Enc_Region)
+                  if Symbols.Is_Strict_Ada_Region (Enc_Region)
+                    and then
+                      (Mod_Sem.Parent_Module = null
+                       or else T.Category in Module.Interface_Category
+                           | Module.Extension .. Module.Protected_Type)
                   then
-                     --  The parent might be a subtype
+                     --  The parent might be a subtype, or a type without a
+                     --  module
                      declare
                         Sym : constant Sym_Ptr := Strict_Ada.Declared_Type
                           (Strict_Ada.Type_Symbol
                              (Module_Being_Extended_Name, Enc_Region));
                      begin
                         if Sym /= null and then Sym.Enclosing_Region /= null
+                          and then
+                            (Mod_Sem.Parent_Module = null
+                             or else
+                               (Symbols.Is_Strict_Ada_Region
+                                  (Sym.Enclosing_Region)
+                                and then Is_Null (Strict_Ada.Module_Of (Sym))))
                         then
                            Mod_Sem.Parent_Module :=
                              Lookup_Full_Module_Name
                                (Sym.Enclosing_Region,
                                 Identifier.Make (Sym.Str, Sym.Source_Pos));
+                           if Mod_Sem.Parent_Module = null then
+                              --  It is an elementary or array type.  The
+                              --  analysis can go on without a parent.
+                              declare
+                                 Prior_Count : constant Natural :=
+                                   Sem_Error_Count;
+                              begin
+                                 Sem_Error
+                                   (Module_Being_Extended_Name,
+                                    Sym_Name (Sym) & " is not "
+                                    & (if T.Category in Module.Extension
+                                         .. Module.Synchronized_Private_Extension
+                                       then "a tagged type"
+                                       else "an interface"));
+                                 Num_Legality_Errors := Num_Legality_Errors
+                                   + (Sem_Error_Count - Prior_Count);
+                                 Sem_Error_Count := Prior_Count;
+                                 Skip_Other_Errors
+                                   (Find_Source_Pos
+                                      (Module_Being_Extended_Name));
+                              end;
+                              T.Extends_Interface := Null_Optional_Tree;
+                           end if;
                         end if;
                      end;
                   end if;
@@ -4052,7 +4086,9 @@ package body PSC.Trees.Semantics.Static is
                          .Associated_Module;
                   end if;
 
-                  if Mod_Sem.Parent_Module = null then
+                  if Is_Null (T.Extends_Interface) then
+                     null;
+                  elsif Mod_Sem.Parent_Module = null then
                      Sem_Error
                        (T.Extends_Interface,
                         "Module " & Subtree_Image (T.Extends_Interface) &
@@ -26233,6 +26269,7 @@ package body PSC.Trees.Semantics.Static is
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
       then
          Loop_Rules.Check_Aspects (Op_Sem, Visitor.Decl_Region);
+         Interface_Rules.Check_Operation (Op_Sem, Visitor.Decl_Region);
          if Globals.Is_Used then
             Globals.Check_Aspects (Op_Sem, Visitor.Decl_Region);
          end if;
@@ -26756,6 +26793,15 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Denotes_New_Value;
 
+   function Is_Record_Region (Region : Symbols.Region_Ptr) return Boolean is
+   --  Return True for the region of the components of a type
+     (Region.Associated_Symbol /= null
+      and then Not_Null (Region.Associated_Symbol.Definition)
+      and then Tree_Ptr_Of (Region.Associated_Symbol.Definition).all
+        in Module.Tree
+      and then Module.Tree (Tree_Ptr_Of
+        (Region.Associated_Symbol.Definition).all).Treat_As_Type);
+
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
       Was_In_Bound_Decl : constant Boolean := In_Bound_Decl;
@@ -27020,6 +27066,22 @@ package body PSC.Trees.Semantics.Static is
            or else Is_Local_Package (Visitor.Decl_Region))
       then
          Globals.Check_Object (T, Visitor.Decl_Region);
+      end if;
+      if Is_Strict (Visitor)
+        and then
+          (Visitor.Mode in Analyze_Exprs
+           or else (Visitor.Decl_Region.Kind = Module_Region_Kind
+                    and then Is_Record_Region (Visitor.Decl_Region)))
+           --  Some components are only visited once
+      then
+         Interface_Rules.Check_Object
+           (T,
+            (if Visitor.Decl_Region.Kind = Module_Region_Kind
+               and then Is_Record_Region (Visitor.Decl_Region)
+             then Visitor.Decl_Region.Enclosing_Region
+             else Visitor.Decl_Region));
+         --  The name of the parent of an extension means something else
+         --  within the extension
       end if;
    end Obj_Decl_Action;
 
@@ -27621,6 +27683,9 @@ package body PSC.Trees.Semantics.Static is
       end if;
       if Globals.Is_Used and then Is_Strict (Visitor) then
          Globals.Check_Type (T, Visitor.Decl_Region);
+      end if;
+      if Is_Strict (Visitor) then
+         Interface_Rules.Check_Type (T, Visitor.Decl_Region);
       end if;
    end Type_Decl_Action;
 
@@ -28644,6 +28709,11 @@ package body PSC.Trees.Semantics.Static is
          --  First time through
          --  Visit the operand, and then do Property_Id-specific actions.
 
+         if Id_Str = "@Default_Object" and then Is_Strict (Visitor) then
+            Interface_Rules.Check_Not_Abstract
+              (T.Operand, Visitor.Decl_Region, "The type of an allocator");
+         end if;
+
          if Id_Str in "@Default" | "@Default_Object" | "@Constraint" | "@Same"
              | "@Fits"
            and then Is_Strict (Visitor)
@@ -29347,6 +29417,17 @@ package body PSC.Trees.Semantics.Static is
                            Source_Pos => Find_Source_Pos (T.RHS));
                      end if;
                      if Is_Strict (Visitor) then
+                        if not To_Class
+                          and then Tree_Ptr_Of (Original_LHS).all
+                            in Invocation.Tree
+                        then
+                           --  Perhaps a view conversion
+                           Interface_Rules.Check_Not_Abstract
+                             (Invocation.Tree
+                                (Tree_Ptr_Of (Original_LHS).all).Prefix,
+                              Visitor.Decl_Region,
+                              "The type of the target of an assignment");
+                        end if;
                         if Not_Null (Resolved_Tree (T.LHS))
                           and then Sem_Info (Resolved_Tree (T.LHS)) /= null
                           and then Resolved_Type
@@ -32115,6 +32196,12 @@ package body PSC.Trees.Semantics.Static is
          when Class_Aggregate =>
             Visitor.Context := Type_Context;
             Visit (T.Prefix, Visitor);
+            if Is_Strict (Visitor) and then Not_Null (T.Prefix)
+              and then not Is_Parenthesized_Expression (T)
+            then
+               Interface_Rules.Check_Not_Abstract
+                 (T.Prefix, Visitor.Decl_Region, "The type of an aggregate");
+            end if;
             if Extension_Marker (Optional (T'Access)) /= "@Delta"
               and then not
                 (Is_Strict (Visitor)

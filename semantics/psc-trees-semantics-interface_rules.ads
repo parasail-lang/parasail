@@ -1,0 +1,47 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2026, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public --
+-- License for  more details.  You should have  received  a copy of the GNU --
+-- General  Public  License  distributed  with  this  software;   see  file --
+-- COPYING3.  If not, go to http://www.gnu.org/licenses for a complete copy --
+-- of the license.                                                          --
+------------------------------------------------------------------------------
+
+with PSC.Symbols;
+with PSC.Trees.Obj_Decl;
+with PSC.Trees.Semantics.Info;
+with PSC.Trees.Type_Decl;
+package PSC.Trees.Semantics.Interface_Rules is
+   --  Legality rules of strict Ada for interface types and for the types
+   --  that are derived from them (RM 3.9.4, 7.3, 9.1, 9.4, 12.5.1, 12.5.5),
+   --  and for uses of abstract types (RM 3.9.3 (8))
+
+   procedure Check_Type (T : Type_Decl.Tree; From : Symbols.Region_Ptr);
+   --  Check the declaration T in region From, once its names are known.  This
+   --  includes the private type or extension that it completes, and in an
+   --  instance the formal type that it gives the actual type for.
+
+   procedure Check_Object (Obj : Obj_Decl.Tree; From : Symbols.Region_Ptr);
+   --  Check that the type of the object, component or formal object that is
+   --  declared by Obj in region From is not abstract
+
+   procedure Check_Operation
+     (Op_Sem : Info.Operation_Sem_Ptr; From : Symbols.Region_Ptr);
+   --  Check the declaration of a subprogram in region From.  A function with
+   --  an abstract result type must be abstract, and a primitive subprogram of
+   --  an interface must be abstract or a null procedure.
+
+   procedure Check_Not_Abstract
+     (Mark : Optional_Tree; From : Symbols.Region_Ptr; What : String);
+   --  Report it if the type that Mark denotes is abstract.  What is something
+   --  like "The type of an object".
+
+end PSC.Trees.Semantics.Interface_Rules;

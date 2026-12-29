@@ -1243,7 +1243,8 @@ formal_item :
                     (Copy_Tree ($2.Tree), Known ($3), $5,
                      (if $6.Def_Kind = Private_Ext_Def
                       then (Type_Def, Extension_Def, others => <>)
-                      else $6))))));
+                      else $6),
+                     Is_Formal => $6.Def_Kind = Private_Ext_Def)))));
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
         Check_Aspects ($4.List, A_Formal_Type);
@@ -1348,6 +1349,8 @@ formal_type :
                              Is_Synchronized => $1.Flag.Is_Synchronized,
                              Is_Task => $1.Flag.Is_Task,
                              Is_Protected => $1.Flag.Is_Protected,
+                             Is_Limited_Interface => $1.Flag.Is_Limited
+                               or else $1.Flag.Is_Synchronized,
                              others => False),
                others => <>);
     }
@@ -4609,12 +4612,14 @@ package body Ada_Strict_Parser is
 
    function Module_Type
      (Name : Optional_Tree; Discriminants : YYSType; Flags : Flag_Set;
-      Is_Private : Boolean; Parent : Optional_Tree; Components : Lists.List;
+      Category : Module.Category_Enum; Is_Private : Boolean;
+      Parent : Optional_Tree; Components : Lists.List;
       Interfaces : Lists.List := Lists.Empty_List)
       return Optional_Tree is
    --  Return the declaration of a record or private type or an extension.
    --  The type is represented as an instance of a module of its own.
       Exports : Lists.List;
+      Unit : Optional_Tree;
    begin
       --  A discriminant is a component, and comes first
       if Discriminants.Kind = One_List then
@@ -4668,9 +4673,7 @@ package body Ada_Strict_Parser is
               (Exports, Predefined_Equality (Name, Is_Class_Wide => True));
          end if;
       end if;
-      return New_Type (Name, Invocation.Make
-        (Kind => Invocation.Module_Instantiation,
-         Prefix => Module.Make
+      Unit := Module.Make
            (Name => Name,
             Add_On_Label => Lists.Empty_List,
             Is_Interface => True,
@@ -4697,7 +4700,11 @@ package body Ada_Strict_Parser is
             Module_New_Exports => Lists.Empty_List,
             Module_Implements => Lists.Empty_List,
             Is_Tagged =>
-              Flags.Is_Tagged or Flags.Is_Abstract or Not_Null (Parent)),
+              Flags.Is_Tagged or Flags.Is_Abstract or Not_Null (Parent));
+      Module.Tree (Tree_Ptr_Of (Unit).all).Category := Category;
+      return New_Type (Name, Invocation.Make
+        (Kind => Invocation.Module_Instantiation,
+         Prefix => Unit,
          Operands => Lists.Empty_List));
    end Module_Type;
 
@@ -6217,6 +6224,9 @@ package body Ada_Strict_Parser is
          when Record_Def | Private_Def =>
             Result := Lists.Make ((1 => Module_Type
               (Name, Discriminants, Def.Def_Flags,
+               Category =>
+                 (if Def.Def_Flags.Is_Limited then Module.Limited_Record_Type
+                  else Module.Record_Type),
                Is_Private => Def.Def_Kind = Private_Def,
                Parent => Null_Optional_Tree,
                Components => Def.Def_List)));
@@ -6247,6 +6257,15 @@ package body Ada_Strict_Parser is
                end loop;
                Result := Lists.Make ((1 => Module_Type
                  (Name, Discriminants, Def.Def_Flags,
+                  Category =>
+                    (if Def.Def_Flags.Is_Task then Module.Task_Interface
+                     elsif Def.Def_Flags.Is_Protected
+                     then Module.Protected_Interface
+                     elsif Def.Def_Flags.Is_Synchronized
+                     then Module.Synchronized_Interface
+                     elsif Def.Def_Flags.Is_Limited_Interface
+                     then Module.Limited_Interface
+                     else Module.Nonlimited_Interface),
                   Is_Private => False,
                   Parent =>
                     (if Lists.Is_Empty (Def.Def_List)
@@ -6343,8 +6362,11 @@ package body Ada_Strict_Parser is
    end Derived_Type;
 
    function Make_Derived
-     (Name : Optional_Tree; Discriminants, Head, Tail : YYSType)
+     (Name : Optional_Tree; Discriminants, Head, Tail : YYSType;
+      Is_Formal : Boolean := False)
       return Lists.List is
+   --  Is_Formal is True for a formal private extension.  Tail is a record
+   --  extension then, for a type that takes the place of the actual type.
    begin
       if Tail.Def_Kind = Derived_Def then
          if Head.Def_Flags.Is_Abstract then
@@ -6356,6 +6378,16 @@ package body Ada_Strict_Parser is
       else
          return Result : Lists.List := Lists.Make ((1 => Module_Type
            (Name, Discriminants, Head.Def_Flags,
+            Category =>
+              (if Tail.Def_Kind = Private_Ext_Def or else Is_Formal
+               then
+                 (if Head.Def_Flags.Is_Synchronized
+                  then Module.Synchronized_Private_Extension
+                  elsif Head.Def_Flags.Is_Limited
+                  then Module.Limited_Private_Extension
+                  else Module.Private_Extension)
+               elsif Head.Def_Flags.Is_Limited then Module.Limited_Extension
+               else Module.Extension),
             Is_Private => Tail.Def_Kind = Private_Ext_Def,
             Parent => Mark_Of (Head.Def_Tree),
             Components => Tail.Def_List,
@@ -7085,6 +7117,13 @@ package body Ada_Strict_Parser is
                   then
                      Completion := J;
                      Check_Nonblocking (Name_Of (Decl));
+                     if Is_Private_Type (Decl)
+                       and then Tree_Ptr_Of (Lists.Nth_Element
+                         (Private_Part, J)).all in Type_Decl.Tree
+                     then
+                        Type_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                          (Private_Part, J)).all).Partial_View := Decl;
+                     end if;
                      if Tree_Ptr_Of (Decl).all in Obj_Decl.Tree then
                         Tree_Ptr_Of (Lists.Nth_Element (Private_Part, J)).Place
                           := Deferred_Constant;
@@ -10243,6 +10282,8 @@ package body Ada_Strict_Parser is
       end loop;
       Lists.Append (Result, Module_Type
         (Unit_Type, Discriminants, (Is_Limited => True, others => False),
+         Category =>
+           (if Is_Task then Module.Task_Type else Module.Protected_Type),
          Is_Private => False,
          Parent => (if Lists.Is_Empty (Progenitors) then Null_Optional_Tree
                     else Lists.Nth_Element (Progenitors, 1)),

@@ -1,0 +1,118 @@
+*** abstract_types.adb
+abstract_types.adb:10:17: Error: Bad1 must be abstract or a null procedure, since it is a primitive subprogram of interface I:
+abstract_types.adb:10:17: Info:   Bad1
+abstract_types.adb:11:16: Error: Bad2 must be abstract, since it is a primitive subprogram of interface I:
+abstract_types.adb:11:16: Info:   Bad2
+abstract_types.adb:12:16: Error: Bad3 must be abstract, since it is a primitive subprogram of interface I:
+abstract_types.adb:12:16: Info:   Bad3
+abstract_types.adb:19:14: Error: The type of an object or component cannot be the abstract type Abs_T:
+abstract_types.adb:19:14: Info:   Abs_T
+abstract_types.adb:22:14: Error: The type of an object or component cannot be the abstract type I:
+abstract_types.adb:22:14: Info:   I
+abstract_types.adb:35:34: Error: The type of a component cannot be the abstract type Abs_T:
+abstract_types.adb:35:34: Info:   Abs_T
+abstract_types.adb:38:13: Error: The type of an object or component cannot be the abstract type Abs_T:
+abstract_types.adb:38:13: Info:   Abs_T
+abstract_types.adb:42:24: Error: The type of an allocator cannot be the abstract type Abs_T:
+abstract_types.adb:42:24: Info:   Abs_T
+abstract_types.adb:43:30: Error: The type of an aggregate cannot be the abstract type Abs_T:
+abstract_types.adb:43:30: Info:   Abs_T
+abstract_types.adb:46:13: Error: Function H must be abstract, since its result type is an access type for an abstract type:
+abstract_types.adb:46:13: Info:   H
+abstract_types.adb:53:4: Error: The type of the target of an assignment cannot be the abstract type Abs_T:
+abstract_types.adb:53:4: Info:   Abs_T
+abstract_types.adb:50:16: Error: The type of an object or component cannot be the abstract type Abs_T:
+abstract_types.adb:50:16: Info:   Abs_T
+ 12 semantic errors found
+---- All done ----
+
+Exit status 1
+*** formals.adb
+formals.adb:49:30: Error: the actual type for I must be a synchronized interface:
+formals.adb:49:30: Info:   !Lim
+formals.adb:50:30: Error: the actual type for I must be a synchronized interface:
+formals.adb:50:30: Info:   !Tasks
+formals.adb:51:30: Error: the actual type for I must be a synchronized interface:
+formals.adb:51:30: Info:   !Con
+formals.adb:52:34: Error: the actual type for I must be derived from interface Lim:
+formals.adb:52:34: Info:   !Sync
+formals.adb:53:38: Error: the actual type for D must be a synchronized tagged type:
+formals.adb:53:38: Info:   !L_Con
+formals.adb:54:38: Error: the actual type for D must be a synchronized tagged type:
+formals.adb:54:38: Info:   !U
+formals.adb:55:32: Error: the actual type for F cannot be abstract, since the formal type is not:
+formals.adb:55:32: Info:   !Abs_T
+formals.adb:38:29: Error: a private extension of Sync, which is a synchronized interface, must include "synchronized":
+formals.adb:38:29: Info:   Sync
+formals.adb:39:34: Error: a limited type cannot be derived from Plain, which is a nonlimited interface:
+formals.adb:39:34: Info:   Plain
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1
+*** kinds.adb
+kinds.adb:33:32: Error: Number is not an interface:
+kinds.adb:33:32: Info:   Number
+kinds.adb:39:22: Error: Number is not a tagged type:
+kinds.adb:39:22: Info:   Number
+kinds.adb:27:40: Error: a limited type cannot be derived from Plain, which is a nonlimited interface:
+kinds.adb:27:40: Info:   Plain
+kinds.adb:28:37: Error: only protected interfaces, protected types and private extensions can be derived from Prots, which is a protected interface:
+kinds.adb:28:37: Info:   Prots
+kinds.adb:29:42: Error: only task interfaces, task types and private extensions can be derived from Tasks, which is a task interface:
+kinds.adb:29:42: Info:   Tasks
+kinds.adb:30:45: Error: only task interfaces, task types and private extensions can be derived from Tasks, which is a task interface:
+kinds.adb:30:45: Info:   Tasks
+kinds.adb:31:40: Error: only synchronized, task and protected interfaces, task and protected types, and private extensions can be derived from Sync, which is a synchronized interface:
+kinds.adb:31:40: Info:   Sync
+kinds.adb:32:32: Error: Root is not an interface:
+kinds.adb:32:32: Info:   Root
+kinds.adb:34:31: Error: only synchronized, task and protected interfaces, task and protected types, and private extensions can be derived from Sync, which is a synchronized interface:
+kinds.adb:34:31: Info:   Sync
+kinds.adb:35:38: Error: a limited type cannot be derived from Plain, which is a nonlimited interface:
+kinds.adb:35:38: Info:   Plain
+kinds.adb:36:33: Error: a limited type cannot be derived from Plain, which is a nonlimited interface:
+kinds.adb:36:33: Info:   Plain
+kinds.adb:37:31: Error: Root is not an interface:
+kinds.adb:37:31: Info:   Root
+kinds.adb:38:22: Error: a type cannot be derived from T2, which is a synchronized tagged type:
+kinds.adb:38:22: Info:   T2
+kinds.adb:40:27: Error: only protected interfaces, protected types and private extensions can be derived from Prots, which is a protected interface:
+kinds.adb:40:27: Info:   Prots
+kinds.adb:41:27: Error: a limited type cannot be derived from Plain, which is a nonlimited interface:
+kinds.adb:41:27: Info:   Plain
+kinds.adb:42:32: Error: only task interfaces, task types and private extensions can be derived from Tasks, which is a task interface:
+kinds.adb:42:32: Info:   Tasks
+kinds.adb:43:27: Error: Root is not an interface:
+kinds.adb:43:27: Info:   Root
+ 17 semantic errors found
+---- All done ----
+
+Exit status 1
+*** views.adb
+views.adb:27:12: Error: the full view of V5 must be a task or protected type that is derived from an interface, since its partial view is synchronized:
+views.adb:27:12: Info:   V5
+views.adb:28:22: Error: the partial view of V6 must be a private extension with "synchronized", since the full view is derived from an interface:
+views.adb:28:22: Info:   V6
+views.adb:29:17: Error: the full view of V7 must be tagged, since its partial view is:
+views.adb:29:17: Info:   V7
+views.adb:30:12: Error: the full view of V8 is derived from interface Lim, but its partial view is not:
+views.adb:30:12: Info:   V8
+views.adb:31:12: Error: the partial view of V9 is derived from interface Lim, but its full view is not:
+views.adb:31:12: Info:   V9
+views.adb:19:30: Error: a private extension of Sync, which is a synchronized interface, must include "synchronized":
+views.adb:19:30: Info:   Sync
+views.adb:32:17: Error: the partial view of W1 must be a private extension with "synchronized", since the full view is derived from an interface:
+views.adb:32:17: Info:   W1
+views.adb:20:35: Error: the ancestor of a synchronized private extension must be a limited interface:
+views.adb:20:35: Info:   Root
+views.adb:33:12: Error: the full view of W2 must be a task or protected type that is derived from an interface, since its partial view is synchronized:
+views.adb:33:12: Info:   W2
+views.adb:21:12: Error: W3 cannot be derived from both a task interface and a protected interface:
+views.adb:21:12: Info:   W3
+views.adb:34:17: Error: the partial view of W3 is derived from interface Prots, but its full view is not:
+views.adb:34:17: Info:   W3
+ 11 semantic errors found
+---- All done ----
+
+Exit status 1

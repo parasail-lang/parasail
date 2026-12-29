@@ -645,6 +645,25 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return True for the name of an operation that is declared by
    --  With_Timed_Calls in ada_strict.y, for a timed call or a requeue
 
+   function Module_Of (Sym : Symbols.Sym_Ptr) return Optional_Tree;
+   --  Return the declaration of the module for a type, or a null tree
+
+   function Param_Type (Param : Optional_Tree) return Optional_Tree;
+   --  Return the name of the type of a parameter
+
+   function Is_Abstract_Type (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for an interface or a type that is declared abstract
+
+   function Record_Parent (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the parent of a tagged type, or what defines another type
+
+   function Num_Progenitors (Sym : Symbols.Sym_Ptr) return Natural;
+
+   function Progenitor (Sym : Symbols.Sym_Ptr; N : Positive)
+     return Symbols.Sym_Ptr;
+   --  Return the Nth interface after the parent type in the declaration of
+   --  the type Sym, or null
+
    Task_Number_Name : constant String := "Task@Number";
    --  See Task_Number_Function in ada_strict.y
 

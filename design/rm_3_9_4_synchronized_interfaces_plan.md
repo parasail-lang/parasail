@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: steps 1 to 6.**
+**Done: steps 1 to 7.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -151,6 +151,26 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 * The name of an entry without a prefix, `E (X);` within the body of its own task, is not visible.
 
 ## 8. Notes on the steps
+
+### Step 7 (2026-12-29)
+
+* `Module.Tree` has a component `Category`, which says how a type is declared (kind of interface, kind of extension,
+  task type and so on). `Module_Type` in the parser sets it.
+* The rules are in a new package, `PSC.Trees.Semantics.Interface_Rules`, called at the end of the second pass of each
+  type declaration. `Type_Decl.Tree` has two new components for it: `Partial_View` (as in the branch `stt/work`; keep one
+  of them when the branches are merged) and `Formal`, the declaration of the formal type if this one gives the
+  actual type of an instance.
+* A name can denote an outer type at that point of the source although a type with the same name follows; see
+  `Type_Named`.
+* A parent or progenitor that is not tagged (`type T is interface and Integer`) stopped the analysis with "Module not
+  found". It is now reported as "not an interface" or "not a tagged type", and the analysis goes on.
+* The rules of 3.9.3 (8) are included, for objects, components, aggregates, allocators, function results, formal objects
+  and targets of assignments, and the rule that an actual type cannot be abstract if the formal type is not. So is the rule
+  that a primitive subprogram of an interface must be abstract or null.
+* An abstract private type whose full type is not abstract counts as not abstract (4 lines of B393012), since the full
+  view is all that is known here. `stt/work` has the partial views.
+* All of B394A02 to B394A05, B394001, B393009, B393013, B730008, B730009, B730018, B732001, B732C01, B732C02 and BC55002
+  passes. B394A01 lacks two lines, which use names that F394A00 does not declare.
 
 ### Step 6 (2026-12-29)
 
