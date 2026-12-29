@@ -9281,6 +9281,17 @@ package body PSC.Trees.Semantics.Dynamic is
       begin
          if T in Qualifier.Tree then
             return Is_New_Object (Qualifier.Tree (T).Operand);
+         elsif T in Selection.Tree
+           and then T.Sem_Info /= null
+           and then Sem_Info (Selection.Tree (T).Prefix) /= null
+           and then Sem_Info (Selection.Tree (T).Prefix).all in
+             Operand_Semantic_Info'Class
+           and then Resolved_Type (Selection.Tree (T).Prefix) /= null
+           and then Static.Type_Is_Wrapper
+             (Resolved_Type (Selection.Tree (T).Prefix))
+         then
+            --  The only component is the object
+            return Is_New_Object (Selection.Tree (T).Prefix);
          elsif T.Sem_Info /= null
            and then T.Sem_Info.all in Call_Semantic_Info'Class
          then
@@ -21960,6 +21971,29 @@ package body PSC.Trees.Semantics.Dynamic is
             Ancestor_VM_Info : constant VM_Obj_Id_Type :=
               Assign_VM_Obj_Id (Visitor);
             Ancestor_Lvalue : Boolean := False;
+
+            procedure Evaluate_Prefix is
+            --  Evaluate the prefix, and register it if it is a new object
+               Location : Object_Locator;
+            begin
+               Start_Branch
+                 (Visitor, T.Prefix,
+                  (Are_Registered => Static.Has_Controlled_Part (Prefix_Type),
+                   Scope => Current_Scope));
+               Emit_Code_For_Resolved_Tree (T.Prefix, Visitor);
+               Visitor.New_Results := (others => <>);
+               if Is_New_Object (T.Prefix)
+                 and then Static.Has_Controlled_Part (Prefix_Type)
+               then
+                  Location := (Local_Area, Result_Offset, Prefix_VM_Info);
+                  Copy_To_Variable
+                    (Visitor, Location, Prefix_Type,
+                     Selection.Find_Source_Pos (T));
+                  Emit_Lifetime
+                    (Visitor, Register_Temp, Location,
+                     Selection.Find_Source_Pos (T));
+               end if;
+            end Evaluate_Prefix;
          begin
             if Comp_Offset = Offset_Within_Area'Last then
                --  This is the indicator from Component_Offset that this
@@ -22001,7 +22035,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_VM_Info := Prefix_VM_Info;
 
                --  Evaluate Prefix
-               Emit_Code_For_Resolved_Tree (T.Prefix, Visitor);
+               Evaluate_Prefix;
 
                Emit
                  (Visitor,
@@ -22058,7 +22092,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_VM_Info := Prefix_VM_Info;
 
                --  Evaluate Prefix
-               Emit_Code_For_Resolved_Tree (T.Prefix, Visitor);
+               Evaluate_Prefix;
 
                Emit
                  (Visitor,
@@ -22084,7 +22118,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Visitor.Target_VM_Info := Prefix_VM_Info;
 
                --  Evaluate Prefix
-               Emit_Code_For_Resolved_Tree (T.Prefix, Visitor);
+               Evaluate_Prefix;
 
             end if;
 

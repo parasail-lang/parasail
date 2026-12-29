@@ -1,0 +1,117 @@
+*** selection
+assignment
+  new 1
+  X 1, in use: 0
+nested
+  new 1
+  X 1, in use: 0
+single component
+  new 1
+  X 1, in use: 0
+array
+  new 10
+  new 20
+  new 30
+  new 10
+  new 20
+  X 22, in use: 0
+prefix in prefix
+  new 5
+  new 6
+  X 6, in use: 0
+copy of a component
+  new 6
+  T 6, in use: 1
+  new 7
+  T 7, in use: 1
+  new 3
+  T 3, in use: 1
+copy as initial value
+  new 1
+  new 2
+  new 3
+  A 1, in use: 3
+  B 2, in use: 3
+  C 3, in use: 3
+parameter
+  new 8
+  P 8, in use: 1
+  new 9
+  look 9, in use: 1
+  new 10
+  look 10, in use: 1
+return
+  new 2
+  new 3
+  new 4
+  X 9, in use: 0
+generic
+  new 1
+  new 2
+  X 3, in use: 2
+aggregate
+  new 1
+  X 5, in use: 0
+discriminant, string
+  new 2
+  new 3
+  X 5, in use: 0
+limited
+  new 1
+  new 2
+  X 32, in use: 0
+class-wide
+  new 3
+  X 3, in use: 0
+conditions
+  new 1
+  new 2
+  new 3
+  branch 2, in use: 0
+  new 0
+  body 0, in use: 0
+  new 1
+  body 1, in use: 0
+  new 2
+  new 4
+  after exit 0, in use: 0
+  new 5
+  case 5, in use: 0
+conditional expression
+  new 1
+  new 2
+  X 2, in use: 0
+  new 4
+  X 5, in use: 0
+quantified expression
+  new 1
+  new 2
+  all 0, in use: 0
+renaming
+  new 1
+  new 2
+  A 2, in use: 1
+  B 2, in use: 1
+  after 0, in use: 0
+iterator
+  new 10
+  new 20
+  E 10, in use: 2
+  E 20, in use: 2
+  new 1
+  C 97, in use: 1
+  C 98, in use: 1
+  C 99, in use: 1
+recursion
+  new 2
+  new 1
+  new 0
+  count 2, in use: 0
+exceptions
+  new 1
+  new 2
+  division 0, in use: 0
+  new 1
+  renaming 0, in use: 0
+end
+Exit status 0
