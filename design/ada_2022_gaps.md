@@ -202,7 +202,7 @@ parameters; `Discrete_Random.Random` with bounds.
 | ACATS 4.2 | 2224 tests pass: 501 B tests and 1723 others |
 | ACATS_2Y | 105 tests pass; most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
-| Compiled code | at b5274f3 (before the quantified expressions): 277 programs give the same as with the interpreter, 96 are skipped, 6 differ, all known (messages of the front end in the expected output, and `tasks/overflow_with_task`) |
+| Compiled code | 288 programs give the same as with the interpreter, 98 are skipped, 2 differ, both known (`tasks/overflow_with_task`, `user_defined_literal_errors/aspects`); all files agree on the type descriptors |
 
 Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
 counted here as not passed.

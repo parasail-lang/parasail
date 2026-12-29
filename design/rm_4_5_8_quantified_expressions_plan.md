@@ -99,4 +99,5 @@ Tests for each step go to `testsuite/Ada2Y/quantified_expressions` and `quantifi
 
 **Final checks** (314fd29), compared with b5274f3, the merge before step 1. The full ACATS has 2224 passes
 (2219 before). None is lost but CXG2011, which timed out and passes when it is repeated. The six suites have only the
-known failures. Compiled code: at b5274f3, 277 programs the same, 96 skipped, 6 different for known reasons; the check of 314fd29 is under way.
+known failures. Compiled code: 288 programs the same, 98 skipped, 2 different for known
+reasons; all files agree on the type descriptors.
