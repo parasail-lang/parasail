@@ -4498,6 +4498,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
       begin
          if T in Identifier.Tree then
             return Result_Type (Name_Symbol (Name, From));
+         elsif T in Property.Tree then
+            --  X'Old and F'Result in a postcondition
+            declare
+               Attribute : constant String := Ada.Characters.Handling.To_Lower
+                 (Subtree_Image (Property.Tree (T).Property_Id));
+            begin
+               return
+                 (if Attribute = "@old"
+                  then Extended_Type (Property.Tree (T).Operand, From)
+                  elsif Attribute = "@result"
+                  then Result_Type
+                    (Name_Symbol (Property.Tree (T).Operand, From))
+                  else null);
+            end;
          elsif T in Selection.Tree then
             Result := Extended_Type (Selection.Tree (T).Prefix, From);
             if Result = null then
@@ -6159,10 +6173,194 @@ package body PSC.Trees.Semantics.Strict_Ada is
    procedure Expand_One_Loop
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr);
 
+   function Needs_Loop (T : For_Loop_Construct.Tree; From : Region_Ptr)
+     return Boolean is
+   --  Return True if the engine cannot evaluate the quantified expression T by
+   --  itself, because it iterates over a container, an iterator, an array with
+   --  several dimensions, or the result of a function call
+      Container, Iterate_Type, Has_Element, Cursor : Sym_Ptr;
+      use type Iterator.Iterator_Kind_Enum;
+   begin
+      if Lists.Length (T.Iterators) /= 1
+        or else Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, 1)).all not in
+          Iterator.Tree
+      then
+         return False;
+      end if;
+      declare
+         Iter : Iterator.Tree renames Iterator.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element (T.Iterators, 1)).all);
+      begin
+         if Is_Null (Iter.Obj_Value)
+           or else Subtree_Image (Iter.Name) (1) = '@'
+         then
+            --  A check of type invariants goes over an array row by row; see
+            --  Invariant_Test
+            return False;
+         elsif Iter.Kind = Iterator.Each_Value then
+            Container := Extended_Type (Iter.Obj_Value, From);
+            return Container /= null
+              and then
+                (if Is_Array (Container)
+                 then Find (Container, "Row") /= null
+                   or else Is_Function_Call (Iter.Obj_Value, From)
+                 else Aspect_Name (Container, "Default_Iterator") /= "");
+         elsif Not_Null (Iter.Obj_Type) or else Is_Interval (Iter.Obj_Value)
+           or else Type_Symbol (Iter.Obj_Value, From) /= null
+         then
+            return False;
+         end if;
+         Container := Extended_Type (Iter.Obj_Value, From);
+         if Container = null or else Is_Array (Container) then
+            return False;
+         end if;
+         Get_Iterator_Type (Container, Iterate_Type, Has_Element, Cursor);
+         return Iterate_Type /= null;
+      end;
+   end Needs_Loop;
+
+   procedure Expand_Quantified
+     (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
+   --  Turn the quantified expression "(for all E of V when F => P)" into
+   --
+   --     (declare
+   --         Q@1 : Boolean := True;
+   --         for E of V when F loop
+   --            if P then null; else Q@1 := False; exit; end if;
+   --         end loop;
+   --      begin Q@1)
+   --
+   --  and "for some" into the same with "False" and "not P".
+      Pos : constant Position := For_Loop_Construct.Find_Source_Pos (T);
+      Is_All : constant Boolean := For_Loop_Construct."="
+        (T.Kind, For_Loop_Construct.Univ_Quantified_Expr);
+
+      function Result_Name return Optional_Tree is (Id ("Q@1", Pos));
+
+      function Value (Is_True : Boolean) return Optional_Tree is
+        (Id ((if Is_True then "#True" else "#False"), Pos));
+
+      function Control (Kind : Control_Stmt.Control_Stmt_Enum;
+        Applies_To : Control_Stmt.Exitable_Construct_Enum)
+          return Optional_Tree is
+        (Control_Stmt.Make
+           (Kind => Kind,
+            Applies_To => Applies_To,
+            Id => Null_Optional_Tree,
+            Values => Null_Optional_Tree,
+            Source_Pos => Pos));
+
+      Go_On : constant Optional_Tree :=
+        Control (Control_Stmt.Null_Stmt, Control_Stmt.Operation_Body);
+      Stop : constant Optional_Tree := Instances.Sequence (Lists.Make
+        ((Assign_Stmt.Make
+            (Assign_Operator => Assign_Stmt.Assign_Op,
+             LHS => Result_Name,
+             RHS => Value (not Is_All)),
+          Control (Control_Stmt.Exit_Stmt, Control_Stmt.Loop_Stmt))));
+      Element_Loop : constant Optional_Tree := For_Loop_Construct.Make
+        (Source_Pos => Pos,
+         Kind => For_Loop_Construct.For_Loop_Statement,
+         Iterators => T.Iterators,
+         Filter => Lists.Empty_List,
+         Loop_Body => Conditional.Make
+           (Source_Pos => Find_Source_Pos (T.Loop_Body),
+            Kind => Conditional.If_Stmt,
+            Cond => T.Loop_Body,
+            Then_Part => (if Is_All then Go_On else Stop),
+            Else_Part => (if Is_All then Stop else Go_On)),
+         Direction => T.Direction,
+         Check_Label => False);
+      Decls : Lists.List;
+      Num_Old : Natural := 0;
+
+      procedure Move_Old (OT : in out Optional_Tree);
+      --  Declare a name for each X'Old within OT, and use this name instead.
+      --  The names are evaluated before the loop, where the value on entry is
+      --  available, and nested quantified expressions have none left.  X cannot
+      --  depend on the loop, RM 6.1.1 (27/5).
+
+      procedure Move_Old (OT : in out Optional_Tree) is
+      begin
+         if Is_Null (OT) then
+            return;
+         elsif Tree_Ptr_Of (OT).all in Property.Tree
+           and then Ada.Characters.Handling.To_Lower (Subtree_Image
+             (Property.Tree (Tree_Ptr_Of (OT).all).Property_Id)) = "@old"
+         then
+            Num_Old := Num_Old + 1;
+            declare
+               Name : constant String := "Old@" & Ada.Strings.Fixed.Trim
+                 (Integer'Image (Num_Old), Ada.Strings.Left);
+               Old_Type : constant Sym_Ptr := Extended_Type (OT, From);
+            begin
+               Lists.Append (Decls, Obj_Decl.Make
+                 (Name => Identifier.Tree (Tree_Ptr_Of (Id (Name, Pos)).all),
+                  Is_Var => False,
+                  Is_Const => False,
+                  Is_Ref => True,
+                  Is_Optional => False,
+                  Obj_Type =>
+                    (if Old_Type = null then Null_Optional_Tree
+                     else Reference_To (Old_Type, From, Pos)),
+                  Obj_Value => OT));
+               OT := Id (Name, Find_Source_Pos (OT));
+            end;
+            return;
+         end if;
+         for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+            declare
+               Opnd : Optional_Tree := Nth_Operand (Tree_Ptr_Of (OT).all, I);
+            begin
+               Move_Old (Opnd);
+               Set_Nth_Operand (Tree_Ptr_Of (OT).all, I, Opnd);
+            end;
+         end loop;
+         if Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree then
+            Move_Old (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Filter);
+         end if;
+      end Move_Old;
+   begin
+      Move_Old (T.Filter);
+      Move_Old
+        (Conditional.Tree (Tree_Ptr_Of (For_Loop_Construct.Tree
+           (Tree_Ptr_Of (Element_Loop).all).Loop_Body).all).Cond);
+      Move_Old
+        (Iterator.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (T.Iterators, 1)).all).Obj_Value);
+      For_Loop_Construct.Tree (Tree_Ptr_Of (Element_Loop).all).Filter :=
+        T.Filter;
+      T.Kind := For_Loop_Construct.Declare_Expr;
+      Lists.Append
+        (Decls, Obj_Decl.Make
+            (Name => Identifier.Tree (Tree_Ptr_Of (Result_Name).all),
+             Is_Var => True,
+             Is_Const => False,
+             Is_Ref => False,
+             Is_Optional => False,
+             Obj_Type => Selection.Make
+               (Prefix => Id ("Standard", Pos),
+                Selector => Id ("Boolean", Pos)),
+             Obj_Value => Value (Is_All)));
+      Lists.Append (Decls, Element_Loop);
+      T.Prologue := Decls;
+      T.Iterators := Lists.Empty_List;
+      T.Filter := Null_Optional_Tree;
+      T.Direction := Strings.Null_U_String;
+      T.Loop_Body := Result_Name;
+   end Expand_Quantified;
+
    procedure Expand_Loop
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr) is
       use type For_Loop_Construct.For_Loop_Kind_Enum;
    begin
+      if T.Kind in For_Loop_Construct.Univ_Quantified_Expr
+          | For_Loop_Construct.Existential_Quantified_Expr
+        and then Needs_Loop (T, From)
+      then
+         Expand_Quantified (T, From);
+         return;
+      end if;
       Expand_One_Loop (T, From);
       if Not_Null (T.Chunk_Spec)
         and then T.Kind = For_Loop_Construct.For_Loop_Statement

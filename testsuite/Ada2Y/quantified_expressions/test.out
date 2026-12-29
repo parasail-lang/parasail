@@ -1,0 +1,40 @@
+*** arrays.adb
+all of a matrix: TRUE
+some of a matrix: FALSE
+in reverse: TRUE
+filter: TRUE
+empty matrix: FALSE
+function: TRUE
+function, some: TRUE
+calls: 2
+matrix from a function: TRUE
+nested: TRUE
+in a condition: TRUE
+Exit status 0
+*** containers.adb
+elements: TRUE
+with a subtype: FALSE
+reverse and filter: TRUE
+cursors: TRUE
+cursors in reverse: TRUE
+map: TRUE
+keys: TRUE
+indefinite elements: TRUE
+nested: TRUE
+over a range: TRUE
+no elements: TRUE
+expression function: TRUE
+predicate: TRUE
+stops: TRUE
+seen: 2
+Constraint_Error
+tampering: TRUE
+ 5
+Exit status 0
+*** postconditions.adb
+ 1 2 3 4
+ 8 10
+ 1 2 3 7
+ 4
+postcondition failed
+Exit status 0

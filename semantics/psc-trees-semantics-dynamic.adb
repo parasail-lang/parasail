@@ -19622,6 +19622,10 @@ package body PSC.Trees.Semantics.Dynamic is
    begin
       Comp_Sem.Level := Visitor.Current_Level;
 
+      --  The code might be generated several times, for example for a
+      --  postcondition, which is checked at each return
+      Comp_Sem.Num_Exits_Emitted := 0;
+
       if Comp_Sem.Num_Exits > 0 then
          --  Initialize the Exit_Locs array
          Comp_Sem.Exit_Locs := new Instr_Loc_Array (1 .. Comp_Sem.Num_Exits);
@@ -19694,6 +19698,10 @@ package body PSC.Trees.Semantics.Dynamic is
       end if;
 
       Case_Sem.Level := Visitor.Current_Level;
+
+      --  The code might be generated several times, for example for a
+      --  postcondition, which is checked at each return
+      Case_Sem.Num_Exits_Emitted := 0;
 
       if Case_Sem.Num_Exits > 0 then
          --  Initialize the Exit_Locs array
@@ -20397,6 +20405,10 @@ package body PSC.Trees.Semantics.Dynamic is
             end;
          end if;
       end if;
+
+      --  The code might be generated several times, for example for a
+      --  postcondition, which is checked at each return
+      Comp_Sem.Num_Exits_Emitted := 0;
 
       if Comp_Sem.Num_Exits > 0 then
          --  Initialize the Exit_Locs array
@@ -22056,6 +22068,10 @@ package body PSC.Trees.Semantics.Dynamic is
       Cond_VM_Info : constant VM_Obj_Id_Type := Assign_VM_Obj_Id (Visitor);
    begin
       Comp_Sem.Level := Visitor.Current_Level;
+
+      --  The code might be generated several times, for example for a
+      --  postcondition, which is checked at each return
+      Comp_Sem.Num_Exits_Emitted := 0;
 
       if Comp_Sem.Num_Exits > 0 then
          --  Initialize the Exit_Locs array
