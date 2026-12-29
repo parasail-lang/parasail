@@ -52,7 +52,7 @@ of them.
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
-| 9 | Containers: `Tampering_With_Cursors_Prohibited`, and the checks that go with it | A.18 | missing; planned in `rm_a_18_2_tampering_and_iterators_plan.md`, should precede 8 | medium |
+| 9 | Containers: `Tampering_With_Cursors_Prohibited`, and the checks that go with it | A.18 | missing; planned in `rm_a_18_2_tampering_and_iterators_plan.md` (alternatives decided), should precede 8 | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |

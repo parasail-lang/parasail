@@ -1,7 +1,8 @@
 # `for C in F (X).Iterate`, and tampering with containers (RM A.18.2)
 
 Plan of 2026-12-28, for the question that was left open in
-`rm_7_6_1_finalization_of_prefixes_plan.md` (section 7). Nothing of it is implemented. It overlaps with
+`rm_7_6_1_finalization_of_prefixes_plan.md` (section 7). The user chose A with E on 2026-12-29.
+Nothing of it is implemented. It overlaps with
 items 8 and 9 of `ada_2022_gaps.md` (`Stable`, `Tampering_With_Cursors_Prohibited`).
 
 ## 1. The problem
@@ -158,7 +159,9 @@ reasons (bounded containers, `Generic_Keys`, `Constant_Reference` in prefixed no
 will show little at first; CXAI032 fails only because the check is missing. New tests are needed for
 `F (X).Iterate`, all ways to leave a loop, nested and parallel loops, and an iterator that is declared.
 
-## 7. Question
+## 7. Decision
 
 Should `for C in F (X).Iterate` raise `Program_Error` with a warning at compile time (A with E, recommended), or
 work as with GNAT (A with C)? Steps 1 to 5 are the same for both.
+
+*Answer of the user, 2026-12-29:* `Program_Error` with a warning, so A with E, by the steps of section 6.

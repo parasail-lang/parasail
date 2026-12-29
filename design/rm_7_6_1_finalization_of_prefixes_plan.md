@@ -113,7 +113,8 @@ the enclosing type or at the parent type, but not at both).
    that the expression of a membership test is evaluated only once.
 2. Should tasks (step 6) be done now? *Answer:* yes, if it is straightforward.
 3. Should `for C in F (X).Iterate` follow the RM, or keep the container until the end of the loop as
-   GNAT does? *Open*, see `rm_a_18_2_tampering_and_iterators_plan.md`. The user agrees that the call of `Iterate` is a master, and asked for an example
+   GNAT does? *Decided on 2026-12-29:* it follows the RM, `Program_Error`, with a warning at compile time; see
+   `rm_a_18_2_tampering_and_iterators_plan.md`. Before that, the user agreed that the call of `Iterate` is a master, and asked for an example
    that shows what the programmer did to deserve `Program_Error`. It is in section 7.
 
 ## 7. The example for question 3
