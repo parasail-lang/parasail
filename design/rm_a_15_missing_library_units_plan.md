@@ -1,6 +1,7 @@
 # Missing units of the library: Command_Line, Directories, Calendar, bounded containers
 
-Item (E) of `ada_2022_gaps.md` (6 in its table). Plan of 2026-12-29, for review; nothing is implemented.
+Item (E) of `ada_2022_gaps.md` (6 in its table). Plan of 2026-12-29, approved by the user the same day;
+section 8 has the decisions.
 RM: 9.6.1 (`Calendar.Time_Zones`, `.Arithmetic`, `.Formatting`), A.15 (`Command_Line`), A.16
 (`Directories`), A.18.19 to A.18.25 (bounded containers).
 
@@ -80,12 +81,16 @@ saving time is wrong by an hour: 14400 seconds from 0:00 to 4:00 on 2026-03-08 i
 
 ## 5. Command_Line
 
-The arguments of an interpreted program have to be told from those of `a2xi`. After `-run`, a word is the name of
-the procedure today; after `-command P`, further words are parameters of P.
+The arguments of an interpreted program have to be told from those of `a2xi`. The user decided that the flags of
+`a2xi` go before `-run` or `-command`, and that whatever follows belongs to the program:
 
-**Recommended:** everything after `--` belongs to the program:
+    a2xi main.adb -run first second
+    a2xi main.adb -command P first second
 
-    a2xi main.adb -run -- first second
+* After `-run` there is no name of a procedure any more: the main procedure of the last `.adb` file is executed.
+  Up to now `-run P` meant the same as `-command P`.
+* If P has parameters, the words are its parameters, as now. If it has none, as the main subprogram of an Ada
+  program, they are only the arguments that `Ada.Command_Line` returns; that was an error.
 
 `Command_Name` is the name of the main procedure. A compiled program has its real arguments and name. The exit
 status set by the program is used if it ends normally; an unhandled exception gives 3 as now.
@@ -111,7 +116,7 @@ it. **Recommended:** include it here. `Ada.Directories.Information` is optional 
 | 0 | Objectives and new tests in ACATS_2Y, for the objectives of section 1 that have none: `Tests_RM_9_6_1`, `Tests_RM_A_16` | checked with GNAT |
 | 1 | The front end: problems 1 and 2 of section 2 | Ada2Y |
 | 2 | Calendar: UTC, `Time_Zones`, `Arithmetic`, `Formatting` | C961001, the other C96 tests, new ones |
-| 3 | `Command_Line` and `--` | CXAF001 |
+| 3 | `Command_Line`, and arguments after `-run` and `-command P` | CXAF001 |
 | 4 | `Directories`, `Hierarchical_File_Names` | CXAG001 to CXAG003, new ones |
 | 5 | The script; `Bounded_Vectors`, `Bounded_Doubly_Linked_Lists` | the CXAI, CXAIB and BXAI tests for them |
 | 6 | Bounded hashed and ordered maps and sets, multiway trees | the rest of them |
@@ -122,14 +127,12 @@ it. **Recommended:** include it here. `Ada.Directories.Information` is optional 
 Each unit also gets `Global` and `Nonblocking` as in the RM. After each step: Ada2Y, all tests of
 ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pass, unless they show other errors.
 
-## 8. Questions for the review
+## 8. Decisions of the user (2026-12-29)
 
-1. **Bounded containers**: B, made by a script from the unbounded ones, in spite of the advice about allocation?
-   (Recommended: yes.)
-2. **Time** as UTC instead of local time? (Recommended: yes. The type is private, so only the values in
-   files written with `Time'Write` change.)
-3. **Arguments** after `--`? (Recommended: yes.)
-4. **Extra units**: the queues, `Indefinite_Holders` and `Hierarchical_File_Names` are not in (E), but are small and
-   close to it. Include them (steps 4 and 8)? (Recommended: yes. `Bounded_Indefinite_Holders` stays with item 12.)
-5. **Streams of containers** (step 7): include this correction? (Recommended: yes, since the present result
-   damages data.)
+1. **Bounded containers** are made by a script from the unbounded ones (B).
+2. **Time** is UTC (B).
+3. **Arguments**: no `--`. The flags of the compiler go before `-run` or `-command`, those of the program after it; see
+   section 5.
+4. **Extra units**: the queues, `Indefinite_Holders` and `Hierarchical_File_Names` are included.
+   `Bounded_Indefinite_Holders` stays with item 12.
+5. **Streams of containers** are corrected (step 7).

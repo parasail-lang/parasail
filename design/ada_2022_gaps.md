@@ -65,7 +65,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing; plan for review: `rm_a_15_missing_library_units_plan.md` | large, in parts |
+| 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing; in progress, `rm_a_15_missing_library_units_plan.md` | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
