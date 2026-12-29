@@ -1,0 +1,135 @@
+# Missing units of the library: Command_Line, Directories, Calendar, bounded containers
+
+Item (E) of `ada_2022_gaps.md` (6 in its table). Plan of 2026-12-29, for review; nothing is implemented.
+RM: 9.6.1 (`Calendar.Time_Zones`, `.Arithmetic`, `.Formatting`), A.15 (`Command_Line`), A.16
+(`Directories`), A.18.19 to A.18.25 (bounded containers).
+
+## 1. What there is, and what the tests need
+
+| Unit | ACATS 4.2 | Today |
+|---|---|---|
+| `Ada.Command_Line` | CXAF001; BXE2009 mentions it | missing |
+| `Ada.Directories` | CXAG001, CXAG003; CXAG002 needs `.Hierarchical_File_Names` | missing |
+| `Ada.Calendar.Formatting` | C961001 | missing, with `Time_Zones` and `Arithmetic` |
+| 7 bounded containers | CXAI010 to CXAI016, CXAI025 to CXAI031, CXAIB02, 04, 06, 08; BXAI003, 004, 007, 008 | missing |
+| Bounded queues | CXAI034, CXAI036 | missing, like the interface `Synchronized_Queue_Interfaces` |
+| Unbounded queues, `Indefinite_Holders` | CXAI033, CXAI035; CXAI009 | missing; not part of (E) as such |
+
+`with` of a missing unit is the first error of these tests, so others can show up behind it.
+
+**Objectives without a test in ACATS 4.2** (their names were searched in all of its files): `Time_Zones`;
+`Calendar.Arithmetic`, which only the grading tools use; `Day_Of_Week`; `Start_Search`, `Get_Next_Entry` and
+`Search`; `Create_Path`; `Modification_Time`; `Directories.Rename`. By its objective C961001 checks only `Image` and
+`Value`. The bounded containers are well covered, with one test for each package and more for iterators and references.
+
+## 2. Problems found by trials
+
+1. **The discriminant of a protected type is not visible in its private part**, `Data : Store (1 .. Capacity);`.
+   A barrier can use it. Bounded queues need it.
+2. **A function result that is converted to an ancestor class is not finalized.** With
+
+       function Up return Reversible_Iterator'Class is (X.Iterate);
+
+   where `X.Iterate` returns `Parallel_Reversible_Iterator'Class`, the vector X stays busy for ever, and its
+   finalization raises `Program_Error`. Without the conversion it is right. This concerns programs of the
+   user, not only this item.
+3. **Streams of containers.** After `Vector'Write` and `Vector'Read` the two vectors share their data, so
+   finalization fails: the default attributes treat the pointer as a value. The RM requires that a bounded and an
+   unbounded container can read what the other one has written (A.18.19 (12/3 to 15/3)). So all containers
+   need stream attributes of their own.
+
+What works: a tagged private type with a discriminant and a controlled component; the check that both have the
+same capacity in an assignment; an entry whose barrier uses the discriminant.
+
+## 3. Bounded containers
+
+| | Alternative | For | Against |
+|---|---|---|---|
+| A | A record with a discriminant around the unbounded container | Little new code for the data | The many operations of each of 7 packages are written again; `Cursor` would be a subtype, so `use` does not make its operators visible |
+| B | A script makes the bounded packages from the source of the unbounded ones, as `make_wide_strings.py` does | One source; tampering, iterators and aggregates come with it | The data are still allocated one by one |
+| C | New packages with arrays in the record, linked by indexes | Follows the advice "without implicit pointers or dynamic allocation" (A.18.19 (16/3)) | 7 new implementations. Cursors must point to the container, but `Container'Unchecked_Access` of an `in` parameter does not designate the actual object here (C458A01) |
+
+**Recommended: B.** C would gain little here, since the engine has no contiguous composite objects anyway.
+What the script changes:
+
+* the discriminants: `Capacity`, and `Modulus` for the hashed ones, with `Default_Modulus`;
+* a check where elements are added: `Capacity_Error` if there is no room;
+* `Empty (Capacity)`, `Copy`, `Assign`, `Reserve_Capacity`, and the capacity of the results of `To_Vector`,
+  `To_Set` and `"&"`;
+* the element and key types, which are definite;
+* the aspect Pure, without `Global`.
+
+Two rules cannot be followed with B: the advice above, and that the type needs finalization only if its elements
+do (A.18.19 (6/3)). A program cannot notice the second one, except by means of restrictions, which are not checked here.
+
+For bounded containers, tampering with elements is the same as tampering with cursors (A.18.19 (17.b/5)).
+
+## 4. Calendar
+
+`Time` holds the *local* time in nanoseconds. So the difference of two times on both sides of a change to daylight
+saving time is wrong by an hour: 14400 seconds from 0:00 to 4:00 on 2026-03-08 in New York, where GNAT says
+10800. `Image (Date)` with its default `Time_Zone => 0` means UTC, so the offset is needed in any case.
+
+| | Alternative | |
+|---|---|---|
+| A | Keep local time; ask the host for the offset when a time zone matters | One hour of each year remains ambiguous, and some differences wrong |
+| B | `Time` is UTC; `Split` and `Time_Of` ask the host for the offset | Right for arithmetic and `delay until`; `Year (Clock)` costs one more call of the host |
+
+**Recommended: B**, with one new builtin for the offset that belongs to a time. Leap seconds are not counted:
+`Difference` returns 0 of them, as with GNAT by default.
+
+## 5. Command_Line
+
+The arguments of an interpreted program have to be told from those of `a2xi`. After `-run`, a word is the name of
+the procedure today; after `-command P`, further words are parameters of P.
+
+**Recommended:** everything after `--` belongs to the program:
+
+    a2xi main.adb -run -- first second
+
+`Command_Name` is the name of the main procedure. A compiled program has its real arguments and name. The exit
+status set by the program is used if it ends normally; an unhandled exception gives 3 as now.
+
+## 6. Directories
+
+One builtin with an operation code and texts as parameters, like `#host_environment`, calls `Ada.Directories` of
+GNAT; so the operations are those of GNAT for each system. Errors come back as a code for `Name_Error`,
+`Use_Error`, `Status_Error` or `Device_Error`, with a message. A search reads all entries when it starts, and
+`Search_Type` keeps them, so no handle of the host stays open. The functions on names (`Simple_Name`, `Compose`
+and so on) also use the host.
+
+`Set_Directory` changes the directory of the whole interpreter. All sources should have been read by then, which
+step 4 has to check.
+
+`Ada.Directories.Hierarchical_File_Names` (item 12 of the order) is mostly computation on names, and CXAG002 needs
+it. **Recommended:** include it here. `Ada.Directories.Information` is optional and not planned.
+
+## 7. Steps, with a commit after each
+
+| | Step | Tests |
+|---|---|---|
+| 0 | Objectives and new tests in ACATS_2Y, for the objectives of section 1 that have none: `Tests_RM_9_6_1`, `Tests_RM_A_16` | checked with GNAT |
+| 1 | The front end: problems 1 and 2 of section 2 | Ada2Y |
+| 2 | Calendar: UTC, `Time_Zones`, `Arithmetic`, `Formatting` | C961001, the other C96 tests, new ones |
+| 3 | `Command_Line` and `--` | CXAF001 |
+| 4 | `Directories`, `Hierarchical_File_Names` | CXAG001 to CXAG003, new ones |
+| 5 | The script; `Bounded_Vectors`, `Bounded_Doubly_Linked_Lists` | the CXAI, CXAIB and BXAI tests for them |
+| 6 | Bounded hashed and ordered maps and sets, multiway trees | the rest of them |
+| 7 | Streams of all containers (problem 3) | Ada2Y |
+| 8 | Queues: the interface, two bounded and two unbounded ones; `Indefinite_Holders` | CXAI009, 033 to 036 |
+| 9 | Checks at the end: full ACATS, the six suites, compiled code, notes | |
+
+Each unit also gets `Global` and `Nonblocking` as in the RM. After each step: Ada2Y, all tests of
+ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pass, unless they show other errors.
+
+## 8. Questions for the review
+
+1. **Bounded containers**: B, made by a script from the unbounded ones, in spite of the advice about allocation?
+   (Recommended: yes.)
+2. **Time** as UTC instead of local time? (Recommended: yes. The type is private, so only the values in
+   files written with `Time'Write` change.)
+3. **Arguments** after `--`? (Recommended: yes.)
+4. **Extra units**: the queues, `Indefinite_Holders` and `Hierarchical_File_Names` are not in (E), but are small and
+   close to it. Include them (steps 4 and 8)? (Recommended: yes. `Bounded_Indefinite_Holders` stays with item 12.)
+5. **Streams of containers** (step 7): include this correction? (Recommended: yes, since the present result
+   damages data.)

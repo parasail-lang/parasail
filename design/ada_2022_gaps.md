@@ -65,7 +65,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
+| 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing; plan for review: `rm_a_15_missing_library_units_plan.md` | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
@@ -150,6 +150,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   5.5.2; found 2026-12-29).
 * `package Lists is new Vectors (Positive, Vector)`, where `Vector` is visible through a use clause for
   another instance of Vectors, is rejected; `Integers.Vector` works (8.4, 12.3; found 2026-12-29).
+* The discriminant of a protected type is not visible in its private part (9.4; found 2026-12-29).
+* A function result of a limited class-wide type that is converted to an ancestor class in a `return` is not
+  finalized (3.9, 7.6.1; found 2026-12-29).
+* After `'Write` and `'Read` of a container, the two containers share their data (13.13.2; found 2026-12-29).
+* The difference of two times ignores a change to daylight saving time, since `Time` is local (9.6; found
+  2026-12-29).
 * Implicit dereference of a whole object or function result, `X := Ref_Obj;` (4.1.5; found
   2026-12-29). It works as a prefix, and for the indexing of containers.
 * Objects allocated for a local access type to a library-level type are finalized only at the end
