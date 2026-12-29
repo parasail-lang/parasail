@@ -56,6 +56,27 @@ closed
 still closed
 server has gone
 Exit status 0
+*** select_calls.adb
+1: not called 20
+2: too late 20
+3: called 27
+4: called 17
+  parameter 1
+  delay expression of 5
+5: too late
+  default 2 4
+6: called
+  default 2 7
+7: called
+8: too late
+9: failure, 7
+10: called 18
+11: too late 18
+generic: not called 18
+generic: called 25
+generic: called 32
+12: Tasking_Error
+Exit status 0
 *** task_cleanup.adb
 handled in task
 handler 0

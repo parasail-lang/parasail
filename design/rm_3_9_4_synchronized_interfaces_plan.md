@@ -1,6 +1,8 @@
 # Synchronized, task and protected interfaces (RM 3.9.4)
 
-Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, **for review; nothing is implemented yet**.
+Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
+for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
+**Done: step 1.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -144,9 +146,20 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 * Overloaded entries. Overloaded protected procedures work.
 * Entry families cannot implement a subprogram, so they need nothing.
 
-## 8. Questions
+* The name of an entry without a prefix, `E (X);` within the body of its own task, is not visible.
 
-1. Should select and requeue use hidden primitives (3.2), as I recommend, or the alternative?
-2. Should step 3 be part of this work? I recommend it. The gaps are not about tasking, but programs with
-   synchronized interfaces will meet them soon.
-3. Is the order right, with the legality rules after everything that runs?
+## 8. Notes on the steps
+
+### Step 1 (2026-12-29)
+
+* The hidden procedure of an entry E is `T@Op@E@Select (Self@, Family@, A ..., Wait@)`. Its name contains
+  `@Op@`, so the checks of Nonblocking and Global treat it as the entry. A conditional call is the same
+  as a timed call with `Wait@ => 0.0`, so there is no special value. `Wait@` comes last, since the delay
+  expression is evaluated after the parameters (RM 9.7.2 (4/2)).
+* `Selected_Call` in `ada_strict.y` makes the call. If the prefix is not a task or protected object, the
+  semantic phase restores it (`Restore_Renamed_Call`). This is for `P.Proc (X)`, where `Proc` is an entry renamed as a
+  procedure. These calls, and `Proc (X)`, still set the mode before the parameters are evaluated.
+  Step 4 can use the same place for calls through a limited interface.
+* Error messages show the call as the user wrote it (`Without_Select` in `psc-messages.adb`).
+* GNAT 15 rejects a timed or conditional call of an entry that has a precondition, and evaluates the
+  defaults of an entry family wrongly if it has one. We accept both.

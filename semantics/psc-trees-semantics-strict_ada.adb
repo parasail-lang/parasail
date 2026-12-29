@@ -4886,7 +4886,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end Add;
 
       function Operation_Name (Selector : String) return String is
-        (if (for some C of Selector => C = '@') then Selector
+        (if Ada.Strings.Fixed.Head (Selector, 3) = "Op@"
+         --  See Selected_Call in ada_strict.y
+         then "Op@" & Ada.Characters.Handling.To_Lower
+           (Selector (Selector'First + 3 .. Selector'Last - 7)) & "@Select"
+         elsif (for some C of Selector => C = '@') then Selector
          else "Op@" & Ada.Characters.Handling.To_Lower (Selector));
    begin
       if Is_Null (Selected) then
@@ -4950,6 +4954,52 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Add (Operands);
       return Call (Reference_To (Op, From, Pos), Actuals, Pos);
    end Concurrent_Call;
+
+   function Is_Direct_Entry_Call
+     (Name : Optional_Tree; From : Region_Ptr) return Boolean is
+     (Not_Null (Concurrent_Call
+        (Unresolved_Copy (Name), Lists.Empty_List, From,
+         Find_Source_Pos (Name))));
+
+   procedure Restore_Renamed_Call
+     (Call : in out Invocation.Tree; From : Region_Ptr)
+   is
+      Prefix : constant String := "Op@";
+      Suffix : constant String := "@Select";
+      Count : constant Natural := Lists.Length (Call.Operands);
+      Last : constant Optional_Tree :=
+        (if Count = 0 then Null_Optional_Tree
+         else Lists.Nth_Element (Call.Operands, Count));
+      Name : Optional_Tree := Call.Prefix;
+      Operands : Lists.List;
+   begin
+      if Is_Null (Last) or else Tree_Ptr_Of (Last).all not in Reference.Tree
+        or else Subtree_Image
+          (Reference.Tree (Tree_Ptr_Of (Last).all).Key) /= "Wait@"
+      then
+         return;
+      end if;
+      while Tree_Ptr_Of (Name).all in Invocation.Tree loop
+         Name := Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix;
+      end loop;
+      if Tree_Ptr_Of (Name).all not in Selection.Tree
+        or else Is_Direct_Entry_Call (Name, From)
+      then
+         return;
+      end if;
+      declare
+         Sel : Selection.Tree renames Selection.Tree (Tree_Ptr_Of (Name).all);
+         Str : constant String := Subtree_Image (Sel.Selector);
+      begin
+         Sel.Selector := Id
+           (Str (Str'First + Prefix'Length .. Str'Last - Suffix'Length),
+            Find_Source_Pos (Sel.Selector));
+      end;
+      for I in 1 .. Count - 1 loop
+         Lists.Append (Operands, Lists.Nth_Element (Call.Operands, I));
+      end loop;
+      Call.Operands := Operands;
+   end Restore_Renamed_Call;
 
    function Tag_Attribute
      (Tagged_Type : Sym_Ptr; Object : Optional_Tree; From : Region_Ptr;

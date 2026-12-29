@@ -31200,6 +31200,22 @@ package body PSC.Trees.Semantics.Static is
                   end if;
                end;
             end if;
+            if Is_Internal_Call (Optional (T'Access), "is_renamed") then
+               declare
+                  Equiv : Optional_Tree := Identifier.Make
+                    ((if Strict_Ada.Is_Direct_Entry_Call
+                        (Lists.Nth_Element (T.Operands, 1),
+                         Visitor.Decl_Region)
+                      then "#False" else "#True"), T.Source_Pos);
+               begin
+                  Visitor.Context := Call_Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  Visitor.Context := Call_Context;
+                  return;  ----  all done  ----
+               end;
+            end if;
+            Strict_Ada.Restore_Renamed_Call (T, Visitor.Decl_Region);
             if Is_Internal_Call (Optional (T'Access), "until") then
                declare
                   Equiv : Optional_Tree := Strict_Ada.Until_Call

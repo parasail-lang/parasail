@@ -143,6 +143,48 @@ package body PSC.Messages is
 
    ----------------  Visible Subprograms  -----------------
 
+   Select_Suffix : constant String := "@Select";
+   --  See Selected_Call in ada_strict.y
+
+   function Without_Select (S : String) return String is
+   --  Replace "X.Op@E@Select (A, Wait@ => D)" in S by "X.E (A)"
+      Prefix : constant String := "Op@";
+      Wait   : constant String := "Wait@ => ";
+      Suffix_At : constant Natural :=
+        Ada.Strings.Fixed.Index (S, Select_Suffix);
+      Prefix_At : constant Natural :=
+        (if Suffix_At = 0 then 0
+         else Ada.Strings.Fixed.Index
+           (S (S'First .. Suffix_At), Prefix, Ada.Strings.Backward));
+      Wait_At : constant Natural := Ada.Strings.Fixed.Index (S, Wait);
+      First, Last : Integer;
+      Depth : Natural := 0;
+   begin
+      if Prefix_At > 0 then
+         return Without_Select
+           (S (S'First .. Prefix_At - 1)
+              & S (Prefix_At + Prefix'Length .. Suffix_At - 1)
+              & S (Suffix_At + Select_Suffix'Length .. S'Last));
+      elsif Wait_At = 0 then
+         return S;
+      end if;
+      First := Wait_At;
+      if First - 2 >= S'First and then S (First - 2 .. First - 1) = ", " then
+         First := First - 2;
+      end if;
+      Last := Wait_At + Wait'Length - 1;
+      while Last < S'Last loop
+         exit when Depth = 0 and then S (Last + 1) = ')';
+         Last := Last + 1;
+         if S (Last) = '(' then
+            Depth := Depth + 1;
+         elsif S (Last) = ')' then
+            Depth := Depth - 1;
+         end if;
+      end loop;
+      return S (S'First .. First - 1) & S (Last + 1 .. S'Last);
+   end Without_Select;
+
    procedure Put_Message
      (S : String;
       Src_Pos : Source_Positions.Source_Position;
@@ -167,6 +209,12 @@ package body PSC.Messages is
            (S (S'First .. Sample_Index - 1)
               & S (Sample_Index + Sample'Length .. S'Last),
             Src_Pos, Message_Kind, Suppress_Duplicates);
+         return;
+      end if;
+
+      if Ada.Strings.Fixed.Index (S, Select_Suffix) > 0 then
+         Put_Message
+           (Without_Select (S), Src_Pos, Message_Kind, Suppress_Duplicates);
          return;
       end if;
 

@@ -1291,7 +1291,10 @@ package body PSC.Trees.Semantics.Globals is
         Ada.Strings.Fixed.Index (Name, "@Op@", Ada.Strings.Backward);
    begin
       return
-        (if Pos = 0 then Name else Name (Pos + 4 .. Name'Last));
+        (if Pos = 0 then Name
+         elsif Ada.Strings.Fixed.Tail (Name, 7) = "@Select"
+         then Name (Pos + 4 .. Name'Last - 7)
+         else Name (Pos + 4 .. Name'Last));
    end Callee_Name;
 
    function Is_Unknown_Formal (Op_Sem : Operation_Sem_Ptr) return Boolean is

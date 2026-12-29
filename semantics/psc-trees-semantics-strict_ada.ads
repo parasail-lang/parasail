@@ -624,6 +624,18 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  subprogram that does Name (Operands), else a null tree.  Nothing has
    --  been visited.
 
+   function Is_Direct_Entry_Call
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name is Object.Op@E@Select, made by Selected_Call in
+   --  ada_strict.y for the call Object.E of a timed or conditional entry
+   --  call, and there is such an operation
+
+   procedure Restore_Renamed_Call
+     (Call : in out Invocation.Tree; From : Symbols.Region_Ptr);
+   --  If Call was changed by Selected_Call, but does not call an entry
+   --  directly, then change it back.  This is for P.Proc (X), where Proc is
+   --  an entry renamed as a procedure.
+
    function Tag_Attribute
      (Tagged_Type : Symbols.Sym_Ptr; Object : Optional_Tree;
       From : Symbols.Region_Ptr; Pos : Source_Positions.Source_Position)
