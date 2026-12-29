@@ -3318,6 +3318,16 @@ package body PSC.Trees.Semantics.Dynamic is
       Comp_Sem.Uses_Queuing := Uses_Queuing (T.Prefix);
       Comp_Sem.Num_Finalizable_Temps := Num_Finalizable_Temps (T.Prefix);
       Comp_Sem.Entry_Exit_Info := Entry_Exit_Info (T.Prefix);
+
+      if Comp_Sem.all in Selection_Semantic_Info'Class
+        and then Not_Null (Selection_Sem_Ptr (Comp_Sem).Presence_Check)
+      then
+         declare
+            Ignored : Object_Access.Read_Write_Mapping;
+         begin
+            Pre_Cg (Selection_Sem_Ptr (Comp_Sem).Presence_Check, Ignored);
+         end;
+      end if;
    end Selection_Action;
 
    ------------- Code gen actions ------------
@@ -22247,6 +22257,19 @@ package body PSC.Trees.Semantics.Dynamic is
                --  Evaluate Prefix
                Emit_And_Register (Visitor, T.Prefix);
 
+            end if;
+
+            if Not_Null (Sel_Sem.Presence_Check) then
+               --  Raise Constraint_Error if the object does not have the
+               --  variant to which the component belongs
+               Visitor.Target_Local_Offset := Result_Offset + 1;
+               Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+               Sel_Sem.Checked_Object.Info.Obj_Location :=
+                 (Local_Area, Result_Offset, Ancestor_VM_Info);
+               Sel_Sem.Checked_Object.Info.Obj_Level := Visitor.Current_Level;
+               Emit_Code_For_Resolved_Tree (Sel_Sem.Presence_Check, Visitor);
+               Visitor.Target_VM_Info := Ancestor_VM_Info;
+               Check_And_Set_Local_Offset (Visitor, Result_Offset + 1);
             end if;
 
             if Static.Type_Is_Wrapper (Relevant_Ancestor_Type) then

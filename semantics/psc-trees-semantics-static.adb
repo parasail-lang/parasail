@@ -16909,12 +16909,13 @@ package body PSC.Trees.Semantics.Static is
                  (Tree_Ptr_Of (Identifier.Make
                    (Sem_Ptr (Sem_Info (Nth_Component (Parent, I)))
                       .Associated_Symbol.Str, Pos)).all);
+               Value : constant Optional_Tree := Selection.Make
+                 (Prefix => Copy_Tree (Ancestor),
+                  Selector => Identifier.Make (Name.Str, Pos));
             begin
+               Selection.Tree (Tree_Ptr_Of (Value).all).Is_Unchecked := True;
                Lists.Append (Operands, Reference.Make
-                 (Key => Identifier.Make (Name.Str, Pos),
-                  Referent => Selection.Make
-                    (Prefix => Copy_Tree (Ancestor),
-                     Selector => Identifier.Make (Name.Str, Pos))));
+                 (Key => Identifier.Make (Name.Str, Pos), Referent => Value));
             end;
          end loop;
       else
@@ -33326,6 +33327,78 @@ package body PSC.Trees.Semantics.Static is
       Visit_And_Resolve_Expr (T.End_With_Values, Visitor);
    end While_Stmt_Action;
 
+   procedure Add_Presence_Check
+     (Sel_Sem : Selection_Sem_Ptr; Prefix_Type : Type_Sem_Ptr;
+      Region : Region_Ptr; Pos : Source_Positions.Source_Position) is
+   --  If the component belongs to a variant, fill in Presence_Check and
+   --  Checked_Object, which is declared in a region of its own
+      Object_Name : constant String := "V@1";
+      Comp : constant Sym_Ptr := Sel_Sem.Comp_Decl.Associated_Symbol;
+      Comp_Module : constant Module_Sem_Ptr :=
+        Interface_Part (Sel_Sem.Comp_Decl.Originating_Module);
+      Check_Region : Region_Ptr;
+      Check : Optional_Tree;
+      Obj_Sem : Object_Sem_Ptr;
+      Obj_Sym : Sym_Ptr;
+   begin
+      if Comp = null or else Is_Null (Comp.Definition)
+        or else Tree_Ptr_Of (Comp.Definition).all not in Obj_Decl.Tree
+        or else Is_Null
+          (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Presence)
+      then
+         return;
+      end if;
+      Check_Region := new Symbols.Region (Type_Annotation_Region_Kind);
+      Assign_Region_Index (Check_Region);
+      Check_Region.Enclosing_Region := Region;
+      Check_Region.Associated_Symbol := Region.Associated_Symbol;
+      Obj_Sem := new Object_Semantic_Info;
+      Obj_Sym := new Symbols.Symbol'
+        (Kind => Object_Sym_Kind,
+         Str => Strings.String_Lookup (Object_Name),
+         Full_Name => Strings.Null_U_String,
+         Source_Pos => Pos,
+         Enclosing_Region => Check_Region,
+         Nested_Region => null,
+         Sem_Info => Root_Sem_Ptr (Obj_Sem),
+         Definition => Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (Identifier.Make
+              (Strings.String_Lookup (Object_Name), Pos)).all),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Null_Optional_Tree,
+            Obj_Value => Null_Optional_Tree),
+         Completion_Of => null,
+         Index => No_Sym_Index,
+         Next_Homonym => No_Sym_Index,
+         Import_Clauses => Lists.Empty_List);
+      Obj_Sem.Definition := Obj_Sym.Definition;
+      Obj_Sem.Associated_Symbol := Obj_Sym;
+      --  Use the part of the prefix that the dynamic semantics selects before
+      --  it makes the check
+      Obj_Sem.Resolved_Type :=
+        (if Prefix_Type.Is_Polymorphic
+         then Corresponding_Ancestor_Type (Prefix_Type.Root_Type, Comp_Module)
+         elsif Comp_Module /= Prefix_Type.Associated_Module
+           and then Comp_Module.Component_Extension_Level /=
+             Prefix_Type.Associated_Module.Component_Extension_Level
+         then Corresponding_Ancestor_Type (Prefix_Type, Comp_Module)
+         else Prefix_Type);
+      Obj_Sem.Context := Operand_Context;
+      Set_Sem_Info (Obj_Sym.Definition, Root_Sem_Ptr (Obj_Sem));
+      Add_To_Region (Check_Region, Obj_Sym);
+
+      Check := Strict_Ada.Presence_Check
+        (Comp, Object_Name, Check_Region, Pos);
+      Second_Pass
+        (Check_Region, Check, Context => Operand_Context,
+         Resolve_Expr => True);
+      Sel_Sem.Presence_Check := Check;
+      Sel_Sem.Checked_Object := Obj_Sem;
+   end Add_Presence_Check;
+
    procedure Selection_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Selection.Tree) is
       Sel_Sem : Operand_Sem_Ptr;
@@ -33453,6 +33526,13 @@ package body PSC.Trees.Semantics.Static is
                                  Subtree_Image (Id_Tree) &
                                  " is not a visible component of " &
                                  Subtree_Image (T.Prefix));
+                           end if;
+
+                           if Is_Strict (Visitor) and then not T.Is_Unchecked
+                           then
+                              Add_Presence_Check
+                                (Result_Sem, Prefix_Type, Visitor.Decl_Region,
+                                 Id_Tree.Source_Pos);
                            end if;
 
                            if Debug_Second_Pass then

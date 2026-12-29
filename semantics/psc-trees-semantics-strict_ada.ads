@@ -871,6 +871,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  of a package, whose region is From.  Null procedures that are
    --  overridden, or inherited from the parent type, are left out.
 
+   function Presence_Check
+     (Comp : Symbols.Sym_Ptr; Object_Name : String;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  Return an expression for use in From that raises Constraint_Error if
+   --  the object with this name does not have component Comp.  Return a null
+   --  tree if Comp does not belong to a variant.
+
    procedure Expand_Delta_Aggregate
      (Sym : Symbols.Sym_Ptr; Is_Class_Wide, Is_Bracketed : Boolean;
       Base : Optional_Tree; Items : Lists.List;

@@ -7201,6 +7201,102 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Sym;
    end Outside_Type;
 
+   function From_Outside
+     (Choice : Optional_Tree; Region, From : Region_Ptr) return Optional_Tree
+   is
+   --  Return a copy of a choice of a variant for use in From.  Its names are
+   --  visible in Region, but perhaps not in From.
+      Its_Pos : constant Position := Find_Source_Pos (Choice);
+      Named : Sym_Ptr;
+   begin
+      if Is_Null (Choice) then
+         return Choice;
+      elsif Tree_Ptr_Of (Choice).all in Binary.Tree then
+         declare
+            T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Choice).all);
+         begin
+            return Binary.Make
+              (Operator => T.Operator,
+               Left_Operand => From_Outside (T.Left_Operand, Region, From),
+               Right_Operand => From_Outside (T.Right_Operand, Region, From),
+               Source_Pos => Its_Pos);
+         end;
+      elsif Tree_Ptr_Of (Choice).all in Identifier.Tree | Selection.Tree then
+         Named := Name_Symbol (Choice, Region);
+         if Named /= null
+           and then Named.Kind in Type_Sym_Kind | Object_Sym_Kind
+         then
+            return Reference_To (Named, From, Its_Pos);
+         end if;
+      end if;
+      return Unresolved_Copy (Choice);
+   end From_Outside;
+
+   function Presence_For_Object
+     (Cond : Optional_Tree; Object_Name : String; Region, From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+   --  Return a copy of the condition for the presence of a component in
+   --  which the discriminants are those of the object.  The component is
+   --  declared in Region.
+   begin
+      if Tree_Ptr_Of (Cond).all in Unary.Tree then
+         return Unary.Make
+           (Operator => Unary.Tree (Tree_Ptr_Of (Cond).all).Operator,
+            Operand => Presence_For_Object
+              (Unary.Tree (Tree_Ptr_Of (Cond).all).Operand, Object_Name,
+               Region, From, Pos));
+      elsif Tree_Ptr_Of (Cond).all in Binary.Tree then
+         declare
+            T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Cond).all);
+         begin
+            return Binary.Make
+              (Operator => T.Operator,
+               Left_Operand => Presence_For_Object
+                 (T.Left_Operand, Object_Name, Region, From, Pos),
+               Right_Operand =>
+                 (if T.Operator = Binary.In_Op
+                  then From_Outside (T.Right_Operand, Region, From)
+                  else Presence_For_Object
+                    (T.Right_Operand, Object_Name, Region, From, Pos)),
+               Source_Pos => Pos);
+         end;
+      else
+         return Selection.Make
+           (Prefix => Id (Object_Name, Pos),
+            Selector => Unresolved_Copy (Cond));
+      end if;
+   end Presence_For_Object;
+
+   function Presence_Check
+     (Comp : Sym_Ptr; Object_Name : String; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+
+      function Its_Type return Optional_Tree is
+        (Selection.Make
+           (Prefix => Id ("Standard", Pos), Selector => Id ("Boolean", Pos)));
+
+      function Its_True return Optional_Tree is
+        (Qualified (Its_Type, Id ("#True", Pos), Pos));
+   begin
+      if Is_Null (Comp.Definition)
+        or else Tree_Ptr_Of (Comp.Definition).all not in Obj_Decl.Tree
+        or else Is_Null
+          (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Presence)
+      then
+         return Null_Optional_Tree;
+      end if;
+      return Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Qualified_Name.Make
+           (Prefix => Its_Type, Id => Id ("""check_range""", Pos)),
+         Operands => Lists.Make
+           ((Presence_For_Object
+               (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Presence,
+                Object_Name, Comp.Enclosing_Region, From, Pos),
+             Its_True, Its_True)),
+         Source_Pos => Pos);
+   end Presence_Check;
+
    procedure Expand_Delta_Aggregate
      (Sym : Sym_Ptr; Is_Class_Wide, Is_Bracketed : Boolean;
       Base : Optional_Tree; Items : Lists.List;
@@ -7265,67 +7361,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
               or else In_Different_Variants (Inner (Left), Inner (Right)));
       end In_Different_Variants;
 
-      function From_Outside
-        (Choice : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
-      --  Return a copy of a choice of a variant.  Its names are visible in
-      --  Region, but perhaps not in From.
-         Its_Pos : constant Position := Find_Source_Pos (Choice);
-         Named : Sym_Ptr;
-      begin
-         if Is_Null (Choice) then
-            return Choice;
-         elsif Tree_Ptr_Of (Choice).all in Binary.Tree then
-            declare
-               T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Choice).all);
-            begin
-               return Binary.Make
-                 (Operator => T.Operator,
-                  Left_Operand => From_Outside (T.Left_Operand, Region),
-                  Right_Operand => From_Outside (T.Right_Operand, Region),
-                  Source_Pos => Its_Pos);
-            end;
-         elsif Tree_Ptr_Of (Choice).all in Identifier.Tree | Selection.Tree
-         then
-            Named := Name_Symbol (Choice, Region);
-            if Named /= null
-              and then Named.Kind in Type_Sym_Kind | Object_Sym_Kind
-            then
-               return Reference_To (Named, From, Its_Pos);
-            end if;
-         end if;
-         return Unresolved_Copy (Choice);
-      end From_Outside;
-
-      function For_Object
-        (Cond : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
-      --  Return a copy of the condition for the presence of a component in
-      --  which the discriminants are those of the object
-      begin
-         if Tree_Ptr_Of (Cond).all in Unary.Tree then
-            return Unary.Make
-              (Operator => Unary.Tree (Tree_Ptr_Of (Cond).all).Operator,
-               Operand => For_Object
-                 (Unary.Tree (Tree_Ptr_Of (Cond).all).Operand, Region));
-         elsif Tree_Ptr_Of (Cond).all in Binary.Tree then
-            declare
-               T : Binary.Tree renames Binary.Tree (Tree_Ptr_Of (Cond).all);
-            begin
-               return Binary.Make
-                 (Operator => T.Operator,
-                  Left_Operand => For_Object (T.Left_Operand, Region),
-                  Right_Operand =>
-                    (if T.Operator = Binary.In_Op
-                     then From_Outside (T.Right_Operand, Region)
-                     else For_Object (T.Right_Operand, Region)),
-                  Source_Pos => Pos);
-            end;
-         else
-            return Selection.Make
-              (Prefix => Id (Object_Name, Pos),
-               Selector => Unresolved_Copy (Cond));
-         end if;
-      end For_Object;
-
       Num_Checks : Natural := 0;
 
       function Image (N : Natural) return String is
@@ -7338,14 +7373,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
       --  Append a declaration whose value raises Constraint_Error unless the
       --  object has the component
          Its_Pos : constant Position := Find_Source_Pos (Where);
-
-         function Its_Type return Optional_Tree is
-           (Selection.Make
-              (Prefix => Id ("Standard", Its_Pos),
-               Selector => Id ("Boolean", Its_Pos)));
-
-         function Its_True return Optional_Tree is
-           (Qualified (Its_Type, Id ("#True", Its_Pos), Its_Pos));
       begin
          Num_Checks := Num_Checks + 1;
          Lists.Append (Prologue, Obj_Decl.Make
@@ -7355,15 +7382,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Is_Const => True,
             Is_Ref => False,
             Is_Optional => False,
-            Obj_Type => Its_Type,
-            Obj_Value => Invocation.Make
-              (Kind => Invocation.Operation_Call,
-               Prefix => Qualified_Name.Make
-                 (Prefix => Its_Type, Id => Id ("""check_range""", Its_Pos)),
-               Operands => Lists.Make
-                 ((For_Object (Presence (Comp), Comp.Enclosing_Region),
-                    Its_True, Its_True)),
-               Source_Pos => Its_Pos)));
+            Obj_Type => Selection.Make
+              (Prefix => Id ("Standard", Its_Pos),
+               Selector => Id ("Boolean", Its_Pos)),
+            Obj_Value => Presence_Check (Comp, Object_Name, From, Its_Pos)));
       end Check_Presence;
 
       function Is_Discriminant (Name : String) return Boolean is

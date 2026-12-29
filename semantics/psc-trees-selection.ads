@@ -25,6 +25,9 @@ package PSC.Trees.Selection is
    type Tree is new Trees.Tree with record
       Prefix : Optional_Tree;
       Selector : Optional_Tree;
+      Is_Unchecked : Boolean := False;
+      --  Set in strict Ada if the prefix may lack the component, because it
+      --  belongs to another variant.  Then the result is null.
    end record;
 
    function Make

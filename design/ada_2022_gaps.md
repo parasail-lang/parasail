@@ -46,7 +46,7 @@ of them.
 |---|---|---|---|---|
 | 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
 | 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | done 2026-12-28, except for tasks in the result and explicitly aliased parameters; see `rm_7_6_1_finalization_of_prefixes_plan.md` | small |
-| 3 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
+| 3 | Components of a variant that do not exist (C) | 4.1.3 | done 2026-12-29, for all uses, not only assignments; see `rm_4_1_3_variant_components_plan.md` | |
 | 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
 | 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
@@ -100,8 +100,9 @@ of them.
   predicate (`T.C` works).
 * An `in out` or `out` parameter of a scalar type keeps its new value in the caller if the call
   raises an exception (6.4.1; found 2026-12-28).
-* An assignment to a component of a variant that does not exist does not raise
-  `Constraint_Error`. In a delta aggregate it does.
+* A renaming of, or a loop over, a component that depends on the discriminant of an object that can
+  change it is accepted (8.5.1, 5.5.2; found 2026-12-29).
+* `O.X'Size` raises no exception if O does not have the component X (4.1.3).
 * The components of a private type are visible outside its package.
 * `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
   `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.

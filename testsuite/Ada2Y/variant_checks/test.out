@@ -1,0 +1,84 @@
+*** kinds.adb
+ 1 3 0 ok
+ 2 0 CE
+ 3 0 1 ok
+ 4 1 CE
+ 5 7 1 ok
+ 6 1 CE
+ 7 4 0 ok
+ 8 0 CE
+ 9 13 0 ok
+ 10 0 CE
+ 11 0 CE
+ 12 5 0 ok
+ 13 0 CE
+ 14 5 0 ok
+ 15 0 CE
+ 16 5 0 ok
+ 17 0 CE
+ 18 5 0 ok
+ 19 0 CE
+ 20 5 0 ok
+ 21 0 CE
+ 22 5 0 ok
+ 23 0 CE
+ 24 3 0 ok
+ 25 0 CE
+ 26 0 CE
+ 27 4 0 ok
+ 28 0 CE
+ 29 0 CE
+ 30 4 0 ok
+ 31 0 CE
+ 32 4 0 ok
+ 33 2 0 ok
+ 34 5 0 ok
+ 36 8 0 ok
+ 37 8 0 ok
+ 38 0 CE
++bc 39 0 0 ok
+ 40 10 0 ok
+ 41 1 0 ok
+ 42 0 CE
+ 43 1 0 ok
+ 44 2 0 ok
+ 45 0 CE
+ 46 10 0 ok
+ 47 0 CE
+ 48 14 0 ok
+ 49 0 CE
+Exit status 0
+*** uses.adb
+ 1 CE
+ 2 CE
+ 3 CE
+ 4 CE
+ 5 CE
+ 6 CE
+ 7 CE
+ 8 CE
+ 9 CE
+ 10 CE
+ 11 CE
+ 12 CE
+ 13 CE
+ 14 CE
+ 15 CE
+ 16 CE
+ 17 CE
+ 18 no exception
+ 19 CE
+ 20 CE
+ 21 CE
+ 22 CE
+ 23 CE
+ 24 CE
+ 25 CE
+ 26 CE
+ 27 CE
+ 28 no exception
+ 29 CE
+ 30 CE
+ 7
+ 31 no exception
+Exit status 0

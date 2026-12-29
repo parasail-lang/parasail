@@ -30,7 +30,9 @@ package body PSC.Trees.Selection is
    --  Build up a selection
    begin
       return Optional
-               (Tree'(Trees.Tree with Prefix => Prefix, Selector => Selector));
+               (Tree'(Trees.Tree with
+                       Prefix => Prefix, Selector => Selector,
+                       Is_Unchecked => False));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

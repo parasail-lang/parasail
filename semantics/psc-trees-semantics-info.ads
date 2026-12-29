@@ -1109,6 +1109,11 @@ package PSC.Trees.Semantics.Info is
    type Selection_Semantic_Info is new Computation_Semantic_Info with record
    --  This is created to represent a component selection
       Comp_Decl : Object_Sem_Ptr := null;
+      Presence_Check : Optional_Tree;
+      --  If this is a component of a variant in strict Ada, a call that
+      --  raises Constraint_Error if the object does not have it
+      Checked_Object : Object_Sem_Ptr := null;
+      --  What Presence_Check refers to: the prefix, once it is evaluated
    end record;
 
    type Selection_Sem_Ptr is access all Selection_Semantic_Info'Class;
