@@ -6235,7 +6235,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Is_All : constant Boolean := For_Loop_Construct."="
         (T.Kind, For_Loop_Construct.Univ_Quantified_Expr);
 
-      function Result_Name return Optional_Tree is (Id ("Q@1", Pos));
+      function Result_Name return Optional_Tree is
+        (Id (Quantified_Result, Pos));
 
       function Value (Is_True : Boolean) return Optional_Tree is
         (Id ((if Is_True then "#True" else "#False"), Pos));

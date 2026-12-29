@@ -397,6 +397,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree;
    --  Return a copy of the expression OT that can be visited again
 
+   Quantified_Result : constant String := "Q@1";
+   --  The variable for the result of a quantified expression that is turned
+   --  into a loop
+
    function Reference_To
      (Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr; Pos : Position)
       return Optional_Tree;

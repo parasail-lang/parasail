@@ -42,14 +42,15 @@ ends the prohibition of tampering.
 
 ## 3. Types derived from Boolean
 
-The engine always gives Boolean. By 4.5.8(5/3) the predicate has the type of the whole expression, so
-the predicate tells the type, if its operands are names: a component, the loop parameter, a function that is not
-overloaded, or `not`, `and`, `or`, `xor` of these, or another quantified expression. If this is a type
-derived from Boolean, then the declare expression of section 2 is used, also for ranges, with `Q@` of
-this type and `if Boolean (Switch'(P))`. Otherwise the type is Boolean, and any other predicate is an error
-as it is now.
+By 4.5.8(5/3) the predicate has the type of the whole expression, so the predicate tells the type when it
+has been resolved. If this type is derived from Boolean, then it becomes the type of the quantified
+expression; for the declare expression of section 2, the value is `Switch (Q@1)`. The short-circuit
+forms are treated in the same way, since they are often predicates.
 
-Not covered: an overloaded function in the predicate, for which only the context would tell the type.
+Not covered: a predicate that could be of several boolean types, such as a call of an overloaded
+function, for which only the context would tell the type; Boolean is preferred. An old gap remains: an operand
+of a type derived from Boolean is accepted where Boolean is expected, as in `B := S;`, because a condition
+can be of any boolean type.
 
 ## 4. Syntax
 

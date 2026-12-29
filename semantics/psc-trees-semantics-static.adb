@@ -8226,6 +8226,22 @@ package body PSC.Trees.Semantics.Static is
 
    end Add_Operation_Interps;
 
+   function Predicate_Type (Predicate : Optional_Tree) return Type_Sem_Ptr is
+   --  Return the type of the resolved predicate of a quantified expression,
+   --  which can be derived from Boolean
+      Result : constant Type_Sem_Ptr :=
+        Resolved_Type (Resolved_Tree (Predicate));
+   begin
+      return (if Result = null then Boolean_Type else Result);
+   end Predicate_Type;
+
+   function Is_Derived_Boolean (T : Type_Sem_Ptr) return Boolean is
+     (T /= Boolean_Type and then T.Associated_Symbol /= null
+      and then Symbols.Is_Strict_Ada_Region
+        (T.Associated_Symbol.Enclosing_Region)
+      and then T.U_Base_Structure = Boolean_Type.U_Base_Structure);
+   --  Return True for a type of strict Ada derived from Boolean
+
    function Is_Derived_From_Strict (T : Type_Sem_Ptr) return Boolean is
    --  Return True if T is a derived type whose parent was declared by a strict
    --  Ada unit, so it might inherit user-defined operations
@@ -18876,6 +18892,7 @@ package body PSC.Trees.Semantics.Static is
          declare
             Expr_Opnd_Sem : constant Operand_Sem_Ptr :=
               Operand_Sem_Ptr (Expr_Sem);
+            Its_Type : Type_Sem_Ptr := Resolved_Type;
             use type Binary.Binary_Operator_Enum;
          begin
             if Debug_Second_Pass then
@@ -19013,7 +19030,12 @@ package body PSC.Trees.Semantics.Static is
 
             elsif Resolved_Type /= null then
                if Expr_Opnd_Sem.Resolved_Type /= null then
-                  if not Types_Match
+                  if Resolved_Type = Boolean_Type
+                    and then Is_Derived_Boolean (Expr_Opnd_Sem.Resolved_Type)
+                  then
+                     --  A condition can have any boolean type
+                     Its_Type := Expr_Opnd_Sem.Resolved_Type;
+                  elsif not Types_Match
                       (Resolved_Type, Expr_Opnd_Sem.Resolved_Type)
                   then
                      Sem_Error
@@ -19049,7 +19071,7 @@ package body PSC.Trees.Semantics.Static is
                --      It certainly makes sense if the expr is "null" or
                --      something else that is a kind of "wildcard" which
                --      matches multiple target types.
-               Expr_Opnd_Sem.Resolved_Type := Resolved_Type;
+               Expr_Opnd_Sem.Resolved_Type := Its_Type;
             else
                Resolved_Type := Expr_Opnd_Sem.Resolved_Type;
                if Debug_Second_Pass then
@@ -29226,6 +29248,14 @@ package body PSC.Trees.Semantics.Static is
                  (T.Right_Operand, Visitor, Resolved_Type => Boolean_Type);
 
                Comp_Sem.Resolved_Type := Boolean_Type;
+               if Is_Strict (Visitor)
+                 and then Is_Derived_Boolean (Predicate_Type (T.Left_Operand))
+                 and then Predicate_Type (T.Left_Operand).U_Base_Type =
+                   Predicate_Type (T.Right_Operand).U_Base_Type
+               then
+                  --  RM 4.5.1 (1): defined for every boolean type
+                  Comp_Sem.Resolved_Type := Predicate_Type (T.Left_Operand);
+               end if;
                Comp_Sem.Resolved_Interp := Comp_Sem.Definition;
 
                --  Restore context
@@ -34085,6 +34115,54 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Conditional_Action;
 
+   function Predicate_Of_Loop (OT : Optional_Tree) return Optional_Tree is
+   --  Return the predicate of a quantified expression that was turned into
+   --  the loop OT, or a null tree.  See Strict_Ada.Expand_Quantified
+
+      function Sets_Result (OT : Optional_Tree) return Boolean is
+        (Not_Null (OT)
+         and then
+           (if Tree_Ptr_Of (OT).all in Assign_Stmt.Tree
+            then Subtree_Image (Assign_Stmt.Tree
+              (Tree_Ptr_Of (OT).all).LHS) = Strict_Ada.Quantified_Result
+            elsif Tree_Ptr_Of (OT).all in Binary.Tree
+            then Sets_Result
+              (Binary.Tree (Tree_Ptr_Of (OT).all).Left_Operand)
+            else False));
+
+      Result : Optional_Tree;
+   begin
+      if Is_Null (OT) then
+         return Null_Optional_Tree;
+      elsif Tree_Ptr_Of (OT).all in Conditional.Tree then
+         declare
+            Cond : Conditional.Tree renames
+              Conditional.Tree (Tree_Ptr_Of (OT).all);
+         begin
+            if Sets_Result (Cond.Then_Part)
+              or else Sets_Result (Cond.Else_Part)
+            then
+               return Cond.Cond;
+            end if;
+         end;
+      elsif Tree_Ptr_Of (OT).all in For_Loop_Construct.Tree
+        and then For_Loop_Construct."="
+          (For_Loop_Construct.Tree (Tree_Ptr_Of (OT).all).Kind,
+           For_Loop_Construct.Declare_Expr)
+      then
+         return Null_Optional_Tree;  --  Another quantified expression
+      elsif Tree_Ptr_Of (OT).all in Block_Stmt.Tree then
+         return Predicate_Of_Loop
+           (Block_Stmt.Tree (Tree_Ptr_Of (OT).all).Block_Body);
+      end if;
+      for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+         Result := Predicate_Of_Loop
+           (Nth_Operand (Tree_Ptr_Of (OT).all, I));
+         exit when Not_Null (Result);
+      end loop;
+      return Result;
+   end Predicate_Of_Loop;
+
    procedure For_Loop_Construct_Action
      (Visitor : in out Sem_Second_Pass_Visitor;
       T : in out For_Loop_Construct.Tree) is
@@ -34133,7 +34211,9 @@ package body PSC.Trees.Semantics.Static is
             --  Quantified expression
             Visit_And_Resolve_Expr
               (T.Loop_Body, Loop_Visitor, Resolved_Type => Boolean_Type);
-            For_Loop_Sem.Resolved_Type := Boolean_Type;
+            For_Loop_Sem.Resolved_Type :=
+              (if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+               then Predicate_Type (T.Loop_Body) else Boolean_Type);
             For_Loop_Sem.Resolved_Interp := For_Loop_Sem.Definition;
             --  Quantified expressions are always exited as soon as possible
             For_Loop_Sem.Num_Exits := 1;
@@ -34160,6 +34240,29 @@ package body PSC.Trees.Semantics.Static is
             Create_Map_Reduce_Expr_Interps (T);
 
          when For_Loop_Construct.Declare_Expr =>
+            if Subtree_Image (T.Loop_Body) = Strict_Ada.Quantified_Result then
+               --  The result has the type of the predicate, RM 4.5.8 (5/3)
+               declare
+                  Predicate : constant Optional_Tree := Predicate_Of_Loop
+                    (Lists.Nth_Element
+                       (T.Prologue, Lists.Length (T.Prologue)));
+                  Its_Type : constant Type_Sem_Ptr :=
+                    (if Is_Null (Predicate) then null
+                     else Predicate_Type (Predicate));
+               begin
+                  if Its_Type /= null and then Its_Type /= Boolean_Type
+                    and then Its_Type.Associated_Symbol /= null
+                  then
+                     T.Loop_Body := Invocation.Make
+                       (Kind => Invocation.General_Invocation,
+                        Prefix => Strict_Ada.Reference_To
+                          (Its_Type.Associated_Symbol, Visitor.Decl_Region,
+                           Find_Source_Pos (T.Loop_Body)),
+                        Operands => Lists.Make ((1 => T.Loop_Body)),
+                        Source_Pos => Find_Source_Pos (T.Loop_Body));
+                  end if;
+               end;
+            end if;
             Loop_Visitor.Context := Operand_Context;
             Visit (T.Loop_Body, Loop_Visitor);
             Create_Map_Reduce_Expr_Interps (T);
