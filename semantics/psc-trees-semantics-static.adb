@@ -11314,6 +11314,16 @@ package body PSC.Trees.Semantics.Static is
          then null
          else Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Enclosing_Region);
 
+      function Is_Package (Region : Region_Ptr) return Boolean is
+        (Region.Kind = Symbols.Module_Region_Kind
+         or else Is_Local_Package (Region));
+
+      function Is_Formal (Sem : Sem_Ptr) return Boolean is
+        (Tree_Ptr_Of (Call_Sem_Ptr (Sem).Op_Sem.Definition).all in
+           Operation.Tree
+         and then Operation.Tree (Tree_Ptr_Of
+           (Call_Sem_Ptr (Sem).Op_Sem.Definition).all).Is_Formal);
+
       Inner_Region : constant Region_Ptr := Region_Of (Inner_Sem);
       Outer_Region : constant Region_Ptr := Region_Of (Outer_Sem);
       use type Symbols.Region_Ptr;
@@ -11330,10 +11340,14 @@ package body PSC.Trees.Semantics.Static is
       then
          return True;
       end if;
-      --  An operation declared within a subprogram or block also hides one
-      --  that is only visible because of a use clause
-      return Inner_Region.Kind /= Symbols.Module_Region_Kind
-        and then Outer_Region.Kind = Symbols.Module_Region_Kind
+      --  An operation declared within a subprogram or block, or a formal
+      --  subprogram of a generic unit in an instance of it, also hides one
+      --  that is only visible because of a use clause or the type of the
+      --  operands
+      return
+        ((not Is_Package (Inner_Region) and then Is_Package (Outer_Region))
+         or else
+           (Is_Formal (Inner_Sem) and then not Is_Formal (Outer_Sem)))
         and then not Region_Encloses_Region
           (Encloser => Inner_Region, Enclosed => Outer_Region)
         and then Resolved_Type (Inner) /= null
@@ -17878,7 +17892,16 @@ package body PSC.Trees.Semantics.Static is
       --  aggregate ('a', 'b', 'c') for "abc".  Otherwise return null.
          Pos : constant Source_Positions.Source_Position :=
            Find_Source_Pos (Operand);
-         Region : constant Region_Ptr := Sym.Enclosing_Region;
+         Base_Sym : constant Sym_Ptr :=
+           (if To_Type.U_Base_Type = null then null
+            else To_Type.U_Base_Type.Associated_Symbol);
+         Region : constant Region_Ptr :=
+           (if Literal (Literal'First) = ''' and then Base_Sym /= null
+              and then Base_Sym.Kind = Type_Sym_Kind
+            then Base_Sym.Enclosing_Region
+            else Sym.Enclosing_Region);
+         --  The literals are declared with the type, whereas Sym might be a
+         --  subtype or a formal type of a generic unit
          Func_Name : constant String :=
            '@' & Literal (Literal'First + 1 .. Literal'Last);
          --  The first quote in the name of an operation is replaced by '@'
@@ -19477,6 +19500,10 @@ package body PSC.Trees.Semantics.Static is
               Id'Length > 1 and then Id (Id'First .. Id'First + 1) = "!!";
             --  True if this denotes one symbol; see Symbols.Direct_Name
 
+            Is_Actual : constant Boolean := Id (Id'First) = '!';
+            --  True if this is in an actual parameter of an instance.  What it
+            --  denotes might not be visible in the instance itself.
+
             Homonym_Region : constant Region_Ptr :=
               Origin_Of_Lookup (Decl_Region, T.Str);
             --  Where the lookup of the identifier starts
@@ -20432,6 +20459,9 @@ package body PSC.Trees.Semantics.Static is
                                  --  Add a parameterless invocation
                                  Add_Param_Less_Invocation
                                    (if Is_Local or else Is_Alias
+                                      or else (Is_Actual
+                                               and then Is_In_Private_Part
+                                                 (Real_Sym))
                                     then Identifier.Make
                                       (Direct_Name (Real_Sym),
                                        Identifier.Find_Source_Pos (T))
@@ -25918,7 +25948,11 @@ package body PSC.Trees.Semantics.Static is
 
                exit when not Is_Marked_Operator (T.Op_Equiv)
                  or else Has_Signature (T.Op_Equiv);
+
+               --  Prefer an operator that is declared with the types to what
+               --  is directly visible, such as this declaration itself
                T.Op_Equiv := Without_Mark (T.Op_Equiv);
+               Use_Selected := Is_Found_With_Types (T.Op_Equiv);
             end loop;
 
             if Not_Null (Selected) and then not Use_Selected
@@ -30448,12 +30482,16 @@ package body PSC.Trees.Semantics.Static is
                        (T.Prefix, T.Operands, Visitor.Decl_Region,
                         Call_Context, Pos);
                   end if;
-                  if Is_Null (Equiv) and then Is_Selected then
-                     --  It might be inherited by a type of the package.  Do
-                     --  not look at what is directly visible, for example the
-                     --  operator whose body has the call.
+                  if Is_Null (Equiv)
+                    and then (Is_Selected or else Is_Marked_Operator (T.Prefix))
+                  then
+                     --  It might be inherited by a type of the package, or be
+                     --  visible where the instance is because of a "use type"
+                     --  clause.  Do not look at what is directly visible, for
+                     --  example the operator whose body has the call.
                      Equiv := User_Operator_Call
-                       (Copy_Tree (Designator), T.Operands,
+                       ((if Is_Selected then Copy_Tree (Designator)
+                         else Without_Mark (T.Prefix)), T.Operands,
                         Visitor.Decl_Region, Call_Context, Pos,
                         With_Types => True);
                   end if;

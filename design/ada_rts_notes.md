@@ -347,6 +347,10 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   parameters in the renaming are checked, rather than those of the original.
   An operation of a derived type hides one inherited from its parent, wherever
   the two are declared (`Is_More_Derived`).
+  In an instance, a formal subprogram hides one that is found through the types
+  of the operands (`Hides`). A formal `"<"` with the default `<>` means the
+  operator declared with the type, if none is directly visible, since `use type`
+  is not looked at; the predefined one is the last choice.
 * A component of an untagged record type is compared with the predefined `"="`,
   even if the user declared another.
 * Type conversions have a type as prefix, not an operation. The pass before code
@@ -631,11 +635,10 @@ were missing. Both were added on 2026-12-26:
 * Renaming a slice makes a copy, and sometimes stops code generation (C85006*).
 * In an instance, a formal `"<"` also captures `"<"` on other operands if the
   actual type is the same type. The run-time library avoids it.
-* `A < B` is ambiguous in an instance with a formal function `"<"`, if the
-  actual type and its own `"<"` are declared in a package within a subprogram.
-* In a generic package, an enumeration literal as the actual parameter of a
-  nested instance is "not visible" when the outer one is instantiated
-  (B74304C).
+* Code generation stops with an internal error for a subtype `T range L .. F` in
+  an instance, if `L` and `F` are formal objects and the actual for the formal
+  type `T` is a subtype with a range, such as `Character range ' ' .. '~'`
+  (C35507P).
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).
