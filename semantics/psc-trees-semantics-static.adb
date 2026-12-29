@@ -3579,18 +3579,13 @@ package body PSC.Trees.Semantics.Static is
                  (Unit.Module_Implements, Pkg_Region);
             end if;
             declare
+               Types : Lists.List;
                New_Decls : constant Lists.List :=
-                 Strict_Ada.Inherited_Null_Procedures
-                   (Unit.Module_Exports, Pkg_Region);
+                 Strict_Ada.Inherited_Interface_Operations
+                   (Unit.Module_Exports, Pkg_Region, Types);
             begin
-               if not Lists.Is_Empty (New_Decls) then
-                  First_Pass_List (Pkg_Region, New_Decls);
-                  T.Block_Body := Binary.Make
-                    (Operator => Binary.Then_Stmt_Op,
-                     Left_Operand => T.Block_Body,
-                     Right_Operand => Instances.Sequence (New_Decls),
-                     Source_Pos => Block_Stmt.Find_Source_Pos (T));
-               end if;
+               First_Pass_List (Pkg_Region, New_Decls);
+               Strict_Ada.Insert_After (Types, New_Decls, T.Block_Body);
             end;
             declare
                New_Units : constant Lists.List :=
@@ -3708,23 +3703,23 @@ package body PSC.Trees.Semantics.Static is
       use type Instances.Template_Index;
 
 
-      procedure Add_Null_Procedures (Decls : in out Lists.List);
-      --  Add the null procedures that types in Decls inherit from interfaces
+      procedure Add_Interface_Operations (Decls : in out Lists.List);
+      --  Add the operations that types in Decls inherit from interfaces
 
-      procedure Add_Null_Procedures (Decls : in out Lists.List) is
+      procedure Add_Interface_Operations (Decls : in out Lists.List) is
       begin
          if not T.Treat_As_Type
            and then Symbols.Is_Strict_Ada_Region (Mod_Region)
          then
             Strict_Ada.Check_Inherited_Private (Decls, Mod_Region);
             declare
+               Types : Lists.List;
                New_Decls : constant Lists.List :=
-                 Strict_Ada.Inherited_Null_Procedures (Decls, Mod_Region);
+                 Strict_Ada.Inherited_Interface_Operations
+                   (Decls, Mod_Region, Types);
             begin
                First_Pass_List (Mod_Region, New_Decls);
-               for I in 1 .. Lists.Length (New_Decls) loop
-                  Lists.Append (Decls, Lists.Nth_Element (New_Decls, I));
-               end loop;
+               Strict_Ada.Insert_After (Types, New_Decls, Decls);
             end;
             declare
                New_Units : constant Lists.List :=
@@ -3736,7 +3731,7 @@ package body PSC.Trees.Semantics.Static is
                end loop;
             end;
          end if;
-      end Add_Null_Procedures;
+      end Add_Interface_Operations;
    begin   --  Module_Action
 
       if Not_Null (T.Renamed) then
@@ -4303,7 +4298,7 @@ package body PSC.Trees.Semantics.Static is
                   Treat_As_Type_Indicator (Mod_Sem) & ':');
             end if;
             First_Pass_List (Mod_Region, T.Class_Locals);
-            Add_Null_Procedures (T.Class_Locals);
+            Add_Interface_Operations (T.Class_Locals);
          end if;
 
          if not Lists.Is_Empty (T.Module_Exports)
@@ -4321,7 +4316,7 @@ package body PSC.Trees.Semantics.Static is
                Finish_Instance (T, Enc_Region, Mod_Region, New_Mod);
             end if;
             First_Pass_List (Mod_Region, T.Module_Exports);
-            Add_Null_Procedures (T.Module_Exports);
+            Add_Interface_Operations (T.Module_Exports);
             First_Pass_List (Mod_Region, T.Module_New_Exports);
             First_Pass_List (Mod_Region, T.Module_Implements);
             if T.Is_Interface and then not T.Treat_As_Type
@@ -4587,6 +4582,9 @@ package body PSC.Trees.Semantics.Static is
    begin
       if T.Implementation > 0 then
          Strict_Ada.Adapt_Implementation (T, Enc_Region);
+         New_Op.Str := Identifier.Tree (Tree_Ptr_Of (T.Name).all).Str;
+      elsif T.Companion_Param > 0 then
+         Strict_Ada.Adapt_Companion (T, Enc_Region);
          New_Op.Str := Identifier.Tree (Tree_Ptr_Of (T.Name).all).Str;
       end if;
       if Not_Null (T.Name) and then Is_Strict_Ada_Region (Enc_Region)
@@ -22528,6 +22526,12 @@ package body PSC.Trees.Semantics.Static is
                   Subtree_Image (Param1) & " vs. " & Subtree_Image (Param2));
             end if;
             return False;
+         elsif (Object_Sem_Ptr (Param1.Sem_Info).Resolved_Type = null) /=
+           (Object_Sem_Ptr (Param2.Sem_Info).Resolved_Type = null)
+         then
+            --  One of them belongs to an operation that has not been analyzed
+            --  yet; see Inherited_Interface_Operations
+            return False;
          else
             declare
                Param_Sem1 : constant Object_Sem_Ptr :=
@@ -23566,6 +23570,11 @@ package body PSC.Trees.Semantics.Static is
            (Name'Length > 8
             and then Name (Name'Last - 7 .. Name'Last) = "@Present"));
 
+      function Is_Primitive_Name (Name : String) return Boolean is
+      --  Return True if an operation with this name, which has an "@" and is
+      --  not used by streams, belongs in the module of the type
+        (Strict_Ada.Is_Companion_Name (Name));
+
       Must_Be_Overriding : constant Boolean :=
         Context not in Any_Interface_Item_Contexts
         or else
@@ -23662,6 +23671,7 @@ package body PSC.Trees.Semantics.Static is
            and then not Already_Seen (Resolved_Type)
            and then
              (not Is_Hidden_Name
+              or else Is_Primitive_Name (Sym_Name (Op_Sem.Associated_Symbol))
               or else
                 (Is_Used_By_Streams (Sym_Name (Op_Sem.Associated_Symbol))
                  and then Strict_Ada.Ada_Streams /= null
@@ -29954,6 +29964,8 @@ package body PSC.Trees.Semantics.Static is
          and then Tree_Ptr_Of
            (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix).all in
              Identifier.Tree
+         and then not Strict_Ada.Is_Companion_Name
+           (Subtree_Image (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix))
          and then
            (for some C of Strings.To_String (Identifier.Tree
               (Tree_Ptr_Of (Invocation.Tree
@@ -31163,6 +31175,10 @@ package body PSC.Trees.Semantics.Static is
                end;
             end if;
 
+            if T.Kind in Operation_Call | General_Invocation then
+               Strict_Ada.Make_Access_Call
+                 (T.Prefix, T.Operands, Visitor.Decl_Region);
+            end if;
             Might_Dispatch := not Lists.Is_Empty (T.Operands)
               and then not Strict_Ada.Is_Inherited_Operation
                 (T.Prefix, Visitor.Decl_Region)
@@ -33696,6 +33712,14 @@ package body PSC.Trees.Semantics.Static is
                return;  ----  all done  ----
             end;
          end if;
+
+         declare
+            Name : Optional_Tree := Optional (T'Access);
+            No_Operands : Lists.List;
+         begin
+            Strict_Ada.Make_Access_Call
+              (Name, No_Operands, Visitor.Decl_Region);
+         end;
 
          declare
             Equiv : Optional_Tree := Strict_Ada.Concurrent_Call

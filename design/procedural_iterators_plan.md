@@ -167,7 +167,7 @@ Problems that had nothing to do with loops, now fixed:
 
 * Null procedures of an interface were not inherited by a type that has the
   interface as a progenitor other than its parent.
-  `Strict_Ada.Inherited_Null_Procedures` declares them.
+  `Strict_Ada.Inherited_Interface_Operations` declares them.
 * `Obj.Op (X)`, with `X` of a scalar subtype with bounds of its own, compared
   `X` with the wrong formal parameter (`With_Copy_Back`).
 * A protected operation with a parameter of an anonymous

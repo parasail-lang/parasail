@@ -98,6 +98,10 @@ package PSC.Trees.Operation is
       --  protected operation of a type with progenitors, until the first
       --  pass.  These are numbered, since one entry can implement subprograms
       --  that differ in their first parameter.
+      Companion_Param : Natural := 0;
+      --  Not 0 for the companion of a subprogram with an access parameter,
+      --  until the first pass.  It has the designated object instead.  This
+      --  is the index of a parameter that was changed.
       Accepted_Entry : Optional_Tree;
       --  For the body of an accept statement, the name of the operation that
       --  calls the entry; this is not an operand

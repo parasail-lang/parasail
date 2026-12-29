@@ -1,0 +1,79 @@
+*** class_conversions.adb
+reset
+clear
+reset
+reset
+reset
+reset
+Exit status 0
+*** dispatching.adb
+R 1 1
+D 2 1
+D 3 1
+R 5 1
+ 1
+D 5 1
+ 1
+D 5 1
+ 1
+D 6 1
+Exit status 0
+*** interfaces.adb
+R 20 R 20
+R 140
+R 1200 R 1200
+R 8400
+R 8400
+Exit status 0
+*** null_procedures.adb
+log 1
+log 2
+put 3
+log 1
+log 2
+put 3
+log 5
+put 6
+log 9
+Exit status 0
+*** prefixed_and_named.adb
+ 4 4 1008 1008
+ 6 6 6
+ 1010 1010 1010
+reset 1
+reset 2
+reset 3
+reset 4
+ 2000 0
+default 4
+prefix 4
+default 0
+ 1021
+reset 5
+generic 1000
+ 1011
+null 1
+null 2
+Exit status 0
+*** wrong_calls.adb
+wrong_calls.adb:16:6: Error: use of P.Obj not resolved:
+wrong_calls.adb:16:6: Info:   P.Obj(W, 1)
+wrong_calls.adb:16:6: Info: operation name "indexing" has no interpretation
+wrong_calls.adb:17:6: Error: use of P.Set not resolved:
+wrong_calls.adb:17:6: Info:   P.Set(W, 1)
+wrong_calls.adb:17:6: Info: operation name "indexing" has no interpretation
+wrong_calls.adb:18:6: Error: use of P.Set not resolved:
+wrong_calls.adb:18:6: Info:   P.Set("access_to"(Z), 1)
+wrong_calls.adb:18:6: Info: operation name "indexing" has no interpretation
+wrong_calls.adb:19:6: Error: use of P.Set not resolved:
+wrong_calls.adb:19:6: Info:   P.Set(V, 1.5)
+wrong_calls.adb:19:6: Info: operation name "indexing" has no interpretation
+wrong_calls.adb:20:6: Error: Call on operation Set requires () in Ada202x:
+wrong_calls.adb:20:6: Info:   V.Set
+wrong_calls.adb:20:6: Error: use of V.Set not resolved:
+wrong_calls.adb:20:6: Info:   V.Set(1, 2)
+wrong_calls.adb:20:6: Info: operation name "indexing" has no interpretation
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

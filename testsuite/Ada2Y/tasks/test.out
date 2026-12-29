@@ -56,6 +56,13 @@ Storage_Error TRUE
 Storage_Error TRUE
 done
 Exit status 0
+*** overloaded_operations.adb
+a
+ 2
+ 1
+b
+ 3
+Exit status 0
 *** rendezvous.adb
  60 1 1
 closed

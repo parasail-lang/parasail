@@ -151,6 +151,11 @@ of them.
   `Ada.Dispatching`, `Ada.Real_Time.Timing_Events`, `Ada.Synchronous_Barriers`,
   `Ada.Task_Termination`, `Ada.Numerics.Generic_Real_Arrays`, `System.Multiprocessors`,
   `System.Storage_Pools.Subpools`.
+* A call `P (X)` of a primitive operation of the type of X is accepted without a use clause for the package of P
+  (8.4). Found with step 3 of `rm_3_9_4_synchronized_interfaces_plan.md`.
+* `testsuite/Ada2Y/tasks/overflow_with_task` fails about once in 40 runs under load, with "erroneous memory access"
+  after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
+* Functions with a controlling access result, `return access T`, do not dispatch (3.9.2 (4)).
 
 ## 5. What worked already at the time of the survey
 

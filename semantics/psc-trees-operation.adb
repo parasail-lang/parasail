@@ -95,6 +95,7 @@ package body PSC.Trees.Operation is
                       Loop_Has_Parentheses => False,
                       Is_Entry => False,
                       Implementation => 0,
+                      Companion_Param => 0,
                       Accepted_Entry => Null_Optional_Tree,
                       Aspects => Lists.Empty_List,
                       Loop_Leaves => Lists.Empty_List,

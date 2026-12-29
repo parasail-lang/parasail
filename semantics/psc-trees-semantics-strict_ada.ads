@@ -634,6 +634,23 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  subtypes of the parameters.  If there are not that many, then change
    --  the name of Op so that it is not visible.
 
+   procedure Adapt_Companion
+     (Op : in out Operation.Tree; From : Symbols.Region_Ptr)
+     with Pre => Op.Companion_Param > 0;
+   --  Op was made by With_Companions in ada_strict.y for a subprogram with an
+   --  access parameter.  Change its name so that it is not visible, unless
+   --  the designated type is a tagged type declared in From.
+
+   function Is_Companion_Name (Name : String) return Boolean;
+   --  Return True for the name of such a companion
+
+   procedure Make_Access_Call
+     (Name : in out Optional_Tree; Operands : in out Lists.List;
+      From : Symbols.Region_Ptr);
+   --  If Name (Operands) is a call on a primitive subprogram with a
+   --  controlling access parameter, then change it into a call on the
+   --  companion of the subprogram, which can dispatch
+
    function Is_Direct_Entry_Call
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
    --  Return True if Name is Object.Op@E@Select, made by Selected_Call in
@@ -886,12 +903,24 @@ package PSC.Trees.Semantics.Strict_Ada is
    procedure Report_Late_Errors;
    --  Report the errors found by Check_Inherited_Private
 
-   function Inherited_Null_Procedures
-     (Decls : Lists.List; From : Symbols.Region_Ptr) return Lists.List;
+   function Inherited_Interface_Operations
+     (Decls : Lists.List; From : Symbols.Region_Ptr; Types : out Lists.List)
+      return Lists.List;
    --  Return declarations for the null procedures that types in Decls inherit
-   --  from their progenitors (RM 3.9.2, 3.9.4).  Decls are the declarations
-   --  of a package, whose region is From.  Null procedures that are
-   --  overridden, or inherited from the parent type, are left out.
+   --  from their progenitors (RM 3.9.2, 3.9.4), and for the abstract
+   --  subprograms that abstract types inherit.  Decls are the declarations
+   --  of a package, whose region is From.  Subprograms that are overridden,
+   --  or inherited from the parent type, are left out.  Types gets the
+   --  declaration of the type for each one.  They must be inserted after it
+   --  (see below), since a descendant that is declared later in the package
+   --  must have the same operations at the same place in its descriptor.
+
+   procedure Insert_After
+     (Types, New_Decls : Lists.List; Decls : in out Lists.List);
+   procedure Insert_After
+     (Types, New_Decls : Lists.List; Sequence : in out Optional_Tree);
+   --  Insert each of New_Decls after the corresponding element of Types,
+   --  which is an element of Decls, or a part of Sequence
 
    function Presence_Check
      (Comp : Symbols.Sym_Ptr; Object_Name : String;

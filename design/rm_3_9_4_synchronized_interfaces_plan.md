@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: steps 1 and 2.**
+**Done: steps 1 to 3.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -151,6 +151,28 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 * The name of an entry without a prefix, `E (X);` within the body of its own task, is not visible.
 
 ## 8. Notes on the steps
+
+### Step 3 (2026-12-29)
+
+What differs from the design below:
+
+* Every call with an actual that designates a type with a companion is rewritten, also if it does not dispatch. A
+  companion called for an object of a specific type has the same effect as P.
+* The companion of a null procedure is null too, with checks of the other parameters, so that it can be inherited from
+  any progenitor. The parser makes up to three wrappers named `Op@Access` for each protected operation or entry.
+* `Inherited_Null_Procedures` is now `Inherited_Interface_Operations`. It also gives an abstract type copies of the
+  abstract operations that it inherits from progenitors other than the first, which could not be called
+  through the class of a derived interface. It compares the types of parameters, not just how many there are.
+* These copies are inserted right after the declaration of the type. Before, they were at the end of the
+  package. A type derived in the same package had taken its operations from the parent before that, so the
+  descriptors of the two did not agree, and a dispatching call could reach the wrong operation. This was possible for null
+  procedures before this work.
+* Overloaded protected operations could not be called from outside of the package, except for one of them. Corrected.
+* Not done: functions with a controlling access result; operators with controlling access parameters.
+* For step 7: an object, component, allocator or function result of an abstract type is not rejected (3.9.3 (8)). B393009
+  and B393013 each lost one error with step 2. It was reported only since interfaces were concurrent types
+  of ParaSail, which must be initialized.
+* Found, not corrected: a call `P (X)` of a primitive operation is accepted without a use clause for its package.
 
 ### Step 3, design (2026-12-29)
 

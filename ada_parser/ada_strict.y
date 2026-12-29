@@ -7258,11 +7258,214 @@ package body Ada_Strict_Parser is
       end if;
    end Add_Checked_Operations;
 
+   function Make_Control
+     (Kind : Control_Stmt.Control_Stmt_Enum;
+      Applies_To : Control_Stmt.Exitable_Construct_Enum;
+      Id, Values : Optional_Tree; Token : YYSType) return Optional_Tree;
+
+   function With_Param_Checks (Op_Decl : Optional_Tree; Decls : Lists.List)
+     return Lists.List;
+
+   function Null_Statement (Token : YYSType) return Optional_Tree;
+
+   function Then_Statement
+     (Decls : Lists.List; Statements : Optional_Tree; Token : YYSType)
+      return Optional_Tree;
+
+   function With_Companions (Decls, Other_Decls : Lists.List)
+     return Lists.List is
+   --  Return the declarations Decls of a package, with a companion after each
+   --  subprogram that has a parameter "X : access T", for a type T declared
+   --  in Decls or Other_Decls.  The companion P@Access of a subprogram P has
+   --  a parameter "X : in out T" and calls P (X'Unchecked_Access).  It takes
+   --  part in dispatching (see Access_Call in the semantic phase), since the
+   --  parameter that controls a call must be an object for the interpreter.
+      Result : Lists.List;
+      Suffix : constant String := "@Access";
+      Types : Name_Sets.Set;
+
+      procedure Add_Types (List : Lists.List) is
+      begin
+         for I in 1 .. Lists.Length (List) loop
+            if Not_Null (Lists.Nth_Element (List, I))
+              and then Tree_Ptr_Of (Lists.Nth_Element (List, I)).all in
+                Type_Decl.Tree
+            then
+               Types.Include (Decl_Name (Lists.Nth_Element (List, I)));
+            end if;
+         end loop;
+      end Add_Types;
+
+      function Designated (Access_Def : Optional_Tree) return Optional_Tree is
+      --  Return the name of T if Access_Def is "access T", or
+      --  "not null access T"; see Access_To
+         Mark : constant Optional_Tree :=
+           (if Is_Null (Access_Def) then Access_Def
+            else Qualifier.Unqualified_Tree (Access_Def));
+      begin
+         if Not_Null (Mark) and then Tree_Of (Mark) in Qualified_Name.Tree
+         then
+            declare
+               Prefix : constant Optional_Tree :=
+                 Qualified_Name.Tree (Tree_Ptr_Of (Mark).all).Prefix;
+            begin
+               if Not_Null (Prefix) and then Tree_Of (Prefix) in Invocation.Tree
+                 and then Lists.Length (Invocation.Tree
+                   (Tree_Ptr_Of (Prefix).all).Operands) = 1
+                 and then Ada.Strings.Fixed.Index
+                   (Subtree_Image
+                      (Invocation.Tree (Tree_Ptr_Of (Prefix).all).Prefix),
+                    "Core'Access_") > 0
+               then
+                  return Lists.Nth_Element (Invocation.Tree
+                    (Tree_Ptr_Of (Prefix).all).Operands, 1);
+               end if;
+            end;
+         end if;
+         return Null_Optional_Tree;
+      end Designated;
+
+      function Is_Constant (Mark : Optional_Tree) return Boolean is
+        (Ada.Strings.Fixed.Index (Subtree_Image (Mark), "Constant") > 0);
+
+      function Is_Null_Procedure (Op : Operation.Tree) return Boolean is
+      --  Return True for "procedure P (...) is null", perhaps with checks of
+      --  the parameters
+         Stmt : Optional_Tree := Op.Statements;
+      begin
+         while Not_Null (Stmt) and then Tree_Of (Stmt) in Binary.Tree loop
+            Stmt := Binary.Tree (Tree_Ptr_Of (Stmt).all).Right_Operand;
+         end loop;
+         return Not_Null (Stmt) and then Tree_Of (Stmt) in Control_Stmt.Tree
+           and then Control_Stmt."="
+             (Control_Stmt.Tree (Tree_Ptr_Of (Stmt).all).Kind,
+              Control_Stmt.Null_Stmt);
+      end Is_Null_Procedure;
+
+      procedure Add_Companion (Op : Operation.Tree; Of_Type : String) is
+         Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
+         Inputs : constant Lists.List := Copy_List (Op.Operation_Inputs);
+         Actuals : Lists.List;
+         Changed : Natural := 0;
+         Is_Function : constant Boolean :=
+           not Lists.Is_Empty (Op.Operation_Outputs);
+         Companion, Call : Optional_Tree;
+      begin
+         for I in 1 .. Lists.Length (Inputs) loop
+            declare
+               Param : Param_Decl.Tree renames Param_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all);
+               Mark : constant Optional_Tree := Designated (Param.Param_Type);
+               Actual : Optional_Tree := Copy_Tree (Param.Name);
+            begin
+               if Not_Null (Mark) and then Is_Id (Mark)
+                 and then Lower (Id_Str (Mark)) = Of_Type
+               then
+                  Actual := Internal_Call ("access_to", Actual, Pos);
+                  if not Is_Constant (Param.Param_Type) then
+                     Param.Kind := Param_Decl.Var_Param;
+                  end if;
+                  Param.Param_Type := Copy_Tree (Mark);
+                  if Changed = 0 then
+                     Changed := I;
+                  end if;
+               end if;
+               Lists.Append (Actuals, Actual);
+            end;
+         end loop;
+         Call := Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Copy_Tree (Op.Name),
+            Operands => Actuals,
+            Source_Pos => Pos);
+         Companion := Make_Operation
+           (Id_Tree (Id_Str (Op.Name) & Suffix, Pos), Op.Operation_Kind,
+            Inputs,
+            (if Is_Function
+             then Copy_Tree (Param_Decl.Tree (Tree_Ptr_Of
+               (Lists.Nth_Element (Op.Operation_Outputs, 1)).all).Param_Type)
+             else Null_Optional_Tree));
+         declare
+            New_Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Companion).all);
+         begin
+            New_Op.Companion_Param := Changed;
+            if Op.Is_Abstract then
+               New_Op.Is_Abstract := True;
+            elsif Is_Null_Procedure (Op) then
+               --  This can be inherited from any progenitor; see
+               --  Inherited_Interface_Operations
+               New_Op.Is_Def := True;
+               declare
+                  Token : constant YYSType :=
+                    (One_Token, Pos, PSC.Strings.Null_U_String);
+                  Checks : constant Lists.List :=
+                    With_Param_Checks (Companion, Lists.Empty_List);
+               begin
+                  New_Op.Statements :=
+                    (if Lists.Is_Empty (Checks) then Null_Statement (Token)
+                     else Then_Statement
+                       (Checks, Null_Statement (Token), Token));
+               end;
+            else
+               New_Op.Is_Def := True;
+               New_Op.Statements :=
+                 (if Is_Function
+                  then Make_Control
+                    (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+                     Null_Optional_Tree, Call,
+                     (One_Token, Pos, PSC.Strings.Null_U_String))
+                  else Call);
+            end if;
+         end;
+         Lists.Append (Result, Companion);
+      end Add_Companion;
+   begin
+      Add_Types (Decls);
+      Add_Types (Other_Decls);
+      for I in 1 .. Lists.Length (Decls) loop
+         Lists.Append (Result, Lists.Nth_Element (Decls, I));
+         if Not_Null (Lists.Nth_Element (Decls, I))
+           and then Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all in
+             Operation.Tree
+         then
+            declare
+               Op : Operation.Tree renames Operation.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all);
+               Seen : Name_Sets.Set;
+            begin
+               if Is_Id (Op.Name) and then Is_Null (Op.Op_Equiv)
+                 and then Op.Implementation = 0
+                 and then (for all C of Id_Str (Op.Name) => C not in '@' | '"')
+               then
+                  for J in 1 .. Lists.Length (Op.Operation_Inputs) loop
+                     declare
+                        Mark : constant Optional_Tree := Designated
+                          (Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                             (Op.Operation_Inputs, J)).all).Param_Type);
+                     begin
+                        if Not_Null (Mark) and then Is_Id (Mark)
+                          and then Types.Contains (Lower (Id_Str (Mark)))
+                          and then not Seen.Contains (Lower (Id_Str (Mark)))
+                        then
+                           Seen.Include (Lower (Id_Str (Mark)));
+                           Add_Companion (Op, Lower (Id_Str (Mark)));
+                        end if;
+                     end;
+                  end loop;
+               end if;
+            end;
+         end if;
+      end loop;
+      return Result;
+   end With_Companions;
+
    function Declare_Package
      (Name : Optional_Tree; Visible_Part, Private_Part : Lists.List)
       return YYSType is
-      Exports : Lists.List := Visible_Part;
-      Implements : Lists.List := Private_Part;
+      Exports : Lists.List := With_Companions (Visible_Part, Private_Part);
+      Implements : Lists.List :=
+        With_Companions (Private_Part, Visible_Part);
 
       procedure Set_Place (Decls : Lists.List; Place : Package_Part) is
       begin
@@ -9675,8 +9878,12 @@ package body Ada_Strict_Parser is
               and then Name (Name'Last - 5 .. Name'Last) = "@Entry"
             then Name (Name'First .. Name'Last - 6) else Name);
       begin
-         for I in 1 .. Operation.Max_Implementations loop
+         for I in 1 .. 2 * Operation.Max_Implementations loop
+            --  The second half is for companions of inherited subprograms with
+            --  access parameters; see With_Companions
             declare
+               Is_Companion : constant Boolean :=
+                 I > Operation.Max_Implementations;
                Call : constant Optional_Tree := Invocation.Make
                  (Kind => Invocation.Operation_Call,
                   Prefix => Unit_Entity (Unit, "Op@" & Lower (Plain), Pos),
@@ -9684,7 +9891,9 @@ package body Ada_Strict_Parser is
                     & Param_Names (Op.Operation_Inputs));
             begin
                Lists.Append (To, Subprogram_Body
-                 (Id_Tree (Plain, Find_Source_Pos (Op.Name)),
+                 (Id_Tree
+                    ((if Is_Companion then Plain & "@Access" else Plain),
+                     Find_Source_Pos (Op.Name)),
                   Lists.Make ((1 => Self_Param
                     (Unit_Type,
                      Is_Var => not Is_Function and then not Is_Task)))
@@ -9702,7 +9911,9 @@ package body Ada_Strict_Parser is
                    else Call)));
                Operation.Tree (Tree_Ptr_Of
                  (Lists.Nth_Element (To, Lists.Length (To))).all)
-                   .Implementation := I;
+                   .Implementation :=
+                     (if Is_Companion then I - Operation.Max_Implementations
+                      else I);
             end;
          end loop;
       end Declare_Implementation;

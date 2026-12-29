@@ -143,6 +143,9 @@ package body PSC.Messages is
 
    ----------------  Visible Subprograms  -----------------
 
+   Companion_Suffix : constant String := "@Access";
+   --  See With_Companions in ada_strict.y
+
    Select_Suffix : constant String := "@Select";
    --  See Selected_Call in ada_strict.y
 
@@ -209,6 +212,20 @@ package body PSC.Messages is
            (S (S'First .. Sample_Index - 1)
               & S (Sample_Index + Sample'Length .. S'Last),
             Src_Pos, Message_Kind, Suppress_Duplicates);
+         return;
+      end if;
+
+      if Ada.Strings.Fixed.Index (S, Companion_Suffix) > 0 then
+         --  Give the name of the subprogram in the source
+         declare
+            At_Suffix : constant Positive :=
+              Ada.Strings.Fixed.Index (S, Companion_Suffix);
+         begin
+            Put_Message
+              (S (S'First .. At_Suffix - 1)
+                 & S (At_Suffix + Companion_Suffix'Length .. S'Last),
+               Src_Pos, Message_Kind, Suppress_Duplicates);
+         end;
          return;
       end if;
 

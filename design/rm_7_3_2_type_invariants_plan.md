@@ -185,7 +185,7 @@ C732B01, C732B02 and C732C01 pass. These older errors were in the way:
 - `Strict_Ada.Invariant_Instances` makes, for each nonabstract tagged type `T`,
   an instance `T@Class_Holds_<n>` of `A@Class_Invariant` for `T` itself and for
   each ancestor or progenitor `A` that has a checked class-wide invariant. It is
-  called next to `Inherited_Null_Procedures`, after the first pass over the
+  called next to `Inherited_Interface_Operations`, after the first pass over the
   declarations of a package. `Invariant_Test` calls `Upheld` of each instance.
 - `Applies` in `Boundary_Test` has the rules 8.3 to 8.5: an operation in the
   private part counts if it is primitive and overrides an inherited operation
