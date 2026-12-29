@@ -433,13 +433,14 @@ An allocated object used to be finalized at the end of the program. If its
 is gone. In compiled code this crashed, and the interpreter called `Finalize` with
 a frame that was no longer valid, or did not call it at all.
 
-Elaborating an operation of a type in a subprogram already recorded its frame
-(`Routine.Enclosing_Frame`). `Note_Enclosing_Frame` now also makes an entry in
-`Type_Frames` if the operation is a `Finalize`. When such a frame is left, normally
-or by an exception, `Finalize_Frame` finalizes its own objects and then the
-allocated objects that need a `Finalize` of that frame, last one first. Then it
-puts back the frame of an outer call of the same subprogram, if there is one. A
-program without such a type pays for one test of a counter for each frame.
+Elaborating an operation of a type in a subprogram records its frame (see
+[ada_exceptions_and_finalization.md](ada_exceptions_and_finalization.md), "Local
+types"). Allocating an object looks up the frames of its `Finalize` operations,
+and the innermost one becomes the owner of the object. When that frame is left,
+normally or by an exception, `Finalize_Frame` finalizes its own objects and then
+the allocated objects it owns, last one first. At first, the owner was looked up
+when the frame was left. That was wrong if several tasks executed the subprogram,
+since the first one to leave finalized the objects of the others.
 
 This is close to RM 7.6.1(11), which has the collection finalized where the access
 type is declared. Two differences remain: an access type local to a subprogram,

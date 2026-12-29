@@ -29,6 +29,7 @@ with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
 with System.Storage_Elements;
 
+with PSC.Interpreter.Elaborations;
 with PSC.Interpreter.Tasking;
 
 package body PSC.Interpreter.Finalization is
@@ -68,8 +69,14 @@ package body PSC.Interpreter.Finalization is
    Stacks : array (Thread_Server_Index) of Server_Stack;
    --  Each server uses its own element only
 
+   type Permanent_Object is record
+      Object : Word_Ptr;
+      Owner  : Word_Ptr;
+      --  The frame that a Finalize operation of the object belongs to, or null
+   end record;
+
    package Object_Maps is new Ada.Containers.Ordered_Maps
-     (Positive, Word_Ptr);
+     (Positive, Permanent_Object);
    package Named_Vectors is new Ada.Containers.Vectors
      (Positive, Named_Object);
 
@@ -77,7 +84,8 @@ package body PSC.Interpreter.Finalization is
      (Word_Type, Positive);
 
    protected Permanent is
-      procedure Add (Object : Word_Ptr; Named : Named_Object);
+      procedure Add
+        (Object : Word_Ptr; Named : Named_Object; Owner : Word_Ptr);
       procedure Add_Name (Object : Word_Ptr; Named : Named_Object);
       --  Only remember the name
       procedure Remove (Object : Word_Ptr);
@@ -85,13 +93,20 @@ package body PSC.Interpreter.Finalization is
       function Contains (Object : Word_Ptr) return Boolean;
       procedure Remove_Last (Object : out Word_Ptr);
       --  Object is null if there are no objects left
-      function Last_Number return Natural;
-      --  The number of the last object that was added.  They are numbered in
-      --  the order in which they are added.
-      procedure Get_Previous (Number : in out Natural; Object : out Word_Ptr);
-      --  Get the last object whose number is less than the given one, or null
+      procedure Get_Previous
+        (Owner  : Word_Ptr;
+         Number : in out Natural;
+         Object : out Word_Ptr);
+      --  Get the last object with the given owner whose number is less than
+      --  the given one, or null
    private
+      procedure Disown (Owner : Word_Ptr);
+      --  The owner, if it is not null, has one object less
+
       Last    : Natural := 0;
+      --  Objects are numbered in the order in which they are added
+      Owners  : Number_Maps.Map;
+      --  How many objects each frame owns, if any
       Objects : Object_Maps.Map;
       Numbers : Number_Maps.Map;
       Names   : Named_Vectors.Vector;
@@ -103,12 +118,33 @@ package body PSC.Interpreter.Finalization is
      (Word_Type (System.Storage_Elements.To_Integer (Ptr.all'Address)));
 
    protected body Permanent is
-      procedure Add (Object : Word_Ptr; Named : Named_Object) is
+      procedure Disown (Owner : Word_Ptr) is
+      begin
+         if Owner = null then
+            return;
+         elsif Owners (To_Address (Owner)) = 1 then
+            Owners.Delete (To_Address (Owner));
+         else
+            Owners (To_Address (Owner)) := Owners (To_Address (Owner)) - 1;
+         end if;
+      end Disown;
+
+      procedure Add
+        (Object : Word_Ptr; Named : Named_Object; Owner : Word_Ptr)
+      is
          use type Strings.U_String;
       begin
          if not Numbers.Contains (To_Address (Object)) then
             Last := Last + 1;
-            Objects.Insert (Last, Object);
+            Objects.Insert (Last, (Object, Owner));
+            if Owner /= null then
+               if Owners.Contains (To_Address (Owner)) then
+                  Owners (To_Address (Owner)) :=
+                    Owners (To_Address (Owner)) + 1;
+               else
+                  Owners.Insert (To_Address (Owner), 1);
+               end if;
+            end if;
             Numbers.Insert (To_Address (Object), Last);
             if Named.Name /= Strings.Null_U_String then
                Names.Append (Named);
@@ -135,6 +171,7 @@ package body PSC.Interpreter.Finalization is
          Pos : Number_Maps.Cursor := Numbers.Find (To_Address (Object));
       begin
          if Number_Maps.Has_Element (Pos) then
+            Disown (Objects (Number_Maps.Element (Pos)).Owner);
             Objects.Delete (Number_Maps.Element (Pos));
             Numbers.Delete (Pos);
          end if;
@@ -144,107 +181,40 @@ package body PSC.Interpreter.Finalization is
       begin
          Object := null;
          if not Objects.Is_Empty then
-            Object := Objects.Last_Element;
+            Object := Objects.Last_Element.Object;
+            Disown (Objects.Last_Element.Owner);
             Objects.Delete_Last;
             Numbers.Delete (To_Address (Object));
          end if;
       end Remove_Last;
 
-      function Last_Number return Natural is (Last);
-
       procedure Get_Previous
-        (Number : in out Natural; Object : out Word_Ptr)
+        (Owner  : Word_Ptr;
+         Number : in out Natural;
+         Object : out Word_Ptr)
       is
-         Pos : constant Object_Maps.Cursor :=
-           (if Number <= 1 then Object_Maps.No_Element
-            else Objects.Floor (Number - 1));
+         Pos : Object_Maps.Cursor;
       begin
-         if Object_Maps.Has_Element (Pos) then
-            Number := Object_Maps.Key (Pos);
-            Object := Object_Maps.Element (Pos);
-         else
-            Number := 0;
-            Object := null;
+         Object := null;
+         if not Owners.Contains (To_Address (Owner)) or else Number <= 1 then
+            return;
          end if;
+         Pos := Objects.Floor (Number - 1);
+         while Object_Maps.Has_Element (Pos) loop
+            if Object_Maps.Element (Pos).Owner = Owner then
+               Number := Object_Maps.Key (Pos);
+               Object := Object_Maps.Element (Pos).Object;
+               return;
+            end if;
+            Pos := Object_Maps.Previous (Pos);
+         end loop;
       end Get_Previous;
    end Permanent;
 
-   --  Frames in which a Finalize operation is declared
-
-   type Type_Frame is record
-      Frame    : Word_Ptr;
-      Routine  : Routine_RW_Ptr;
-      --  The Finalize operation
-      Previous : Word_Ptr;
-      --  What Routine.Enclosing_Frame was before, if this is a recursive call
-      Mark     : Natural;
-      --  Permanent objects up to this number are older than the frame
-   end record;
-
-   package Type_Frame_Vectors is new Ada.Containers.Vectors
-     (Positive, Type_Frame);
-
-   Num_Type_Frames : Natural := 0;
-   pragma Atomic (Num_Type_Frames);
-   --  Allows for a quick check, since there are none in most programs
-
-   protected Type_Frames is
-      procedure Add (Item : Type_Frame);
-      function Contains (Frame : Word_Ptr) return Boolean;
-      function Mark (Frame : Word_Ptr) return Natural;
-      --  The lowest mark of the entries for the frame
-      procedure Remove (Frame : Word_Ptr);
-      --  Remove the entries for the frame, and put back the enclosing frames
-   private
-      Entries : Type_Frame_Vectors.Vector;
-   end Type_Frames;
-
-   protected body Type_Frames is
-      procedure Add (Item : Type_Frame) is
-      begin
-         Entries.Append (Item);
-         Num_Type_Frames := Num_Type_Frames + 1;
-      end Add;
-
-      function Contains (Frame : Word_Ptr) return Boolean is
-        (for some Item of Entries => Item.Frame = Frame);
-
-      function Mark (Frame : Word_Ptr) return Natural is
-         Result : Natural := Natural'Last;
-      begin
-         for Item of Entries loop
-            if Item.Frame = Frame then
-               Result := Natural'Min (Result, Item.Mark);
-            end if;
-         end loop;
-         return Result;
-      end Mark;
-
-      procedure Remove (Frame : Word_Ptr) is
-      begin
-         for I in reverse 1 .. Entries.Last_Index loop
-            declare
-               Item : constant Type_Frame := Entries (I);
-            begin
-               if Item.Frame = Frame then
-                  Entries.Delete (I);
-                  Num_Type_Frames := Num_Type_Frames - 1;
-                  if Item.Routine.Enclosing_Frame = Frame then
-                     Item.Routine.Enclosing_Frame := Item.Previous;
-                  end if;
-                  --  Another task can have elaborated the routine since
-                  for Other of Entries loop
-                     if Other.Routine = Item.Routine
-                       and then Other.Previous = Frame
-                     then
-                        Other.Previous := Item.Previous;
-                     end if;
-                  end loop;
-               end if;
-            end;
-         end loop;
-      end Remove;
-   end Type_Frames;
+   Has_Finalize_Frames : Boolean := False;
+   pragma Atomic (Has_Finalize_Frames);
+   --  True once a Finalize operation of a local type has been elaborated.
+   --  There are none in most programs.
 
    function Is_Finalize (Name : Strings.U_String) return Boolean;
    --  Return True if this is the name of a Finalize operation.  The name of a
@@ -266,20 +236,14 @@ package body PSC.Interpreter.Finalization is
    end Is_Finalize;
 
    procedure Note_Enclosing_Frame
-     (Routine : Routine_RW_Ptr; Frame : Word_Ptr)
-   is
+     (Context : Exec_Context; Routine : Routine_RW_Ptr; Frame : Word_Ptr) is
    begin
-      if Frame /= null
-        and then Is_Finalize (Routine.Name)
-        and then not
-          (Routine.Enclosing_Frame = Frame
-           and then Type_Frames.Contains (Frame))
-      then
-         Type_Frames.Add
-           ((Frame, Routine, Routine.Enclosing_Frame,
-             Mark => Permanent.Last_Number));
+      if Frame /= null then
+         if not Has_Finalize_Frames and then Is_Finalize (Routine.Name) then
+            Has_Finalize_Frames := True;
+         end if;
+         Elaborations.Add (Context.Server_Index, Routine, Frame);
       end if;
-      Routine.Enclosing_Frame := Frame;
    end Note_Enclosing_Frame;
 
    function To_Type_Desc is new Ada.Unchecked_Conversion
@@ -372,10 +336,12 @@ package body PSC.Interpreter.Finalization is
       --  Leave out this number of controlled objects
       Count   : Natural := 0;
       --  The number of controlled objects that are done or were left out
-      Frame   : Word_Ptr := null;
-      --  If this is not null, then do not call anything, but set Is_Used if
-      --  a Finalize operation belongs to this frame
-      Is_Used : Boolean := False;
+      Is_Search : Boolean := False;
+      --  Do not call anything, but set Owner
+      Local_Area : Word_Ptr := null;
+      Owner   : Elaborations.Elaboration;
+      --  The innermost one of the frames in which the Finalize operations are
+      --  declared.  Local_Area is that of the caller, if known.
    end record;
 
    procedure Call
@@ -450,15 +416,22 @@ package body PSC.Interpreter.Finalization is
       begin
          if not Is_Controlled (Type_Desc) then
             return;
-         elsif State.Frame /= null then
-            if Type_Desc.Controlled_Ops (Finalize_Op) /= 0
-              and then
-                Nth_Routine
-                  (Type_Desc.Operations
-                     (Type_Desc.Controlled_Ops (Finalize_Op)).Index)
-                        .Enclosing_Frame = State.Frame
-            then
-               State.Is_Used := True;
+         elsif State.Is_Search then
+            if Type_Desc.Controlled_Ops (Finalize_Op) /= 0 then
+               declare
+                  use type Elaborations.Serial_Number;
+                  Found : constant Elaborations.Elaboration :=
+                    Elaborations.Find
+                      (Context,
+                       Nth_Routine
+                         (Type_Desc.Operations
+                            (Type_Desc.Controlled_Ops (Finalize_Op)).Index),
+                       Local_Area => State.Local_Area);
+               begin
+                  if Found.Serial > State.Owner.Serial then
+                     State.Owner := Found;
+                  end if;
+               end;
             end if;
          elsif State.Skip > 0 then
             State.Skip := State.Skip - 1;
@@ -594,10 +567,9 @@ package body PSC.Interpreter.Finalization is
         (Stack.Height > 0
          and then
            Stack.Entries (Stack.Height).Frame = Frame_Of (Context, Frame))
-        or else
-          (Num_Type_Frames > 0
-           and then Type_Frames.Contains
-             (if Frame = null then Context.Local_Area else Frame));
+        or else Elaborations.Is_Innermost
+          (Context.Server_Index,
+           (if Frame = null then Context.Local_Area else Frame));
    end Has_Objects;
 
    procedure Push (Server_Index : Thread_Server_Index; Item : Stack_Entry);
@@ -727,34 +699,48 @@ package body PSC.Interpreter.Finalization is
    is
       Owner  : constant Word_Ptr :=
         (if Frame = null then Context.Local_Area else Frame);
-      Mark   : Natural;
       Number : Natural := Natural'Last;
       Object : Word_Ptr;
       Failed : Boolean := False;
    begin
       Finalize_Scope (Context, Is_Failure => Is_Failure, Frame => Frame);
-      if Num_Type_Frames = 0 or else not Type_Frames.Contains (Owner) then
+      if not Elaborations.Is_Innermost (Context.Server_Index, Owner) then
          return;
       end if;
-      Mark := Type_Frames.Mark (Owner);
-      loop
-         Permanent.Get_Previous (Number, Object);
-         exit when Number <= Mark;
-         declare
-            Test : Walk_State := (Frame => Owner, others => <>);
-         begin
-            Walk (Context, Object, Finalize_Op, Test);
-            if Test.Is_Used then
-               Permanent.Remove (Object);
-               Walk (Context, Object, Finalize_Op, Failed);
-            end if;
-         end;
-      end loop;
-      Type_Frames.Remove (Owner);
+      if Has_Finalize_Frames then
+         loop
+            Permanent.Get_Previous (Owner, Number, Object);
+            exit when Object = null;
+            Permanent.Remove (Object);
+            Walk (Context, Object, Finalize_Op, Failed);
+         end loop;
+      end if;
+      Elaborations.Remove (Context.Server_Index, Owner);
       if Failed and then not Is_Failure then
          raise Program_Error with "Finalize raised an exception";
       end if;
    end Finalize_Frame;
+
+   function Finalize_Owner
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Frame   : Word_Ptr) return Word_Ptr;
+   --  Return the innermost frame that has a Finalize operation of the object
+   --  or its components, or null if there is none
+
+   function Finalize_Owner
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Frame   : Word_Ptr) return Word_Ptr
+   is
+      State : Walk_State :=
+        (Is_Search  => True,
+         Local_Area => Frame,
+         others     => <>);
+   begin
+      Walk (Context, Object, Finalize_Op, State);
+      return State.Owner.Frame;
+   end Finalize_Owner;
 
    procedure Perform
      (Context : in out Exec_Context;
@@ -831,7 +817,7 @@ package body PSC.Interpreter.Finalization is
          when Release_Object =>
             Release (Context.Server_Index, Object, Owner);
          when Register_Global =>
-            Register_Permanent (Object);
+            Register_Allocated (Context, Object, Frame);
             Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
             Finalize_Scope (Context, Scope, Frame => Frame);
@@ -841,7 +827,8 @@ package body PSC.Interpreter.Finalization is
    procedure Register_Permanent
      (Object : Word_Ptr;
       Name   : Strings.U_String := Strings.Null_U_String;
-      Module : Type_Descriptor_Ptr := null)
+      Module : Type_Descriptor_Ptr := null;
+      Owner  : Word_Ptr := null)
    is
       use type Strings.U_String;
       Value : constant Word_Type := Object.all;
@@ -851,12 +838,23 @@ package body PSC.Interpreter.Finalization is
       then
          null;
       elsif Value_Has_Finalization (Value) then
-         Permanent.Add (Object, (Name, Module));
+         Permanent.Add (Object, (Name, Module), Owner);
       elsif Name /= Strings.Null_U_String and then Tasking.Has_Parts (Value)
       then
          Permanent.Add_Name (Object, (Name, Module));
       end if;
    end Register_Permanent;
+
+   procedure Register_Allocated
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Frame   : Word_Ptr := null) is
+   begin
+      Register_Permanent
+        (Object,
+         Owner => (if Has_Finalize_Frames
+                   then Finalize_Owner (Context, Object, Frame) else null));
+   end Register_Allocated;
 
    function Nth_Named (Index : Positive) return Named_Object is
      (Permanent.Nth_Named (Index));

@@ -36,7 +36,10 @@ is
    function "-" (Left : Time; Right : Duration) return Time;
    function "-" (Left : Time; Right : Time) return Duration;
 
-   --  "<", "<=", ">" and ">=" are the predefined ones of the full type
+   function "<" (Left, Right : Time) return Boolean;
+   function "<=" (Left, Right : Time) return Boolean;
+   function ">" (Left, Right : Time) return Boolean;
+   function ">=" (Left, Right : Time) return Boolean;
 
    Time_Error : exception;
 

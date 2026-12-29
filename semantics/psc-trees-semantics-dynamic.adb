@@ -5272,6 +5272,66 @@ package body PSC.Trees.Semantics.Dynamic is
       use Interpreter;
       Num_Global_Constants : constant Natural :=
         Natural (Num_Elements (Compile_Time_Known_Const_Table));
+
+      procedure Copy_If_Needed (Index : Positive);
+      --  If the global constant is a copy of another one, then copy it
+
+      procedure Copy_If_Needed (Index : Positive) is
+         Const_Sem : constant Sem_Ptr :=
+           Nth_Element
+              (Compile_Time_Known_Const_Table,
+               Obj_Sem_Info_Index (Index));
+      begin
+         if Const_Sem.all in Sym_Reference_Info'Class
+           and then
+            Sym_Ref_Ptr (Const_Sem).Target_Result_Type = null
+         then
+            --  This is a case where we want a copy of the
+            --  original constant as is (i.e. *without* having to first
+            --  convert it to a polymorphic object).
+            declare
+               Const_Ref : constant Sym_Ref_Ptr := Sym_Ref_Ptr (Const_Sem);
+               From_Type_Desc : constant Type_Descriptor_Ptr :=
+                 Get_Known_Type_Descriptor
+                    (Type_Sem_Ptr (Const_Ref.Prefix_Type_Region));
+               From_Locator : constant Object_Locator :=
+                 Object_Sem_Ptr (Const_Ref.Underlying_Sem_Info).Info.
+                   Obj_Location;
+               CTK_Info : constant Computable_Const_Info_Ptr :=
+                 Nth_Element (Compile_Time_Known_Consts,
+                              CTK_Info_Index (Index));
+            begin
+               if Debug_Code_Gen then
+                  Put_Line
+                    (" Copying value of " &
+                     Subtree_Image (Const_Ref.Definition));
+               end if;
+               --  Copy info
+               if From_Locator.Base = Const_Area then
+                  --  In strict Ada, the constant of a package can itself
+                  --  be a global constant, and perhaps a copy as well.
+                  if Natural (From_Locator.Offset) /= Index then
+                     Copy_If_Needed (Natural (From_Locator.Offset));
+                     CTK_Info.Info.Data := Nth_Element
+                       (Compile_Time_Known_Consts,
+                        CTK_Info_Index (From_Locator.Offset)).Info.Data;
+                  end if;
+               else
+                  CTK_Info.Info.Data :=
+                     Nth_Type_Area_Element
+                       (From_Type_Desc,
+                        From_Locator.Offset);
+               end if;
+
+               --  Provide a more explicit name
+               --  TBD: Use the Sym_Full_Name instead?
+               --       But how does that incorporate the type instance?
+               CTK_Info.Info.Name :=
+                  Strings.String_Lookup
+                    (Subtree_Image (Const_Ref.Definition));
+            end;
+         end if;
+      end Copy_If_Needed;
    begin
       if Num_Global_Constants = 0 then
          --  No global constants
@@ -5338,53 +5398,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
       --  Scan for those that are copies of those in type descriptors
       for I in 1 .. Num_Global_Constants loop
-         declare
-            Const_Sem : constant Sem_Ptr :=
-              Nth_Element
-                 (Compile_Time_Known_Const_Table,
-                  Obj_Sem_Info_Index (I));
-         begin
-            if Const_Sem.all in Sym_Reference_Info'Class
-              and then
-               Sym_Ref_Ptr (Const_Sem).Target_Result_Type = null
-            then
-               --  This is a case where we want a copy of the
-               --  original constant as is (i.e. *without* having to first
-               --  convert it to a polymorphic object).
-               declare
-                  Const_Ref : constant Sym_Ref_Ptr := Sym_Ref_Ptr (Const_Sem);
-                  From_Type_Desc : constant Type_Descriptor_Ptr :=
-                    Get_Known_Type_Descriptor
-                       (Type_Sem_Ptr (Const_Ref.Prefix_Type_Region));
-                  From_Locator : constant Object_Locator :=
-                    Object_Sem_Ptr (Const_Ref.Underlying_Sem_Info).Info.
-                      Obj_Location;
-                  CTK_Info : constant Computable_Const_Info_Ptr :=
-                    Nth_Element (Compile_Time_Known_Consts,
-                                 CTK_Info_Index (I));
-               begin
-                  if Debug_Code_Gen then
-                     Put_Line
-                       (" Copying value of " &
-                        Subtree_Image (Const_Ref.Definition));
-                  end if;
-                  --  Copy info
-                  --  TBD:  What about multiple levels of indirection?
-                  --        We may need to keep iterating...
-                  CTK_Info.Info.Data :=
-                     Nth_Type_Area_Element
-                       (From_Type_Desc,
-                        From_Locator.Offset);
-
-                  --  Provide a more explicit name
-                  --  TBD: Use the Sym_Full_Name instead?
-                  --       But how does that incorporate the type instance?
-                  CTK_Info.Info.Name :=
-                     Strings.String_Lookup
-                       (Subtree_Image (Const_Ref.Definition));
-               end;
-            end if;
-         end;
+         Copy_If_Needed (I);
       end loop;
 
       --  Check all compile-time-known annotations and complain if not true.

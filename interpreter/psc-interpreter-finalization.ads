@@ -66,11 +66,10 @@ private package PSC.Interpreter.Finalization is
    --  allocated objects that might have to be finalized with it
 
    procedure Note_Enclosing_Frame
-     (Routine : Routine_RW_Ptr; Frame : Word_Ptr);
+     (Context : Exec_Context; Routine : Routine_RW_Ptr; Frame : Word_Ptr);
    --  The routine, which is an operation of a type, is elaborated in the
-   --  given frame.  Set Routine.Enclosing_Frame.  If it is a Finalize
-   --  operation, remember to finalize the allocated objects that need it when
-   --  the frame is left.
+   --  given frame of the current server; see PSC.Interpreter.Elaborations.
+   --  Finalize_Frame has to be called for the frame.
 
    procedure Finalize_Frame
      (Context    : in out Exec_Context;
@@ -113,11 +112,12 @@ private package PSC.Interpreter.Finalization is
    procedure Register_Permanent
      (Object : Word_Ptr;
       Name   : Strings.U_String := Strings.Null_U_String;
-      Module : Type_Descriptor_Ptr := null);
-   --  Finalize the object at the end of the program, unless Unregister is
-   --  called.  If there is nothing to finalize in it, then only remember its
-   --  name, provided that it has one and has tasks or protected objects as
-   --  parts.
+      Module : Type_Descriptor_Ptr := null;
+      Owner  : Word_Ptr := null);
+   --  Finalize the object when the frame Owner is left, or at the end of the
+   --  program if Owner is null, unless Unregister is called before.  If there
+   --  is nothing to finalize in it, then only remember its name, provided
+   --  that it has one and has tasks or protected objects as parts.
 
    type Named_Object is record
       Name   : Strings.U_String := Strings.Null_U_String;
@@ -128,6 +128,12 @@ private package PSC.Interpreter.Finalization is
    --  Return the Name and Module of the given one of the objects that were
    --  registered with a name, in that order, or (others => <>) if there are
    --  fewer.
+
+   procedure Register_Allocated
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Frame   : Word_Ptr := null);
+   --  The same for an allocated object.  Determine the frame that owns it.
 
    function Is_Permanent (Object : Word_Ptr) return Boolean;
    --  Return True if the object is registered, or if its name is remembered

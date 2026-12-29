@@ -48,6 +48,7 @@ with GNAT.SHA1;
 with System;
 with System.Storage_Elements;
 
+with PSC.Interpreter.Elaborations;
 with PSC.Interpreter.Finalization;
 with PSC.Hash_Tables;
 with PSC.Interpreter.Locks;
@@ -676,6 +677,36 @@ package body PSC.Interpreter is
                            Object_Virtual_Address'Last;
    Highest_Stack_Addr   : Object_Virtual_Address :=
                            Object_Virtual_Address'First;
+   pragma Atomic (Lowest_Virt_Addr);
+   pragma Atomic (Highest_Virt_Addr);
+   pragma Atomic (Lowest_Stack_Addr);
+   pragma Atomic (Highest_Stack_Addr);
+
+   protected Address_Bounds is
+      --  Several threads can extend the ranges at the same time.  Reading them
+      --  needs no lock, since they only grow, and a thread that receives an
+      --  address does so after the range has been extended.
+      procedure Include_Chunk (First, Last : Object_Virtual_Address);
+      procedure Include_Stack_Object (Addr : Object_Virtual_Address);
+   end Address_Bounds;
+
+   protected body Address_Bounds is
+      procedure Include_Chunk (First, Last : Object_Virtual_Address) is
+      begin
+         Lowest_Virt_Addr := Object_Virtual_Address'Min
+           (Lowest_Virt_Addr, First);
+         Highest_Virt_Addr := Object_Virtual_Address'Max
+           (Highest_Virt_Addr, Last);
+      end Include_Chunk;
+
+      procedure Include_Stack_Object (Addr : Object_Virtual_Address) is
+      begin
+         Lowest_Stack_Addr := Object_Virtual_Address'Min
+           (Lowest_Stack_Addr, Addr);
+         Highest_Stack_Addr := Object_Virtual_Address'Max
+           (Highest_Stack_Addr, Addr);
+      end Include_Stack_Object;
+   end Address_Bounds;
 
    Min_Chunk_Size : constant Offset_Within_Chunk := 1024;
    --  8K chunks
@@ -966,7 +997,8 @@ package body PSC.Interpreter is
       Conv_Desc             : Convention_Descriptor := Null_Conv_Desc;
       SL_Addr               : Word_Type := 0;
       Target_Addr           : Word_Type := 0;
-      Existing_Obj_Addr     : Word_Type := 0)
+      Existing_Obj_Addr     : Word_Type := 0;
+      Local_Area            : Word_Ptr := null)
          return Object_Virtual_Address;
    --  Create operation descriptor given a locator and static link for the
    --  operation.
@@ -1028,7 +1060,8 @@ package body PSC.Interpreter is
          No_Cur_Inst_Param_Info;
       SL_Addr           : Word_Ptr := null;
       Op_Desc_Virt_Addr : Object_Virtual_Address :=
-         Null_Virtual_Address);
+         Null_Virtual_Address;
+      Local_Area        : Word_Ptr := null);
    --  Find context (code + static link) for routine given an Object_Locator
    --  If Orig_Param_Infos is non null, then use that to decide whether a
    --  parameter is of the "cur-inst" type.
@@ -1037,6 +1070,7 @@ package body PSC.Interpreter is
    --        but when looking at the definition for Hash(Univ_Integer)
    --        the result *does* seem to be of the cur-inst type.
    --  NOTE: Result must be initialized with a writable Routine inside
+   --  NOTE: Local_Area is that of the caller, if it is interpreted, else null
 
    procedure Finish_Type_Descriptor
      (Type_Desc : Type_Descriptor_Ptr;
@@ -2638,6 +2672,76 @@ package body PSC.Interpreter is
       Tcb_Master    : constant Word_Ptr :=
         (if Context.Control_Area = null then null
          else Tcb_Master_Ptr (Context.Control_Area));
+
+      function Call_With_Many
+        (First        : Offset_Within_Area;
+         Pass_Context : Boolean := False;
+         Pass_Output  : Boolean := False) return Word_Type;
+      --  Call the routine with the inputs that start at the given offset,
+      --  followed by the context and the static link, and by the initial value
+      --  of the output, if requested.  Return the result, which has no meaning
+      --  if there is no output.
+
+      function Call_With_Many
+        (First        : Offset_Within_Area;
+         Pass_Context : Boolean := False;
+         Pass_Output  : Boolean := False) return Word_Type
+      is
+         Param_Array : Word_Array_Max renames To_Word_Array (Params).all;
+         Count       : constant Offset_Within_Area :=
+           Offset_Within_Area (Num_Inputs (Conv_Desc));
+
+         --  All parameters are words or pointers.  A caller can pass more of
+         --  them than the callee expects, since they are passed in order, and
+         --  the caller removes them.  So two profiles suffice.
+         type Func_16 is access function
+           (P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15,
+            P16 : Word_Type) return Word_Type;
+         type Func_64 is access function
+           (P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13, P14, P15,
+            P16, P17, P18, P19, P20, P21, P22, P23, P24, P25, P26, P27, P28,
+            P29, P30, P31, P32, P33, P34, P35, P36, P37, P38, P39, P40, P41,
+            P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54,
+            P55, P56, P57, P58, P59, P60, P61, P62, P63, P64 : Word_Type)
+           return Word_Type;
+         function Conv is new Ada.Unchecked_Conversion
+           (Routine_Code_Address, Func_16);
+         function Conv is new Ada.Unchecked_Conversion
+           (Routine_Code_Address, Func_64);
+
+         A : Word_Array (1 .. 64) := (others => 0);
+      begin
+         if Count + 3 > A'Last then
+            raise Too_Many_Inputs;
+         end if;
+         for I in 1 .. Count loop
+            A (I) := Param_Array (First + I - 1);
+         end loop;
+         if Pass_Context then
+            A (Count + 1) := Word_Type
+              (System.Storage_Elements.To_Integer (Context'Address));
+            A (Count + 2) := Word_Ptr_To_Word (To_Word_Ptr (Static_Link));
+         end if;
+         if Pass_Output then
+            A (Count + 3) := Param_Array (0);
+         end if;
+
+         if Count + 3 <= 16 then
+            return Conv (Code_Addr)
+              (A (1), A (2), A (3), A (4), A (5), A (6), A (7), A (8),
+               A (9), A (10), A (11), A (12), A (13), A (14), A (15), A (16));
+         else
+            return Conv (Code_Addr)
+              (A (1), A (2), A (3), A (4), A (5), A (6), A (7), A (8),
+               A (9), A (10), A (11), A (12), A (13), A (14), A (15), A (16),
+               A (17), A (18), A (19), A (20), A (21), A (22), A (23), A (24),
+               A (25), A (26), A (27), A (28), A (29), A (30), A (31), A (32),
+               A (33), A (34), A (35), A (36), A (37), A (38), A (39), A (40),
+               A (41), A (42), A (43), A (44), A (45), A (46), A (47), A (48),
+               A (49), A (50), A (51), A (52), A (53), A (54), A (55), A (56),
+               A (57), A (58), A (59), A (60), A (61), A (62), A (63), A (64));
+         end if;
+      end Call_With_Many;
    begin
       --  Move parameters into registers according to Conv_Desc
       case Convention (Conv_Desc) is
@@ -2754,8 +2858,12 @@ package body PSC.Interpreter is
                      Context, Static_Link);
                end;
             when others =>
-               --  NYI
-               raise Too_Many_Inputs;
+               declare
+                  Ignore : constant Word_Type :=
+                    Call_With_Many (First => 0, Pass_Context => True);
+               begin
+                  null;
+               end;
             end case;
 
          elsif Output_Needs_Init (Conv_Desc) then
@@ -2876,8 +2984,9 @@ package body PSC.Interpreter is
                      Param_Array (0)));
                end;
             when others =>
-               --  NYI
-               raise Too_Many_Inputs;
+               Store_Word (Params, 0,
+                 Call_With_Many
+                   (First => 1, Pass_Context => True, Pass_Output => True));
             end case;
          else
             --  The output does not need initialization
@@ -2984,8 +3093,8 @@ package body PSC.Interpreter is
                      Context, Static_Link));
                end;
             when others =>
-               --  NYI
-               raise Too_Many_Inputs;
+               Store_Word (Params, 0,
+                 Call_With_Many (First => 1, Pass_Context => True));
             end case;
          end if;
 
@@ -3116,8 +3225,12 @@ package body PSC.Interpreter is
                      Param_Array (4));
                end;
             when others =>
-               --  NYI
-               raise Too_Many_Inputs;
+               declare
+                  Ignore : constant Word_Type :=
+                    Call_With_Many (First => 0);
+               begin
+                  null;
+               end;
             end case;
 
          else
@@ -3208,8 +3321,8 @@ package body PSC.Interpreter is
                      Param_Array (5)));
                end;
             when others =>
-               --  NYI
-               raise Too_Many_Inputs;
+               Store_Word (Params, 0,
+                 Call_With_Many (First => 1));
             end case;
          end if;
       end case;
@@ -3427,7 +3540,8 @@ package body PSC.Interpreter is
       Conv_Desc             : Convention_Descriptor := Null_Conv_Desc;
       SL_Addr               : Word_Type := 0;
       Target_Addr           : Word_Type := 0;
-      Existing_Obj_Addr     : Word_Type := 0)
+      Existing_Obj_Addr     : Word_Type := 0;
+      Local_Area            : Word_Ptr := null)
          return Object_Virtual_Address
    is
       function Get_Op_Desc_Type_Desc return Type_Descriptor_Ptr;
@@ -3486,7 +3600,8 @@ package body PSC.Interpreter is
            Params      => null,
            SL_Addr     =>
              Word_To_Word_Ptr (SL_Addr),
-           Result => Operation_Routine_Ctx);
+           Result => Operation_Routine_Ctx,
+           Local_Area => Local_Area);
          if not Operation_Routine_Ctx.Code.Is_PSVM_Routine then
             --  Get address if is a non-interpreted routine
             Target_Addr_To_Use := Routine_Code_Address_To_Word
@@ -3732,7 +3847,8 @@ package body PSC.Interpreter is
          No_Cur_Inst_Param_Info;
       SL_Addr           : Word_Ptr := null;
       Op_Desc_Virt_Addr : Object_Virtual_Address :=
-         Null_Virtual_Address)
+         Null_Virtual_Address;
+      Local_Area        : Word_Ptr := null)
    is
       Index                   : Routine_Index := 0;
       Static_Link_Addr        : Word_Ptr := null;
@@ -4094,7 +4210,8 @@ package body PSC.Interpreter is
                       --  The nesting level of compiled routines is not known,
                       --  but a frame is recorded only for the nested ones.
                   then
-                     Static_Link_Addr := Code.Enclosing_Frame;
+                     Static_Link_Addr := Elaborations.Find
+                       (Context, Code, Local_Area).Frame;
                   end if;
 
                   case Info.Action is
@@ -4318,6 +4435,7 @@ package body PSC.Interpreter is
                                  Static_Link      =>
                                    (Param_Base, Param_Offset, No_VM_Obj_Id),
                                  Params           => Params,
+                                 Local_Area       => Local_Area,
                                  Orig_Param_Infos => Param_Infos,
                                  Result           => Result);
                               return;
@@ -17633,7 +17751,8 @@ package body PSC.Interpreter is
             Instr.Call_Target,
             Static_Link => Instr.Static_Link,
             Params => Params_Address,
-            Result => Target_Routine_Ctx);
+            Result => Target_Routine_Ctx,
+            Local_Area => Context.Local_Area);
 
          --  Pass the buck to shared routine
          Execute_Call_Op (Context,
@@ -17722,7 +17841,8 @@ package body PSC.Interpreter is
             Instr.Parallel_Call_Target,
             Static_Link => Instr.Parallel_Static_Link,
             Params => Add (New_Tcb, Thread_Control_Block_Size),
-            Result => Target_Routine_Ctx);
+            Result => Target_Routine_Ctx,
+            Local_Area => Context.Local_Area);
          declare
             Target_Routine : constant Routine_Ptr := Routine_Ptr
                (Target_Routine_Ctx.Code);
@@ -18381,7 +18501,8 @@ package body PSC.Interpreter is
                          (Source => Routine_Ptr, Target => Routine_RW_Ptr);
                   begin
                      Finalization.Note_Enclosing_Frame
-                       (To_Routine_RW_Ptr
+                       (Context,
+                        To_Routine_RW_Ptr
                           (Nth_Routine
                              (Routine_Index
                                 (Instr.Operation_Locator.Offset))),
@@ -18397,7 +18518,9 @@ package body PSC.Interpreter is
                                             Operation_Static_Link =>
                                               Instr.Operation_Static_Link,
                                             Existing_Obj_In_Stg_Rgn =>
-                                              Instr.Source));
+                                              Instr.Source,
+                                            Local_Area =>
+                                              Context.Local_Area));
                end if;
 
             when Lifetime_Op =>
@@ -19801,14 +19924,8 @@ package body PSC.Interpreter is
          end;
       end loop;
 
-      if New_Obj < Lowest_Stack_Addr then
-         --  NOTE: Race condition
-         Lowest_Stack_Addr := New_Obj;
-      end if;
-
-      if New_Obj > Highest_Stack_Addr then
-         --  NOTE: Race condition
-         Highest_Stack_Addr := New_Obj;
+      if New_Obj not in Lowest_Stack_Addr .. Highest_Stack_Addr then
+         Address_Bounds.Include_Stack_Object (New_Obj);
       end if;
 
       Check_Is_Large (New_Obj);
@@ -20648,13 +20765,11 @@ package body PSC.Interpreter is
       end if;
 
       --  Remember lowest and highest virtual addresses
-      if Chunk.Starting_Virtual_Address < Lowest_Virt_Addr then
-         Lowest_Virt_Addr := Chunk.Starting_Virtual_Address;
-      end if;
-      if Chunk.Starting_Virtual_Address >= Highest_Virt_Addr then
-         Highest_Virt_Addr := Chunk.Starting_Virtual_Address +
-                                Chunk.Data'Last;
-      end if;
+      Address_Bounds.Include_Chunk
+        (First => Chunk.Starting_Virtual_Address,
+         Last  => Chunk.Starting_Virtual_Address +
+           Object_Virtual_Address (Chunk.Data'Last) *
+             (if Virt_Is_Phys then Word_SU_Size else 1));
 
       --  Store chunk descriptor in chunk table.
       Slot_In_Table := Chunk;
@@ -22975,12 +23090,14 @@ package body PSC.Interpreter is
    ----------------------------
 
    procedure Record_Enclosing_Frame
-     (Module_Name    : Word_Type;
+     (Context        : in out Exec_Context;
+      Module_Name    : Word_Type;
       Operation_Name : Word_Type;
       Frame          : Word_Ptr) is
    begin
       Finalization.Note_Enclosing_Frame
-        (Get_Routine_By_Global_Id
+        (Context,
+         Get_Routine_By_Global_Id
            ((Module_Name    => Strings.U_String_Index (Module_Name),
              Operation_Name => Strings.U_String_Index (Operation_Name),
              Is_Builtin     => False)),
@@ -22992,15 +23109,19 @@ package body PSC.Interpreter is
    -----------------------------
 
    function Enclosing_Frame_Or_Type
-     (Module_Name    : Word_Type;
+     (Context        : in out Exec_Context;
+      Module_Name    : Word_Type;
       Operation_Name : Word_Type;
-      Static_Link    : Word_Ptr) return Word_Ptr
+      Static_Link    : Word_Ptr;
+      Local_Area     : Word_Ptr) return Word_Ptr
    is
-      Frame : constant Word_Ptr :=
-        Get_Routine_By_Global_Id
-          ((Module_Name    => Strings.U_String_Index (Module_Name),
-            Operation_Name => Strings.U_String_Index (Operation_Name),
-            Is_Builtin     => False)).Enclosing_Frame;
+      Frame : constant Word_Ptr := Elaborations.Find
+        (Context,
+         Routine_Ptr (Get_Routine_By_Global_Id
+           ((Module_Name    => Strings.U_String_Index (Module_Name),
+             Operation_Name => Strings.U_String_Index (Operation_Name),
+             Is_Builtin     => False))),
+         Local_Area).Frame;
    begin
       return (if Frame /= null then Frame else Static_Link);
    end Enclosing_Frame_Or_Type;

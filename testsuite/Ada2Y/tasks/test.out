@@ -1,3 +1,17 @@
+*** abort_acceptor.adb
+in accept
+Tasking_Error
+done
+Exit status 0
+*** abort_requeue_target.adb
+Tasking_Error
+Finish
+done
+Exit status 0
+*** abort_requeued.adb
+aborting
+done
+Exit status 0
 *** delays.adb
 TRUE
 TRUE
@@ -16,6 +30,15 @@ Fail_In_Body 4
 Fail_In_Barrier
 Divide
 Exit status 0
+*** many_parameters.adb
+in accept: 1 2 3 4 5 6 5
+ 7 14
+ 7654321
+ 285 690
+Exit status 0
+*** nested_types.adb
+done
+Exit status 0
 *** overflow_with_task.adb
 Storage_Error TRUE
 Storage_Error TRUE
@@ -26,6 +49,11 @@ Exit status 0
 closed
 still closed
 server has gone
+Exit status 0
+*** select_in_accept.adb
+trigger
+canceled
+TRUE
 Exit status 0
 *** task_cleanup.adb
 handled in task
@@ -42,4 +70,10 @@ E 0
 in Q 1
 in E 1
 end 0
+Exit status 0
+*** time_operators.adb
+TRUEFALSETRUE
+-994
+FALSETRUETRUETRUE
+ok
 Exit status 0

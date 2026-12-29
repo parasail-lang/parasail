@@ -4,6 +4,9 @@ TRUE
  30-15
 FALSE
 Exit status 0
+*** constant_copies.adb
+ 3TRUE 7abc
+Exit status 0
 *** private_equality.adb
 TRUEFALSE
 Exit status 0

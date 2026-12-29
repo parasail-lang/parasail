@@ -139,4 +139,13 @@ package body Ada.Calendar is
    function "-" (Left : Time; Right : Time) return Duration is
      (To_Duration (Integer (Left) - Integer (Right)));
 
+   function "<" (Left, Right : Time) return Boolean is
+     (Integer (Left) < Integer (Right));
+   function "<=" (Left, Right : Time) return Boolean is
+     (Integer (Left) <= Integer (Right));
+   function ">" (Left, Right : Time) return Boolean is
+     (Integer (Left) > Integer (Right));
+   function ">=" (Left, Right : Time) return Boolean is
+     (Integer (Left) >= Integer (Right));
+
 end Ada.Calendar;

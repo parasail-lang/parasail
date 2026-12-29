@@ -35,6 +35,9 @@ link, and no strict Ada program could be compiled.
 | A failed conversion `T'Class (X)` gave a null that compiled code did not recognize, so there was no exception. | `Unwrapped_Polymorphic_Value` returns the null of the type. |
 | Objects of wrapper types were created wrongly. | `Create_Object_Exported` unwraps the type first. |
 | Operations nested in a type of a subprogram did not find the frame. | `Record_Enclosing_Frame`, `Enclosing_Frame_Or_Type`. |
+| They found that of another task, or one that was gone after a recursive call. | `PSC.Interpreter.Elaborations`, for the interpreter as well. |
+| Rarely, "Large object has null region chunk" in programs with many threads. | The range of valid addresses was extended without a lock, and counted the last chunk in words, not bytes; `Address_Bounds`. |
+| A compiled routine called by the run-time could have at most 5 parameters. | `Call_With_Many` in `Call_Compiled_Routine`; now 61. |
 
 ## 3. The compiler (`lib/compiler.ps?`, `lib/reflection.ps?`)
 
