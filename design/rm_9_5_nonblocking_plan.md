@@ -73,7 +73,7 @@ After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample.
 * A child unit doesn't inherit the default of its parent. This was wrong for `Global` too.
 * A call through a *parameter* of a named access-to-subprogram type was taken for a call of an
   operation declared in the enclosing subprogram, and never reported. Fixed for `Global` as well.
-* `C950002` fails until step 3, since the run-time library doesn't have the aspects yet.
+* `C950002` failed until step 3, since the run-time library didn't have the aspects.
 
 **Step 2** is done: overriding (9.5(54/5)), the components, defaults and controlling operations
 of nonblocking types (59/5 to 61/5), formal types and subprograms (68/5, 69/5), `P'Access` and

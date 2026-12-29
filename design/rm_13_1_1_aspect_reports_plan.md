@@ -90,7 +90,7 @@ is the one that BD11001 invents, so the table is complete.
 * A subprogram within a protected unit is recognized by a flag that the grammar sets after
   `protected`, before the name.
 
-**Step 3** (2026-12-28). BD11001 finds 11 of its 20 errors (3 before), and nine other B-tests of
+**Step 3** (2026-12-28). BD11001 finds 11 of its 20 errors (3 before; 15 on 2026-12-29), and nine other B-tests of
 the ACATS find 54 more than before, without a wrong report. Not found in BD11001: aspects given
 again on the completion of a subprogram, `'Class` for entities that are not tagged, and names that
 mean something else at the end of the declarations.

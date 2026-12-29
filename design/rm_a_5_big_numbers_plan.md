@@ -250,8 +250,8 @@ Implemented on 2026-12-27: all steps of section 7.
   of its `'Small`, which the engine knows as a float only. `Rationals.Simplest` finds
   the fraction it stands for: a power of two, a decimal number with at most 12 digits,
   or the simplest fraction that rounds to it, such as 1/60.
-* **`'Image`** uses the aspect `Image_Function`, which is specific to this implementation,
-  until there is `Put_Image`.
+* **`'Image`** used the aspect `Image_Function`, which is specific to this implementation,
+  until there was `Put_Image` (`rm_4_10_image_attributes_plan.md`).
 * **Resolution.** `-2 .. 2` and `2 ** 100` became ambiguous where the operators of `Big_Integer`
   are visible, since the literals might be of that type. By 8.6(29) the operators of
   the universal types are preferred.
@@ -259,9 +259,9 @@ Implemented on 2026-12-27: all steps of section 7.
 | Test | Result |
 |---|---|
 | CXA5017, CXA5020, CXA5021 | pass |
-| CXA5018 | rejected, because `'Wide_Image` is missing for all types. It passes without that line |
+| CXA5018 | passes, since there is `'Wide_Image` |
 | CXA5019 | passes |
-| BXA5001 | 19 of 25 errors found. The others are missed for any private type: a range constraint, a number declaration, the actual for `type T is range <>`, a conversion to or from an integer, and a membership test with a range |
+| BXA5001 | 21 of 25 errors found (2026-12-29; 19 at first). The others are missed for any private type: a number declaration, the actual for `type T is range <>`, and a conversion to or from an integer |
 
 Random operations were compared with Python: 800 pairs of operands, and 17,430 conversions
 and images of `PSC.Rationals`, without a difference.

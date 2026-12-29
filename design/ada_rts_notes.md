@@ -425,8 +425,8 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   `Generic_Elementary_Functions` and `Elementary_Functions`.
 * Indexing and iteration aspects are kept as hidden names such as
   `T@Constant_Indexing`; `Expand_Loop` turns `for E of C` into a loop over
-  cursors. Quantified expressions over containers are not handled, nor is
-  `X : T := V.Constant_Reference (C)` without `.Element.all`.
+  cursors, and `Expand_Quantified` does the same for `for all E of C`. Not
+  handled is `X : T := V.Constant_Reference (C)` without `.Element.all`.
 * Limits: `Empty_Map` and `Empty_Set` are functions; after
   `Set.Replace_Element` the old cursor does not follow the element;
   `Update_Element_Preserving_Key` is missing.
@@ -456,8 +456,9 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * `abort` sets `Abort_Pending`, which `Check_Abort` tests at the tasking
   operations and the interpreter tests at each call. A `select ... then abort`
   uses the same mechanism.
-* Missing: entries renamed as procedures, `'Access` of a protected operation,
-  synchronized interfaces, overloaded entries, entry calls through some
+* Entries renamed as procedures work since `procedural_iterators_plan.md`, synchronized
+  interfaces since `rm_3_9_4_synchronized_interfaces_plan.md`.
+* Missing: `'Access` of a protected operation, overloaded entries, entry calls through some
   dereferences, interrupt handlers, and the effect of priorities. Failed
   activation and dependence on an outer master are not always right (C93*,
   C39008*).
@@ -634,6 +635,8 @@ were missing. Both were added on 2026-12-26:
   units of `lib/ada_rts` have the aspects of the RM. When adding a unit or an
   operation to the library, copy its `Global` and `Use_Formal` from the RM too.
 
+Many others followed; `ada_2022_gaps.md` lists what is done and what is missing.
+
 ## Known gaps after phase 6
 
 * **"Large object has null region chunk"** stops about two tests in each full
@@ -670,13 +673,10 @@ were missing. Both were added on 2026-12-26:
   constant is unknown there and in a formal parameter's default.
 * `'Value` for a character type in an instance raises `Constraint_Error` ("not an
   enumeration literal", C35507E).
-* A call through an access parameter does not dispatch. A private primitive is
-  overridden even where it is not visible (C392D01).
-* Operations that an interface inherits from its second progenitor are not found for a class-wide
-  object of that interface, unless they are repeated.
-* `use all type`; `pragma Import`; `'Digits` and `'Delta` of a subtype with
-  reduced accuracy; `for E of` a multi-dimensional array; `X'Constrained` for a
-  deferred constant (C74208B).
+* A private primitive is overridden even where it is not visible (C392D01).
+* `pragma Import`; `'Digits` and `'Delta` of a subtype with
+  reduced accuracy; `X'Constrained` for a deferred constant (C74208B).
+* CXC7004 (task attributes) compiles since 2026-12-29, but does not finish.
 * A subprogram is limited to 32,000 instructions (CXA3005, CXA3007).
 * An `in out` argument `T'Class (Z)` is not written back when assigned as a
   whole.
@@ -750,10 +750,6 @@ the exit status is 2. Bare `-command` used to fall into the interactive prompt.
   the wrong declaration (A83009B).
 
 ## Bugs found and not fixed
-
-* `pragma Assertion_Policy (Ignore)` has no effect: assertions, pre- and
-  postconditions are always checked.
-* `Integer ((Clock - T0) * 1000)` with a `Duration` is "ambiguous".
 
 These are in the shared semantics or run time. Those marked * were reproduced
 with the `.a2x` dialect too.

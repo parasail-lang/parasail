@@ -94,9 +94,9 @@ That is left so; B434001 has two such cases.
 declare expression, and `Static.Create_Delta_Agg_Interp` calls it for each type that
 is possible and that the base expression can have.
 
-* C434001 to C434003 and B431011 pass. B434001 misses 4 of its 15 errors: the two
-  cases of D5, the components of a private type (visible everywhere in this
-  implementation) and a limited component. B431010 misses the limited one.
+* C434001 to C434003 and B431011 pass. B434001 misses 3 of its 15 errors: the two
+  cases of D5 and a limited component. B431010 misses the limited one. (Components of a
+  private type are reported since 2026-12-29.)
 * *Variants.* The engine has no check that a component exists, so
   the expansion declares a constant `Check@N` whose value raises `Constraint_Error`
   if the condition for the presence of the component is not True for `D@1`. The
@@ -114,4 +114,4 @@ is possible and that the base expression can have.
   constant declared in a class-wide actual parameter kept the tag of its value.
 * Our own tests: `testsuite/Ada2Y/delta_aggregates` and `delta_aggregate_errors`.
 * Compiled code (`a2xc.csh`), 2026-12-27: C434001 and C434002 pass. C434003 fails for the
-  controlled components, as finalization is not supported in compiled code yet.
+  controlled components, as finalization was not supported in compiled code then.

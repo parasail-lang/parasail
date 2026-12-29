@@ -2,8 +2,8 @@
 
 Plan of 2026-12-28, for the question that was left open in
 `rm_7_6_1_finalization_of_prefixes_plan.md` (section 7). The user chose A with E on 2026-12-29.
-Nothing of it is implemented. It overlaps with
-items 8 and 9 of `ada_2022_gaps.md` (`Stable`, `Tampering_With_Cursors_Prohibited`).
+All six steps were done on that day; section 8 says what was learned. This was item 9 of
+`ada_2022_gaps.md`. The nested packages `Stable` (item 8) are still missing.
 
 ## 1. The problem
 

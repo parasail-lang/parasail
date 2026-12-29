@@ -3,7 +3,8 @@
 The survey of 2026-12-27, at 22c91f0, was made with 164 small programs, one for
 each feature, run with `a2xi`, and with GNAT 15.1.2 where GNAT knows the
 feature. It does not cover every rule of the RM. The gaps in sections 2 and 3 were
-tried again on 2026-12-28, at 594ea74, and the note was rearranged then.
+tried again on 2026-12-28, at 594ea74, and the note was rearranged then. On 2026-12-29, at 314fd29,
+section 1 was completed, and most of the gaps in sections 2 and 4 were tried once more.
 
 `stt/work` at e26c087 was merged into `stt/ada2022` on 2026-12-29. This brought the privacy of private
 types (their components, literals and predefined operators are not visible outside the package), the
@@ -11,11 +12,10 @@ reports about premature uses of private types and deferred constants, and renami
 operators such as `Ada.Calendar.">"`. An image shows the components of a private type nevertheless:
 the trees that the front end makes for it have `Sees_Full_View`.
 
-Everything in section 1 is on the branch `stt/ada2022` only, except for the first
-five rows, which are on `stt/work` as well. Only the interpreter was tried for the
-others, not `a2xc.csh`: that waits for finalization in compiled code.
+Everything in section 1 is on the branch `stt/ada2022`. Compiled code (`a2xc.csh`) gives the same
+results as the interpreter for the programs in `testsuite/Ada2Y`; section 6 has the latest figures.
 
-## 1. Implemented since the survey
+## 1. Done
 
 Each feature has a plan here in `design/`, named after the subclause of the RM and
 the feature, and tests in a directory with the same subclause in the repository
@@ -37,28 +37,37 @@ the feature, and tests in a directory with the same subclause in the repository
 | Parallel loops | 5.5, 5.5.1, 5.5.2 | `rm_5_5_parallel_loops_plan.md` | `Tests_RM_5_5` | chunk specifications, chunk parameters, `Parallel_Iterator` |
 | Reductions | 4.5.10 | `rm_4_5_10_reductions_plan.md` | `Tests_RM_4_5_10` | arrays, containers, value sequences, also in parallel; a limited accumulator is not reported |
 | Reports about aspects | 13.1.1, 13.12.1 | `rm_13_1_1_aspect_reports_plan.md` | `Tests_RM_13_12_1` | unknown aspects, those without effect, wrong entity; restriction `No_Unrecognized_Aspects` |
+| Procedural iterators | 5.5.3 | `procedural_iterators_plan.md` | `Tests_RM_5_5_3` | also `Allows_Exit`, `Parallel_Iterator` |
+| `Global`, `Global'Class` | 6.1.2, H.7 | `global_aspects_plan.md` | `Tests_RM_6_1_2` | also in the run-time library |
+| Quantified expressions over containers | 4.5.8 | `rm_4_5_8_quantified_expressions_plan.md` | `Tests_RM_4_5_8` | also iterators, matrices, function results, types derived from Boolean, rules about parentheses; `Overlaps_Storage` and `Has_Same_Storage` (13.3) |
+| Tampering checks of containers | A.18 | `rm_a_18_2_tampering_and_iterators_plan.md` | `Ada2Y` | `Tampering_With_Cursors_Prohibited` and so on; a warning for `for C in F (X).Iterate` |
+| Uses of features that are not yet standard | | `ada_issue_status_plan.md` | `Ada2Y/issue_status` | levels Proto, ARG, Ada2Y, Ada22; flags `-allow-status`, `-require-status`, `-all-ai-uses` |
 
-Two older plans have other names: `procedural_iterators_plan.md` goes with
-`Tests_RM_5_5_3`, and `global_aspects_plan.md` with `Tests_RM_6_1_2`.
+Features that are older than Ada 2022, which the survey found missing:
+
+| Feature | RM | Plan | Tests | Notes |
+|---|---|---|---|---|
+| Type invariants | 7.3.2 | `rm_7_3_2_type_invariants_plan.md` | `Tests_RM_7_3_2` | with `Type_Invariant'Class` |
+| `Pre'Class` and `Post'Class` | 6.1.1 | `rm_6_1_1_class_wide_contracts_plan.md` | ACATS 4.2 | inherited, with the legality rules |
+| Finalization of the result in `F (X).C` | 7.6.1 | `rm_7_6_1_finalization_of_prefixes_plan.md` | `Tests_RM_7_6_1` | except for tasks in the result (step 6) and explicitly aliased parameters (step 7), which await a decision |
+| Components of a variant that do not exist | 4.1.3 | `rm_4_1_3_variant_components_plan.md` | `Tests_RM_4_1_3` | for all uses, not only assignments |
+| Synchronized, task and protected interfaces | 3.9.4, 9.1, 9.4 | `rm_3_9_4_synchronized_interfaces_plan.md` | `Tests_RM_3_9_4` | with select, requeue and controlling access parameters |
+
+Plans without a subclause in their name were written before that naming was agreed, or do not concern
+one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28): five features that are older than Ada 2022 (1 to
-6), then seven of Ada 2022. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 5 and 9 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 6. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
-| 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | done 2026-12-28, except for tasks in the result and explicitly aliased parameters; see `rm_7_6_1_finalization_of_prefixes_plan.md` | small |
-| 3 | Components of a variant that do not exist (C) | 4.1.3 | done 2026-12-29, for all uses, not only assignments; see `rm_4_1_3_variant_components_plan.md` | |
-| 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | done 2026-12-29, with controlling access parameters and the rules for overriding; see `rm_3_9_4_synchronized_interfaces_plan.md` | |
-| 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
-| 9 | Containers: `Tampering_With_Cursors_Prohibited`, and the checks that go with it | A.18 | done 2026-12-29, with a warning for `F (X).Iterate`; see `rm_a_18_2_tampering_and_iterators_plan.md`, section 8 | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |
@@ -67,7 +76,7 @@ of them.
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
 | 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
 | 17 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
-| 18 | Renaming of a named number, and of a slice of a variable | 8.5.1 | error; the slice "Not yet supported" | medium |
+| 18 | Renaming of a slice of a variable, and of a named number without a type | 8.5.1 | "Not yet supported"; `K renames N;` is not resolved (`K : constant Integer renames N;` works) | medium |
 | 19 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
 | 20 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
 | 21 | `C_Variadic_n` | B.3 | convention not known | small |
@@ -89,23 +98,18 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 
 ## 4. Found on the way, older than Ada 2022
 
-* `Type_Invariant` and `Type_Invariant'Class` are checked since 2026-12-28; see
-  `rm_7_3_2_type_invariants_plan.md`. `Static_Predicate` and `Dynamic_Predicate` are checked
-  since 2026-12-27; what is still missing is listed in `rm_3_2_4_predicates_plan.md`,
-  section 6.
-* For a private type or a record type, no error is reported for a range constraint, the
-  value of a number declaration, a conversion to or from an integer, or a membership test
-  with a range.
+* For a private type or a record type, no error is reported for the value of a number
+  declaration, nor for a conversion to or from an integer. (A range constraint and a membership
+  test with a range are errors now.)
 * `C + 1` is accepted for a value C of an enumeration type.
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram.
-* C452A01 of the ACATS does not finish.
-* Quantified expressions over containers.
+* C452A01 of the ACATS fails: equality of some types of the library, such as `Exception_Id`, does not compose.
+* CXC7004 (task attributes) is no longer rejected, but does not finish (found 2026-12-29).
+* `Overlaps_Storage` and `Has_Same_Storage` do not recognize an object and a part of it.
 * `pragma Import` and the aspect `Import` are rejected as not supported.
 * Pragmas that are not known, or that have no effect, are ignored silently.
-* `Pre'Class` and `Post'Class` are inherited and checked since 2026-12-28; the few cases that
-  are missing are listed in `rm_6_1_1_class_wide_contracts_plan.md`.
 * Components that an extension inherits, by their simple name in an invariant or a
   predicate (`T.C` works).
 * An `in out` or `out` parameter of a scalar type keeps its new value in the caller if the call
@@ -117,8 +121,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
 * `return Item (P.all);`, where P designates an extension of Item and Item is the result type, gives a value that
   is not equal to the original one (3.9, 6.5; CC50A01; found 2026-12-29).
-* A constant whose value is the expanded name of another constant, `S : constant String := K.S;`, was an internal
-  error or a hang until 2026-12-29. About 40 tests of the ACATS that hung pass since then.
 * `R'Digits'Image` and `F'Delta'Image` are syntax errors, since the lexical analyzer takes the second
   apostrophe for the start of a character literal (2.2; found 2026-12-29).
 * `Y : access T'Class := X;`, where X is of the type `access T`, overflows the stack of the compiler
@@ -135,13 +137,15 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   - `case X is` where X is a record or a string (5.4 (4)); for a record with `<>` in a choice the wrong alternative is
     chosen. AI22-0153-1 (generalized case statement) would allow this, but it is not implemented.
   - `X : constant R;` without a completion (7.4 (2)), even though AI22-0168-1 has another syntax for it.
-  - A record type with a component of its own type (3.10.1, 3.11.1).
+  - A record type with a component of its own type (3.10.1, 3.11.1). This gives "stack overflow" as an internal
+    error, not a message about the type.
+  - The initialization of a limited object by another one, `Y : T := X;` (7.5).
   - A primitive operation of a tagged type T with a parameter of a subtype that does not statically match T (3.9.2 (10)).
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).
 * A controlled type with an interface as progenitor that is declared directly in a subprogram, not in a
-  package, raises an internal `Constraint_Error` (psc-trees-semantics-dynamic.adb:7474; 3.9.4; found 2026-12-29).
+  package, raised an internal `Constraint_Error` (3.9.4). A simple case works at 314fd29.
 * `for C in P.Iterate`, where P is of an access type to a container, is rejected; `P.all.Iterate` works (4.1.3,
   5.5.2; found 2026-12-29).
 * `package Lists is new Vectors (Positive, Vector)`, where `Vector` is visible through a use clause for
@@ -183,3 +187,16 @@ and ranges, with filters; filters in loops over arrays and ranges; `parallel` lo
 and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
+
+## 6. Results on 2026-12-29 (314fd29)
+
+| Check | Result |
+|---|---|
+| Ada2Y | all 78 tests pass |
+| ACATS 4.2 | 2224 tests pass: 501 B tests and 1723 others |
+| ACATS_2Y | 105 tests pass; most of the others need features of Ada 202Y that are not implemented |
+| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
+| Compiled code | at b5274f3 (before the quantified expressions): 277 programs give the same as with the interpreter, 96 are skipped, 6 differ, all known (messages of the front end in the expected output, and `tasks/overflow_with_task`) |
+
+Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
+counted here as not passed.

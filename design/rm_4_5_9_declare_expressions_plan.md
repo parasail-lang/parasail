@@ -113,7 +113,7 @@ that of an object, the renaming is treated as a constant.
 * Our own tests: `testsuite/Ada2Y/declare_expressions` (same output as GNAT) and
   `declare_expression_errors`.
 * Compiled code (`a2xc.csh`), 2026-12-27: C459001 passes. C459002 fails for the objects
-  that are not finalized, which compiled code does not support yet. An iterated
+  that are not finalized, which compiled code did not support then. An iterated
   component in a declare expression did not link: its function was not
   compiled, since the compiler finds nested operations through the symbols of the
   enclosing region, and a declare expression had none. It has one now.

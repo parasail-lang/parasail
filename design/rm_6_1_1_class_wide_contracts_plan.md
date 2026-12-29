@@ -101,7 +101,7 @@ so they can denote something that is declared later (`Strict_Ada.In_Contract`).
     go before the "is" (`Merge_Region` in `ada_strict_subunits.adb`).
 - Not done:
   - B611018: a call `Op (T (X))` where the inherited `Op` is abstract because of
-    (15) is not reported. B611016 needs synchronized interfaces.
+    (15) is not reported. B611016 needed synchronized interfaces, which exist since 2026-12-29. It passes.
   - Operators with `Pre'Class`: a dispatching call checks only the precondition
     of the body. The same is true if the controlling operand is of an anonymous
     access type.

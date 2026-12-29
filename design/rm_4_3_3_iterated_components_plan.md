@@ -177,7 +177,7 @@ all array aggregates. As elsewhere, only what is certain is reported.
 * Filling by a function takes about four times as long as a loop with assignments, and
   as the iterators. `allocate` and `set_nth` would do for choices as well.
 * A string literal is accepted after `of`.
-* Compiled code was not checked; that is postponed until its finalization is done.
+* Compiled code gives the same results (checked on 2026-12-28, when its finalization was done).
 
 The full ACATS run at the end found four mistakes, which are fixed:
 

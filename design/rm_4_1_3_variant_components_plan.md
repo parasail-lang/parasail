@@ -39,8 +39,8 @@ the object are static and have the right values; that is not done.
 
 ## 3. Limits
 
-* C413010 converts to a type by its expanded name, `Pkg.T (X)`, which this branch rejects ("NYI:
-  Type_Conversion"). That is fixed on `stt/work`; with a use clause, C413010 passes here as well.
+* C413010 converts to a type by its expanded name, `Pkg.T (X)`, which was rejected at first ("NYI:
+  Type_Conversion"). It passes since `stt/work` was merged on 2026-12-29.
 * `O.X'Size` is not checked, because the size is known at compile time. GNAT raises
   `Constraint_Error`.
 * There is no warning at compile time if the discriminants are static. GNAT gives one.

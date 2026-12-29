@@ -1,8 +1,8 @@
 # Type invariants in strict Ada (RM 7.3.2)
 
 Plan of 2026-12-28, for `Type_Invariant` and `Type_Invariant'Class`. Approved the same day; section 6 has
-the decisions. Today both aspects give the warning that they have no
-effect, and nothing is checked.
+the decisions, and "Progress and notes" what was done. At the start both aspects gave the warning that they have no
+effect, and nothing was checked.
 
 | Tests | Today |
 |---|---|

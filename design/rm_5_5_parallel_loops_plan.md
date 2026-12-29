@@ -104,10 +104,10 @@ source positions, so the expansion does not matter to them.
 * `First`, `Next` and so on of an iterator are exempt from the rules about blocking, as before, and
   now also as regards the actual subprograms of the instance. An overriding of them does not inherit
   that they are nonblocking.
-* Two existing gaps showed up. Class-wide preconditions are not inherited, so the containers'
-  iterators check that they are split, but a user's iterator isn't checked. Operations that an
-  interface inherits from its second progenitor are not found for a class-wide object, so
-  `Parallel_Reversible_Iterator` repeats `Last` and `Previous`.
+* Two existing gaps showed up. Class-wide preconditions were not inherited, so the containers'
+  iterators check themselves that they are split. Operations that an interface inherits from its
+  second progenitor were not found for a class-wide object, so `Parallel_Reversible_Iterator`
+  repeats `Last` and `Previous`. Both gaps are closed since 2026-12-29; the library was left as it is.
 
 **Step 3** (2026-12-27). B550001 is exact.
 

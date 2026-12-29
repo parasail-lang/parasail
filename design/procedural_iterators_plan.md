@@ -177,9 +177,9 @@ Problems that had nothing to do with loops, now fixed:
 
 **Step 4 is done**: `PSC.Trees.Semantics.Loop_Rules` has the checks, called when
 a procedure call has been resolved and when a subprogram is declared. B553001,
-B553002, B553003 and B553005 pass. B553004 is right except for its protected
-type that implements an interface, which strict Ada doesn't have yet: with that
-type removed, exactly the marked lines get errors. Our own tests of mistakes are
+B553002, B553003 and B553005 pass. B553004 passes since 2026-12-29, when protected
+types could implement an interface (`rm_3_9_4_synchronized_interfaces_plan.md`);
+before that, only that type was wrong. Our own tests of mistakes are
 in `testsuite/Ada2Y/procedural_iterator_errors`.
 
 * The parser keeps the aspects that matter in `Operation.Tree.Aspects`, with the
@@ -201,6 +201,6 @@ in `testsuite/Ada2Y/procedural_iterator_errors`.
   the right one, as for the function `Iterate_Children`. That is no error.
 
 **Step 6 is done**: compiled with `a2xc.csh -O2`, `basics` and `parallel_loop`
-print the same as interpreted. The two others differ only because of what
-compiled code does not have yet: finalization (`leaving`), and arrays in protected
-objects (the lines of `Store` in `kinds`).
+print the same as interpreted. The two others differed only because of what
+compiled code did not have then: finalization (`leaving`), and arrays in protected
+objects (the lines of `Store` in `kinds`). They are the same since 2026-12-28.

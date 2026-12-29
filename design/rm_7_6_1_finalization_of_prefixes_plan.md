@@ -1,7 +1,7 @@
 # Finalization of the result in `F (X).C` (RM 7.6.1)
 
-Plan of 2026-12-29, for item (B) of `ada_2022_gaps.md`. Steps 1 to 5 were
-done on 2026-12-28 (section 8); 6 and 7 are open. Question 3 has its own plan now,
+Plan of 2026-12-28, for item (B) of `ada_2022_gaps.md`. Steps 1 to 5 were
+done on the same day (section 8); 6 and 7 are open and await the user's decision. Question 3 has its own plan now,
 `rm_a_18_2_tampering_and_iterators_plan.md`.
 How finalization works in general is in `ada_exceptions_and_finalization.md`.
 
@@ -44,7 +44,7 @@ A small trial did that, with `Is_New_Object`, `Copy_To_Variable` and `Register_T
 `Emit_Call` does for its operands. In a record with only one component (a "wrapper"), selecting it
 does nothing at run time, so there `Is_New_Object` has to look through the selection. With
 this trial the 59 tests of Ada2Y pass, and in directory C7 of the ACATS one more test passes and none
-is lost. It has not been tried in compiled code.
+is lost. (Section 8 has the results in compiled code.)
 
 | Alternative | |
 |---|---|

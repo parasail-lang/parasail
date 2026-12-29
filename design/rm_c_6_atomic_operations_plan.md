@@ -86,7 +86,7 @@ pass.
   GNAT.
 * The six suites and the ACATS show no regression.
 * Compiled code (`a2xc.csh`), 2026-12-27: CXC6004 to CXC6006 pass, and CXC6008 fails as in the
-  interpreter. CXC6007 does not end, and `spin_lock` prints totals that are too small: a
-  compiled program does not wait for its tasks before finalization is supported. A
+  interpreter. CXC6007 did not end, and `spin_lock` printed totals that were too small: a
+  compiled program did not wait for its tasks before finalization was supported. A
   parallel loop with a spin lock and a counter gave exact totals (200,000 in each of
   five runs).

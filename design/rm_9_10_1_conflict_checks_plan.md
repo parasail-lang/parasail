@@ -46,7 +46,7 @@ subprograms are checked.
 * The effect of calls on globals (P2), and checks in a subprogram with `Parallel_Calls` (P3):
   the wording has to be settled first.
 * `Parallel_Calls` for access types and storage pools.
-* Chunk parameters come with the gaps of parallel loops. (`B9A1005`)
+* (Chunk parameters came with the gaps of parallel loops; `B9A1005` passes.)
 
 ## 3. Steps, each with a commit
 

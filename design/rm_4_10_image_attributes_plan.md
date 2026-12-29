@@ -99,8 +99,8 @@ nonabstract procedure with the two parameters.
 5. Class-wide types, extensions, tasks and protected types. (C4A0004)
 6. Language-defined types. (C4A0005)
 
-After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample. Compiled code is not
-checked until the finalization work is done.
+After each step: the `Ada2Y` suite, the ACATS_2Y tests and a random sample. Compiled code was
+checked on 2026-12-28, when the finalization work was done, and gives the same results.
 
 ## 8. Progress
 

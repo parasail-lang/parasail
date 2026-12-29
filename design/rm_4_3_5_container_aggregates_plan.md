@@ -172,8 +172,8 @@ of section 8 were settled as recommended.
 * *Compiled code*: the programs in `container_aggregates` give the same results as with the
   interpreter. Of all programs, 99 are the same and 19 differ, for reasons known
   before (16 need finalization). This was at 7f64039, before the first commits on
-  finalization were merged. Compiled code will be checked again when finalization is
-  complete.
+  finalization were merged. Since finalization is complete (2026-12-28), only the known
+  differences are left; see section 6 of `ada_2022_gaps.md`.
 * GNAT 15 rejects or crashes on a `case` expression in a branch of an `if` expression
   (`container_aggregates/conditional.adb`), so the results there were checked by hand.
 

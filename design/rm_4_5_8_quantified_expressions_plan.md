@@ -1,9 +1,9 @@
 # Quantified expressions in strict Ada (RM 4.5.8)
 
-Plan of 2026-12-29. The tests are in `Tests_RM_4_5_8` of the ACATS_2Y repository: C458004 to C458006,
+Plan of 2026-12-29, implemented the same day; section 7 has the results. The tests are in `Tests_RM_4_5_8` of the ACATS_2Y repository: C458004 to C458006,
 B458002 and B458003. ACATS 4.2 has C458001 to C458003, C458A01, C458A02 and B458001.
 
-## 1. What there is
+## 1. What there was
 
 | Works | Fails |
 |---|---|
@@ -75,3 +75,28 @@ new object, and overlaps with nothing. Both are gaps.
 5. Final checks: Ada2Y, the full ACATS, ACATS_2Y, the six suites, compiled code; notes.
 
 Tests for each step go to `testsuite/Ada2Y/quantified_expressions` and `quantified_expression_errors`.
+
+## 7. What was done, and learned
+
+| Step | Commit | Tests that pass now |
+|---|---|---|
+| 1 Declare expressions | a7e674d | C458004, C458005 |
+| 2 Derived Boolean types | 19905b1 | C458006 |
+| 3 Syntax | 586ce2a | B458001, B458002, B458003 |
+| 4 Storage attributes | 314fd29 | C458A02 |
+
+* `Needs_Loop` in `psc-trees-semantics-strict_ada.adb` decides whether the engine can do an expression
+  itself; if not, `Expand_Quantified` makes the declare expression. The loops that the front end makes for
+  type invariants stay with the engine.
+* `X'Old` in the predicate is evaluated before the loop: `Move_Old` declares a constant for it.
+* A name declared in an actual parameter, such as a loop parameter, must not be marked as a name of the
+  instance (`Inner_Names` in `psc-trees-semantics-instances.adb`).
+* A loop over the cursors of `F'Result` in a postcondition raises `Program_Error` if F returns by copy, since the
+  cursors belong to another container. This is right.
+* C458A01 fails only in the comparison of two cursors of the foundation, not in a quantified
+  expression; see `X'Access` under "Known gaps" in `ada_rts_notes.md`. C552A01 and C552A02, with the
+  similar foundation F552A00, still fail as well.
+
+**Final checks** (314fd29), compared with b5274f3, the merge before step 1. The full ACATS has 2224 passes
+(2219 before). None is lost but CXG2011, which timed out and passes when it is repeated. The six suites have only the
+known failures. Compiled code: at b5274f3, 277 programs the same, 96 skipped, 6 different for known reasons; the check of 314fd29 is under way.
