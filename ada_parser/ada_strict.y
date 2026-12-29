@@ -2527,7 +2527,7 @@ if_expression :
            Source_Pos => $1.Source_Pos,
 	   Cond => Condition ($2.Tree),
 	   Then_Part => $4.Tree,
-	   Else_Part => $5.Tree));
+	   Else_Part => Else_Or_True ($5.Tree, $1.Source_Pos)));
     }
   ;
 
@@ -2541,7 +2541,7 @@ else_expression : {
            Source_Pos => $1.Source_Pos,
 	   Cond => Condition ($2.Tree),
 	   Then_Part => $4.Tree,
-	   Else_Part => $5.Tree));
+	   Else_Part => Else_Or_True ($5.Tree, $1.Source_Pos)));
     }
   ;
 
@@ -3005,6 +3005,13 @@ package body Ada_Strict_Parser is
    function Select_From (Prefix, Selector : YYSType) return YYSType is
      (One_Tree, Selection.Make
         (Prefix => Expand_Call (Prefix.Tree), Selector => Selector.Tree));
+
+   function Else_Or_True
+     (Else_Part : Optional_Tree;
+      Pos : PSC.Source_Positions.Source_Position) return Optional_Tree is
+   --  A conditional expression without "else" is True if no condition is,
+   --  RM 4.5.7 (20/3)
+     (if Not_Null (Else_Part) then Else_Part else Id_Tree ("#True", Pos));
 
    function Is_Boolean_Literal (OT : Optional_Tree) return Boolean is
    --  Return True for a literal of type Boolean, perhaps after "not"

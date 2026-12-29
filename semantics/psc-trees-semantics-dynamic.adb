@@ -4933,6 +4933,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Orig_Offset : constant Offset_Within_Area :=
         Visitor.Target_Local_Offset;
       Orig_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
+      Cond_VM_Info : VM_Obj_Id_Type;
    begin
       Start_Scope
         (Scope,
@@ -4946,7 +4947,8 @@ package body PSC.Trees.Semantics.Dynamic is
          Finish_Scope (Visitor, Scope, Construct => OT);
       else
          Allocate_Finalizable_Temps (Visitor, Num_Finalizable_Temps (OT));
-         Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Cond_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Visitor.Target_VM_Info := Cond_VM_Info;
          Emit_Code_For_Resolved_Tree (OT, Visitor);
 
          --  Copy the result to where the caller expects it
@@ -4957,7 +4959,7 @@ package body PSC.Trees.Semantics.Dynamic is
              Destination => (Local_Area, Orig_Offset, Orig_VM_Info),
              Dest_Name => Strings.Null_U_String_Index,
              Source => (Local_Area, Visitor.Target_Local_Offset - 1,
-                        Visitor.Target_VM_Info),
+                        Cond_VM_Info),
              Might_Be_Null => False));
          Visitor.Target_VM_Info := Orig_VM_Info;
          Finish_Scope (Visitor, Scope, Construct => OT);
@@ -20431,6 +20433,7 @@ package body PSC.Trees.Semantics.Dynamic is
       New_Results : constant New_Result_Info := Visitor.New_Results;
       Orig_Master_In_Use : constant Boolean := Visitor.Master_In_Use;
       Orig_Is_Leftmost : constant Boolean := Visitor.Is_Leftmost;
+      Body_VM_Info : VM_Obj_Id_Type;
       Scope : Scope_State;
       Item : Optional_Tree;
    begin
@@ -20497,11 +20500,12 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Is_Lvalue_Context := Is_Lvalue;
       Visitor.Create_Polymorphic_Obj := Make_Poly;
       if Own_Temps and then Sem.Num_Finalizable_Temps > 0 then
-         Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Body_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Visitor.Target_VM_Info := Body_VM_Info;
          Start_Branch (Visitor, T.Loop_Body, New_Results);
          Emit_Code_For_Resolved_Tree (T.Loop_Body, Visitor);
          Finish_Branch
-           (Visitor, T.Loop_Body, New_Results, Visitor.Target_VM_Info);
+           (Visitor, T.Loop_Body, New_Results, Body_VM_Info);
          if not Is_Lvalue then
             Emit
               (Visitor,
@@ -20510,9 +20514,10 @@ package body PSC.Trees.Semantics.Dynamic is
                 Destination => (Local_Area, Orig_Offset, Orig_VM_Info),
                 Dest_Name => Orig_Dest_Name,
                 Source => (Local_Area, Visitor.Target_Local_Offset - 1,
-                           Visitor.Target_VM_Info),
+                           Body_VM_Info),
                 Might_Be_Null => True));
          end if;
+         Visitor.Target_VM_Info := Orig_VM_Info;
          Finish_Scope (Visitor, Scope, Construct => Sem.Definition);
          Visitor.Finalizable_Temp_Offset := 0;
       else
@@ -21512,6 +21517,7 @@ package body PSC.Trees.Semantics.Dynamic is
       --  Restore enclosing-for-loop and target-object fields
       Visitor.Enclosing_For_Loop := Old_Enclosing_For_Loop;
       Visitor.Target_Object := Old_Target_Obj;
+      Visitor.Target_VM_Info := Orig_Target_VM_Info;
    end For_Loop_Construct_Action;
 
    procedure Iterator_Action

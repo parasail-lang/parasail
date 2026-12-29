@@ -31,6 +31,18 @@ Exit status 0
 assign 7
 if 7 case 8
 Exit status 0
+*** in_condition.adb
+no else, false condition TRUE
+no else, true condition FALSE
+elsif TRUE
+derived TRUE
+no else, in a condition
+no else, for all
+for all
+for some
+while 1
+while 2
+Exit status 0
 *** in_conditional.adb
 finalize 60
 then 60
