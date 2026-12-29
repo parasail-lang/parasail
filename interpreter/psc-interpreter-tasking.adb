@@ -191,7 +191,7 @@ package body PSC.Interpreter.Tasking is
          when True =>
             State          : Task_State := Created;
             Code           : Word_Type := 0;
-            Self           : Word_Type := 0;
+            Self           : aliased Word_Type := 0;
             Server         : Server_Or_None := 0;
             --  The server that executes the task body
             Number         : Word_Type := 0;
@@ -705,7 +705,8 @@ package body PSC.Interpreter.Tasking is
 
          begin
             Invoke_Task_Body
-              (My_Task.Code, My_Task.Self, My_Index, Failed);
+              (My_Task.Code, Word_Ptr_To_Word (My_Task.Self'Access),
+               My_Index, Failed);
          exception
             when others =>
                Failed := True;
@@ -1676,7 +1677,7 @@ package body PSC.Interpreter.Tasking is
      (Context : in out Exec_Context; Params : Word_Ptr;
       Static_Link : Type_Ptr);
    pragma Export (Ada, New_Task, "_psc_new_task");
-   --  func New_Task(Code : func(Self : T)) -> Integer
+   --  func New_Task(Code : func(var Self : T)) -> Integer
 
    procedure New_Task
      (Context : in out Exec_Context; Params : Word_Ptr;

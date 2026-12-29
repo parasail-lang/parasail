@@ -2,7 +2,7 @@
 
 Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
-**Done: steps 1 to 4.**
+**Done: steps 1 to 6.**
 
 Today the parser rejects a task or protected type with progenitors ("Not yet supported: synchronized
 interface"). The kinds of interfaces are parsed, but not told apart. The rules are in RM 3.9.4, 7.3, 9.1,
@@ -125,7 +125,7 @@ Each step ends with a commit, after Ada2Y, the new tests and a sample of ACATS.
 | 6 | Callable, Terminated, Identity and abort for task interfaces | C394001, C910004, CXC7005 |
 | 7 | Legality: what can be derived from which kind of interface; partial views; formal interfaces | B394A01 to B394A05, B730018, BC55002 |
 | 8 | Legality: overriding indicators, mode of the first parameter, conformance, missing implementations, subprograms both implemented and overridden, `Synchronization`, targets of requeue and of select | B940008 to B940011, B950002, B952005, B954006, B972001 |
-| 9 | Global, Nonblocking and conflict checks for calls through these interfaces; shared generics; images; Ada2Y tests; compiled code; full ACATS; notes | |
+| 9 | Check that existing features work with these interfaces: Global, Nonblocking and conflict checks for calls through them, `-share all`, images. No new feature. Ada2Y tests; compiled code; full ACATS; notes | |
 
 Steps 1 to 6 make correct programs work. Steps 7 and 8 are for illegal programs, which until then are
 accepted, or get messages that do not name the rule.
@@ -151,6 +151,33 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 * The name of an entry without a prefix, `E (X);` within the body of its own task, is not visible.
 
 ## 8. Notes on the steps
+
+### Step 6 (2026-12-29)
+
+* Every task interface gets a hidden abstract function `Task@Number`, also if an ancestor has one, since the parser
+  does not know the ancestors. A task type with progenitors declares it as well (`Task_Number_Function`).
+* The parser still makes `X.Id@` of `X'Callable`, `X'Terminated` and `abort X`. The selection becomes a call of
+  `Task@Number` if the type of X has no component `Id@` of its own (`Task_Number_Call`). `X'Identity` uses the same
+  function.
+* A prefix that is not a task gives one error, "expected a task ...".
+* GNAT 15, 16.1 and 16.2 reject an implicit dereference in `R'Callable` for a value R that designates a task
+  interface class; RM 9.9 (1) allows it.
+
+### Step 5 (2026-12-29)
+
+* `With_Timed_Calls` adds `p@Requeue (Self@; With_Abort@)` after a primitive procedure P with
+  `Synchronization => By_Entry`. The name is in lower case, and there is only one for P and its companion `P@Access`. Its
+  body raises Program_Error, and the wrapper of an entry overrides it. `Resolve_Requeue` changes the
+  call `X.Requeue@p (...)` that the parser makes.
+* A requeue with another target gives the error "must be an entry, or a procedure of a synchronized interface with ...".
+  This is the part of step 8 about targets of requeue, except for the parameters (9.5.4 (5)).
+* The aspect is kept for the semantic phase (`Semantic_Aspects`), for the checks in step 8.
+* `T'Access` in the body of the task type T was rejected. The parameter of a task body is now a variable. The run time
+  passes the address of its own copy of the task object, which outlives the task. This is not about interfaces, but
+  C954027 needs it.
+* GNAT rejects `Synchronization` for `procedure P (X : access T)`. RM 9.5 has no such rule.
+* C954028 timed out once after it had printed PASSED, and not in 60 more runs. The other tests with requeue
+  statements (C954010, C954013 to C954017) do that now and then as well.
 
 ### Step 4 (2026-12-29)
 

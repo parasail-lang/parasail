@@ -3516,7 +3516,8 @@ package PSC.Interpreter is
       Self           : Word_Type;
       Server_Index   : Thread_Server_Index;
       Failed         : out Boolean);
-   --  Call the given procedure with parameter Self as an outermost call.
+   --  Call the given procedure as an outermost call.  Self is the address of
+   --  the parameter, which is a variable.
    --  Set Failed to True if it propagates an exception.
 
    procedure Execute

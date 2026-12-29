@@ -5201,6 +5201,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
    is
       Sym, Ignore : Sym_Ptr;
       Object : Optional_Tree := Name;
+      Number : Optional_Tree;
    begin
       Sym := Extended_Type (Name, From);
       if Sym /= null and then Designated_Type (Sym) /= null then
@@ -5211,7 +5212,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
       if Sym = null
         or else Concurrent_Entity (Sym, "New", Ignore) = null
       then
-         return Null_Optional_Tree;
+         Number := Task_Number_Call (Name, From);
+         if Is_Null (Number) then
+            return Null_Optional_Tree;
+         end if;
+      else
+         Number := Selection.Make
+           (Prefix => Object, Selector => Id ("Id@", Pos));
       end if;
       return Invocation.Make
         (Kind => Invocation.General_Invocation,
@@ -5220,9 +5227,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
               (Prefix => Id ("Ada", Pos),
                Selector => Id ("Task_Identification", Pos)),
             Selector => Id ("Task_Id", Pos)),
-         Operands => Lists.Make
-           ((1 => Selection.Make
-               (Prefix => Object, Selector => Id ("Id@", Pos)))),
+         Operands => Lists.Make ((1 => Number)),
          Source_Pos => Pos);
    end Task_Identity;
 
@@ -10472,10 +10477,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
    Timed_Suffix : constant String := "@Timed";
    --  See With_Timed_Calls in ada_strict.y
 
+   Requeue_Suffix : constant String := "@Requeue";
+   --  See With_Timed_Calls in ada_strict.y
+
+   function Is_Requeue_Name (Name : String) return Boolean is
+     (Name'Length > Requeue_Suffix'Length
+        and then Ada.Strings.Fixed.Tail (Name, Requeue_Suffix'Length) =
+          Requeue_Suffix);
+
    function Is_Timed_Name (Name : String) return Boolean is
-     (Name'Length > Timed_Suffix'Length
-        and then Ada.Strings.Fixed.Tail (Name, Timed_Suffix'Length) =
-          Timed_Suffix);
+     ((Name'Length > Timed_Suffix'Length
+         and then Ada.Strings.Fixed.Tail (Name, Timed_Suffix'Length) =
+           Timed_Suffix)
+      or else Is_Requeue_Name (Name));
 
    package Companion_Name_Sets is new Ada.Containers.Indefinite_Ordered_Sets
      (String);
@@ -10584,6 +10598,38 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end loop;
       return Result;
    end Primitive_Named;
+
+   function Task_Number_Call
+     (Object : Optional_Tree; From : Region_Ptr) return Optional_Tree is
+     (if Concurrent_Component
+        (Object_Or_Designated_Type (Object, From), "Handle@") /= null
+        or else Primitive_Named
+          (Task_Number_Name, Object_Or_Designated_Type (Object, From), 1, 1) =
+            null
+      then Null_Optional_Tree
+      else Call
+        (Selection.Make
+           (Prefix => Object,
+            Selector => Id (Task_Number_Name, Find_Source_Pos (Object))),
+         Lists.Empty_List, Find_Source_Pos (Object)));
+
+   function Has_No_Number
+     (Object : Optional_Tree; From : Region_Ptr) return Boolean
+   is
+      Next : Sym_Ptr := Object_Or_Designated_Type (Object, From);
+   begin
+      if Next = null then
+         return False;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null;
+         if Concurrent_Component (Next, "Id@") /= null then
+            return False;
+         end if;
+         Next := Declared_Type (Record_Parent (Next));
+      end loop;
+      return True;
+   end Has_No_Number;
 
    function Simple_Name (Name : Optional_Tree) return Optional_Tree is
    --  Return the last identifier of Name
@@ -10709,6 +10755,40 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
       Call.Operands := Operands;
    end Resolve_Timed_Call;
+
+   procedure Resolve_Requeue
+     (Call : in out Invocation.Tree; From : Region_Ptr)
+   is
+      Prefix : constant String := "Requeue@";
+   begin
+      if Is_Null (Call.Prefix)
+        or else Tree_Ptr_Of (Call.Prefix).all not in Selection.Tree
+        or else Tree_Ptr_Of (Selection.Tree
+          (Tree_Ptr_Of (Call.Prefix).all).Selector).all not in Identifier.Tree
+      then
+         return;
+      end if;
+      declare
+         Sel : Selection.Tree renames
+           Selection.Tree (Tree_Ptr_Of (Call.Prefix).all);
+         Str : constant String := Subtree_Image (Sel.Selector);
+      begin
+         if Ada.Strings.Fixed.Head (Str, Prefix'Length) /= Prefix
+           or else Is_Direct_Entry_Call (Call.Prefix, From)
+         then
+            return;
+         elsif Object_Or_Designated_Type (Sel.Prefix, From) = null then
+            return;
+         end if;
+         declare
+            Name : constant String :=
+              Str (Str'First + Prefix'Length .. Str'Last);
+         begin
+            Sel.Selector :=
+              Id (Name & Requeue_Suffix, Find_Source_Pos (Sel.Selector));
+         end;
+      end;
+   end Resolve_Requeue;
 
    procedure Make_Access_Call
      (Name : in out Optional_Tree; Operands : in out Lists.List;
@@ -12408,7 +12488,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
                then
                   return;
                end if;
-               if Is_Timed then
+               if Is_Timed
+                 and then not Is_Requeue_Name (Subtree_Image (Op.Name))
+               then
                   --  The first actual is Interface'Class (X)
                   Qualifier.Tree (Tree_Ptr_Of (Invocation.Tree (Tree_Ptr_Of
                     (Lists.Nth_Element (Invocation.Tree (Tree_Ptr_Of

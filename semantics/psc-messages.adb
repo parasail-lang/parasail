@@ -152,6 +152,9 @@ package body PSC.Messages is
    Timed_Suffix : constant String := "@Timed";
    --  See With_Timed_Calls in ada_strict.y
 
+   Requeue_Suffix : constant String := "@Requeue";
+   --  See With_Timed_Calls in ada_strict.y
+
    function Without_Select (S : String) return String is
    --  Replace "X.Op@E@Select (A, Wait@ => D)" in S by "X.E (A)"
       Prefix : constant String := "Op@";
@@ -227,6 +230,21 @@ package body PSC.Messages is
             Put_Message
               (S (S'First .. At_Suffix - 1)
                  & S (At_Suffix + Companion_Suffix'Length .. S'Last),
+               Src_Pos, Message_Kind, Suppress_Duplicates);
+         end;
+         return;
+      end if;
+
+      if Ada.Strings.Fixed.Index (S, Requeue_Suffix) > 0
+        and then Ada.Strings.Fixed.Index (S, Requeue_Suffix & "@") = 0
+      then
+         declare
+            At_Suffix : constant Positive :=
+              Ada.Strings.Fixed.Index (S, Requeue_Suffix);
+         begin
+            Put_Message
+              (S (S'First .. At_Suffix - 1)
+                 & S (At_Suffix + Requeue_Suffix'Length .. S'Last),
                Src_Pos, Message_Kind, Suppress_Duplicates);
          end;
          return;

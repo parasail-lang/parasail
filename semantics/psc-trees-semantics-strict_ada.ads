@@ -643,7 +643,23 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Is_Timed_Name (Name : String) return Boolean;
    --  Return True for the name of an operation that is declared by
-   --  With_Timed_Calls in ada_strict.y
+   --  With_Timed_Calls in ada_strict.y, for a timed call or a requeue
+
+   Task_Number_Name : constant String := "Task@Number";
+   --  See Task_Number_Function in ada_strict.y
+
+   function Task_Number_Call
+     (Object : Optional_Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return a call of Task@Number if Object is of the class of a task
+   --  interface, or designates such an object, or else a null tree
+
+   function Has_No_Number
+     (Object : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if the type of Object is known and is neither that of a task
+   --  or protected object nor an access type for them
+
+   function Is_Requeue_Name (Name : String) return Boolean;
+   --  Return True for the name p@Requeue of such an operation for a requeue
 
    function Is_Companion_Name (Name : String) return Boolean;
    --  Return True for the name of such a companion
@@ -670,6 +686,12 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  With_Timed_Calls), if there is one for the procedure P.  Otherwise
    --  change it back.  This is for P.Proc (X), where Proc is an entry renamed
    --  as a procedure, and Is_Renamed is True then.
+
+   procedure Resolve_Requeue
+     (Call : in out Invocation.Tree; From : Symbols.Region_Ptr);
+   --  If Call was made by Make_Requeue in ada_strict.y for a requeue statement
+   --  with the target X.P, where X is not a task or protected object, then
+   --  change it to call the hidden operation p@Requeue (see With_Timed_Calls).
 
    function Tag_Attribute
      (Tagged_Type : Symbols.Sym_Ptr; Object : Optional_Tree;

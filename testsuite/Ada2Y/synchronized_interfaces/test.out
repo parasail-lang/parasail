@@ -4,10 +4,34 @@ after C.Extra 1
 swapped 2 1
 fill 1005
 Exit status 0
+*** requeues.adb
+D 7
+G
+H
+ 16
+TRUE 7
+the task has terminated
+Exit status 0
 *** single_objects.adb
 waiter: event
 got 99
 waiter: finished
+Exit status 0
+*** task_attributes.adb
+1 TRUE FALSE
+TRUE
+2 TRUE FALSE
+TRUE
+R TRUE FALSE
+TRUE
+TRUE
+F TRUE FALSE
+G TRUE FALSE
+F FALSE TRUE
+G FALSE TRUE
+G FALSE TRUE
+2 FALSE TRUE
+TRUE
 Exit status 0
 *** task_types.adb
  3 6

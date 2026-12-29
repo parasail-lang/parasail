@@ -108,6 +108,8 @@
       Is_Tagged : Boolean := False;
       Is_Limited : Boolean := False;
       Is_Synchronized : Boolean := False;
+      Is_Task : Boolean := False;       --  a task interface
+      Is_Protected : Boolean := False;  --  a protected interface
       Is_Limited_Interface : Boolean := False;
       --  For an interface; Is_Limited is not set, see Make_Module for types
       Is_Aliased : Boolean := False;
@@ -576,6 +578,8 @@ type_definition :
                              Is_Limited => False,
                              --  See Make_Module for types
                              Is_Synchronized => $1.Flag.Is_Synchronized,
+                             Is_Task => $1.Flag.Is_Task,
+                             Is_Protected => $1.Flag.Is_Protected,
                              Is_Limited_Interface => $1.Flag.Is_Limited
                                or else $1.Flag.Is_Synchronized,
                              others => False),
@@ -611,10 +615,11 @@ interface_qualifier : {
         $$ := (Flags, (Is_Limited => True, others => False));
     }
   | TASK_kw {
-        $$ := (Flags, (Is_Synchronized => True, others => False));
+        $$ := (Flags, (Is_Synchronized | Is_Task => True, others => False));
     }
   | PROTECTED_kw {
-        $$ := (Flags, (Is_Synchronized => True, others => False));
+        $$ := (Flags, (Is_Synchronized | Is_Protected => True,
+                       others => False));
     }
   | SYNCHRONIZED_kw {
         $$ := (Flags, (Is_Synchronized => True, others => False));
@@ -1341,6 +1346,8 @@ formal_type :
                Def_Flags => (Is_Abstract => True,
                              Is_Limited => False,
                              Is_Synchronized => $1.Flag.Is_Synchronized,
+                             Is_Task => $1.Flag.Is_Task,
+                             Is_Protected => $1.Flag.Is_Protected,
                              others => False),
                others => <>);
     }
@@ -3831,6 +3838,9 @@ package body Ada_Strict_Parser is
      "The aspect Global is only for subprograms, entries, tasks, protected "
      & "units, access-to-subprogram types and library packages";
 
+   function Task_Number_Function
+     (Mark : Optional_Tree; Is_Abstract : Boolean) return Optional_Tree;
+
    function Semantic_Aspects (Aspects : Lists.List) return Lists.List;
    function Unit_Aspects
      (Aspects : Lists.List; Global, Nonblocking : Boolean := True)
@@ -6246,6 +6256,10 @@ package body Ada_Strict_Parser is
                   Interfaces => Others_List)));
                Lists.Append
                  (Result, Default_Function (Name, Lists.Empty_List));
+               if Def.Def_Flags.Is_Task then
+                  Lists.Append
+                    (Result, Task_Number_Function (Name, Is_Abstract => True));
+               end if;
             end;
          when Array_Def =>
             Declare_Array (Name, Def, Result);
@@ -6468,7 +6482,7 @@ package body Ada_Strict_Parser is
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
                | "global" | "global'class" | "use_formal" | "nonblocking"
-               | "pre" | "post"
+               | "pre" | "post" | "synchronization"
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -7294,6 +7308,15 @@ package body Ada_Strict_Parser is
 
    function "&" (Left, Right : Lists.List) return Lists.List;
 
+   function Make_Raise (Excep, Message : Optional_Tree; Token : YYSType)
+     return Optional_Tree;
+
+   function With_Abort_Param (Pos : Src_Pos) return Optional_Tree is
+   --  The last parameter of a hidden procedure for requeue statements
+     (Make_Parameter
+        (Id_Tree ("With_Abort@", Pos), Param_Decl.Default_Param,
+         Standard_Name ("Boolean", Pos), Null_Optional_Tree));
+
    function Wait_Param (Pos : Src_Pos) return Optional_Tree is
    --  The last parameter of a hidden procedure for timed calls
      (Make_Parameter
@@ -7495,7 +7518,57 @@ package body Ada_Strict_Parser is
    --  call of P, RM 9.7.2 (3/2).  Its body calls P, which is right unless P is
    --  implemented by an entry.  In that case it is overridden (see
    --  Declare_Implementation).
+   --
+   --  If the aspect Synchronization of P is By_Entry, then there is also a
+   --  hidden procedure p@Requeue (X; With_Abort@ : Boolean), for a requeue
+   --  statement with the target X.P, RM 9.5.4 (3.1/3).  It is overridden for
+   --  each type that implements P.
       Result : Lists.List;
+      Is_By_Entry : Boolean := False;
+
+      function Has_By_Entry (Aspects : Lists.List) return Boolean is
+        (for some I in 1 .. Lists.Length (Aspects) =>
+           Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+             (Lists.Nth_Element (Aspects, I)).all).Key)) = "synchronization"
+           and then Is_Id (Reference.Tree (Tree_Ptr_Of
+             (Lists.Nth_Element (Aspects, I)).all).Referent)
+           and then Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+             (Lists.Nth_Element (Aspects, I)).all).Referent)) = "by_entry");
+
+      Requeue_Names : Name_Sets.Set;
+      --  "type procedure" for each p@Requeue that is declared
+
+      procedure Declare_Requeue (Op : Operation.Tree; Mark : Optional_Tree) is
+         Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
+         Image : constant String := Lower (Id_Str (Op.Name));
+         At_Suffix : constant Natural :=
+           Ada.Strings.Fixed.Index (Image, "@");  --  p@Access
+         Name : constant String :=
+           (if At_Suffix = 0 then Image
+            else Image (Image'First .. At_Suffix - 1));
+         Hidden_Op : Optional_Tree;
+      begin
+         if Requeue_Names.Contains (Lower (Id_Str (Mark)) & " " & Name) then
+            return;
+         end if;
+         Requeue_Names.Include (Lower (Id_Str (Mark)) & " " & Name);
+         Hidden_Op := Subprogram_Body
+           (Id_Tree (Name & "@Requeue", Pos),
+            Lists.Make
+              ((Make_Parameter
+                  (Id_Tree ("Self@", Pos), Param_Decl.Var_Param,
+                   Copy_Tree (Mark), Null_Optional_Tree),
+                With_Abort_Param (Pos))),
+            Null_Optional_Tree,
+            Make_Raise
+              (Qualified_Name.Make
+                 (Prefix => Core_Name ("Exceptions", Pos),
+                  Id => Id_Tree ("Program_Error", Pos)),
+               Null_Optional_Tree,
+               (One_Token, Pos, PSC.Strings.Null_U_String)));
+         Operation.Tree (Tree_Ptr_Of (Hidden_Op).all).Companion_Param := 1;
+         Lists.Append (Result, Hidden_Op);
+      end Declare_Requeue;
    begin
       for I in 1 .. Lists.Length (Decls) loop
          Lists.Append (Result, Lists.Nth_Element (Decls, I));
@@ -7523,6 +7596,9 @@ package body Ada_Strict_Parser is
                Actuals : Lists.List;
                Timed : Optional_Tree;
             begin
+               if Op.Companion_Param = 0 then
+                  Is_By_Entry := Has_By_Entry (Op.Aspects);
+               end if;
                if Not_Null (Mark) and then Is_Id (Mark)
                  and then Limited_Interfaces.Contains (Lower (Id_Str (Mark)))
                then
@@ -7549,6 +7625,9 @@ package body Ada_Strict_Parser is
                   Operation.Tree (Tree_Ptr_Of (Timed).all).Companion_Param :=
                     1;
                   Lists.Append (Result, Timed);
+                  if Is_By_Entry then
+                     Declare_Requeue (Op, Mark);
+                  end if;
                end if;
             end;
          end if;
@@ -9283,6 +9362,8 @@ package body Ada_Strict_Parser is
      (Id_Tree ("Self@", Pos));
 
    function Object_Id (Object : Optional_Tree) return Optional_Tree is
+   --  If Object is of the class of a task interface, then the semantic phase
+   --  calls Task_Number_Function for this
      (Selection.Make
         (Prefix => Object, Selector => Id_Tree ("Id@", Find_Source_Pos (Object))));
 
@@ -9393,6 +9474,36 @@ package body Ada_Strict_Parser is
       Op.Statements := Statements;
       return Result;
    end Subprogram_Body;
+
+   function Self_Param
+     (Unit_Type : Optional_Tree; Is_Var : Boolean) return Optional_Tree;
+
+   function Task_Number_Function
+     (Mark : Optional_Tree; Is_Abstract : Boolean) return Optional_Tree is
+   --  Return the declaration of a primitive function Task@Number of the task
+   --  interface or task type Mark, which returns the number of a task.  It is
+   --  for the attributes of tasks and for abort statements, if the object is
+   --  of type T'Class for a task interface T.
+      Pos : constant Src_Pos := Find_Source_Pos (Mark);
+      Name : constant Optional_Tree := Id_Tree ("Task@Number", Pos);
+      Params : constant Lists.List :=
+        Lists.Make ((1 => Self_Param (Mark, Is_Var => False)));
+      Result : Optional_Tree;
+   begin
+      if Is_Abstract then
+         Result := Make_Operation
+           (Name, Operation.Function_Operation, Params,
+            Standard_Name ("Integer", Pos));
+         Operation.Tree (Tree_Ptr_Of (Result).all).Is_Abstract := True;
+         return Result;
+      end if;
+      return Subprogram_Body
+        (Name, Params, Standard_Name ("Integer", Pos),
+         Make_Control
+           (Control_Stmt.Return_Stmt, Control_Stmt.Operation_Body,
+            Null_Optional_Tree, Object_Id (Self_Name (Pos)),
+            (One_Token, Pos, PSC.Strings.Null_U_String)));
+   end Task_Number_Function;
 
    function With_Operand (Call, Operand : Optional_Tree)
      return Optional_Tree is
@@ -9972,6 +10083,27 @@ package body Ada_Strict_Parser is
               and then Name (Name'Last - 5 .. Name'Last) = "@Entry"
             then Name (Name'First .. Name'Last - 6) else Name);
 
+         procedure Declare_Requeue is
+         --  Declare the one that implements p@Requeue; see With_Timed_Calls
+         begin
+            Lists.Append (To, Subprogram_Body
+              (Id_Tree (Lower (Plain) & "@Requeue",
+                        Find_Source_Pos (Op.Name)),
+               Lists.Make
+                 ((Self_Param (Unit_Type, Is_Var => not Is_Task),
+                   With_Abort_Param (Pos))),
+               Null_Optional_Tree,
+               Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Unit_Entity
+                    (Unit, "Requeue@" & Lower (Plain), Pos),
+                  Operands => Lists.Make
+                    ((Self_Name (Pos), Id_Tree ("With_Abort@", Pos))))));
+            Operation.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (To, Lists.Length (To))).all)
+                .Implementation := 1;
+         end Declare_Requeue;
+
          procedure Declare_All (Suffix : String; Is_Timed : Boolean) is
          --  Declare those that implement subprograms named Plain & Suffix
             Extra : constant Lists.List :=
@@ -10023,6 +10155,7 @@ package body Ada_Strict_Parser is
             --  An entry; see With_Timed_Calls
             Declare_All ("@Timed", Is_Timed => True);
             Declare_All ("@Access@Timed", Is_Timed => True);
+            Declare_Requeue;
          end if;
       end Declare_Implementation;
 
@@ -10038,7 +10171,8 @@ package body Ada_Strict_Parser is
       end Add_Component;
 
       function Task_Body_Params return Lists.List is
-        (Lists.Make ((1 => Self_Param (Unit_Type, Is_Var => False))));
+      --  The parameter is a variable so that T'Access can be used in the body
+        (Lists.Make ((1 => Self_Param (Unit_Type, Is_Var => True))));
 
       function Is_Protected_Operation (Item : Optional_Tree) return Boolean is
       --  Return True for an entry or protected subprogram, and False for the
@@ -10134,8 +10268,12 @@ package body Ada_Strict_Parser is
          Lists.Append (Result, Built_In
            (Unit_Entity (Unit, "Set_Self", Pos),
             Integer_Params (Lists.Make ((1 => Id_Tree ("Of@", Pos))), Pos)
-              & Task_Body_Params,
+              & Lists.Make ((1 => Self_Param (Unit_Type, Is_Var => False))),
             Null_Optional_Tree, "#task_set_self"));
+         if not Lists.Is_Empty (Progenitors) then
+            Lists.Append
+              (Result, Task_Number_Function (Unit_Type, Is_Abstract => False));
+         end if;
       end if;
 
       declare
@@ -10366,7 +10504,7 @@ package body Ada_Strict_Parser is
       return Subprogram_Body
         (Unit_Entity (Unit, "Body", Pos),
          Lists.Make ((1 => Self_Param
-           (Unit_Entity (Unit, "Self", Pos), Is_Var => False))),
+           (Unit_Entity (Unit, "Self", Pos), Is_Var => True))),
          Null_Optional_Tree,
          Then_Statement (All_Decls, All_Statements, Token));
    end Define_Task;
@@ -10515,7 +10653,7 @@ package body Ada_Strict_Parser is
             Sel : Selection.Tree renames
               Selection.Tree (Tree_Ptr_Of (Target).all);
          begin
-            --  See Concurrent_Call in the semantic phase
+            --  See Concurrent_Call and Resolve_Requeue in the semantic phase
             Call := Invocation.Make
               (Kind => Invocation.Operation_Call,
                Prefix => Selection.Make

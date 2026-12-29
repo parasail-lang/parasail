@@ -210,7 +210,7 @@ package body PSC.Ada_Aspects is
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("String_Literal"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
-      (U ("Synchronization"), U ("UMEc"), U (""),
+      (U ("Synchronization"), U ("UMEc"), U ("UME"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Type_Invariant"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),

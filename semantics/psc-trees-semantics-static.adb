@@ -18864,6 +18864,12 @@ package body PSC.Trees.Semantics.Static is
            ("there is no attribute " & '"'
             & Name (Name'First + 1 .. Name'Last) & '"' & Hint, Pos,
             Decl_Region, Str);
+      elsif Strict_Ada.Is_Requeue_Name (Name) then
+         --  See Resolve_Requeue in Strict_Ada
+         Unknown_Name_Error
+           ('"' & Name (Name'First .. Name'Last - 8) & '"'
+            & " must be an entry, or a procedure of a synchronized interface "
+            & "with ""Synchronization => By_Entry""", Pos, Decl_Region, Str);
       elsif Name (Name'First) in 'a' .. 'z' | 'A' .. 'Z' then
          Unknown_Name_Error
            ('"' & Name & '"' & " is not declared in "
@@ -23574,7 +23580,8 @@ package body PSC.Trees.Semantics.Static is
       --  Return True if an operation with this name, which has an "@" and is
       --  not used by streams, belongs in the module of the type
         (Strict_Ada.Is_Companion_Name (Name)
-         or else Strict_Ada.Is_Timed_Name (Name));
+         or else Strict_Ada.Is_Timed_Name (Name)
+         or else Name = Strict_Ada.Task_Number_Name);
 
       Must_Be_Overriding : constant Boolean :=
         Context not in Any_Interface_Item_Contexts
@@ -31268,6 +31275,7 @@ package body PSC.Trees.Semantics.Static is
                Strict_Ada.Resolve_Timed_Call
                  (T, Visitor.Decl_Region, Is_Renamed);
             end;
+            Strict_Ada.Resolve_Requeue (T, Visitor.Decl_Region);
             if Is_Internal_Call (Optional (T'Access), "until") then
                declare
                   Equiv : Optional_Tree := Strict_Ada.Until_Call
@@ -33684,6 +33692,30 @@ package body PSC.Trees.Semantics.Static is
 
       if Debug_Second_Pass then
          Put_Line (" Second pass for selection " & Subtree_Image (T));
+      end if;
+
+      if Is_Strict (Visitor) and then Subtree_Image (T.Selector) = "Id@" then
+         --  The number of a task
+         declare
+            Equiv : Optional_Tree := Strict_Ada.Task_Number_Call
+              (T.Prefix, Visitor.Decl_Region);
+         begin
+            if Is_Null (Equiv)
+              and then Strict_Ada.Has_No_Number (T.Prefix, Visitor.Decl_Region)
+            then
+               --  X'Callable, X'Terminated, or "abort X"
+               Sem_Error
+                 (T.Prefix, "expected a task, or an object of the class of a "
+                  & "task interface");
+               Equiv := Identifier.Make ("0", Selection.Find_Source_Pos (T));
+            end if;
+            if Not_Null (Equiv) then
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return;  ----  all done  ----
+            end if;
+         end;
       end if;
 
       if Is_Strict (Visitor)
