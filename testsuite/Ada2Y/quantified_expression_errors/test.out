@@ -1,0 +1,45 @@
+*** parentheses.adb
+parentheses.adb:10:20: Error: a quantified expression must be in parentheses here
+parentheses.adb:11:31: Error: a conditional expression must be in parentheses here
+parentheses.adb:12:28: Error: a quantified expression must be in parentheses here
+parentheses.adb:13:28: Error: a conditional expression must be in parentheses here
+parentheses.adb:14:51: Error: a quantified expression must be in parentheses here
+parentheses.adb:15:15: Error: a quantified expression must be in parentheses here
+parentheses.adb:16:18: Error: a quantified expression must be in parentheses here
+parentheses.adb:17:35: Error: a conditional expression must be in parentheses here
+parentheses.adb:18:13: Error: a declare expression must be in parentheses here
+parentheses.adb:19:28: Error: a quantified expression must be in parentheses here
+parentheses.adb:20:19: Error: a quantified expression must be in parentheses here
+ 11 semantic errors found
+---- All done ----
+
+Exit status 1
+*** types.adb
+types.adb:12:28: Error: not resolved:
+types.adb:12:28: Info:   E
+types.adb:12:28: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+types.adb:12:28: Info: operand E is of type *not* convertible to (Boolean<>.)Boolean<>
+types.adb:13:43: Error: not resolved:
+types.adb:13:43: Info:   X(C) + 1
+types.adb:13:43: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+types.adb:13:43: Info: operand "+"("deref"(Reference(X, C).Element), "from_univ"(1)) is of type *not* convertible to (Boolean<>.)Boolean<>
+types.adb:14:28: Error: not resolved:
+types.adb:14:28: Info:   E
+types.adb:14:28: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+types.adb:14:28: Info: operand E is of type *not* convertible to (Boolean<>.)Boolean<>
+types.adb:15:10: Error: not resolved:
+types.adb:15:10: Info:   (for ... => ...)
+types.adb:15:10: Info: operand's type (Boolean<>.)Boolean<> does not match param type ((Core<>.)Integers<>.)Integer<>
+types.adb:15:10: Error: Cannot resolve type:
+types.adb:16:10: Error: not resolved:
+types.adb:16:10: Info:   (for ... => ...)
+types.adb:16:10: Info: operand's type (Boolean<>.)Boolean<> does not match param type Switch is new # 1 Boolean<>
+types.adb:16:10: Error: Cannot resolve type:
+types.adb:17:10: Error: has type (Boolean<>.)Boolean<> which does not match Switch is new # 1 Boolean<>:
+types.adb:17:10: Info:   (for all I in Standard.Integer::(1) .. 3 forward => ... )
+types.adb:19:39: Error: "E" is not visible
+types.adb:20:48: Error: "F" is not visible
+ 10 semantic errors found
+---- All done ----
+
+Exit status 1

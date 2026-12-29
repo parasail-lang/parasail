@@ -276,6 +276,9 @@ pragma :
            Mark (Policy_Mark, Find_Source_Pos ($2.Tree));
         end if;
     }
+  | PRAGMA_kw pragma_id '(' conditional ')' ';' {
+        $$ := (One_List, Make_Pragma ($2, Lists.Make ((1 => $4.Tree))));
+    }
   | PRAGMA_kw error ';' {
         $$ := (One_List, Lists.Empty_List);
     }
@@ -2434,6 +2437,23 @@ assoc_list :
         $$ := $1;
         Lists.Append ($$.List, $3.Tree);
     }
+  | conditional ',' assoc {
+        Complain_Parentheses ($1.Tree);
+        Check_Association
+          (Lists.Make ((1 => $1.Tree)), $3.Tree, $2.Source_Pos);
+        $$ := (One_List, Lists.Make (($1.Tree, $3.Tree)));
+    }
+  | conditional ',' conditional {
+        Complain_Parentheses ($1.Tree);
+        Complain_Parentheses ($3.Tree);
+        $$ := (One_List, Lists.Make (($1.Tree, $3.Tree)));
+    }
+  | assoc_list ',' conditional {
+        Complain_Parentheses ($3.Tree);
+        Check_Association ($1.List, $3.Tree, $2.Source_Pos);
+        $$ := $1;
+        Lists.Append ($$.List, $3.Tree);
+    }
   ;
 
 assoc :
@@ -2515,7 +2535,7 @@ opt_key : {
   ;
 
 assoc_value :
-    expression { $$ := $1; }
+    any_expression { $$ := $1; }
   | BOX { $$ := (One_Tree, Full_Range ($1)); }
   ;
 
@@ -2548,10 +2568,15 @@ conditional :
     }
   ;
 
---  The parts of a conditional expression need no parentheses
+--  A conditional expression needs parentheses unless it is the only item of a
+--  list that has them (RM 4.4 (3.1/5), 4.5.7 (2/3), 4.5.8 (1/5)).  It is
+--  accepted here for a better message.
 any_expression :
     expression { $$ := $1; }
-  | conditional { $$ := $1; }
+  | conditional {
+        Complain_Parentheses ($1.Tree);
+        $$ := $1;
+    }
   ;
 
 if_expression :
@@ -3125,6 +3150,21 @@ package body Ada_Strict_Parser is
          Operands => Lists.Make ((1 => Value)),
          Source_Pos => Find_Source_Pos (Value));
    end Exponent;
+
+   procedure Complain_Parentheses (Value : Optional_Tree) is
+   --  Report the conditional, quantified or declare expression Value, which
+   --  is not in parentheses
+   begin
+      Complain
+        ((if Tree_Ptr_Of (Value).all in For_Loop_Construct.Tree
+          then
+            (if For_Loop_Construct."="
+               (For_Loop_Construct.Tree (Tree_Ptr_Of (Value).all).Kind,
+                For_Loop_Construct.Declare_Expr)
+             then "a declare expression" else "a quantified expression")
+          else "a conditional expression")
+         & " must be in parentheses here", Find_Source_Pos (Value));
+   end Complain_Parentheses;
 
    function Condition (Value : Optional_Tree) return Optional_Tree is
      (if Is_Boolean_Literal (Value) then Standard_Boolean (Value) else Value);

@@ -549,6 +549,15 @@ package body PSC.Trees.For_Loop_Construct is
 
          when Declare_Expr =>
             --  (declare Prologue begin Loop_Body)
+            if Use_Short_Form and then not Lists.Is_Empty (T.Prologue)
+              and then Tree_Ptr_Of (Lists.Nth_Element
+                (T.Prologue, Lists.Length (T.Prologue))).all in Tree
+            then
+               --  A quantified expression or reduction of strict Ada that
+               --  was turned into a loop
+               Put (On, "(for ... => ...)");
+               return;
+            end if;
             Put (On, "(declare ");
             if Use_Short_Form then
                Put (On, "... ");

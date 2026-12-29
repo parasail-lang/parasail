@@ -34213,6 +34213,7 @@ package body PSC.Trees.Semantics.Static is
               (T.Loop_Body, Loop_Visitor, Resolved_Type => Boolean_Type);
             For_Loop_Sem.Resolved_Type :=
               (if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+                 and then Is_Derived_Boolean (Predicate_Type (T.Loop_Body))
                then Predicate_Type (T.Loop_Body) else Boolean_Type);
             For_Loop_Sem.Resolved_Interp := For_Loop_Sem.Definition;
             --  Quantified expressions are always exited as soon as possible
@@ -34250,8 +34251,7 @@ package body PSC.Trees.Semantics.Static is
                     (if Is_Null (Predicate) then null
                      else Predicate_Type (Predicate));
                begin
-                  if Its_Type /= null and then Its_Type /= Boolean_Type
-                    and then Its_Type.Associated_Symbol /= null
+                  if Its_Type /= null and then Is_Derived_Boolean (Its_Type)
                   then
                      T.Loop_Body := Invocation.Make
                        (Kind => Invocation.General_Invocation,

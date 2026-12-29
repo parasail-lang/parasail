@@ -19,6 +19,7 @@
 with Ada.Strings.Fixed;
 with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with PSC.Strings;
 
@@ -65,6 +66,9 @@ package body PSC.Trees.Semantics.Instances is
      (Positive, Template_Info);
    Templates : Template_Vectors.Vector;
 
+   package Name_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, String);
+
    function Id (Name : String; Pos : Position) return Optional_Tree is
      (Identifier.Make (Name, Pos));
 
@@ -100,6 +104,11 @@ package body PSC.Trees.Semantics.Instances is
    Local_Names : Lists.List;
    --  The identifiers declared within the tree that Renamed_Copy copies
 
+   Inner_Names : Name_Vectors.Vector;
+   --  The loop parameters and objects that are declared within the expression
+   --  that Deep_Copy copies, and that are visible at the current place.  They
+   --  are not marked.
+
    function Marked (Str : Strings.U_String) return Strings.U_String is
    --  Put a '!' on the front of Str if it is an ordinary identifier, or an
    --  operator that needs it
@@ -123,7 +132,9 @@ package body PSC.Trees.Semantics.Instances is
                then Str
                else Renamer (Str));
          end if;
-         return Strings.String_Lookup ('!' & Name);
+         return
+           (if Inner_Names.Contains (Name) then Str
+            else Strings.String_Lookup ('!' & Name));
       else
          return Str;
       end if;
@@ -152,12 +163,26 @@ package body PSC.Trees.Semantics.Instances is
          Item := Deep_Copy (Item);
       end Copy_As_Is;
 
-      procedure Copy (List : in out Lists.List) is
+      procedure Copy (List : in out Lists.List; Is_Scope : Boolean := False) is
+      --  If Is_Scope, then the declarations in List are visible in the items
+      --  after them, and in what follows List
          New_List : Lists.List;
+         Item : Optional_Tree;
       begin
          for I in 1 .. Lists.Length (List) loop
-            Lists.Append
-              (New_List, Deep_Copy (Lists.Nth_Element (List, I), Mark));
+            Item := Deep_Copy (Lists.Nth_Element (List, I), Mark);
+            Lists.Append (New_List, Item);
+            if not Is_Scope or else Is_Null (Item) then
+               null;
+            elsif Tree_Ptr_Of (Item).all in Iterator.Tree then
+               Inner_Names.Append
+                 (Id_Str (Iterator.Tree (Tree_Ptr_Of (Item).all).Name));
+               Inner_Names.Append
+                 (Id_Str (Iterator.Tree (Tree_Ptr_Of (Item).all).Key_Name));
+            elsif Tree_Ptr_Of (Item).all in Obj_Decl.Tree then
+               Inner_Names.Append (Strings.To_String
+                 (Obj_Decl.Tree (Tree_Ptr_Of (Item).all).Name.Str));
+            end if;
          end loop;
          List := New_List;
       end Copy;
@@ -231,11 +256,19 @@ package body PSC.Trees.Semantics.Instances is
             Copy_As_Is (Control_Stmt.Tree (T).Id);
             Copy (Control_Stmt.Tree (T).Values);
          elsif T in For_Loop_Construct.Tree then
-            Copy (For_Loop_Construct.Tree (T).Prologue);
-            Copy (For_Loop_Construct.Tree (T).Iterators);
-            Copy (For_Loop_Construct.Tree (T).Filter);
-            Copy (For_Loop_Construct.Tree (T).Loop_Body);
-            Copy (For_Loop_Construct.Tree (T).Chunk_Spec);
+            declare
+               Loop_Tree : For_Loop_Construct.Tree renames
+                 For_Loop_Construct.Tree (T);
+               Num_Names : constant Ada.Containers.Count_Type :=
+                 Inner_Names.Length;
+            begin
+               Copy (Loop_Tree.Chunk_Spec);
+               Copy (Loop_Tree.Prologue, Is_Scope => Mark);
+               Copy (Loop_Tree.Iterators, Is_Scope => Mark);
+               Copy (Loop_Tree.Filter);
+               Copy (Loop_Tree.Loop_Body);
+               Inner_Names.Set_Length (Num_Names);
+            end;
          elsif T in Implements_Element.Tree then
             Copy (Implements_Element.Tree (T).For_Interfaces);
             Copy (Implements_Element.Tree (T).Elements);
