@@ -1742,8 +1742,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Put_Range;
 
-      procedure Add_Choice (Choice, Comp_Value : Optional_Tree) is
-      --  Add the components for a choice to Result
+      procedure Add_Choice
+        (Choice, Comp_Value : Optional_Tree; Is_Listed : Boolean := False) is
+      --  Add the components for a choice to Result.  Is_Listed is True if it
+      --  is one of several choices.
          Choice_Sym : Sym_Ptr;
       begin
          if Tree_Ptr_Of (Choice).all in Binary.Tree
@@ -1752,10 +1754,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          then
             Add_Choice
               (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand,
-               Comp_Value);
+               Comp_Value, Is_Listed => True);
             Add_Choice
               (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand,
-               Comp_Value);
+               Comp_Value, Is_Listed => True);
          elsif Is_Interval (Choice) then
             Put_Range
               (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand,
@@ -1771,7 +1773,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                   if Tree_Ptr_Of (Values).all in Binary.Tree
                     or else Type_Symbol (Values, From) = null
                   then
-                     Add_Choice (Values, Comp_Value);
+                     Add_Choice (Values, Comp_Value, Is_Listed);
                   end if;
                end;
             elsif Choice_Sym /= null then
@@ -1779,6 +1781,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (Bound_Or_Base (Choice_Sym, "First", From, Pos),
                   Bound_Or_Base (Choice_Sym, "Last", From, Pos),
                   Comp_Value);
+            elsif Is_Listed and then not Is_Evaluated_Once (Comp_Value, From)
+            then
+               --  Each evaluation finalizes its own objects, RM 7.6.1 (3/6)
+               Put_Range (Choice, Unresolved_Copy (Choice), Comp_Value);
             else
                Result := Call
                  (Member (Sym, "Put_One", From, Pos),

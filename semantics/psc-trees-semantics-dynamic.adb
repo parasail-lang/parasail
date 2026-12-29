@@ -19832,6 +19832,7 @@ package body PSC.Trees.Semantics.Dynamic is
                     Static.Sym_Is_By_Ref (Output_Sem.Associated_Symbol);
                   Return_Expr : Optional_Tree := T.Values;
                   Return_Stmts : Optional_Tree := Null_Optional_Tree;
+                  Value_Scope : Scope_State;
                begin
                   if Static.Is_Extended_Return (T.Values) then
                      --  An "extended" return statement
@@ -19858,6 +19859,14 @@ package body PSC.Trees.Semantics.Dynamic is
                         --       in Ada.
                      end;
                   end if;
+
+                  --  The initial value of the object of an extended return is
+                  --  finalized before the statements, as for other objects
+                  Start_Scope
+                    (Value_Scope,
+                     Is_Own_Scope => Not_Null (Return_Expr)
+                       and then Not_Null (Return_Stmts)
+                       and then not Output_Is_By_Ref);
 
                   if Not_Null (Return_Expr) then
                      --  Return_Expr is to be assigned to result obj.
@@ -19948,9 +19957,12 @@ package body PSC.Trees.Semantics.Dynamic is
                               --  Finalize it if the function does not return
                               Emit_Lifetime
                                 (Visitor, Register_Result, Adjusted_Target,
-                                 Control_Stmt.Find_Source_Pos (T));
+                                 Control_Stmt.Find_Source_Pos (T),
+                                 Scope => Value_Scope.Outer_Scope);
                            end if;
                         end if;
+                        Finish_Scope
+                          (Visitor, Value_Scope, Construct => Return_Expr);
 
                         --  Set high-water and cut back target_local_offset
                         Check_And_Set_Local_Offset (Visitor, Result_Offset);
@@ -21561,7 +21573,26 @@ package body PSC.Trees.Semantics.Dynamic is
                  Iterator_Sem.Info.Obj_Location.VM_Obj_Id;
                   --  TBD: Will it work if targ obj pt'ed to by targ VM reg?
 
-               Emit_Code_For_Resolved_Tree (T.Obj_Value, Visitor);
+               declare
+                  Is_Ada_Range : constant Boolean :=
+                    T.Kind = Set_Iterator
+                      and then Symbols.Is_Strict_Ada_Region
+                        (Visitor.Decl_Region)
+                      and then not Static.Has_Controlled_Part
+                        (Iterator_Obj_Type);
+                  --  The range is a master, RM 7.6.1 (3/6), so its objects are
+                  --  finalized before the first iteration
+                  Scope : Scope_State;
+                  Temp_Scope : constant Scope_Number :=
+                    Visitor.Finalizable_Temp_Scope;
+               begin
+                  Start_Scope (Scope, Is_Own_Scope => Is_Ada_Range);
+                  Visitor.Finalizable_Temp_Scope :=
+                    (if Is_Ada_Range then Current_Scope else Temp_Scope);
+                  Emit_Code_For_Resolved_Tree (T.Obj_Value, Visitor);
+                  Visitor.Finalizable_Temp_Scope := Temp_Scope;
+                  Finish_Scope (Visitor, Scope, Construct => T.Obj_Value);
+               end;
                Visitor.Target_Object := Null_Object_Locator;
                if Static.Type_Is_Concurrent (Iterator_Obj_Type) then
                   --  Create a lock if object is concurrent

@@ -115,3 +115,97 @@ exceptions
   renaming 0, in use: 0
 end
 Exit status 0
+*** scopes
+range of a loop
+  new 2
+  I 1, in use: 0
+  I 2, in use: 0
+  new 1
+  I 2, in use: 0
+  new 2
+  J 2, in use: 0
+  I 1, in use: 0
+  new 1
+  J 1, in use: 0
+  null range 0, in use: 0
+  new 1
+  new 1
+  new 2
+  I 3, in use: 0
+declare expression in a range
+  new 2
+  I 1, in use: 0
+  I 2, in use: 0
+quantified expression
+  new 2
+  seen 1, in use: 0
+  seen 2, in use: 0
+  all 0, in use: 0
+extended return
+  new 1
+  R 1, in use: 0
+  result 2, in use: 0
+  new 2
+  R 2, in use: 1
+  result 3, in use: 1
+  new 3
+  R 3, in use: 0
+  result 3, in use: 0
+  new 4
+  R 4, in use: 1
+  failed 0, in use: 0
+choices
+  new 1
+  seen 1, in use: 1
+  new 1
+  seen 1, in use: 1
+  list 1, in use: 0
+  list 5, in use: 0
+  list 1, in use: 0
+  new 2
+  seen 2, in use: 1
+  new 2
+  seen 2, in use: 1
+  new 2
+  seen 2, in use: 1
+  list 2, in use: 0
+  list 2, in use: 0
+  list 2, in use: 0
+  new 3
+  seen 3, in use: 1
+  new 3
+  seen 3, in use: 1
+  new 3
+  seen 3, in use: 1
+  new 3
+  seen 3, in use: 1
+  T 3, in use: 0
+  new 4
+  seen 4, in use: 1
+  new 4
+  seen 4, in use: 1
+  new 4
+  seen 4, in use: 1
+  P 4, in use: 0
+  new 5
+  seen 5, in use: 1
+  new 5
+  seen 5, in use: 1
+  C 5, in use: 0
+choices, controlled components
+  new 6
+  new 6
+  new 7
+  R 6, in use: 3
+choices, iterated
+  new 1
+  seen 1, in use: 1
+  new 3
+  seen 3, in use: 1
+  new 2
+  seen 2, in use: 1
+  list 1, in use: 0
+  list 2, in use: 0
+  list 3, in use: 0
+end
+Exit status 0
