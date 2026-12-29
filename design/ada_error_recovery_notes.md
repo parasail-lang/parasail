@@ -120,9 +120,8 @@ these are fixed:
 * An exception that ends a task is not mentioned anywhere. Names of
   predefined exceptions are printed like `STORAGE_ERROR`.
 * Not reported: a nonabstract type that does not override an inherited abstract
-  operation; a literal outside the range of a modular type; some uses of a
-  private type before its full declaration; some ambiguous comparisons of
-  string literals.
+  operation; a literal outside the range of a modular type; some ambiguous
+  comparisons of string literals.
 * Priorities have no effect.
 
 ## Regressions, and what they show

@@ -585,10 +585,16 @@ package body PSC.Trees.Semantics.Instances is
                --  TBD: This should be the unconstrained subtype
                Value := Property.Tree (Tree_Ptr_Of (Value).all).Operand;
             end if;
-            return Type_Decl.Make
-              (Name => Deep_Copy (Type_Decl.Tree (T).Name),
-               Is_New_Type => False,
-               Type_Definition => Value);
+            declare
+               Result : constant Optional_Tree := Type_Decl.Make
+                 (Name => Deep_Copy (Type_Decl.Tree (T).Name),
+                  Is_New_Type => False,
+                  Type_Definition => Value);
+            begin
+               Type_Decl.Tree (Tree_Ptr_Of (Result).all).Is_Incomplete :=
+                 Type_Decl.Tree (T).Is_Incomplete;
+               return Result;
+            end;
          end if;
 
       elsif T in Module.Tree then

@@ -30,6 +30,9 @@ package PSC.Trees.Type_Decl is
       Partial_View : Optional_Tree;
       --  In strict Ada, the declaration of the private type or private
       --  extension that this one completes, or null.  It is not analyzed.
+      Is_Incomplete : Boolean := False;
+      --  True for a formal incomplete type of a generic unit of strict Ada,
+      --  and in an instance for its actual parameter, which is not frozen
    end record;
 
    function Make

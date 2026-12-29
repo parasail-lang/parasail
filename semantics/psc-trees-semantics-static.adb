@@ -26263,6 +26263,363 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Denotes_New_Value;
 
+   ----------  Premature uses of private types and deferred constants --------
+
+   --  The parser moves the full declaration of a private type or deferred
+   --  constant to the end of the visible part.  So what precedes it in the
+   --  source can use it without an error, though this is illegal where it
+   --  would freeze the type or constant (RM 13.14(17)).  The positions in the
+   --  source tell whether this is the case.
+
+   type Reported_Use is record
+      Pos : Source_Positions.Source_Position;
+      Name : Strings.U_String;
+   end record;
+
+   package Reported_Use_Vectors is new Ada.Containers.Vectors
+     (Positive, Reported_Use);
+   Reported_Uses : Reported_Use_Vectors.Vector;
+   --  The premature uses that were reported, since some constructs are
+   --  analyzed more than once
+
+   function Is_Before (Left, Right : Source_Positions.Source_Position)
+     return Boolean is
+      use type Source_Positions.Line_Number;
+      use type Source_Positions.Column_Number;
+      use type Strings.U_String_Index;
+   begin
+      return Left.File = Right.File
+        and then (Left.Line < Right.Line
+                  or else (Left.Line = Right.Line
+                           and then Left.Col < Right.Col));
+   end Is_Before;
+
+   procedure Check_Completed
+     (Sym : Sym_Ptr; Partial : Optional_Tree; Is_Type : Boolean;
+      Region : Region_Ptr; Pos : Source_Positions.Source_Position;
+      Is_Error : out Boolean) is
+   --  Complain if a construct at Pos in Region that freezes Sym is between
+   --  Partial, the private or deferred declaration of Sym, and the full one.
+      Next : Region_Ptr := Region;
+      Use_Pos : Source_Positions.Source_Position := Pos;
+      use type Source_Positions.Source_Position;
+      use type Strings.U_String;
+   begin
+      Is_Error := False;
+      while Next /= Sym.Enclosing_Region loop
+         if Next = null
+           or else (Next.Kind /= Module_Region_Kind
+                    and then not Is_Local_Package (Next))
+           or else Next.Associated_Symbol = null
+         then
+            --  This is not part of the same package, or it is in a subprogram,
+            --  which does not freeze anything
+            return;
+         elsif Ada.Strings.Fixed.Tail
+           (Sym_Name (Next.Associated_Symbol), 7) = "@Sample"
+         then
+            --  This is in a generic unit, where a type must be complete too.
+            --  The formal parameters precede the name of the unit.
+            if not Is_Type
+              or else Is_Before (Use_Pos, Next.Associated_Symbol.Source_Pos)
+            then
+               return;
+            end if;
+         elsif Next.Lookup_Parent /= null then
+            --  What is declared in an instance has its position in the
+            --  generic unit.  It is the place of the instance that counts.
+            Use_Pos := Next.Associated_Symbol.Source_Pos;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+
+      if Is_Before (Find_Source_Pos (Partial), Use_Pos)
+        and then Is_Before (Use_Pos, Sym.Source_Pos)
+      then
+         Is_Error := True;
+         if not (for some R of Reported_Uses =>
+                   R.Pos = Use_Pos and then R.Name = Sym.Str)
+         then
+            Reported_Uses.Append ((Use_Pos, Sym.Str));
+            Sem_Error
+              ("Premature use of "
+               & (if Is_Type then "private type" else "deferred constant")
+               & " """ & Sym_Name (Sym)
+               & """, whose full declaration is at line"
+               & Source_Positions.Line_Number'Image (Sym.Source_Pos.Line),
+               Src_Pos => Use_Pos);
+         end if;
+      end if;
+   end Check_Completed;
+
+   package Type_Vectors is new Ada.Containers.Vectors
+     (Positive, Type_Sem_Ptr);
+   Being_Checked : Type_Vectors.Vector;
+   --  The types that Check_Type_Completed is looking at, since an illegal type
+   --  can depend on itself
+
+   procedure Check_Type_Completed
+     (Of_Type : Type_Sem_Ptr; Region : Region_Ptr;
+      Pos : Source_Positions.Source_Position; Is_Error : out Boolean);
+
+   procedure Check_Parts_Completed
+     (Of_Type : Type_Sem_Ptr; Region : Region_Ptr;
+      Pos : Source_Positions.Source_Position; Is_Error : out Boolean) is
+   --  Complain if a construct at Pos in Region that freezes Of_Type comes
+   --  before the full declaration of this type, of its parent, or of the type
+   --  of a component
+      Mod_Sem : Module_Sem_Ptr;
+      Sym : Sym_Ptr;
+   begin
+      Is_Error := False;
+      if Of_Type = null or else Of_Type.Associated_Module = null
+        or else Of_Type.U_Base_Type = null
+      then
+         return;
+      end if;
+
+      if Not_Null (Partial_View (Of_Type)) then
+         Check_Completed
+           (Strict_Type_Symbol (Of_Type.U_Base_Type), Partial_View (Of_Type),
+            True, Region, Pos, Is_Error);
+         if Is_Error then
+            return;
+         end if;
+      end if;
+
+      Sym := Strict_Type_Symbol (Of_Type.U_Base_Type);
+      if Sym /= null and then not Region_Encloses_Region
+        (Encloser => Sym.Enclosing_Region, Enclosed => Region)
+      then
+         --  Its components were declared in some other package
+         return;
+      end if;
+
+      Mod_Sem := Interface_Part (Of_Type.Associated_Module);
+      if Symbols.Is_Strict_Ada_Region (Mod_Sem.Nested_Region) then
+         for I in 1 .. Num_Components (Mod_Sem) loop
+            declare
+               Comp_Sem : constant Root_Sem_Ptr :=
+                 Sem_Info (Nth_Component (Mod_Sem, I));
+            begin
+               if Comp_Sem /= null
+                 and then Comp_Sem.all in Operand_Semantic_Info'Class
+               then
+                  Check_Type_Completed
+                    (Operand_Sem_Ptr (Comp_Sem).Resolved_Type, Region, Pos,
+                     Is_Error);
+                  if Is_Error then
+                     return;
+                  end if;
+               end if;
+            end;
+         end loop;
+         return;
+      end if;
+
+      --  Presumably an array from lib/aaa.a2i; see Has_Controlled_Part.
+      --  If it has a name then it is derived from the array type.
+      if Parent_Of (Of_Type) /= null
+        and then Strict_Type_Symbol (Of_Type.U_Base_Type) /= null
+      then
+         Check_Type_Completed (Parent_Of (Of_Type), Region, Pos, Is_Error);
+         if Is_Error then
+            return;
+         end if;
+      end if;
+
+      declare
+         Encloser : Type_Sem_Ptr := Of_Type;
+      begin
+         while Encloser /= null and then Encloser.Associated_Module /= null
+         loop
+            if Strings.To_String
+              (Encloser.Associated_Module.Associated_Symbol.Str) in
+                "Access_Values" | "Access_Constant_Values"
+            then
+               return;
+            elsif Encloser.Actual_Sem_Infos /= null then
+               for Actual of Encloser.Actual_Sem_Infos.all loop
+                  if Actual /= null
+                    and then Actual.all in Type_Semantic_Info'Class
+                  then
+                     Check_Type_Completed
+                       (Type_Sem_Ptr (Actual), Region, Pos, Is_Error);
+                     if Is_Error then
+                        return;
+                     end if;
+                  end if;
+               end loop;
+            end if;
+            Encloser :=
+              (if Encloser.Enclosing_Type /= null
+               then Encloser.Enclosing_Type else Encloser.Parent_Type);
+         end loop;
+      end;
+   end Check_Parts_Completed;
+
+   procedure Check_Type_Completed
+     (Of_Type : Type_Sem_Ptr; Region : Region_Ptr;
+      Pos : Source_Positions.Source_Position; Is_Error : out Boolean) is
+   begin
+      Is_Error := False;
+      if Of_Type /= null and then not Being_Checked.Contains (Of_Type) then
+         Being_Checked.Append (Of_Type);
+         Check_Parts_Completed (Of_Type, Region, Pos, Is_Error);
+         Being_Checked.Delete_Last;
+      end if;
+   end Check_Type_Completed;
+
+   package Tree_Vectors is new Ada.Containers.Vectors
+     (Positive, Optional_Tree);
+   Enclosing_Values : Tree_Vectors.Vector;
+   --  The trees that Check_Value_Completed is looking at, since an expression
+   --  with an error can contain itself
+
+   procedure Check_Value_Completed
+     (Value : Optional_Tree; Region : Region_Ptr) is
+   --  Complain about each use of a deferred constant or private type in Value,
+   --  an expression in Region that is evaluated where it stands
+      Resolved : constant Optional_Tree := Resolved_Tree (Value);
+      Sem : Sem_Ptr;
+      Is_Error : Boolean;
+   begin
+      if Is_Null (Resolved)
+        or else
+          (for some Encloser of Enclosing_Values =>
+             Tree_Ptr_Of (Encloser) = Tree_Ptr_Of (Resolved))
+      then
+         return;
+      elsif Tree_Ptr_Of (Value).all in Property.Tree then
+         --  An attribute of a type
+         declare
+            Of_Type : constant Optional_Tree :=
+              Property.Tree (Tree_Ptr_Of (Value).all).Operand;
+         begin
+            if Not_Null (Of_Type) and then Sem_Info (Of_Type) /= null
+              and then Strict_Ada.Type_Symbol (Of_Type, Region) /= null
+            then
+               Check_Type_Completed
+                 (Get_Type (Region, Of_Type), Region,
+                  Find_Source_Pos (Of_Type), Is_Error);
+               return;
+            end if;
+         end;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Resolved).all;
+      begin
+         if T in Operation.Tree'Class then
+            return;
+         elsif T in Identifier.Tree'Class
+           or else T in Qualified_Name.Tree'Class
+           or else T in Obj_Decl.Tree'Class
+         then
+            Sem := Underlying_Sem_Info (Resolved);
+            if Sem /= null and then Sem.all in Object_Semantic_Info'Class
+              and then Sem.Associated_Symbol /= null
+              and then Not_Null (Sem.Associated_Symbol.Definition)
+              and then Tree_Ptr_Of (Sem.Associated_Symbol.Definition).all in
+                Obj_Decl.Tree
+              and then Not_Null
+                (Obj_Decl.Tree (Tree_Ptr_Of
+                   (Sem.Associated_Symbol.Definition).all).Partial_View)
+            then
+               Check_Completed
+                 (Sem.Associated_Symbol,
+                  Obj_Decl.Tree (Tree_Ptr_Of
+                    (Sem.Associated_Symbol.Definition).all).Partial_View,
+                  False, Region, Find_Source_Pos (Value), Is_Error);
+            end if;
+            return;
+         end if;
+
+         if Sem_Info (Resolved) /= null
+           and then Sem_Info (Resolved).all in Operand_Semantic_Info'Class
+         then
+            Check_Type_Completed
+              (Resolved_Type (Resolved), Region, Find_Source_Pos (Value),
+               Is_Error);
+            if Is_Error then
+               return;
+            end if;
+         end if;
+
+         Enclosing_Values.Append (Resolved);
+         for I in 1 .. Num_Operands (T) loop
+            Check_Value_Completed (Nth_Operand (T, I), Region);
+         end loop;
+         Enclosing_Values.Delete_Last;
+      end;
+   end Check_Value_Completed;
+
+   function Is_Within_Package (Region : Region_Ptr) return Boolean is
+     (Is_Strict_Ada_Region (Region)
+      and then (Region.Kind = Module_Region_Kind
+                or else Is_Local_Package (Region)));
+
+   procedure Check_Object_Freezing
+     (T : Obj_Decl.Tree; Region : Region_Ptr) is
+   --  Complain if the declaration of an object, or its initial value, freezes
+   --  something that has not been completed
+      Obj_Sem : constant Object_Sem_Ptr := Object_Sem_Ptr (T.Sem_Info);
+      Is_Error : Boolean := False;
+   begin
+      if Obj_Sem = null or else Obj_Sem.Originating_Module /= null
+        or else not Is_Within_Package (Region)
+        or else Ada.Strings.Fixed.Tail
+          (Strings.To_String (T.Name.Str), 11) = "@Constraint"
+      then
+         --  The last of these stands for the discriminants of a subtype, whose
+         --  declaration does not freeze anything
+         return;
+      end if;
+      Check_Type_Completed
+        (Obj_Sem.Resolved_Type, Region, T.Name.Source_Pos, Is_Error);
+      if not Is_Error then
+         Check_Value_Completed (T.Obj_Value, Region);
+      end if;
+   end Check_Object_Freezing;
+
+   procedure Check_Type_Freezing
+     (T : Type_Decl.Tree; Region : Region_Ptr) is
+   --  Complain if T is derived from a type that has not been completed, or if
+   --  this is an actual parameter of an instance
+      Is_Error : Boolean;
+      Type_Sem : constant Type_Sem_Ptr := Type_Sem_Ptr (T.Sem_Info);
+   begin
+      if Is_Within_Package (Region) and then Type_Sem /= null
+        and then Type_Sem.Associated_Module /= null
+        and then Type_Sem.Associated_Module.Associated_Symbol /= null
+        and then Type_Sem.Associated_Module.Associated_Symbol.Enclosing_Region
+          = Region
+        and then Type_Sem.Associated_Module.Parent_Module /= null
+      then
+         --  A type extension freezes the parent type
+         Check_Type_Completed
+           (Type_Sem.Associated_Module.Parent_Module.Cur_Inst_Sem, Region,
+            Find_Source_Pos (T.Name), Is_Error);
+      end if;
+
+      if not Is_Within_Package (Region) or else Is_Null (T.Type_Definition)
+        or else Sem_Info (T.Type_Definition) = null
+      then
+         return;
+      end if;
+      if (T.Is_New_Type
+          and then Strict_Ada.Type_Symbol (T.Type_Definition, Region) /= null)
+        or else
+          (Region.Lookup_Parent /= null and then not T.Is_Incomplete
+           and then Tree_Ptr_Of (T.Type_Definition).all in Identifier.Tree
+           and then Sym_Name (Identifier.Tree
+             (Tree_Ptr_Of (T.Type_Definition).all)) (1) = '!')
+      then
+         Check_Type_Completed
+           (Get_Type (Region, T.Type_Definition), Region,
+            Find_Source_Pos (T.Type_Definition), Is_Error);
+      end if;
+   end Check_Type_Freezing;
+
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
       Was_In_Bound_Decl : constant Boolean := In_Bound_Decl;
@@ -26471,6 +26828,9 @@ package body PSC.Trees.Semantics.Static is
       then
          Globals.Check_Object (T, Visitor.Decl_Region);
       end if;
+      if Visitor.Mode in Analyze_Exprs and then Is_Strict (Visitor) then
+         Check_Object_Freezing (T, Visitor.Decl_Region);
+      end if;
    end Obj_Decl_Action;
 
    procedure Param_Decl_Action
@@ -26607,6 +26967,9 @@ package body PSC.Trees.Semantics.Static is
       --  an operation parameter part.
    begin
       if Visitor.Mode = Exprs_Only then
+         if Is_Strict (Visitor) then
+            Check_Type_Freezing (T, Visitor.Decl_Region);
+         end if;
          if Is_Strict (Visitor) and then Type_Sem.Associated_Module /= null
            and then Type_Sem.Associated_Module.Associated_Symbol /= null
            and then Type_Sem.Associated_Module.Associated_Symbol
@@ -27055,6 +27418,10 @@ package body PSC.Trees.Semantics.Static is
            (Operation.Tree (Tree_Ptr_Of
               (Qualifier.Unqualified_Tree (T.Type_Definition)).all).Aspects,
             Visitor.Decl_Region);
+      end if;
+
+      if Is_Strict (Visitor) and then Visitor.Mode in Analyze_Exprs then
+         Check_Type_Freezing (T, Visitor.Decl_Region);
       end if;
    end Type_Decl_Action;
 

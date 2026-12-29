@@ -356,6 +356,15 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * Type conversions have a type as prefix, not an operation. The pass before code
   generation must not visit it.
 
+* **Freezing.** Since the parser moves the full declaration of a private type or
+  deferred constant to the end of the visible part, what comes before it in the
+  source can use it. `Check_Object_Freezing` and `Check_Type_Freezing` report the
+  uses that are illegal because they freeze it (RM 13.14(17)): objects, derived
+  types, extensions, actual parameters, and values that are computed. They
+  compare the position of the use with those of the two declarations; what is
+  declared in an instance counts as being where the instance is. The actual for
+  a formal incomplete type (`Is_Incomplete`) is not frozen, nor is anything by a
+  default expression or an expression function.
 * **Private part of a package.** Its operations are analyzed like those of the
   visible part, so that the rest of the package can use them. `Num_Visible`
   tells them apart (`Is_In_Private_Part`). The copy in the module of a tagged
@@ -635,6 +644,12 @@ were missing. Both were added on 2026-12-26:
 * Renaming a slice makes a copy, and sometimes stops code generation (C85006*).
 * In an instance, a formal `"<"` also captures `"<"` on other operands if the
   actual type is the same type. The run-time library avoids it.
+* `type Ac is access P` is an error ("Parameters to module instantiation not
+  all compile-time known") in the package of the private type `P` if its full
+  type, further down, is an enumeration type (B74103G, B74103I).
+* An expression function in the visible part cannot use a deferred constant
+  ("Object not yet assigned a location"). In a package within a subprogram, a
+  constant is unknown there and in a formal parameter's default.
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).

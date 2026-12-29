@@ -99,7 +99,8 @@ package body PSC.Trees.Obj_Decl is
                       Is_Move => Now_Is_Move,
                       Obj_Value => Obj_Value_To_Use,
                       Presence => Null_Optional_Tree,
-                      Constraint => Null_Optional_Tree));
+                      Constraint => Null_Optional_Tree,
+                      Partial_View => Null_Optional_Tree));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

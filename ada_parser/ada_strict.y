@@ -1117,7 +1117,7 @@ formal_item :
                  ($2.Tree, Make_Type
                     (Copy_Tree ($2.Tree), Known ($3),
                      (Type_Def, Record_Def, others => <>),
-                     Lists.Empty_List)))));
+                     Lists.Empty_List), Is_Incomplete => True))));
     }
   | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type
@@ -1126,7 +1126,7 @@ formal_item :
                      (Type_Def, Record_Def,
                       Def_Flags => (Is_Tagged => True, others => False),
                       others => <>),
-                     Lists.Empty_List)))));
+                     Lists.Empty_List), Is_Incomplete => True))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
         $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
@@ -5561,6 +5561,12 @@ package body Ada_Strict_Parser is
                      then
                         Type_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
                           (Private_Part, J)).all).Partial_View := Decl;
+                     elsif not Is_Private_Type (Decl)
+                       and then Tree_Ptr_Of (Lists.Nth_Element
+                         (Private_Part, J)).all in Obj_Decl.Tree
+                     then
+                        Obj_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                          (Private_Part, J)).all).Partial_View := Decl;
                      end if;
                      exit;
                   end if;
@@ -5765,16 +5771,19 @@ package body Ada_Strict_Parser is
          Id_Tree (Bound, Token.Source_Pos), Source_Pos => Token.Source_Pos));
 
    function Formal_Type
-     (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False)
+     (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False;
+      Is_Incomplete : Boolean := False)
      return Optional_Tree is
    --  Sample has the declarations of a type that takes the place of an actual
    --  type when the generic unit itself is analyzed.  They are kept in a
    --  module, which is never analyzed as such.  Is_Private is True for a type
    --  that is just "private"; see Can_Share in the semantic phase.
+   --  Is_Incomplete is True for a formal incomplete type.
       Decls : Lists.List := Sample;
+      Result : Optional_Tree;
    begin
       Take_Pending (Decls);
-      return Type_Decl.Make
+      Result := Type_Decl.Make
         (Name => Name,
          Is_New_Type => False,
          Type_Definition => Lists.Nth_Element
@@ -5783,6 +5792,9 @@ package body Ada_Strict_Parser is
                         Find_Source_Pos (Name)), True,
                Null_Optional_Tree, Lists.Empty_List, Decls,
                Lists.Empty_List).List, 1));
+      Type_Decl.Tree (Tree_Ptr_Of (Result).all).Is_Incomplete :=
+        Is_Incomplete;
+      return Result;
    end Formal_Type;
 
    function Make_Formal_Operation (Spec, Default : Optional_Tree)
