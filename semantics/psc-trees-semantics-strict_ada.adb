@@ -3130,6 +3130,44 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return False;
    end Has_Literal_Function;
 
+   function Is_Class_Wide_Subtype (Sym : Sym_Ptr) return Boolean is
+   --  Return True for "subtype S is T'Class", or a subtype of S
+      Next : Sym_Ptr := Sym;
+      Defn : Optional_Tree;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Is_Null (Next.Definition)
+           or else Tree_Ptr_Of (Next.Definition).all not in Type_Decl.Tree;
+         Defn := Type_Decl.Tree
+           (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+         exit when Is_Null (Defn);
+         if Is_Class_Wide (Defn)
+           or else
+             (Tree_Ptr_Of (Defn).all in Qualifier.Tree
+              and then Qualifier.Tree (Tree_Ptr_Of (Defn).all).Qualifiers
+                (Qualifier.Is_Polymorphic))
+         then
+            return True;
+         end if;
+         exit when Type_Symbol (Defn, Next.Enclosing_Region) = Next;
+         Next := Type_Symbol (Defn, Next.Enclosing_Region);
+      end loop;
+      return False;
+   end Is_Class_Wide_Subtype;
+
+   function Is_Definite (Mark : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+      Sym : constant Sym_Ptr := Type_Symbol (Mark, From);
+   begin
+      return Sym = null
+        or else
+          (not Is_Class_Wide (Mark)
+           and then not Is_Class_Wide_Subtype (Sym)
+           and then (not Is_Array (Sym) or else Find (Sym, "First_1") /= null)
+           and then
+             (Is_Constrained (Sym) or else Has_Default_Discriminants (Sym)));
+   end Is_Definite;
+
    function Is_Named_Number (Sym : Sym_Ptr) return Boolean is
      (Sym /= null and then Sym.Kind = Object_Sym_Kind
       and then Not_Null (Sym.Definition)

@@ -427,6 +427,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Constrained (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if record type Sym has no discriminants, or a constraint
 
+   function Is_Definite (Mark : Optional_Tree; From : Symbols.Region_Ptr)
+     return Boolean;
+   --  Return True if a component can be of the subtype Mark, RM 3.3 (23/3)
+
    function Has_Default_Discriminants (Sym : Symbols.Sym_Ptr)
      return Boolean;
 

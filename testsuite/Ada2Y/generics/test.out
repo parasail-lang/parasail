@@ -5,6 +5,21 @@ TUE
  4
 TUE
 Exit status 0
+*** definite.adb
+Integer: TRUE TRUE
+Color: TRUE TRUE
+Pointer: TRUE TRUE
+String: FALSE FALSE
+Text: TRUE TRUE
+Matrix: TRUE TRUE
+Open_Matrix: FALSE FALSE
+With_Default: TRUE TRUE
+No_Default: FALSE FALSE
+Constrained: TRUE TRUE
+Root: TRUE TRUE
+Root'Class: FALSE FALSE
+Wide: FALSE FALSE
+Exit status 0
 *** derived_operator.adb
  1 2 2
 Exit status 0

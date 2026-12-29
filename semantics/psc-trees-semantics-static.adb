@@ -28789,6 +28789,29 @@ package body PSC.Trees.Semantics.Static is
             end;
          end if;
 
+         if Id_Str = "@Definite" and then Is_Strict (Visitor)
+           and then Strict_Ada.Type_Symbol
+             (T.Operand, Visitor.Decl_Region) /= null
+         then
+            --  RM 12.5.1 (23/3).  In an instance this is about the actual.
+            declare
+               Equiv : Optional_Tree := Strict_Ada.Qualified
+                 (Selection.Make
+                    (Prefix => Identifier.Make ("Standard", T.Source_Pos),
+                     Selector => Identifier.Make ("Boolean", T.Source_Pos)),
+                  Identifier.Make
+                    ((if Strict_Ada.Is_Definite
+                        (T.Operand, Visitor.Decl_Region)
+                      then "#True" else "#False"), T.Source_Pos),
+                  T.Source_Pos);
+            begin
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return;
+            end;
+         end if;
+
          if Id_Str = "@Tag" and then Is_Strict (Visitor) then
             declare
                Is_Class : constant Boolean :=
