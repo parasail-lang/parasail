@@ -108,6 +108,15 @@ package PSC.Messages is
       --  found by a directory search, whose errors matter only if
       --  one of its units turns out to be needed.
 
+   Use_Of_AI : constant String := "Use of AI";
+   --  The message kind by which PSC.Ada_Issues reports that the feature of an
+   --  Ada Issue is used; the message is its name.  It is captured and dropped
+   --  like any other message, but instead of being written out it is given to
+   --  Report_Use_Of_AI, since only then is it known that the use matters.
+
+   Report_Use_Of_AI : access procedure
+     (AI : String; Pos : Source_Positions.Source_Position) := null;
+
    function Is_Capturing return Boolean;
    --  True between Begin_Capture and End_Capture
 

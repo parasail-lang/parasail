@@ -20,6 +20,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 
 with PSC.Source_Positions;
+with PSC.Ada_Issues;
 with PSC.Trees.Identifier;
 with PSC.Trees.Invocation;
 with PSC.Trees.Lists;
@@ -1392,8 +1393,31 @@ package body PSC.Trees.Semantics.Interface_Rules is
       end if;
    end Check_Not_Abstract;
 
+   procedure Check_Indexing_Aspect
+     (Name : String; Aspect : Optional_Tree; From : Region_Ptr) is
+   --  Name is that of a hidden constant.  Report the use of AI22-0136-1 if it
+   --  gives an indexing aspect of a type that is not tagged.
+      At_Suffix : constant Natural :=
+        Natural'Max (Ada.Strings.Fixed.Index (Name, "@Constant_Indexing"),
+                     Ada.Strings.Fixed.Index (Name, "@Variable_Indexing"));
+      Sym : Sym_Ptr;
+   begin
+      if At_Suffix > 0 then
+         Sym := Strict_Ada.Type_Symbol
+           (Identifier.Make (Name (Name'First .. At_Suffix - 1),
+                             Find_Source_Pos (Aspect)), From);
+         if Sym /= null and then not Strict_Ada.Is_Tagged (Sym) then
+            Ada_Issues.Log_Use ("AI22-0136-1", Find_Source_Pos (Aspect));
+         end if;
+      end if;
+   end Check_Indexing_Aspect;
+
    procedure Check_Object (Obj : Obj_Decl.Tree; From : Symbols.Region_Ptr) is
    begin
+      if Is_Hidden (Strings.To_String (Obj.Name.Str)) then
+         Check_Indexing_Aspect
+           (Strings.To_String (Obj.Name.Str), Obj.Obj_Value, From);
+      end if;
       if Obj.Is_Ref or else Is_Hidden (Strings.To_String (Obj.Name.Str))
         or else (Obj.Is_Var and then Instances.Is_Any_Value (Obj.Obj_Value))
       then

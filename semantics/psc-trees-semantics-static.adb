@@ -31745,6 +31745,12 @@ package body PSC.Trees.Semantics.Static is
                then
                   --  It is worth considering as Obj.Op(...)
                   T.Sem_Info := Root_Sem_Ptr (Invocation_Sem);
+                  if Is_Strict (Visitor) and then Invocation_Sem /= null
+                    and then Interpretations.Has_Interp (Invocation_Sem.Interps)
+                  then
+                     Strict_Ada.Check_Prefixed_Call
+                       (Obj_Op.Prefix, Obj_Op.Selector, Visitor.Decl_Region);
+                  end if;
                end if;
             end;
 

@@ -373,6 +373,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Scalar (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym is known to be a scalar type or subtype
 
+   procedure Check_Prefixed_Call
+     (Object, Selector : Optional_Tree; From : Symbols.Region_Ptr);
+   --  Object.Selector is a call with Object as the first parameter.  Report
+   --  the use of AI22-0091-1 if the type of Object is not tagged.
+
    function Is_Tagged (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym is known to be a tagged type, or a subtype of one
 

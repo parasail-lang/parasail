@@ -61,6 +61,12 @@ psli main.psl -I ../lib_dir -command main
 - `-no-aspect-warnings` turns off the warnings for aspects in strict Ada that are not
   known or have no effect. The table is in `semantics/psc-ada_aspects.adb`: change it when
   an aspect is implemented.
+- `-require-status LEVEL` makes it an error to use, in strict Ada, a feature of an Ada Issue whose
+  status is below LEVEL (`proto`, `arg`, `ada2y` or `ada22`; the default is `proto`), and
+  `-allow-status LEVEL` turns off the warnings for those that have at least this status.
+  `-all-ai-uses` reports every use, not only the first of each AI. The table is in
+  `semantics/psc-ada_issues.adb`; `build/make_ada_issues.py` refreshes it from the ARG's web site.
+  See `design/ada_issue_status_plan.md`.
 - `-assertions check|ignore` sets the `Assertion_Policy` that holds where no pragma gives one;
   the default is `check` for the interpreter, and `ignore` for `a2xc.csh`, unless `-A` is given.
   Units of the library always check theirs.

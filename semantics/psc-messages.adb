@@ -280,6 +280,11 @@ package body PSC.Messages is
          return;
       end if;
 
+      if Message_Kind = Use_Of_AI then
+         Report_Use_Of_AI (S, Src_Pos);
+         return;
+      end if;
+
       Error_File_Manager.Lock_Error_File;  --  Lock during operation
 
       if Counting_Run_Time_Errors

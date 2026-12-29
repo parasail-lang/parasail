@@ -1,7 +1,6 @@
 # Reporting the use of features that are not yet standard
 
-Requested by the user on 2026-12-27. This is a design only: nothing is implemented, and the work
-starts when the user asks for it.
+Requested by the user on 2026-12-27, implemented on 2026-12-29 (section 9).
 
 ## 1. Purpose
 
@@ -15,12 +14,15 @@ The first `!status` line in the header of an AI counts, since it is the furthest
 gone; there can be others after it. For AI22-* these are the possible values, from the lowest to
 the highest:
 
-| Shown as | `!status` line | Meaning |
-|---|---|---|
-| Proto | `work item` | the ARG has started to work on it |
-| ARG | `ARG Approved` | approved by the ARG, to be forwarded to WG9 |
-| Ada2Y | `WG9 Approved` | approved by WG9, the Ada working group of ISO SC22, so on its way into the next standard |
-| Ada22 | `Amendment-1` | in the first Amendment, so effectively part of Ada 2022 |
+| Shown as | `!status` line | In the index of the ARG | Meaning |
+|---|---|---|---|
+| Proto | `work item` | Work Item | the ARG has started to work on it |
+| ARG | `ARG Approved` | ARG Approved | approved by the ARG, to be forwarded to WG9 |
+| Ada2Y | `WG9 Approved` | WG9 Approved | approved by WG9, the Ada working group of ISO SC22, so on its way into the next standard |
+| Ada2Y | `Revision-202Y` | Revision of Ada 2022 | equivalent to WG9 Approved; the wording is already in the online Ada 202Y RM |
+| Ada22 | `Amendment 1-2022` | Amendment 1 for Ada 2022 | in the first Amendment, so effectively part of Ada 2022 |
+
+"No Action", "Deleted" and "Received" have no level, as no feature should come from such an AI.
 
 A value that is not in this list must stop the script that makes the table (section 3), so that
 someone decides what it means, rather than be taken for one of the four.
@@ -96,4 +98,42 @@ They would be handled in `PSC.Syntax`, next to `-share` and `-all-errors`.
   with a warning. The first one includes instructions on how to turn the warning off.
 * 2026-12-29, by the user: the levels are named Proto, ARG, Ada2Y and Ada22, rather than
   Proto, ARG, WG9 and Std, so that it is clear which standard is meant.
+* 2026-12-29, by the user: "Revision-202Y" (in the index "Revision of Ada 2022") is equivalent to "WG9 Approved", so
+  Ada2Y.
 * Open: is one level enough, or should single AIs be allowed by name as well?
+
+## 9. As implemented (2026-12-29)
+
+* `PSC.Ada_Issues` has the table and `Log_Use`. A line has the number, the status and a phrase for the messages, such as
+  "a prefixed call for an untagged type"; the title is a comment. `build/make_ada_issues.py` reads the
+  [index of the ARG](http://www.ada-auth.org/AI22-SUMMARY.HTML), which gives the same status as the first `!status` line
+  (compared for six AIs), and updates the status and title of the AIs in the table. It stops at a value that it does not know.
+* A use goes through `PSC.Messages` with the kind `Use_Of_AI`, so it is saved or dropped as other messages are during a
+  trial or a directory search. Only when it would be written is it decided whether it is the first one, a warning or an error.
+* The flags are those of section 5, and `-ai-status AI=LEVEL`, which overrides the table. It is there for the tests, as the
+  table changes, and for a user who knows better. `a2xc.csh` has `-r LEVEL` (require) and `-q LEVEL` (allow). The compiler
+  program has to be built again (`-b2`) before it knows them.
+* Tests: `testsuite/Ada2Y/issue_status`. None of the 1707 executable tests of the ACATS that pass, which are all correct in
+  Ada 2022, gets a warning.
+
+### Features beyond Ada 2022 that work already
+
+Found by trying a small program for each AI that allows something new. All have the status Ada2Y, so they give a warning by
+default. GNAT 16.2 rejects the programs, or in the case of AI22-0059-1 does not know the aspect.
+
+| AI | Feature | Reported |
+|---|---|---|
+| AI22-0036-1 | `T'Last` and so on in the `Default_Value` of T | in the parser. An enumeration literal there is not reported: the AI permits it formally, but it is common in existing programs |
+| AI22-0059-1 | `Parallel_Calls` for types: accepted, without the rules for the primitive operations | in the parser |
+| AI22-0091-1 | prefixed calls for untagged types | in the semantic phase |
+| AI22-0134-1 | `Add_Named` and `Add_Unnamed` together | in the parser |
+| AI22-0136-1 | indexing aspects for untagged types | in the semantic phase |
+| AI22-0083-1 | conversions and renamings of dynamically tagged calls | no: the rule that it relaxes, 3.9.2 (9), is not checked at all, so the use is not recognized |
+| AI22-0142-1 | access to an array component whose bounds depend on a discriminant | no: static matching is not checked there |
+
+### Adding a feature
+
+1. Add a line to the table in `psc-ada_issues.adb`, with the phrase for the messages, and run the script.
+2. Call `Ada_Issues.Log_Use ("AI22-....-.", Pos)` in `ada_strict.y` for syntax, or in the semantic phase where it is
+   certain that the feature is used. In a trial or a generic unit nothing special is needed.
+3. Add a use to the tests of the feature, with `-ai-status` so that its output does not depend on the table.

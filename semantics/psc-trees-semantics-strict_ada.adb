@@ -23,6 +23,7 @@ with PSC.Univ_Integers;
 
 with PSC.Trees.Assign_Stmt;
 with PSC.Ada_Aspects;
+with PSC.Ada_Issues;
 with PSC.Trees.Annotation;
 with PSC.Trees.Block_Stmt;
 with PSC.Trees.Case_Construct;
@@ -2381,6 +2382,27 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Is_Tagged (Sym : Sym_Ptr) return Boolean is
      (Has_Module (Sym, Must_Be_Tagged => True));
+
+   procedure Check_Prefixed_Call
+     (Object, Selector : Optional_Tree; From : Region_Ptr) is
+      Sym : constant Sym_Ptr := Extended_Type (Object, From);
+   begin
+      if Sym /= null and then Sym.Kind = Type_Sym_Kind
+        and then not Is_Tagged (Sym)
+        and then Tree_Ptr_Of (Selector).all in Identifier.Tree
+        and then Ada.Strings.Fixed.Index
+          (Subtree_Image (Selector), "@") = 0
+        and then not Source_Positions."="
+          (Find_Source_Pos (Selector), Find_Source_Pos (Object))
+        and then not Source_Positions."="
+          (Find_Source_Pos (Selector), Source_Positions.Null_Source_Position)
+        --  Otherwise the call was made here, as for user-defined indexing
+        and then not Is_Concurrent_Operation
+          (Selection.Make (Prefix => Object, Selector => Selector), From)
+      then
+         Ada_Issues.Log_Use ("AI22-0091-1", Find_Source_Pos (Selector));
+      end if;
+   end Check_Prefixed_Call;
 
    function Unqualified_Boolean (Value : Optional_Tree)
      return Optional_Tree is

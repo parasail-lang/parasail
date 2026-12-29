@@ -24,6 +24,7 @@ with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Hashed_Sets;
 with Ada.Text_IO; use Ada.Text_IO;
 
+with PSC.Ada_Issues;
 with PSC.Command_Input;
 with PSC.Interpreter;
 with PSC.Object_Access;
@@ -1137,6 +1138,7 @@ package body PSC.Trees.Semantics is
 
       --  Add the needed library units to the library
       Library_Units.Take_Needed_Units (Library, Library_Bodies);
+      Num_Legality_Errors := Num_Legality_Errors + Ada_Issues.Take_Errors;
       if Library_Units.Is_Unit_Missing and then not Report_All_Errors then
          --  Do not report the errors that are due to that
          Put_Line (Current_Error, Integer'Image (Num_Legality_Errors)
@@ -1221,6 +1223,7 @@ package body PSC.Trees.Semantics is
          Ada.Text_IO.Put_Line ("Done with Second pass.");
       end if;
 
+      Sem_Error_Count := Sem_Error_Count + Ada_Issues.Take_Errors;
       if Sem_Error_Count + Num_Syntax_Errors > Num_Late_Errors then
          Static.Check_Generic_Units;
       end if;
@@ -1286,6 +1289,7 @@ package body PSC.Trees.Semantics is
       end if;
 
       Static.Check_Generic_Units;
+      Sem_Error_Count := Sem_Error_Count + Ada_Issues.Take_Errors;
       if Sem_Error_Count > 0 then
          Put_Line
            (Current_Error,

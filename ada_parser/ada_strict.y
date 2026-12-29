@@ -2634,6 +2634,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 
 with PSC.Ada_Aspects; use PSC.Ada_Aspects;
+with PSC.Ada_Issues;
 with PSC.Trees; use PSC.Trees;
 
 with PSC.Messages;
@@ -3475,7 +3476,13 @@ package body Ada_Strict_Parser is
                      Complain ("the aspect """ & Mark & """ cannot be "
                                & "specified for " & Image (Kind), Pos);
                   when Fine =>
-                     null;
+                     if Lower (Mark) = "parallel_calls"
+                       and then Kind in A_Type | A_Subprogram_Access_Type
+                         | A_Task | A_Protected_Unit | A_Formal_Type
+                       and then not Is_False (Lists.Nth_Element (Aspects, I))
+                     then
+                        PSC.Ada_Issues.Log_Use ("AI22-0059-1", Pos);
+                     end if;
                end case;
                if Lower (Mark) in "pre" | "post" and then Is_Class_Mark (Key)
                  and then Status_Of (Mark, Kind) /= Not_Allowed
@@ -3993,6 +4000,28 @@ package body Ada_Strict_Parser is
    --  Return the name of an entity that belongs to the type Name.
    --  See psc-trees-semantics-strict_ada.ads for these.
      (Id_Tree (Id_Str (Name) & "@" & Suffix, Find_Source_Pos (Name)));
+
+   function Has_Attribute_Of (Name, Value : Optional_Tree) return Boolean is
+   --  Return True if Value, the aspect Default_Value of the scalar type Name,
+   --  has an attribute of that type, as permitted by AI22-0036-1
+      Text : constant String := " " & Lower (Subtree_Image (Value)) & " ";
+      Mark : constant String := Lower (Id_Str (Name));
+      At_Mark : Natural := Ada.Strings.Fixed.Index (Text, Mark);
+      Next    : Positive;
+   begin
+      while At_Mark > 0 loop
+         Next := At_Mark + Mark'Length;
+         if Text (Next) in ''' | '#'
+           and then Text (Next + 1) in 'a' .. 'z' | '@'
+           and then Text (At_Mark - 1) not in 'a' .. 'z' | '0' .. '9' | '_'
+             | '.'
+         then
+            return True;
+         end if;
+         At_Mark := Ada.Strings.Fixed.Index (Text, Mark, From => Next);
+      end loop;
+      return False;
+   end Has_Attribute_Of;
 
    Last_Base_Mark : Tree_Ptr;
    --  The latest T that was made from T'Base by Subtype_Mark
@@ -6109,6 +6138,8 @@ package body Ada_Strict_Parser is
       elsif Seen (Add_Named) and Seen (Assign_Indexed) then
          Complain ("Add_Named and Assign_Indexed cannot both be specified",
                    Pos);
+      elsif Seen (Add_Named) and Seen (Add_Unnamed) then
+         PSC.Ada_Issues.Log_Use ("AI22-0134-1", Pos);
       end if;
    end Declare_Aggregate_Names;
 
@@ -6157,6 +6188,10 @@ package body Ada_Strict_Parser is
                   Is_New_Type => False,
                   Type_Definition => Aspect.Referent));
             elsif Mark = "default_value" then
+               if Has_Attribute_Of (Name, Aspect.Referent) then
+                  PSC.Ada_Issues.Log_Use
+                    ("AI22-0036-1", Find_Source_Pos (Aspect.Referent));
+               end if;
                --  See Default_Value in the semantic phase
                Declare_Constant
                  (Hidden (Name, "Initial"), Copy_Tree (Name),

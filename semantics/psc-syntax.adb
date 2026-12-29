@@ -22,6 +22,7 @@ with Ada.Text_IO;
 use  Ada.Text_IO;
 
 with PSC.Ada_Aspects;
+with PSC.Ada_Issues;
 with PSC.Command_Input;
 with PSC.Languages;
 with PSC.Messages;
@@ -234,7 +235,8 @@ package body PSC.Syntax is
         or else Flag = "-parcalls" or else Flag = "-parloops"
         or else Flag = "-lang" or else Flag = "-language"
         or else Flag = "-I" or else Flag = "-share"
-        or else Flag = "-assertions");
+        or else Flag = "-assertions"
+        or else PSC.Ada_Issues.Is_Flag (Flag));
    --  Return True if Flag is followed on the command line by a value
 
    function Is_Standard_Library_File
@@ -964,6 +966,16 @@ package body PSC.Syntax is
             PSC.Ada_Aspects.Warnings_Off := True;
          elsif Argument (I) = "-assertions" and then I < Arg_Count then
             PSC.Ada_Aspects.Ignore_Assertions := Argument (I + 1) = "ignore";
+         elsif Argument (I) = "-all-ai-uses" then
+            PSC.Ada_Issues.Report_All_Uses := True;
+         elsif PSC.Ada_Issues.Is_Flag (Argument (I)) and then I < Arg_Count
+         then
+            declare
+               Ignore : Boolean;
+            begin
+               PSC.Ada_Issues.Set_Flag
+                 (Argument (I), Argument (I + 1), Ignore);
+            end;
          end if;
       end loop;
 
@@ -1326,6 +1338,30 @@ package body PSC.Syntax is
                      return;  --  quit now  --
                   end if;
                   --  The value was used before the files were read
+
+               elsif Command_Arg = "-all-ai-uses" then
+                  null;  --  Was used before the files were read
+
+               elsif PSC.Ada_Issues.Is_Flag (Command_Arg) then
+                  declare
+                     Is_Valid : Boolean := False;
+                  begin
+                     Arg_Index := Arg_Index + 1;
+                     if Arg_Index <= Arg_Count then
+                        --  Was used before the files were read
+                        PSC.Ada_Issues.Set_Flag
+                          (Command_Arg, Argument (Arg_Index), Is_Valid);
+                     end if;
+                     if not Is_Valid then
+                        Put_Line (Standard_Error,
+                          "Fatal error: " & Command_Arg & " must be followed "
+                          & "by "
+                          & PSC.Ada_Issues.Expected_Value (Command_Arg) & ".");
+                        Total_Errors := Total_Errors + 1;
+                        Usage_Errors := Usage_Errors + 1;
+                        return;  --  quit now  --
+                     end if;
+                  end;
 
                elsif Command_Arg = "-fold-case" then
                   Fold_Case := True;

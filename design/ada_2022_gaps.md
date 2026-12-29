@@ -126,6 +126,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `package L is new Ada.Containers.Doubly_Linked_Lists (T)` is rejected ("not resolved: L.Next"), since the name of the
   instance hides a local variable L in the body of the generic package (8.3, 12.3; found 2026-12-29).
 * `Ada.Containers.Indefinite_Holders` is missing (A.18.18).
+* Illegal programs that are accepted (found 2026-12-29 while looking for features of AIs):
+  - `case X is` where X is a record or a string (5.4 (4)); for a record with `<>` in a choice the wrong alternative is
+    chosen. AI22-0153-1 (generalized case statement) would allow this, but it is not implemented.
+  - `X : constant R;` without a completion (7.4 (2)), even though AI22-0168-1 has another syntax for it.
+  - A record type with a component of its own type (3.10.1, 3.11.1).
+  - A primitive operation of a tagged type T with a parameter of a subtype that does not statically match T (3.9.2 (10)).
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).

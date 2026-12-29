@@ -1,0 +1,128 @@
+*** a2xi uses.adb -ai-status AI22-0091-1=ada22 -ai-status AI22-0134-1=ada22 -run
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -run
+values.ads:4:6: Warning: having both Add_Named and Add_Unnamed is not yet standard Ada (AI22-0134-1, status ARG)
+values.ads:4:6: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:33:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -all-ai-uses -run
+values.ads:4:6: Warning: having both Add_Named and Add_Unnamed is not yet standard Ada (AI22-0134-1, status ARG)
+values.ads:4:6: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:33:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+uses.adb:34:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+uses.adb:65:31: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -allow-status proto -run
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -require-status proto -run
+values.ads:4:6: Warning: having both Add_Named and Add_Unnamed is not yet standard Ada (AI22-0134-1, status ARG)
+values.ads:4:6: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:33:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -allow-status arg -run
+uses.adb:33:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+uses.adb:33:9: Info: the flag -allow-status proto turns off the warnings for features that have at least this status
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -require-status arg -run
+values.ads:4:6: Warning: having both Add_Named and Add_Unnamed is not yet standard Ada (AI22-0134-1, status ARG)
+values.ads:4:6: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:33:9: Error: a prefixed call for an untagged type (AI22-0091-1) has status Proto, but ARG is required
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -allow-status ada2y -run
+values.ads:4:6: Warning: having both Add_Named and Add_Unnamed is not yet standard Ada (AI22-0134-1, status ARG)
+values.ads:4:6: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:33:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -require-status ada2y -run
+values.ads:4:6: Error: having both Add_Named and Add_Unnamed (AI22-0134-1) has status ARG, but Ada2Y is required
+uses.adb:33:9: Error: a prefixed call for an untagged type (AI22-0091-1) has status Proto, but Ada2Y is required
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -allow-status ada22 -run
+values.ads:4:6: Warning: having both Add_Named and Add_Unnamed is not yet standard Ada (AI22-0134-1, status ARG)
+values.ads:4:6: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:33:9: Warning: a prefixed call for an untagged type is not yet standard Ada (AI22-0091-1, status Proto)
+ 24
+ 6
+ 6 201
+Exit status 0
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -require-status ada22 -run
+values.ads:4:6: Error: having both Add_Named and Add_Unnamed (AI22-0134-1) has status ARG, but Ada22 is required
+uses.adb:33:9: Error: a prefixed call for an untagged type (AI22-0091-1) has status Proto, but Ada22 is required
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -require-status arg -allow-status arg -all-ai-uses -run
+uses.adb:33:9: Error: a prefixed call for an untagged type (AI22-0091-1) has status Proto, but ARG is required
+uses.adb:34:9: Error: a prefixed call for an untagged type (AI22-0091-1) has status Proto, but ARG is required
+uses.adb:65:31: Error: a prefixed call for an untagged type (AI22-0091-1) has status Proto, but ARG is required
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi aspects.adb -ai-status AI22-0036-1=ada2y -ai-status AI22-0059-1=ada2y -ai-status AI22-0136-1=ada2y -run
+aspects.adb:7:62: Warning: an attribute of the type itself in its Default_Value is not yet standard Ada (AI22-0036-1, status Ada2Y)
+aspects.adb:7:62: Info: the flag -allow-status ada2y turns off the warnings for features that have at least this status
+aspects.adb:13:43: Warning: the aspect Parallel_Calls of a type is not yet standard Ada (AI22-0059-1, status Ada2Y)
+aspects.adb:19:14: Warning: an indexing aspect of an untagged type is not yet standard Ada (AI22-0136-1, status Ada2Y)
+ 10 7 2 10
+ 5 12 3
+Exit status 0
+*** a2xi aspects.adb -ai-status AI22-0036-1=ada2y -ai-status AI22-0059-1=ada2y -ai-status AI22-0136-1=ada2y -all-ai-uses -allow-status proto -run
+ 10 7 2 10
+ 5 12 3
+Exit status 0
+*** a2xi aspects.adb -ai-status AI22-0036-1=ada2y -ai-status AI22-0059-1=ada2y -ai-status AI22-0136-1=ada2y -all-ai-uses -require-status ada22 -run
+aspects.adb:7:62: Error: an attribute of the type itself in its Default_Value (AI22-0036-1) has status Ada2Y, but Ada22 is required
+aspects.adb:10:36: Error: an attribute of the type itself in its Default_Value (AI22-0036-1) has status Ada2Y, but Ada22 is required
+aspects.adb:13:43: Error: the aspect Parallel_Calls of a type (AI22-0059-1) has status Ada2Y, but Ada22 is required
+aspects.adb:19:14: Error: an indexing aspect of an untagged type (AI22-0136-1) has status Ada2Y, but Ada22 is required
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi no_uses.adb -ai-status AI22-0091-1=proto -ai-status AI22-0134-1=arg -require-status ada22 -run
+nothing to report
+Exit status 0
+*** a2xi no_uses.adb -ai-status AI22-9999-1=proto -run
+Fatal error: -ai-status must be followed by AI=LEVEL, where AI is an Ada Issue with an implemented feature, and LEVEL is proto, arg, ada2y or ada22.
+---- All done ----
+
+Exit status 2
+*** a2xi no_uses.adb -ai-status AI22-0091-1=draft -run
+Fatal error: -ai-status must be followed by AI=LEVEL, where AI is an Ada Issue with an implemented feature, and LEVEL is proto, arg, ada2y or ada22.
+---- All done ----
+
+Exit status 2
+*** a2xi no_uses.adb -require-status best -run
+Fatal error: -require-status must be followed by proto, arg, ada2y or ada22.
+---- All done ----
+
+Exit status 2

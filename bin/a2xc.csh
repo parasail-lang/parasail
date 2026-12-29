@@ -30,7 +30,7 @@ if ("$#argv" == 0) then
 endif
 
 # a ':' following a letter means that letter takes an argument
-set argv = `getopt "o:O:cm:gikb:lvwdhtxspaAun:I:" $*`
+set argv = `getopt "o:O:cm:gikb:lvwdhtxspaAun:I:r:q:" $*`
 if ("$status" != 0) then
    set exit_stat = 2
    goto print_help
@@ -72,6 +72,14 @@ while ("$1" != "--")
          breaksw
       case "-I":
          set front_flags = ($front_flags -I "$2")
+         shift
+         breaksw
+      case "-r":
+         set front_flags = ($front_flags -require-status "$2")
+         shift
+         breaksw
+      case "-q":
+         set front_flags = ($front_flags -allow-status "$2")
          shift
          breaksw
       case "-g":
@@ -381,6 +389,9 @@ echo "  -o <file_name> Set executable output file name (default <main>.exe)"
 echo "  -m <name>      Set the name of the main procedure"
 echo "  -c             Compile only the files named, do not link"
 echo "  -I <dir>       Search this directory for other units"
+echo "  -r <level>     Require at least this status of an Ada Issue whose feature is"
+echo "                 used: proto, arg, ada2y or ada22 (default proto)."
+echo "  -q <level>     No warnings for features with at least this status."
 echo "  -On            Optimization level, where n is in 0 .. 3."
 echo "  -a             Include run-time checks even when optimizing (the default)."
 echo "  -A             Check assertions (Assert, Pre, Post, predicates, invariants),"
