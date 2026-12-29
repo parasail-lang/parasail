@@ -635,10 +635,6 @@ were missing. Both were added on 2026-12-26:
 * Renaming a slice makes a copy, and sometimes stops code generation (C85006*).
 * In an instance, a formal `"<"` also captures `"<"` on other operands if the
   actual type is the same type. The run-time library avoids it.
-* Code generation stops with an internal error for a subtype `T range L .. F` in
-  an instance, if `L` and `F` are formal objects and the actual for the formal
-  type `T` is a subtype with a range, such as `Character range ' ' .. '~'`
-  (C35507P).
 * A call through an access parameter does not dispatch. A private primitive is
   overridden even where it is not visible (C392D01).
 * `Pre'Class` of an ancestor is not combined with that of an overriding (C611A*).

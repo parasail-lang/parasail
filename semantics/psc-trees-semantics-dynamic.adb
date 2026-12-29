@@ -4953,6 +4953,30 @@ package body PSC.Trees.Semantics.Dynamic is
       Finalize_Result_And_Ref_Operands (Visitor, T);
    end Emit_Code_And_Finalize_Resolved_Tree;
 
+   function Name_Of_Selected_Const (Const_Sem : Sem_Ptr) return String is
+   --  Return the name of a global constant that is a copy of the constant
+   --  of a module to which Const_Sem, a Sym_Reference_Info, refers.
+      Orig_Sem : constant Sem_Ptr :=
+        Sym_Ref_Ptr (Const_Sem).Underlying_Sem_Info;
+   begin
+      if Orig_Sem /= null and then Orig_Sem.Associated_Symbol /= null
+        and then
+          (Symbols.Is_Strict_Ada_Region
+             (Orig_Sem.Associated_Symbol.Enclosing_Region)
+           or else Ada.Strings.Fixed.Head
+             (Sym_Full_Name (Orig_Sem.Associated_Symbol), 9) = "Standard.")
+      then
+         --  The name in the source might leave out a package, such as
+         --  Standard in ASCII.DEL, whereas the object file that defines the
+         --  constant uses the full name
+         return Sym_Full_Name (Orig_Sem.Associated_Symbol);
+      else
+         --  TBD: Use the Sym_Full_Name instead?
+         --       But how does that incorporate the type instance?
+         return Subtree_Image (Const_Sem.Definition);
+      end if;
+   end Name_Of_Selected_Const;
+
    function Name_For_Object_Locator
      (Locator : Interpreter.Object_Locator;
       Enclosing_Type : Interpreter.Object_Locator :=
@@ -4995,7 +5019,7 @@ package body PSC.Trees.Semantics.Dynamic is
                begin
                   if Const_Sem.all in Sym_Reference_Info'Class then
                      --  Give full name if a qualified name
-                     return Subtree_Image (Const_Sem.Definition);
+                     return Name_Of_Selected_Const (Const_Sem);
                   elsif Const_Sem.all in Object_Semantic_Info'Class
                     and then Const_Sem.Associated_Symbol /= null
                   then
@@ -5324,11 +5348,8 @@ package body PSC.Trees.Semantics.Dynamic is
                end if;
 
                --  Provide a more explicit name
-               --  TBD: Use the Sym_Full_Name instead?
-               --       But how does that incorporate the type instance?
                CTK_Info.Info.Name :=
-                  Strings.String_Lookup
-                    (Subtree_Image (Const_Ref.Definition));
+                  Strings.String_Lookup (Name_Of_Selected_Const (Const_Sem));
             end;
          end if;
       end Copy_If_Needed;
@@ -16666,11 +16687,20 @@ package body PSC.Trees.Semantics.Dynamic is
                                        Const_Index : Obj_Sem_Info_Index := 0;
                                        Const_Sem : Sem_Ptr;
                                     begin
-                                       if Anon_Const_Ref = null then
+                                       if Anon_Const_Ref = null
+                                         or else Nth_Element
+                                           (Compile_Time_Known_Const_Table,
+                                            Anon_Const_Ref.all).all not in
+                                              Computation_Semantic_Info'Class
+                                       then
                                           --  TBD: Emit an internal error
                                           --       because constant not
                                           --       available?
-                                          --  Recurse to compute value
+                                          --  Recurse to compute value.  Do so
+                                          --  also if the value is a literal or
+                                          --  a selected constant, such as
+                                          --  ASCII.DEL in strict Ada, which
+                                          --  is not computed separately.
                                           pragma Assert
                                             (Visitor.Target_Local_Offset =
                                                Orig_Offset);
