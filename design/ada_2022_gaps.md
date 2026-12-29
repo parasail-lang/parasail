@@ -45,7 +45,7 @@ of them.
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
 | 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
-| 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized | medium; concerns the files of the finalization work |
+| 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | the result is never finalized; planned in `rm_7_6_1_finalization_of_prefixes_plan.md` | small to medium |
 | 3 | Assignment to a component of a variant that does not exist (C) | 4.1.3 | silently accepted | small |
 | 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported" | large |
 | 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
@@ -104,12 +104,19 @@ of them.
   `Constraint_Error`. In a delta aggregate it does.
 * The components of a private type are visible outside its package.
 * `F (X).C`, where F returns an object with controlled parts: the result is
-  never finalized.
+  never finalized. See `rm_7_6_1_finalization_of_prefixes_plan.md`.
+* The tested expression of a membership test, and the prefix of `F (X)'Range`, are evaluated two
+  or more times (4.5.2, 3.6.2; found 2026-12-29). Part of the same plan.
+* Implicit dereference of a whole object or function result, `X := Ref_Obj;` (4.1.5; found
+  2026-12-29). It works as a prefix, and for the indexing of containers.
+* Objects allocated for a local access type to a library-level type are finalized only at the end
+  of the program (7.6.1(11); C761002).
 * `T'(F)`, where F is a function, a declare expression or a conditional expression, as the
   initial value of a class-wide object: `Constraint_Error` in the interpreter.
 * A call that gets its tag from the context (3.9.2(18)) uses the tag of the declared type.
 * `use Big_Integers;`, with the simple name of a sibling, has no effect in the body of a
-  child unit, and an inherited subprogram is visible only with a use clause for its unit.
+  child unit. The same is true of a nested package that is named by means of another use
+  clause, if both units are in the same file. An inherited subprogram is visible only with a use clause for its unit.
 * The actual type of a generic is not compared with the kind of the formal type
   (`range <>`, `mod <>`) nor with its aspect `Atomic`; `aliased` is not required of an
   actual parameter for an `aliased` formal parameter.
