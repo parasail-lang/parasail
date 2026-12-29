@@ -373,7 +373,7 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   `T@Constant_Indexing`; `Expand_Loop` turns `for E of C` into a loop over
   cursors. Quantified expressions over containers are not handled, nor is
   `X : T := V.Constant_Reference (C)` without `.Element.all`.
-* Limits: no tampering checks; `Empty_Map` and `Empty_Set` are functions; after
+* Limits: `Empty_Map` and `Empty_Set` are functions; after
   `Set.Replace_Element` the old cursor does not follow the element;
   `Update_Element_Preserving_Key` is missing.
 * Aggregates evaluate the value of each component separately, as Ada requires,
