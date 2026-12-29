@@ -227,6 +227,19 @@ C394002 and C394003 ("use of Q not resolved") are to be looked at in step 3. The
 * Not done, and not about interfaces: the body of an entry is not checked for Global (that of a protected procedure
   is), so neither is a requeue statement in it. `for all R of V` over a container is next on the list of the user.
 
+### Checks at the end (2026-12-29)
+
+* Full ACATS, compared with the last full run (before item (C)): 475 B-tests pass (440 before), and 1707 of the 2671 others,
+  91 of them for the first time. No test is lost, except for those that sometimes fail with the older builds too.
+* The six language suites: only the known failures, after a correction. Since step 7, an instance with the actual type
+  `Shape'Class` was rejected if Shape is abstract: in the instance the formal type is a name for the class-wide type
+  (`Strict_Ada.Is_Class_Wide_Subtype`). Only `Ada202x/user_programs` had such an instance; now
+  `Ada2Y/tagged/class_wide_actuals.adb` has as well.
+* Compiled code (sources of step 9, d2a7298, before the two corrections): 245 programs print the same as with the
+  interpreter, 91 are skipped, and the 4 that differ are those that differed before. All type descriptors agree.
+* A renaming of an abstract function was rejected too, since the copy of an operation in the region of its type does not
+  tell that it is a renaming (B831001).
+
 ### Step 6 (2026-12-29)
 
 * Every task interface gets a hidden abstract function `Task@Number`, also if an ancestor has one, since the parser
