@@ -1,0 +1,29 @@
+*** lasting.adb
+ 1 2 1 2 1 2 3 4 6 1 2 1 2 1 2
+ 1 2 1 2 1 2
+ 7 8 7 8
+ 3 2 1
+ 9 9
+Exit status 0
+*** temporaries.adb
+temporaries.adb:38:33: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:42:26: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:46:22: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:50:30: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:54:35: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:58:38: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:62:35: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:66:28: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:70:29: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+temporaries.adb:74:35: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+ 1 Program_Error
+ 2 Program_Error
+ 3 Program_Error
+ 4 Program_Error
+ 5 Program_Error
+ 6 Program_Error
+ 7 Program_Error
+ 8 Program_Error
+ 9 Program_Error
+ 10 Program_Error
+Exit status 0

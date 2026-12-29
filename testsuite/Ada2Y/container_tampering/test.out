@@ -1,4 +1,6 @@
 *** hashed.adb
+hashed.adb:196:29: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+hashed.adb:204:29: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
 no iterator
   MAP_REPLACE: allowed
   MAP_REPLACE_AT: allowed
@@ -109,6 +111,7 @@ empty containers
   lengths 0 0 FALSE FALSE FALSE
 Exit status 0
 *** lists.adb
+lists.adb:178:26: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
 no iterator
   DO_REPLACE: allowed
   DO_SWAP: allowed
@@ -188,6 +191,8 @@ Program_Error for a temporary
 Program_Error for an empty list
 Exit status 0
 *** ordered.adb
+ordered.adb:217:29: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
+ordered.adb:225:29: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
 no iterator
   MAP_REPLACE: allowed
   MAP_REPLACE_AT: allowed
@@ -337,6 +342,7 @@ Program_Error for a copy
 FALSE FALSE FALSE FALSE FALSE FALSE FALSE
 Exit status 0
 *** trees.adb
+trees.adb:157:23: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
 no iterator
   DO_REPLACE: allowed
   DO_SWAP: allowed
@@ -423,6 +429,7 @@ Program_Error for a temporary
   nodes 1 FALSE FALSE
 Exit status 0
 *** vector_ends.adb
+vector_ends.adb:39:27: Warning: The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or declare a renaming of the container before the loop
 a temporary
   finalize 1
   finalize 2

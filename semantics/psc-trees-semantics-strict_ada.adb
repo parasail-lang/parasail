@@ -5921,6 +5921,147 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Chunk_Parameters;
 
+   function Is_Temporary (Name : Optional_Tree; From : Region_Ptr)
+     return Boolean;
+   --  Return True if Name denotes the result of a function call or an
+   --  aggregate, or a part of one, so that it does not outlive the
+   --  statement or loop scheme that it is in
+
+   function Is_Temporary (Name : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+
+      function Is_Reference (Sym : Sym_Ptr) return Boolean is
+      --  Return True if a value of type Sym refers to some other object
+        (Designated_Type (Sym) /= null
+         or else Aspect_Name (Sym, "Implicit_Dereference") /= "");
+
+      function Call_Result return Sym_Ptr is
+      --  Return the type of the result, where Name is a function call
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+         Prefix : constant Optional_Tree :=
+           (if T in Invocation.Tree then Invocation.Tree (T).Prefix else Name);
+         Num_Args : constant Natural :=
+           (if T in Invocation.Tree
+            then Lists.Length (Invocation.Tree (T).Operands) else 0);
+         Sym : constant Sym_Ptr := Name_Symbol (Prefix, From);
+      begin
+         if Sym /= null and then Sym.Kind = Operation_Sym_Kind then
+            return Result_Type (For_Call (Sym, Num_Args));
+         end if;
+         declare
+            Sel : Selection.Tree renames
+              Selection.Tree (Tree_Ptr_Of (Prefix).all);
+         begin
+            return Result_Type (For_Call
+              (Operation_Of
+                 (Extended_Type (Sel.Prefix, From),
+                  Strings.To_String
+                    (Identifier.Tree (Tree_Ptr_Of (Sel.Selector).all).Str)),
+               Num_Args + 1));
+         end;
+      end Call_Result;
+
+      Result, Sym : Sym_Ptr;
+   begin
+      if Is_Null (Name) then
+         return False;
+      elsif Is_Function_Call (Name, From) then
+         Result := Call_Result;
+         return Result /= null and then not Is_Reference (Result);
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      begin
+         if T in Selection.Tree then
+            Result := Extended_Type (Name, From);
+            return Is_Temporary (Selection.Tree (T).Prefix, From)
+              and then Result /= null and then not Is_Reference (Result);
+         elsif T not in Invocation.Tree then
+            return False;
+         end if;
+         declare
+            Inv : Invocation.Tree renames Invocation.Tree (T);
+            Operand : constant Optional_Tree :=
+              (if Lists.Length (Inv.Operands) = 1
+               then Lists.Nth_Element (Inv.Operands, 1)
+               else Null_Optional_Tree);
+         begin
+            if Inv.Kind = Invocation.Container_Aggregate then
+               return True;
+            elsif Inv.Kind = Invocation.Class_Aggregate then
+               --  A qualified expression with a name is a view of the object
+               return Is_Null (Operand)
+                 or else Tree_Ptr_Of (Operand).all not in
+                   Identifier.Tree | Selection.Tree | Invocation.Tree
+                 or else Is_Temporary (Operand, From);
+            elsif Is_Null (Inv.Prefix) then
+               return False;
+            end if;
+            Sym := Name_Symbol (Inv.Prefix, From);
+            if Sym /= null and then Sym.Kind = Type_Sym_Kind then
+               --  A type conversion
+               return Is_Temporary (Operand, From);
+            end if;
+            Result := Extended_Type (Name, From);
+            return Is_Temporary (Inv.Prefix, From)
+              and then Result /= null and then not Is_Reference (Result);
+         end;
+      end;
+   end Is_Temporary;
+
+   procedure Check_Iterated_Container
+     (Iterate : Optional_Tree; From : Region_Ptr) is
+   --  Iterate is the iterator name of a loop "for C in Iterate".  If it is a
+   --  call of an iterator function of Ada.Containers for a temporary, then
+   --  produce a warning, since the container is finalized when the iterator
+   --  has been created, while tampering with it is prohibited.
+   --  RM 7.6.1 (17.2/1), A.18.2 (91/5, 230.2/5)
+      T : Trees.Tree'Class renames Tree_Ptr_Of (Iterate).all;
+      Name : constant Optional_Tree :=
+        (if T in Invocation.Tree then Invocation.Tree (T).Prefix else Iterate);
+      Num_Args : constant Natural :=
+        (if T in Invocation.Tree
+         then Lists.Length (Invocation.Tree (T).Operands) else 0);
+      Op : Sym_Ptr;
+      Container : Optional_Tree;
+   begin
+      if not Is_Function_Call (Iterate, From) then
+         return;
+      end if;
+      Op := Name_Symbol (Name, From);
+      if Op /= null and then Op.Kind = Operation_Sym_Kind then
+         if Num_Args = 0 then
+            return;
+         end if;
+         Container := Lists.Nth_Element (Invocation.Tree (T).Operands, 1);
+         if Tree_Ptr_Of (Container).all in Reference.Tree then
+            Container := Reference.Tree (Tree_Ptr_Of (Container).all).Referent;
+         end if;
+      else
+         Container := Selection.Tree (Tree_Ptr_Of (Name).all).Prefix;
+         Op := Operation_Of
+           (Extended_Type (Container, From),
+            Strings.To_String (Identifier.Tree (Tree_Ptr_Of (Selection.Tree
+              (Tree_Ptr_Of (Name).all).Selector).all).Str));
+      end if;
+      if Op /= null and then Not_Null (Op.Definition)
+        and then Ada.Strings.Fixed.Index
+          (Strings.To_String (Strings.To_U_String
+             (Find_Source_Pos (Op.Definition).File)),
+           "/ada_rts/ada-containers-") > 0
+        and then Aspect_Name
+          (Extended_Type (Container, From), "Default_Iterator") /= ""
+        --  Otherwise it is the cursor for Iterate_Subtree
+        and then Is_Temporary (Container, From)
+      then
+         Sem_Warning
+           ("The container is finalized before the loop starts, so "
+            & "Program_Error is raised; use ""for ... of"", or declare a "
+            & "renaming of the container before the loop",
+            Src_Pos => Find_Source_Pos (Iterate));
+      end if;
+   end Check_Iterated_Container;
+
    procedure Expand_One_Loop
      (T : in out For_Loop_Construct.Tree; From : Region_Ptr);
 
@@ -6293,6 +6434,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Container_Type, Iterate_Type, Has_Element, Cursor);
          if Iterate_Type = null then
             return;
+         end if;
+         if not Is_Of then
+            Check_Iterated_Container (Iterate, From);
          end if;
          if Is_Parallel
            and then Sym_Name (Iterate_Type) not in

@@ -168,7 +168,7 @@ work as with GNAT (A with C)? Steps 1 to 5 are the same for both.
 
 ## 8. State, and what was learned
 
-Steps 1 to 5 are done (2026-12-29). Step 6, the warning, is left.
+All six steps are done (2026-12-29).
 
 *Step 1.* Two more errors came up: a loop over an iterator that has a name copied the iterator and
 finalized the copy once too often, and `return;` inside an extended return of a class-wide function lost
@@ -232,3 +232,18 @@ instead of calling `Atomic_Add`. `V.Element (I)` and `V.Replace_Element (I, X)` 
 * A reference in GNAT 15 prohibits only tampering with cursors. The RM asks for elements as well
   (A.18.2 (147.7/5, 147.10/3)), so `for E of L loop L.Replace_Element (...);` with indefinite elements
   raises `Program_Error` here.
+
+*Step 6, the warning* (`Check_Iterated_Container` in `psc-trees-semantics-strict_ada.adb`): for a loop
+`for C in ...`, if the iterator function comes from `Ada.Containers` and the container is a temporary:
+
+    The container is finalized before the loop starts, so Program_Error is raised; use "for ... of", or
+    declare a renaming of the container before the loop
+
+* A temporary is a function result, an aggregate, a qualified expression or a conversion of one of these, or a
+  component of one. `F (X).Iterate`, `Iterate (F (X))`, `F (X).Items.Iterate` and `Vector'([1, 2]).Iterate` get the
+  warning. A function result of an access or reference type does not count.
+* `Iterate_Subtree (First_Child (P))` has no warning: only the cursor is a temporary. If the cursor belongs to a
+  temporary tree, as in `Iterate_Subtree (F (X).Root)`, the exception comes without a warning.
+* There is no warning for iterator functions of the user, nor for the declaration of an iterator object,
+  `I : ... := F (X).Iterate;`, which raises `Program_Error` as well.
+* The warning does not change the exit status. Tests: `testsuite/Ada2Y/iterator_warnings`.
