@@ -248,14 +248,20 @@ package body Ada.Containers.Doubly_Linked_Lists is
      (Container : List; Position : Cursor) return Constant_Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Ptr.Item);
+      return Result : Constant_Reference_Type do
+         Result.Element := Position.Ptr.Item;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
    end Constant_Reference;
 
    function Reference
      (Container : in out List; Position : Cursor) return Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Ptr.Item);
+      return Result : Reference_Type do
+         Result.Element := Position.Ptr.Item;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
    end Reference;
 
    procedure Assign (Target : in out List; Source : List) is

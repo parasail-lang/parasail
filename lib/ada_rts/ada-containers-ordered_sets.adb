@@ -206,7 +206,10 @@ package body Ada.Containers.Ordered_Sets is
      (Container : Set; Position : Cursor) return Constant_Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Node.Key);
+      return Result : Constant_Reference_Type do
+         Result.Element := Position.Node.Key;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
    end Constant_Reference;
 
    -------------------------

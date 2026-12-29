@@ -308,6 +308,34 @@ empty containers
   Program_Error for a set
   lengths 0 0 FALSE FALSE FALSE
 Exit status 0
+*** references.adb
+APPEND_OWN: Program_Error
+APPEND_OWN_SUM: Program_Error
+APPEND_ELEMENT: allowed
+APPEND_OWN_STRING: Program_Error
+ASSIGN_OWN: allowed
+ASSIGN_OWN_STRING: allowed
+APPEND_AFTERWARDS: allowed
+REPLACE_BY_OWN: Program_Error
+APPEND_IN_IF: allowed
+APPEND_IN_CASE: allowed
+APPEND_RENAMED: Program_Error
+APPEND_IN_RANGE_LOOP: allowed
+LIST_LOOP: Program_Error
+HASHED_LOOP: Program_Error
+HASHED_INSERT: Program_Error
+ORDERED_INSERT: Program_Error
+ORDERED_REPLACE: Program_Error
+SET_LOOP: Program_Error
+TREE_LOOP: Program_Error
+REPLACE_BY_OWN: Program_Error
+Program_Error in Change
+!d *ashed ordered
+!?
+Program_Error for a copy
+ 2 7
+FALSE FALSE FALSE FALSE FALSE FALSE FALSE
+Exit status 0
 *** trees.adb
 no iterator
   DO_REPLACE: allowed

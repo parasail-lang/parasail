@@ -250,23 +250,39 @@ package body Ada.Containers.Hashed_Maps is
      (Container : Map; Position : Cursor) return Constant_Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Node.Element);
+      return Result : Constant_Reference_Type do
+         Result.Element := Position.Node.Element;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
    end Constant_Reference;
 
    function Reference
      (Container : in out Map; Position : Cursor) return Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Node.Element);
+      return Result : Reference_Type do
+         Result.Element := Position.Node.Element;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
    end Reference;
 
    function Constant_Reference
      (Container : Map; Key : Key_Type) return Constant_Reference_Type is
-     ((Element => Find_Key (Container, Key).Element));
+   begin
+      return Result : Constant_Reference_Type do
+         Result.Element := Find_Key (Container, Key).Element;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
+   end Constant_Reference;
 
    function Reference
      (Container : in out Map; Key : Key_Type) return Reference_Type is
-     ((Element => Find_Key (Container, Key).Element));
+   begin
+      return Result : Reference_Type do
+         Result.Element := Find_Key (Container, Key).Element;
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
+   end Reference;
 
    -------------------------
    -- Insertion, deletion --

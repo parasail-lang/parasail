@@ -82,11 +82,14 @@ is
 
    type Element_Access is access all Element_Type;
 
+   --  While a reference exists, tampering with elements is prohibited
    type Constant_Reference_Type is record
       Element : Element_Access;
+      Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
    type Reference_Type is record
       Element : Element_Access;
+      Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
 
    function Constant_Reference

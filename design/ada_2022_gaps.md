@@ -52,7 +52,7 @@ of them.
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
-| 9 | Containers: `Tampering_With_Cursors_Prohibited`, and the checks that go with it | A.18 | missing; planned in `rm_a_18_2_tampering_and_iterators_plan.md` (alternatives decided), should precede 8 | medium |
+| 9 | Containers: `Tampering_With_Cursors_Prohibited`, and the checks that go with it | A.18 | done 2026-12-29, except for the warning for `F (X).Iterate`; see `rm_a_18_2_tampering_and_iterators_plan.md`, section 8 | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |
@@ -108,6 +108,9 @@ of them.
 * A computed constant, such as `V : constant Boolean := not (1 = 2);`, in the visible part of an instance
   that is nested in another instance raises an internal `Constraint_Error` (Get_Known_Type_Descriptor in
   psc-trees-semantics-dynamic.adb; found 2026-12-29).
+* `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
+  operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
+  found 2026-12-29).
 * Implicit dereference of a whole object or function result, `X := Ref_Obj;` (4.1.5; found
   2026-12-29). It works as a prefix, and for the indexing of containers.
 * Objects allocated for a local access type to a library-level type are finalized only at the end

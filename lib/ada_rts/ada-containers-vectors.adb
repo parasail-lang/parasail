@@ -491,27 +491,45 @@ package body Ada.Containers.Vectors is
    function Constant_Reference
      (Container : Vector; Index : Index_Type)
       return Constant_Reference_Type is
-     ((Element => Container.Data.Items
-         (Checked_Position (Container, Index))));
+   begin
+      return Result : Constant_Reference_Type do
+         Result.Element := Container.Data.Items
+           (Checked_Position (Container, Index));
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
+   end Constant_Reference;
 
    function Reference
-     (Container : in out Vector; Index : Index_Type) return Reference_Type is
-     ((Element => Container.Data.Items
-         (Checked_Position (Container, Index))));
+     (Container : in out Vector; Index : Index_Type)
+      return Reference_Type is
+   begin
+      return Result : Reference_Type do
+         Result.Element := Container.Data.Items
+           (Checked_Position (Container, Index));
+         Result.Mark.Start (Container.Data.Counts'Access);
+      end return;
+   end Reference;
 
    function Constant_Reference
      (Container : Vector; Position : Cursor)
       return Constant_Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Data.Items (Position.N));
+      return Result : Constant_Reference_Type do
+         Result.Element := Position.Data.Items (Position.N);
+         Result.Mark.Start (Position.Data.Counts'Access);
+      end return;
    end Constant_Reference;
 
    function Reference
-     (Container : in out Vector; Position : Cursor) return Reference_Type is
+     (Container : in out Vector; Position : Cursor)
+      return Reference_Type is
    begin
       Check_Cursor (Container, Position);
-      return (Element => Position.Data.Items (Position.N));
+      return Result : Reference_Type do
+         Result.Element := Position.Data.Items (Position.N);
+         Result.Mark.Start (Position.Data.Counts'Access);
+      end return;
    end Reference;
 
    --------------------------

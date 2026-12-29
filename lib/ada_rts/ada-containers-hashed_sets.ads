@@ -75,8 +75,10 @@ is
       Process : not null access procedure (Element : Element_Type))
      with Global => in all;
 
+   --  While a reference exists, tampering with elements is prohibited
    type Constant_Reference_Type is record
       Element : Implementation.Key_Access;
+      Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
    function Constant_Reference
      (Container : Set; Position : Cursor) return Constant_Reference_Type

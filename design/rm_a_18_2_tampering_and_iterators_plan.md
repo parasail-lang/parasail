@@ -168,14 +168,14 @@ work as with GNAT (A with C)? Steps 1 to 5 are the same for both.
 
 ## 8. State, and what was learned
 
-Steps 1 to 4 are done (2026-12-29).
+Steps 1 to 5 are done (2026-12-29). Step 6, the warning, is left.
 
 *Step 1.* Two more errors came up: a loop over an iterator that has a name copied the iterator and
 finalized the copy once too often, and `return;` inside an extended return of a class-wide function lost
 the result. An iterator type may now also have the interface as a progenitor.
 
-*Step 2.* `Ada.Containers.Tampering` holds two counts, `Marks` (all that prohibit tampering with cursors) and
-`Elements` (those that prohibit tampering with elements as well). They are part of the record that is
+*Step 2.* `Ada.Containers.Tampering` holds two counts, `Cursors` (those that prohibit only tampering with
+cursors) and `Elements` (those that prohibit tampering with elements, and so with cursors as well). They are part of the record that is
 allocated for the container, never of the container itself. In support of it, the attribute
 `Definite` (RM 12.5.1 (22)) is new.
 
@@ -211,3 +211,24 @@ allocated for the container, never of the container itself. In support of it, th
   elements.
 * GNAT 15 has no check in `Copy_Subtree`, nor in `Include`, `Exclude` and `Replace` of ordered containers if
   nothing is inserted or deleted, and allows `for C in F (X).Iterate`. The RM asks for these checks.
+
+*Step 5, references.* `Reference_Type` and `Constant_Reference_Type` have a component `Mark` of the type
+`Tampering.Reference_Mark`, which is controlled and not limited, since references can be copied.
+
+CPU time of the debugging build of the interpreter for 30,000 elements of a vector (without the start
+of the program):
+
+| | before | first version | now |
+|---|---|---|---|
+| `S := S + V (I)` | 1.0 s | 4 to 5 times as long | 2.0 s |
+| `for E of V` | 0.9 s | 4 to 5 times as long | 1.9 s to 2.5 s |
+
+So an access takes about 0.07 ms rather than 0.03 ms. The finalization as such costs nearly nothing. What
+helped was one atomic operation per mark rather than two, and using the compare-and-exchange operation directly
+instead of calling `Atomic_Add`. `V.Element (I)` and `V.Replace_Element (I, X)` are not affected.
+
+* `V.Append (V (1))` raises `Program_Error`, as with GNAT, since the reference exists until the end of the
+  statement. `V.Append (V.Element (1))` is right. `if V (1) > 0 then V.Append (X);` is allowed.
+* A reference in GNAT 15 prohibits only tampering with cursors. The RM asks for elements as well
+  (A.18.2 (147.7/5, 147.10/3)), so `for E of L loop L.Replace_Element (...);` with indefinite elements
+  raises `Program_Error` here.
