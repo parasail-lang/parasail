@@ -27,12 +27,13 @@ An object is finalized only "if the object was successfully initialized".
   of a function. The same if the task is aborted between two components.
 * For an allocator, 20.1/3 only says that the parts may be finalized with the
   master that encloses the allocator, so a test must allow for that.
-* Ours: `testsuite/Ada2Y/partial_initialization`. Neither the interpreter nor
-  compiled code finalized these parts, and no ACATS test failed because of it.
+* Ours: `testsuite/Ada2Y/partial_initialization`. The interpreter did not finalize
+  these parts. When that was fixed, C760010 passed too, but what it tests is the
+  exception; it would also pass if the parts were not finalized.
 
 ### 2. Renaming of predefined operators: 8.5.4(7)
 
-* Nearest: C85017A, C854001, C854003 and the C87B tests rename only `"+"`, `"-"`,
+* Nearest: C83031A, C85017A, C854001, C854003 and the C87B tests rename only `"+"`, `"-"`,
   `"*"`, `"/"` and `"="`. B85013C and B85013D rename `"&"`, but are B-tests. The
   renamings of `"<"` and `">"` are of those in `Ada.Calendar`, and the one of
   `"**"` is of a function of a numerics package. A predefined operator that is
