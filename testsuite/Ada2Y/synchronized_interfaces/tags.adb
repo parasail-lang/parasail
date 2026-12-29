@@ -11,6 +11,9 @@ procedure Tags is
    type I1 is interface;
    procedure Q (X : I1) is abstract;
    type I2 is interface;
+   type No_Child is abstract tagged null record;
+   function Make return No_Child is abstract;
+   function Create return No_Child renames Make;  --  need not be abstract
    type L2 is new I1 with null record;
    procedure Q (X : L2) is null;
    end P;

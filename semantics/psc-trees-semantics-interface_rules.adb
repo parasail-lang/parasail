@@ -1450,6 +1450,8 @@ package body PSC.Trees.Semantics.Interface_Rules is
       if Op.Is_Abstract or else Op.Is_Generic_Formal or else Op.Is_Formal
         or else Not_Null (Op.Op_Equiv)
         or else Op_Sem.Associated_Symbol = null
+        or else Is_Type_Region (Op_Sem.Associated_Symbol.Enclosing_Region)
+        --  A copy, which does not tell whether this is a renaming
         or else Is_Hidden (Sym_Name (Op_Sem.Associated_Symbol))
         or else Op.Operation_Kind not in Operation.Operation_Specifier
       then

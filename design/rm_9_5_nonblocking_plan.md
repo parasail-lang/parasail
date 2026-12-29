@@ -41,7 +41,7 @@ and types it uses (`Use_Formal`), as for `Global`.
   every controlled type would be rejected there, and the text doesn't show the call.
 * 9.5(57/5) (storage pools), 9.5(62/5) to 9.5(66/5) (predefined equality), 9.5(70/5), 9.5(71/5).
 * The aspect `Dispatching` (H.7.1), which is ignored for `Global` as well.
-* `B950007` needs task and protected types that implement interfaces, which are not supported.
+* `B950007` needs task and protected types that implement interfaces (supported since 2026-12-29).
 
 ## 3. Steps, each with a commit
 
@@ -103,6 +103,5 @@ exist in the "Indefinite", "Wide" or function form.
 **Step 4** is done. A parallel loop or block turns on the checks for a program that doesn't use the
 aspect anywhere else. A parallel loop with a procedural iterator is a call with the body as a
 parameter; both the body and the call are in the parallel construct, so the iterator procedure
-has to be nonblocking. The message says that the aspect is needed. `B950007` still waits for
-synchronized interfaces.
+has to be nonblocking. The message says that the aspect is needed.
 * `B950007` passes since synchronized interfaces are supported; see `rm_3_9_4_synchronized_interfaces_plan.md`, step 9.

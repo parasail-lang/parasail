@@ -47,7 +47,7 @@ of them.
 | 1 | `Type_Invariant` (A) | 7.3.2 | done 2026-12-28, with `Pre'Class` and `Post'Class`; see `rm_7_3_2_type_invariants_plan.md` and `rm_6_1_1_class_wide_contracts_plan.md` | |
 | 2 | Finalization of the result in `F (X).C` (B) | 7.6.1 | done 2026-12-28, except for tasks in the result and explicitly aliased parameters; see `rm_7_6_1_finalization_of_prefixes_plan.md` | small |
 | 3 | Components of a variant that do not exist (C) | 4.1.3 | done 2026-12-29, for all uses, not only assignments; see `rm_4_1_3_variant_components_plan.md` | |
-| 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | error "Not yet supported"; plan in `rm_3_9_4_synchronized_interfaces_plan.md` | large |
+| 4 | Synchronized interfaces (D) | 9.1, 9.4, 3.9.4 | done 2026-12-29, with controlling access parameters and the rules for overriding; see `rm_3_9_4_synchronized_interfaces_plan.md` | |
 | 5 | Quantified expressions over containers (D) | 4.5.8 | error | small |
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing | large, in parts |
 | 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
@@ -95,7 +95,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram.
 * C452A01 of the ACATS does not finish.
-* Synchronized interfaces, and quantified expressions over containers.
+* Quantified expressions over containers.
 * `pragma Import` and the aspect `Import` are rejected as not supported.
 * Pragmas that are not known, or that have no effect, are ignored silently.
 * `Pre'Class` and `Post'Class` are inherited and checked since 2026-12-28; the few cases that
@@ -110,8 +110,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * The components of a private type are visible outside its package.
 * `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
   `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
-* An entry call made by the evaluation of a parameter of a timed or conditional entry call is itself timed
-  or conditional (9.7.2, 9.7.3; found 2026-12-29). See `rm_3_9_4_synchronized_interfaces_plan.md`, 3.1.
 * `function ">" (Left, Right : Time) return Boolean renames Ada.Calendar.">";` calls itself: `Storage_Error`
   (8.5.4; C960002; found 2026-12-29). b9c8c74 on `stt/work` might correct it.
 * `return Item (P.all);`, where P designates an extension of Item and Item is the result type, gives a value that
@@ -120,9 +118,11 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   error or a hang until 2026-12-29. About 40 tests of the ACATS that hung pass since then.
 * `R'Digits'Image` and `F'Delta'Image` are syntax errors, since the lexical analyzer takes the second
   apostrophe for the start of a character literal (2.2; found 2026-12-29).
-* The operations of the second progenitor of an interface are not found in a call through the class of that
-  interface, and there is no prefixed call for a controlling access parameter (3.9.4, 4.1.3; found
-  2026-12-29). See `rm_3_9_4_synchronized_interfaces_plan.md`, section 6.
+* `Y : access T'Class := X;`, where X is of the type `access T`, overflows the stack of the compiler
+  (3.10.2, 4.6; found 2026-12-29).
+* A nonabstract type derived from an abstract null extension has to override an inherited function with a
+  controlling result, which is not checked (3.9.3 (4); B393005, B393008; found 2026-12-29).
+* The body of an entry is not checked for its aspect Global (6.1.2; found 2026-12-29).
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).
