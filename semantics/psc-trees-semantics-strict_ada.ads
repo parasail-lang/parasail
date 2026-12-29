@@ -748,6 +748,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return an expression for the tag of Tagged_Type, or of Object if that is
    --  not null, which is an object of its class
 
+   function Same_Storage
+     (Left, Right : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
+      return Optional_Tree;
+   --  Return a Boolean expression that tells whether two objects have the same
+   --  storage, for Left'Overlaps_Storage (Right) and
+   --  Left'Has_Same_Storage (Right), RM 13.3 (73.1/3 .. 73.10/3).  An object
+   --  and a component of it are not recognized as overlapping.
+
    function Address_Attribute
      (Name : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
       return Optional_Tree;

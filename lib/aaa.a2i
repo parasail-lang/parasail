@@ -5614,6 +5614,14 @@ package A2X.Core.Address_Values is
     function "address_of"(Obj : aliased in out Desig_Type)
       return Standard.Integer
       with Import, External_Name => #heap_address_of;
+    function "constant_address_of"(Obj : aliased Desig_Type)
+      return Standard.Integer
+      with Import, External_Name => #heap_address_of;
+      -- For composite objects, which might be constants
+    function "storage_of"(Obj : Desig_Type) return Standard.Integer
+      with Import, External_Name => #same_word;
+      -- For composite objects.  Tells objects apart, also when they are
+      -- parameters passed by reference, but changes with assignments.
 end A2X.Core.Address_Values;
 
 package A2X.Core.Procedural_Loops is

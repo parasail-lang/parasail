@@ -1,0 +1,19 @@
+*** overlap.adb
+limited, same: TRUE
+limited, same: TRUE
+limited, other: FALSE
+limited, other: FALSE
+controlled, same: TRUE
+controlled, other: FALSE
+designated object: TRUE
+arrays: FALSE
+same array: TRUE
+constant: FALSE
+after an assignment: FALSE
+two components: FALSE
+same component: TRUE
+integers: FALSE
+same integer: TRUE
+two elements: FALSE
+same element: TRUE
+Exit status 0

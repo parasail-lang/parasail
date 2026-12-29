@@ -80,6 +80,15 @@ An object is finalized only "if the object was successfully initialized".
   `type T is tagged private; type E is new T with null record;`.
 * Ours: `testsuite/Ada2Y/freezing_errors/early.ads` (`N3`, `N4`).
 
+### 6. Storage of two objects: 13.3(73.1/3 to 73.10/3)
+
+* Nearest: only the foundations F458A00 and F552A00 use `Overlaps_Storage`, to
+  compare containers. No test uses `Has_Same_Storage`.
+* Missing: both attributes for the same object, for different objects, for an
+  object and its component, for overlapping slices, for a parameter of a type
+  passed by reference, and for objects without storage.
+* Ours: `testsuite/Ada2Y/storage_attributes`, without overlapping parts.
+
 ## Tested, but thinly
 
 * **Case expressions with composite values, 4.5.7(21/3).** All C457 tests have

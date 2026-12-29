@@ -5086,41 +5086,90 @@ package body PSC.Trees.Semantics.Strict_Ada is
                 else Lists.Make ((1 => Object))), Pos))), Pos);
    end Tag_Attribute;
 
+   function Is_Composite_Object (Name : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+      Sym : constant Sym_Ptr := Extended_Type (Name, From);
+   begin
+      return Sym /= null
+        and then (Is_Array (Sym) or else Is_Record (Sym)
+                  or else Is_Tagged (Sym))
+        and then not Is_Function_Call (Name, From);
+   end Is_Composite_Object;
+
+   function Address_Value_Call
+     (Op : String; Name : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+   --  Return a call of a function of A2X.Core.Address_Values for the object
+     (Call
+        (Qualified_Name.Make
+           (Prefix => Invocation.Make
+              (Kind => Invocation.Module_Instantiation,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Qualified_Name.Make
+                    (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+                  Id => Id ("Address_Values", Pos)),
+               Operands => Lists.Make
+                 ((1 => Reference_To
+                          (Extended_Type (Name, From), From, Pos))),
+               Source_Pos => Pos),
+            Id => Id (Op, Pos)),
+         Lists.Make ((1 => Name)), Pos));
+
+   function Address_Value
+     (Name : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree is
+   --  Return an integer expression for the address of Name
+   begin
+      if Is_Composite_Object (Name, From) then
+         return Address_Value_Call
+           ("""constant_address_of""", Name, From, Pos);
+      elsif Extended_Type (Name, From) /= null
+        and then Is_Variable (Name, From)
+      then
+         return Address_Value_Call ("""address_of""", Name, From, Pos);
+      end if;
+      --  A scalar constant or a subprogram has no address in the
+      --  interpreter, so make up a different one for each entity
+      declare
+         Entity : constant Sym_Ptr := Name_Symbol (Name, From);
+         Number : constant String := Sym_Index'Image
+           (if Entity = null then 1 else Entity.Index);
+      begin
+         return Id (Number (2 .. Number'Last) & "000", Pos);
+      end;
+   end Address_Value;
+
+   function Same_Storage
+     (Left, Right : Optional_Tree; From : Region_Ptr; Pos : Position)
+      return Optional_Tree
+   is
+      Are_Composite : constant Boolean :=
+        Is_Composite_Object (Left, From)
+          and then Is_Composite_Object (Right, From);
+
+      function Storage (Name : Optional_Tree) return Optional_Tree is
+        (if Are_Composite
+         then Address_Value_Call ("""storage_of""", Name, From, Pos)
+         else Address_Value (Name, From, Pos));
+   begin
+      return Call
+        (Qualified_Name.Make
+           (Prefix => Qualified_Name.Make
+              (Prefix => Qualified_Name.Make
+                 (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+               Id => Id ("Procedural_Loops", Pos)),
+            Id => Id ("Is_Equal", Pos)),
+         Lists.Make ((Storage (Left), Storage (Right))), Pos);
+   end Same_Storage;
+
    function Address_Attribute
      (Name : Optional_Tree; From : Region_Ptr; Pos : Position)
       return Optional_Tree
    is
-      Sym : constant Sym_Ptr := Extended_Type (Name, From);
-
-      Value : Optional_Tree;
+      Value : constant Optional_Tree := Address_Value (Name, From, Pos);
       System_Sym : constant Sym_Ptr :=
         Lookup_In_Region (Library_Region, Strings.String_Lookup ("System"));
    begin
-      if Sym /= null and then Is_Variable (Name, From) then
-         Value := Call
-           (Qualified_Name.Make
-              (Prefix => Invocation.Make
-                 (Kind => Invocation.Module_Instantiation,
-                  Prefix => Qualified_Name.Make
-                    (Prefix => Qualified_Name.Make
-                       (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
-                     Id => Id ("Address_Values", Pos)),
-                  Operands => Lists.Make
-                    ((1 => Reference_To (Sym, From, Pos))),
-                  Source_Pos => Pos),
-               Id => Id ("""address_of""", Pos)),
-            Lists.Make ((1 => Name)), Pos);
-      else
-         --  A constant or subprogram has no address in the interpreter, so
-         --  make up a different one for each entity
-         declare
-            Entity : constant Sym_Ptr := Name_Symbol (Name, From);
-            Number : constant String := Sym_Index'Image
-              (if Entity = null then 1 else Entity.Index);
-         begin
-            Value := Id (Number (2 .. Number'Last) & "000", Pos);
-         end;
-      end if;
       return Result : constant Optional_Tree := Invocation.Make
         (Kind => Invocation.Class_Aggregate,
          Prefix => Qualified_Name.Make

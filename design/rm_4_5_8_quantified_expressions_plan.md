@@ -61,8 +61,10 @@ can be of any boolean type.
 
 ## 5. `Overlaps_Storage` and `Has_Same_Storage` (13.3 (73.1/3 to 73.10/3))
 
-Two objects have the same storage if they have the same address. The engine has no contiguous composite objects, so
-an object and a component of it are not recognized as overlapping; this is noted as a gap.
+Two scalar objects have the same storage if they have the same address. Composite objects are compared by
+the pointer to their value, which is also passed for a parameter. The engine has no contiguous composite objects, so
+an object and a component of it are not recognized as overlapping. A parameter of a class-wide type is a
+new object, and overlaps with nothing. Both are gaps.
 
 ## 6. Steps, with a commit after each
 

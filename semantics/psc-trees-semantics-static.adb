@@ -32562,6 +32562,27 @@ package body PSC.Trees.Semantics.Static is
             Add_Slice_Bounds (T);
          end if;
 
+         if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor)
+           and then Tree_Ptr_Of (T.Prefix).all in Property.Tree
+           and then Ada.Characters.Handling.To_Lower
+             (Subtree_Image
+                (Property.Tree (Tree_Ptr_Of (T.Prefix).all).Property_Id)) in
+                   "@overlaps_storage" | "@has_same_storage"
+         then
+            declare
+               Equiv : Optional_Tree := Strict_Ada.Same_Storage
+                 (Property.Tree (Tree_Ptr_Of (T.Prefix).all).Operand,
+                  Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region,
+                  T.Source_Pos);
+            begin
+               Visitor.Context := Call_Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               Visitor.Context := Call_Context;
+               return;  ----  all done  ----
+            end;
+         end if;
+
          if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor) then
             Handle_Strict_Call (T);
             if T.Sem_Info /= null then

@@ -655,6 +655,16 @@ were missing. Both were added on 2026-12-26:
 * `type Ac is access P` is an error ("Parameters to module instantiation not
   all compile-time known") in the package of the private type `P` if its full
   type, further down, is an enumeration type (B74103G, B74103I).
+* `X'Access` of an `in` parameter, even one of a tagged type, designates a place
+  that holds the parameter during the call, not the actual object. So
+  `Container'Unchecked_Access` in two calls gives two values, and cursors that
+  are records with such a component are not equal (C458A01). The containers of
+  the run-time library do not depend on it. The same holds for `'Address`.
+* An instance that has the same name as a variable in the body of the generic
+  unit hides it: `package L is new Ada.Containers.Doubly_Linked_Lists (T);`.
+* `'Reduce ("+", 0)` in an actual parameter of an instance is not resolved.
+* An operand of a type derived from Boolean is accepted where Boolean is
+  expected, `B := S;`.
 * An expression function in the visible part cannot use a deferred constant
   ("Object not yet assigned a location"). In a package within a subprogram, a
   constant is unknown there and in a formal parameter's default.
