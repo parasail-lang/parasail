@@ -21,7 +21,7 @@ AI22-0idt-1 (inference of dependent formal types) have to be supported?
    Supporting the AI for users' generics is a separate and larger project.
 4. AI22-0idt-1 is **not** needed for `aaa.a2i`. It is small, independent and useful to users.
 5. Some notation stays that is not Ada: quoted names such as `"from_univ"`, `T'First` as the name of a
-   function, and a few others. The proposal is to allow it only in the library.
+   function, and a few others. It will be allowed only in the library (section 10).
 
 ## 1. What `aaa.a2i` uses that is not Ada
 
@@ -266,10 +266,13 @@ Ada 2022 features changes all the time. They should be done in a worktree of the
 * **Order of analysis.** The internal error for `Countable.Countable` shows that a strict core unit can be analyzed before the dialect unit that
   it depends on is complete.
 
-## 10. Decisions for the user
+## 10. Decisions
 
-1. **Is library-only syntax acceptable**, for quoted names, `T'First` designators, `aliased` results and `null`? Recommended:
-   yes. The alternatives cost a second name for each of 236 operations, or changes in the interpreter.
+The first is made; the others are open.
+
+1. **Library-only syntax: accepted by the user on 2026-12-29.** Quoted names, `T'First` designators, `aliased` results and `null` as a
+   value are allowed in core units, and only there. The alternatives would have cost a second name for each of 236
+   operations, or changes in the interpreter.
 2. **Formal types that are interfaces** (4.3): keep `new Countable` with its ParaSail meaning (recommended), or mark it, for example with an aspect?
 3. **Dialect-only packages** (4.7): convert them as well, move them to a file of their own (recommended), or wait until the `.a2x`
    files are gone?
