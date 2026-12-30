@@ -45,6 +45,11 @@ package PSC.Trees.Semantics.Interface_Rules is
    --  Report it if the type that Mark denotes is abstract.  What is something
    --  like "The type of an object".
 
+   function Is_Limited (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for a type that is limited by its own declaration or by that
+   --  of an ancestor, and not only since a component is.  Limitedness is not
+   --  inherited from an interface.
+
    procedure Check_Requeue
      (Call : Invocation.Tree; From : Symbols.Region_Ptr);
    --  If Call is what the parser has made for a requeue statement, then check

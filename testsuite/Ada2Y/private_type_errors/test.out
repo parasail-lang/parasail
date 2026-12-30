@@ -12,7 +12,7 @@ components.adb:26:83: Info:   (T1 => 1, Z => 2)
 components.adb:28:10: Error: does not resolve to (Pk<>.)Tag is record ...:
 components.adb:28:10: Info:   (T1 => 1)
 components.adb:28:10: Error: Cannot resolve type:
-components.adb:29:7: Error: Assignment to an object of a limited private type:
+components.adb:29:7: Error: Assignment to an object of a limited type:
 components.adb:29:7: Info:   Pk.L(Vl)
 components.adb:30:16: Error: "X" is not a visible component of Vr
 components.adb:30:16: Error: "X" is not visible
@@ -212,7 +212,7 @@ operations.adb:72:9: Info:   Vp
 operations.adb:73:12: Error: use of op "=" not resolved:
 operations.adb:73:12: Info:   Vl = Wl
 operations.adb:73:12: Error: Cannot resolve type:
-operations.adb:74:4: Error: Assignment to an object of a limited private type:
+operations.adb:74:4: Error: Assignment to an object of a limited type:
 operations.adb:74:4: Info:   Vl
 operations.adb:76:12: Error: "X" is not a visible component of Vd
 operations.adb:76:12: Error: "X" is not visible

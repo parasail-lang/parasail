@@ -7822,7 +7822,9 @@ package body PSC.Trees.Semantics.Static is
      (Not_Null (View_Here (Of_Type)));
 
    function Is_Limited_Here (Of_Type : Type_Sem_Ptr) return Boolean;
-   --  Return True if only a limited private declaration of Of_Type is visible
+   --  Return True if Of_Type is limited as far as it is visible here (RM 7.5):
+   --  a limited private type, one that is declared limited, a type derived
+   --  from one of these, or one with a limited component
 
    function Are_Related (Left, Right : Type_Sem_Ptr) return Boolean;
    --  Return True if one of two untagged types is derived from the other, or
@@ -11854,12 +11856,98 @@ package body PSC.Trees.Semantics.Static is
    end Hidden_View;
 
    function Is_Limited_Here (Of_Type : Type_Sem_Ptr) return Boolean is
-      View : constant Optional_Tree := View_Here (Of_Type);
+
+      function Is_Limited (T : Type_Sem_Ptr; Depth : Natural) return Boolean;
+
+      function Has_Limited_Actual (T : Type_Sem_Ptr; Depth : Natural)
+        return Boolean
+      --  Return True if T is an array type with limited components.  They are
+      --  an actual parameter of the module of T, of one that encloses it, or
+      --  of one of its parent.
+      is
+        (T /= null and then T.Associated_Module /= null
+         and then T.Associated_Module.Associated_Symbol /= null
+         and then Strings.To_String
+           (T.Associated_Module.Associated_Symbol.Str) not in
+             "Access_Values" | "Access_Constant_Values"
+         and then Depth < 20
+         and then
+           ((T.Actual_Sem_Infos /= null
+             and then
+               (for some Actual of T.Actual_Sem_Infos.all =>
+                  Actual /= null
+                    and then Actual.all in Type_Semantic_Info'Class
+                    and then Is_Limited (Type_Sem_Ptr (Actual), Depth + 1)))
+            or else Has_Limited_Actual (T.Enclosing_Type, Depth + 1)
+            or else Has_Limited_Actual (T.Parent_Type, Depth + 1)));
+
+      function Has_Limited_Component (Mod_Sem : Module_Sem_Ptr;
+                                      Depth : Natural) return Boolean is
+      begin
+         for I in 1 .. Num_Components (Mod_Sem) loop
+            declare
+               Comp_Sem : constant Root_Sem_Ptr :=
+                 Sem_Info (Nth_Component (Mod_Sem, I));
+            begin
+               if Comp_Sem /= null
+                 and then Comp_Sem.all in Operand_Semantic_Info'Class
+                 and then Is_Limited
+                   (Operand_Sem_Ptr (Comp_Sem).Resolved_Type, Depth + 1)
+               then
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Has_Limited_Component;
+
+      function Is_Limited (T : Type_Sem_Ptr; Depth : Natural) return Boolean is
+         View : constant Optional_Tree := View_Here (T);
+         Sym  : Sym_Ptr;
+      begin
+         if T = null or else T.U_Base_Type = null or else Depth > 20 then
+            return False;
+         elsif Not_Null (View) then
+            declare
+               Unit : Module.Tree renames Module.Tree
+                 (Tree_Ptr_Of (Invocation.Tree (Tree_Ptr_Of
+                   (Type_Decl.Tree (Tree_Ptr_Of (View).all).Type_Definition)
+                      .all).Prefix).all);
+               use type Module.Category_Enum;
+            begin
+               return Unit.Is_Limited
+                 or else Unit.Category in Module.Limited_Private_Extension
+                   | Module.Synchronized_Private_Extension
+                 or else
+                   (Unit.Category = Module.Private_Extension
+                    and then Interface_Rules.Is_Limited
+                      (Strict_Type_Symbol (T.U_Base_Type)));
+            end;
+         end if;
+         Sym := Strict_Type_Symbol (T.U_Base_Type);
+         if Sym /= null and then Interface_Rules.Is_Limited (Sym) then
+            return True;
+         elsif Parent_Of (T) /= null
+           and then Is_Limited (Parent_Of (T), Depth + 1)
+         then
+            return True;
+         elsif T.Associated_Module = null then
+            return False;
+         end if;
+         declare
+            Mod_Sem : constant Module_Sem_Ptr :=
+              Interface_Part (T.Associated_Module);
+         begin
+            return
+              (if Is_Strict_Ada_Region (Mod_Sem.Nested_Region)
+               then Has_Limited_Component (Mod_Sem, Depth)
+               else Has_Limited_Actual (T, Depth));
+         end;
+      end Is_Limited;
    begin
-      return Not_Null (View)
-        and then Module.Tree (Tree_Ptr_Of (Invocation.Tree (Tree_Ptr_Of
-          (Type_Decl.Tree (Tree_Ptr_Of (View).all).Type_Definition).all)
-            .Prefix).all).Is_Limited;
+      return not In_Full_View and then View_Region /= null
+        and then Is_Strict_Ada_Region (View_Region)
+        and then Is_Limited (Of_Type, 0);
    end Is_Limited_Here;
 
    function Are_Related (Left, Right : Type_Sem_Ptr) return Boolean is
@@ -27510,6 +27598,23 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Denotes_New_Value;
 
+   procedure Check_Not_Copied (Value : Optional_Tree; Of_Type : Type_Sem_Ptr)
+   is
+   --  If Of_Type is limited, then check that the resolved Value is a new
+   --  object, and not a copy of another one; RM 7.5 (2.1/3)
+   begin
+      if Not_Null (Value) and then Sem_Info (Resolved_Tree (Value)) /= null
+        and then Tree_Ptr_Of (Resolved_Tree (Value)).all in
+          Identifier.Tree | Selection.Tree
+        and then not Denotes_New_Value (Value)
+        and then Is_Limited_Here (Of_Type)
+      then
+         Sem_Error
+           (Value, "An object of a limited type cannot be initialized by a"
+            & " copy of another one");
+      end if;
+   end Check_Not_Copied;
+
    function Is_Record_Region (Region : Symbols.Region_Ptr) return Boolean is
    --  Return True for the region of the components of a type
      (Region.Associated_Symbol /= null
@@ -28110,6 +28215,11 @@ package body PSC.Trees.Semantics.Static is
                      end if;
                      T.Is_Ref := False;
                      T.Is_Const := True;
+                  elsif Is_Strict (Visitor) and then not T.Is_Ref
+                    and then Ada.Strings.Fixed.Index
+                      (Sym_Name (New_Obj), "@") = 0
+                  then
+                     Check_Not_Copied (T.Obj_Value, Obj_Sem.Resolved_Type);
                   end if;
                end;
 
@@ -30749,7 +30859,7 @@ package body PSC.Trees.Semantics.Static is
                         then
                            Sem_Error
                              (Original_LHS, "Assignment to an object of a "
-                              & "limited private type");
+                              & "limited type");
                         end if;
                         if Not_Null (Resolved_Tree (T.LHS))
                           and then Sem_Info (Resolved_Tree (T.LHS)) /= null
@@ -34136,6 +34246,15 @@ package body PSC.Trees.Semantics.Static is
                                        end if;
                                        Visit_And_Resolve_Expr
                                          (T.Values, Visitor, Result_Type);
+                                       if Is_Strict (Visitor)
+                                         and then not T.Moves_Object
+                                         --  Not made from an extended return
+                                         and then Visitor.Context /=
+                                           Ref_Operand_Context
+                                       then
+                                          Check_Not_Copied
+                                            (T.Values, Result_Type);
+                                       end if;
                                     end;
                                  end if;
                               end;

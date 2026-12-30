@@ -1,0 +1,62 @@
+*** kinds.adb
+kinds.adb:31:7: Error: Assignment to an object of a limited type:
+kinds.adb:31:7: Info:   X
+kinds.adb:35:7: Error: Assignment to an object of a limited type:
+kinds.adb:35:7: Info:   X
+kinds.adb:56:14: Error: An object of a limited type cannot be initialized by a copy of another one:
+kinds.adb:56:14: Info:   L1
+kinds.adb:58:33: Error: An object of a limited type cannot be initialized by a copy of another one:
+kinds.adb:58:33: Info:   (L1)
+kinds.adb:59:16: Error: An object of a limited type cannot be initialized by a copy of another one:
+kinds.adb:59:16: Info:   L1
+kinds.adb:60:18: Error: An object of a limited type cannot be initialized by a copy of another one:
+kinds.adb:60:18: Info:   C1
+kinds.adb:62:4: Error: Assignment to an object of a limited type:
+kinds.adb:62:4: Info:   A1
+kinds.adb:63:4: Error: Assignment to an object of a limited type:
+kinds.adb:63:4: Info:   A1(1)
+kinds.adb:64:4: Error: Assignment to an object of a limited type:
+kinds.adb:64:4: Info:   R1
+kinds.adb:65:4: Error: Assignment to an object of a limited type:
+kinds.adb:65:4: Info:   N1
+kinds.adb:66:4: Error: Assignment to an object of a limited type:
+kinds.adb:66:4: Info:   D1
+kinds.adb:67:4: Error: Assignment to an object of a limited type:
+kinds.adb:67:4: Info:   L1
+kinds.adb:68:4: Error: Assignment to an object of a limited type:
+kinds.adb:68:4: Info:   L1
+kinds.adb:69:4: Error: Assignment to an object of a limited type:
+kinds.adb:69:4: Info:   M1
+kinds.adb:70:4: Error: Assignment to an object of a limited type:
+kinds.adb:70:4: Info:   C1
+kinds.adb:71:10: Error: use of op "=" not resolved:
+kinds.adb:71:10: Info:   A1 = A2
+kinds.adb:73:13: Error: use of op "=" not resolved:
+kinds.adb:73:13: Info:   R1 = R2
+kinds.adb:75:13: Error: use of op "=" not resolved:
+kinds.adb:75:13: Info:   L1 = L2
+kinds.adb:77:13: Error: use of op "=" not resolved:
+kinds.adb:77:13: Info:   C1 = C2
+kinds.adb:43:7: Error: Assignment to an object of a limited type:
+kinds.adb:43:7: Info:   X
+ 20 semantic errors found
+---- All done ----
+
+Exit status 1
+*** library.adb
+library.adb:19:4: Error: Assignment to an object of a limited type:
+library.adb:19:4: Info:   A
+library.adb:20:4: Error: Assignment to an object of a limited type:
+library.adb:20:4: Info:   C
+library.adb:21:4: Error: Assignment to an object of a limited type:
+library.adb:21:4: Info:   E
+library.adb:22:9: Error: use of op "=" not resolved:
+library.adb:22:9: Info:   A = B
+library.adb:24:12: Error: use of op "=" not resolved:
+library.adb:24:12: Info:   C = D
+library.adb:26:12: Error: use of op "=" not resolved:
+library.adb:26:12: Info:   E = F
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -11,7 +11,7 @@ Exit status 1
 uses.adb:7:26: Error: an object of a type with discriminants needs a constraint or an initial value
 uses.adb:10:9: Error: "Append" is not declared in Vector
 uses.adb:11:17: Error: "Clear" is not declared in Stable
-uses.adb:12:4: Error: Assignment to an object of a limited private type:
+uses.adb:12:4: Error: Assignment to an object of a limited type:
 uses.adb:12:4: Info:   Copied
 uses.adb:13:12: Error: not resolved:
 uses.adb:13:12: Info:   View

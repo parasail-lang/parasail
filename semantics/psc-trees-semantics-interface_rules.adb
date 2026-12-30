@@ -128,8 +128,6 @@ package body PSC.Trees.Semantics.Interface_Rules is
    end Category_Of;
 
    function Is_Limited (Sym : Sym_Ptr) return Boolean is
-   --  Return True for a type that is limited, and not only since a component
-   --  is.  Limitedness is not inherited from an interface.
       Next : Sym_Ptr := Sym;
    begin
       for I in 1 .. Max_Depth loop
