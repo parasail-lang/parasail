@@ -267,8 +267,13 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   file starts with its number of elements.
 * Element files are kept in memory while open. Values are written according
   to their type descriptor, so any type works except class-wide types.
-* `Calendar.Time` is a number of nanoseconds since the start of 2150, which
-  covers the years 1901 to 2399 in 64 bits.
+* `Calendar.Time` is UTC, as a number of nanoseconds since the start of 2150,
+  which fits in 64 bits for the years 1901 to 2399. `Calendar.Split` and `Time_Of`
+  use the time zone of the host at that date (`#host_utc_offset`). A local time that is
+  skipped when summer time starts is taken as winter time. Leap seconds are not
+  supported, as 9.6.1 (89/2) allows. `Duration` has 64 bits too, in units of a
+  nanosecond, so a difference of more than 292 years raises `Time_Error`;
+  `Calendar.Arithmetic` does not have that limit.
 * Tests that need more than one program run, such as CE2108E and CE2108F,
   fail because the runner gives each test an empty directory.
 

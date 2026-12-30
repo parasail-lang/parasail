@@ -24,7 +24,9 @@
 -- S. Tucker Taft.                                                          --
 ------------------------------------------------------------------------------
 
-with Ada.Calendar;
+with Ada.Calendar.Arithmetic;
+with Ada.Calendar.Formatting;
+with Ada.Calendar.Time_Zones;
 with Ada.Characters.Conversions;
 with Ada.Characters.Handling;  use Ada.Characters.Handling;
 with Ada.Containers.Vectors;
@@ -730,52 +732,72 @@ package body PSC.Interpreter.Host_IO is
            Null_For_Rgn => Fetch_Word (Params, 0))));
    end Plain_Real_Image;
 
-   -----------------
-   -- Local_Clock --
-   -----------------
+   ---------------
+   -- UTC_Clock --
+   ---------------
 
-   procedure Local_Clock
+   Start_Of_2150 : constant Ada.Calendar.Time :=
+     Ada.Calendar.Formatting.Time_Of (2150, 1, 1, 0, 0, 0);
+   --  In UTC
+
+   function To_Nanos (Date : Ada.Calendar.Time) return Word_Type is
+      use Ada.Calendar.Arithmetic;
+      Days    : Day_Count;
+      Seconds : Duration;
+      Leap    : Leap_Seconds_Count;
+   begin
+      Difference (Date, Start_Of_2150, Days, Seconds, Leap);
+      return Word_Type
+        (Long_Long_Integer (Days) * 86_400_000_000_000
+         + Long_Long_Integer (Long_Long_Float (Seconds) * 1.0E9));
+   end To_Nanos;
+
+   procedure UTC_Clock
      (Context     : in out Exec_Context;
       Params      : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr);
-   --  func Local_Clock () return Integer
-   --  Return the local time, in nanoseconds since the start of 2150.  That
-   --  way 64 bits are enough for the years 1901 to 2399.
-   pragma Export (Ada, Local_Clock, "_psc_host_local_clock");
+   --  func UTC_Clock () return Integer
+   pragma Export (Ada, UTC_Clock, "_psc_host_utc_clock");
 
-   procedure Local_Clock
+   procedure UTC_Clock
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word (Params, 0, To_Nanos (Ada.Calendar.Clock));
+   end UTC_Clock;
+
+   procedure UTC_Offset
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func UTC_Offset (Nanos : Integer) return Integer
+   --  Return the number of minutes that the local time is ahead of UTC at a
+   --  given time, or 99_999 if that is not known.
+   pragma Export (Ada, UTC_Offset, "_psc_host_utc_offset");
+
+   procedure UTC_Offset
      (Context     : in out Exec_Context;
       Params      : Word_Ptr;
       Static_Link : Non_Op_Map_Type_Ptr)
    is
-      use Ada.Calendar;
-      Days_Before_Month : constant array (Month_Number) of Long_Long_Integer :=
-        (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334);
-      Days_Before_2150 : constant := 784_906;
-      --  Counted from the start of year 1, as below
-      Year   : Year_Number;
-      Month  : Month_Number;
-      Day    : Day_Number;
-      Second : Day_Duration;
-      Y, Days : Long_Long_Integer;
+      use Ada.Calendar, Ada.Calendar.Arithmetic;
+      Nanos_Per_Day : constant := 86_400_000_000_000;
+      Nanos : constant Word_Type := Fetch_Word (Params, 1);
+      Days  : constant Long_Long_Integer := Long_Long_Integer'Max
+        (-90_000, Long_Long_Integer'Min
+           (91_000, Long_Long_Integer (Nanos) / Nanos_Per_Day));
+      --  Not too close to the first and the last day that Time can represent
+      Date  : constant Time := Start_Of_2150 + Day_Count (Days)
+        + Duration
+            ((Long_Long_Integer (Nanos) rem Nanos_Per_Day) / 1_000_000_000);
    begin
-      Split (Clock, Year, Month, Day, Second);
-      Y := Long_Long_Integer (Year) - 1;
-      Days := Y * 365 + Y / 4 - Y / 100 + Y / 400
-        + Days_Before_Month (Month) + Long_Long_Integer (Day) - 1;
-      if Month > 2
-        and then Year mod 4 = 0
-        and then (Year mod 100 /= 0 or else Year mod 400 = 0)
-      then
-         Days := Days + 1;
-      end if;
       Store_Word
-        (Params, 0,
-         Word_Type
-           ((Days - Days_Before_2150)
-              * 86_400_000_000_000
-            + Long_Long_Integer (Long_Long_Float (Second) * 1.0E9)));
-   end Local_Clock;
+        (Params, 0, Word_Type (Time_Zones.UTC_Time_Offset (Date)));
+   exception
+      when others =>
+         Store_Word (Params, 0, 99_999);
+   end UTC_Offset;
 
    -----------------
    -- Environment --
@@ -846,7 +868,9 @@ begin
    Builtins.Register_Builtin
      (String_Lookup ("#host_environment"), Environment'Access);
    Builtins.Register_Builtin
-     (String_Lookup ("#host_local_clock"), Local_Clock'Access);
+     (String_Lookup ("#host_utc_clock"), UTC_Clock'Access);
+   Builtins.Register_Builtin
+     (String_Lookup ("#host_utc_offset"), UTC_Offset'Access);
    Builtins.Register_Builtin
      (String_Lookup ("#host_open_file"), Open_File'Access);
    Builtins.Register_Builtin

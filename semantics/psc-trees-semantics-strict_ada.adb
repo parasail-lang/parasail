@@ -5193,8 +5193,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
       for I in 1 .. Max_Chain loop
          exit when Next = null or else Next.Enclosing_Region = null;
          if Next.Enclosing_Region.Associated_Symbol /= null
-           and then Sym_Name (Next.Enclosing_Region.Associated_Symbol) in
-             "Floats" | "Fixeds"
+           and then
+             (Sym_Name (Next.Enclosing_Region.Associated_Symbol) in
+                "Floats" | "Fixeds"
+              or else
+                (Sym_Name (Next) = "Duration"
+                 and then Sym_Name
+                   (Next.Enclosing_Region.Associated_Symbol) = "Standard"))
          then
             return True;
          end if;

@@ -24,6 +24,7 @@
 -- S. Tucker Taft.                                                          --
 ------------------------------------------------------------------------------
 
+with Ada.Calendar;
 with Ada.Exceptions;
 with Ada.Text_IO.Text_Streams;
 package PSC.Interpreter.Host_IO is
@@ -60,6 +61,10 @@ package PSC.Interpreter.Host_IO is
    procedure Return_Text
      (Params : Word_Ptr; Text : String; Status : Status_Code := OK);
    --  Store a string result, with the status in front
+
+   function To_Nanos (Date : Ada.Calendar.Time) return Word_Type;
+   --  Return the nanoseconds since the start of 2150 in UTC, which is how
+   --  Ada.Calendar represents a time in lib/ada_rts
 
    procedure Return_Error (Params : Word_Ptr; Status : Status_Code);
    --  Store the negated error code as an integer result

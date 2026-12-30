@@ -132,9 +132,17 @@ package Host_IO is
    function Element_File_Text (File, Which : Integer) return Univ_String
      with Import, External_Name => "#host_element_file_text";
 
-   function Local_Clock return Integer
-     with Import, External_Name => "#host_local_clock";
-   --  The local time in nanoseconds since the start of 2150
+   function UTC_Clock return Integer
+     with Import, External_Name => "#host_utc_clock";
+   --  UTC in nanoseconds since the start of 2150.  That way 64 bits are
+   --  enough for the years 1901 to 2399.
+
+   Unknown_Offset : constant := 99_999;
+
+   function UTC_Offset (Nanos : Integer) return Integer
+     with Import, External_Name => "#host_utc_offset";
+   --  The number of minutes that the local time is ahead of UTC at a time
+   --  given like that, or Unknown_Offset
 
    --  Operations on environment variables
    Env_Value     : constant := 0;

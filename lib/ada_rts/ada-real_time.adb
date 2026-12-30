@@ -1,3 +1,4 @@
+with Ada.Unchecked_Conversion;
 package body Ada.Real_Time is
 
    function Now return Integer
@@ -49,17 +50,15 @@ package body Ada.Real_Time is
    function ">=" (Left, Right : Time_Span) return Boolean is
      (Integer (Left) >= Integer (Right));
 
+   function Nanos_In is new Ada.Unchecked_Conversion (Duration, Integer);
+   function Duration_Of is new Ada.Unchecked_Conversion (Integer, Duration);
+   --  See Ada.Calendar
+
    function To_Duration (TS : Time_Span) return Duration is
-     (Duration (Integer (TS) / 10 ** 9)
-        + Duration (Integer (TS) rem 10 ** 9) / 1_000_000_000);
+     (Duration_Of (Integer (TS)));
 
    function To_Time_Span (D : Duration) return Time_Span is
-      Whole : constant Integer := Integer (D);
-   begin
-      return Time_Span
-        (Whole * 10 ** 9
-           + Integer ((D - Duration (Whole)) * 1_000_000_000));
-   end To_Time_Span;
+     (Time_Span (Nanos_In (D)));
 
    function Nanoseconds  (NS : Integer) return Time_Span is (Time_Span (NS));
    function Microseconds (US : Integer) return Time_Span is

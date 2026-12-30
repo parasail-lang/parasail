@@ -142,7 +142,8 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | Step | Commit | Remarks |
 |---|---|---|
 | 0 Tests | 448dffc in ACATS_2Y | C961002 to C961004, CXAG004 to CXAG006. GNAT 16.2.0 fails C961002, CXAG004 and CXAG006, see `GNAT_Issues_*.md` there; it does not have the new functions of C961004 |
-| 1 The front end | this commit | `tasks/bounded_buffer.adb`, `tagged/convert_result.adb` in Ada2Y |
+| 1 The front end | c062869 | `tasks/bounded_buffer.adb`, `tagged/convert_result.adb` in Ada2Y |
+| 2 Calendar | this commit | `calendar/local_times.adb`, `calendar/differences.adb`; C961001 to C961004 pass |
 
 **Step 1.**
 
@@ -155,3 +156,16 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
   is registered as a part until the new object has it, and is then released.
 * Errors that are not reported: a discriminant that is not alone in a constraint, `Capacity .. 2 * Capacity`
   (3.8 (12/3)), and a limited component in an extension of a type that is not limited (3.9.1).
+
+**Step 2.**
+
+* `T'Base'First` and `T'Base'Last` of a fixed point type were those of a universal integer, although the
+  arithmetic has 64 bits, so `Duration'Last` could not be added to anything. They are now 2^63 - 1 units
+  (`A2X.Core.Fixeds`). C96005D found this.
+* `Duration'Image` now has nine decimals (3.5.10); before, it had the form of a `Univ_Real`. The digits
+  after the fifteenth or so are not exact, since `ada_image` goes through floating point. The same
+  is true for a conversion of a large `Duration` to `Integer`; `Ada.Calendar` and `Ada.Real_Time` use an
+  unchecked conversion instead.
+* An ambiguous call is not always reported: after `use Ada.Calendar, Ada.Calendar.Formatting`, a call
+  `Time_Of (Y, M, D, S)` is ambiguous (8.6), because of the parameters with defaults, but one is taken.
+* GNAT 16.2.0 is wrong for differences of centuries; see issue 3 in `GNAT_Issues_RM_9_6_1_Calendar_Formatting.md`.

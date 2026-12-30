@@ -1,10 +1,6 @@
+with Ada.Unchecked_Conversion;
 with Host_IO;
 package body Ada.Calendar is
-
-   Nanos_Per_Day : constant := 86_400 * 10 ** 9;
-
-   Days_Before_2150 : constant := 784_906;
-   --  Counted from the start of year 1
 
    Num_Days : constant := 146_097;
    --  In 400 years
@@ -24,47 +20,66 @@ package body Ada.Calendar is
       return Y * 365 + Y / 4 - Y / 100 + Y / 400 - Days_Before_2150;
    end Days_Before_Year;
 
-   function Nanos (D : Duration) return Integer is
-      Whole : constant Integer := Integer (D);
-      --  D * 10 ** 9 might overflow, so do the fraction on its own
-   begin
-      return Whole * 10 ** 9
-        + Integer ((D - Duration (Whole)) * 1_000_000_000);
-   end Nanos;
+   function Nanos_In is new Ada.Unchecked_Conversion (Duration, Integer);
+   function Duration_Of is new Ada.Unchecked_Conversion (Integer, Duration);
+   --  Duration'Small is a nanosecond, and both have 64 bits.  Type conversions
+   --  would go through floating point and lose the last digits.
 
-   function To_Duration (Nanos : Integer) return Duration is
-     (Duration (Nanos / 10 ** 9)
-        + Duration (Nanos rem 10 ** 9) / 1_000_000_000);
+   function To_Nanos (D : Duration) return Integer is (Nanos_In (D));
+   function From_Nanos (Nanos : Integer) return Duration is
+     (Duration_Of (Nanos));
+
+   function Zone_Offset (Date : Time) return Integer is
+      Result : constant Integer := Host_IO.UTC_Offset (Integer (Date));
+   begin
+      return (if Result = Host_IO.Unknown_Offset then 0 else Result);
+   end Zone_Offset;
+
+   First_Nanos : constant Integer :=
+     Days_Before_Year (Year_Number'First) * Nanos_Per_Day;
+   Last_Nanos  : constant Integer :=
+     Days_Before_Year (Year_Number'Last + 1) * Nanos_Per_Day - 1;
+   --  The limits, whatever the time zone is
 
    function In_Range (Nanos : Integer) return Time is
-   --  Return the time, or raise Time_Error if its year is not a Year_Number
+      Local : Integer;
    begin
-      if Nanos < Days_Before_Year (Year_Number'First) * Nanos_Per_Day
-        or else
-          Nanos >= Days_Before_Year (Year_Number'Last + 1) * Nanos_Per_Day
+      if Nanos in First_Nanos + 2 * Nanos_Per_Day
+        .. Last_Nanos - 2 * Nanos_Per_Day
       then
-         raise Time_Error;
+         return Time (Nanos);
+      elsif Nanos in First_Nanos - 2 * Nanos_Per_Day
+        .. Last_Nanos + 2 * Nanos_Per_Day
+      then
+         Local := Nanos + Zone_Offset (Time (Nanos)) * Nanos_Per_Minute;
+         if Nanos in First_Nanos .. Last_Nanos
+           or else Local in First_Nanos .. Last_Nanos
+         then
+            return Time (Nanos);
+         end if;
       end if;
-      return Time (Nanos);
+      raise Time_Error;
    end In_Range;
 
-   function Clock return Time is (Time (Host_IO.Local_Clock));
-
-   function Until_Time (Date : Time) return Duration is
-      Nanos : constant Integer := Integer (Date) - Integer (Clock);
-   begin
-      return (if Nanos <= 0 then 0.0 else To_Duration (Nanos));
-   end Until_Time;
-
-   procedure Split
-     (Date    : in Time;
-      Year    : out Year_Number;
-      Month   : out Month_Number;
-      Day     : out Day_Number;
-      Seconds : out Day_Duration)
+   function Nanos_Of
+     (Year, Month, Day : Integer; Nanos_In_Day : Integer) return Integer
    is
-      Nanos_In_Day : constant Integer := Integer (Date) mod Nanos_Per_Day;
-      Days : Integer := (Integer (Date) - Nanos_In_Day) / Nanos_Per_Day;
+      Days : Integer := Days_Before_Year (Year) + Day - 1;
+   begin
+      if Day > Days_In_Month (Year, Month) then
+         raise Time_Error;
+      end if;
+      for M in 1 .. Month - 1 loop
+         Days := Days + Days_In_Month (Year, M);
+      end loop;
+      return Days * Nanos_Per_Day + Nanos_In_Day;
+   end Nanos_Of;
+
+   procedure Split_Nanos
+     (Nanos : Integer; Year, Month, Day, Nanos_In_Day : out Integer)
+   is
+      Rest : constant Integer := Nanos mod Nanos_Per_Day;
+      Days : Integer := (Nanos - Rest) / Nanos_Per_Day;
       Y : Integer := 2150 + Days * 400 / Num_Days;
       M : Integer := 1;
    begin
@@ -75,6 +90,9 @@ package body Ada.Calendar is
       while Days_Before_Year (Y + 1) <= Days loop
          Y := Y + 1;
       end loop;
+      if Y not in Year_Number then
+         raise Time_Error;
+      end if;
       Days := Days - Days_Before_Year (Y);
       while Days >= Days_In_Month (Y, M) loop
          Days := Days - Days_In_Month (Y, M);
@@ -83,7 +101,31 @@ package body Ada.Calendar is
       Year := Y;
       Month := M;
       Day := Days + 1;
-      Seconds := To_Duration (Nanos_In_Day);
+      Nanos_In_Day := Rest;
+   end Split_Nanos;
+
+   function Local_Nanos (Date : Time) return Integer is
+     (Integer (Date) + Zone_Offset (Date) * Nanos_Per_Minute);
+
+   function Clock return Time is (Time (Host_IO.UTC_Clock));
+
+   function Until_Time (Date : Time) return Duration is
+      Nanos : constant Integer := Integer (Date) - Integer (Clock);
+   begin
+      return (if Nanos <= 0 then 0.0 else From_Nanos (Nanos));
+   end Until_Time;
+
+   procedure Split
+     (Date    : in Time;
+      Year    : out Year_Number;
+      Month   : out Month_Number;
+      Day     : out Day_Number;
+      Seconds : out Day_Duration)
+   is
+      Nanos_In_Day : Integer;
+   begin
+      Split_Nanos (Local_Nanos (Date), Year, Month, Day, Nanos_In_Day);
+      Seconds := From_Nanos (Nanos_In_Day);
    end Split;
 
    function Year (Date : Time) return Year_Number is
@@ -108,7 +150,7 @@ package body Ada.Calendar is
    end Day;
 
    function Seconds (Date : Time) return Day_Duration is
-     (To_Duration (Integer (Date) mod Nanos_Per_Day));
+     (From_Nanos (Local_Nanos (Date) mod Nanos_Per_Day));
 
    function Time_Of
      (Year    : Year_Number;
@@ -116,28 +158,41 @@ package body Ada.Calendar is
       Day     : Day_Number;
       Seconds : Day_Duration := 0.0) return Time
    is
-      Days : Integer := Days_Before_Year (Year) + Day - 1;
+      Local : constant Integer :=
+        Nanos_Of (Year, Month, Day, To_Nanos (Seconds));
+      Date  : constant Time := Time
+        (Local - Zone_Offset (Time (Local)) * Nanos_Per_Minute);
    begin
-      if Day > Days_In_Month (Year, Month) then
-         raise Time_Error;
-      end if;
-      for M in 1 .. Month - 1 loop
-         Days := Days + Days_In_Month (Year, M);
-      end loop;
-      return In_Range (Days * Nanos_Per_Day + Nanos (Seconds));
+      --  The offset might have changed between Local and Date.  A time that is
+      --  skipped at the start of summer time is taken as winter time.
+      return In_Range (Local - Zone_Offset (Date) * Nanos_Per_Minute);
    end Time_Of;
 
+   function Sum (Left, Right : Integer) return Time is
+   begin
+      return In_Range (Left + Right);
+   exception
+      when Constraint_Error =>
+         raise Time_Error;
+   end Sum;
+
    function "+" (Left : Time; Right : Duration) return Time is
-     (In_Range (Integer (Left) + Nanos (Right)));
+     (Sum (Integer (Left), To_Nanos (Right)));
 
    function "+" (Left : Duration; Right : Time) return Time is
-     (In_Range (Nanos (Left) + Integer (Right)));
+     (Sum (Integer (Right), To_Nanos (Left)));
 
    function "-" (Left : Time; Right : Duration) return Time is
-     (In_Range (Integer (Left) - Nanos (Right)));
+     (Sum (Integer (Left), -To_Nanos (Right)));
 
    function "-" (Left : Time; Right : Time) return Duration is
-     (To_Duration (Integer (Left) - Integer (Right)));
+   begin
+      return From_Nanos (Integer (Left) - Integer (Right));
+   exception
+      when Constraint_Error =>
+         raise Time_Error;
+         --  Duration has 64 bits, which is enough for 292 years
+   end "-";
 
    function "<" (Left, Right : Time) return Boolean is
      (Integer (Left) < Integer (Right));

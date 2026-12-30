@@ -3260,11 +3260,12 @@ package body A2X.Core.Fixeds is
     end record;
 
     function Fixed'First return Fixed is
-        return (Value => Univ_Integer'First)
+        return (Value => -2**63 + 1)
+        -- The arithmetic is done in 64 bits
     end Fixed'First
 
     function Fixed'Last return Fixed is
-        return (Value => Univ_Integer'Last)
+        return (Value => 2**63 - 1)
     end Fixed'Last
 
     function Fixed'Delta return Univ_Real is
