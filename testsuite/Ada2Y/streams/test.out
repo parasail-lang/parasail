@@ -46,6 +46,25 @@ Wr
 Rd
  5
 Exit status 0
+*** storage_model.adb
+unbounded: 0 wrong, 0 refused
+long items: 0 wrong, 0 refused
+bounded: 0 wrong, 7 refused
+nothing: 0 wrong, 7 refused
+Exit status 0
+*** storage_streams.adb
+TRUE
+def
+helloTRUE
+ 0
+ 42
+ 66000
+ 22000 66 0
+CONSTRAINT_ERROR 40
+ 40
+ADA.IO_EXCEPTIONS.END_ERROR
+ 190220
+Exit status 0
 *** stream_files.adb
 TRUETRUE OUT_FILE
  77abcd

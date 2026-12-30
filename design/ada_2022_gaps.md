@@ -55,20 +55,20 @@ Features that are older than Ada 2022, which the survey found missing:
 | Default initial conditions | 7.3.3 | `rm_7_3_3_default_initial_conditions_plan.md` | `Tests_RM_7_3_3` | also of formal types; left out in the run-time library, where they can never be False |
 | Synchronized, task and protected interfaces | 3.9.4, 9.1, 9.4 | `rm_3_9_4_synchronized_interfaces_plan.md` | `Tests_RM_3_9_4` | with select, requeue and controlling access parameters |
 | Stable views of containers, `Iterator_View` | A.18, 5.5.1, 5.5.2 | `rm_a_18_stable_containers_plan.md` | `Tests_RM_A_18`, `Tests_RM_5_5_2` | the indefinite containers have some operations in `Stable` that the RM omits |
+| Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
 one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 9 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 10. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 10 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 11. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; plan in `rm_13_13_1_memory_streams_plan.md`, not started | small, with two corrections of the front end |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
@@ -135,14 +135,18 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   - `X : constant R;` without a completion (7.4 (2)), even though AI22-0168-1 has another syntax for it.
   - A record type with a component of its own type (3.10.1, 3.11.1). This gives "stack overflow" as an internal
     error, not a message about the type.
-  - The initialization of a limited object by another one, `Y : T := X;` (7.5).
-  - Assignment and `"="` for an extension of a limited type, and for a record with a limited component (7.5; found
-    2026-12-30). Part of the plan for 13.13.1.
+  - The initialization of a limited object by another one if that is in parentheses, qualified or converted, in an
+    allocator, or in an aggregate (7.5 (2.1/3); B750A01 to B750A07). `Y : T := X;` and `return X;` are reported since
+    2026-12-30, like assignment and `"="` for all limited types.
   - `D : A (0 .. N - 1);` where N is a discriminant (3.8 (12); B38003A, B38003B; found 2026-12-30).
   - A primitive operation of a tagged type T with a parameter of a subtype that does not statically match T (3.9.2 (10)).
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).
+* `Child (F).N`, where F is a function without parameters with the result `Root'Class`, is rejected ("Cannot resolve
+  operand of type conversion"); `Child (F (1)).N` works (4.6; found 2026-12-30).
+* An operation that is inherited from a parent that allows blocking and from a nonblocking interface, and is null
+  or abstract, is said to block (9.5 (29/5); found 2026-12-30).
 * An array with more than 65533 components raises `Constraint_Error`, also in `Append` of a vector
   (3.6; found 2026-12-30).
 * A controlled type with an interface as progenitor that is declared directly in a subprogram, not in a

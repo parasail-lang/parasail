@@ -83,12 +83,25 @@ One commit each. After each step: the tests of ACATS_2Y, Ada2Y, and a random sam
 | Step | Contents | State |
 |---|---|---|
 | 1 | Inherited nonblocking operations | done; an abstract or null operation that is inherited from a parent that allows blocking and from a nonblocking interface is still said to block |
-| 2 | Limited types: assignment, equality, initialization | |
-| 3 | `'Mod` of a conversion | |
-| 4 | The three packages; tests in Ada2Y, `streams`: the model, a stream of more than 65533 elements, an extension | |
+| 2 | Limited types: assignment, equality, initialization | done, see "What was found" |
+| 3 | `'Mod` of a conversion | done; the operand counted as universal, since the first interpretation of a conversion is that of its operand |
+| 4 | The three packages; tests in Ada2Y, `streams`: the model, a stream of more than 65533 elements, an extension | done |
 | 5 | Compiled code for the packages, since the interpreter hid an error of the containers there; notes. The full ACATS waits for the end of the next major task | |
 
-Steps 1 and 2 come first, so that the packages are never there without them.
+## What was found
+
+* **Limited types.** The check covers assignment, `"="`, object declarations and return statements, also those of
+  expression functions. ACATS B45207N, O, P, T, U and V pass now, and 13 other tests report more of their errors.
+  `return X`, which the parser makes at the end of an extended return for a class-wide result, is no copy; the
+  flag `Moves_Object` tells. The message says "limited type" now, not "limited private type".
+  Still not checked (B750A01 to B750A07): a copy in parentheses, a qualified expression or a conversion, in
+  an allocator, and as a component of an aggregate.
+* **Copying.** The packages copy elements with loops. In the interpreter this takes about 60% of the time that
+  assignments of slices take. So `Bounded` just steps through its ring.
+* `Child (F).N` is rejected if F is a function without parameters that has a class-wide result; `Child (F (1)).N` works.
+  Not corrected, see section 3 of `ada_2022_gaps.md`.
+
+Steps 1 and 2 came first, so that the packages are never there without them.
 
 ## Found on the way, not part of this plan
 
