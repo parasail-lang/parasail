@@ -67,6 +67,14 @@ package body Ada.Containers.Hashed_Sets is
       return Container.Data;
    end Data_Of;
 
+   procedure Add_Node
+     (Container : in out Set; Item : Element_Type;
+      Node : out Implementation.Node_Access; Inserted : out Boolean) is
+   --  Add a node, unless there is one with an equivalent element
+   begin
+      Implementation.Insert (Container.Data, Item, Node, Inserted);
+   end Add_Node;
+
    ----------------
    -- Life cycle --
    ----------------
@@ -109,7 +117,11 @@ package body Ada.Containers.Hashed_Sets is
          raise Capacity_Error with
            "Requested capacity is less than Source length";
       end if;
-      return Source;
+      return Result : Set := Source do
+         if Capacity > 0 then
+            Reserve_Capacity (Result, Capacity);
+         end if;
+      end return;
    end Copy;
 
    function Capacity (Container : Set) return Count_Type is
@@ -201,9 +213,8 @@ package body Ada.Containers.Hashed_Sets is
       elsif Contains (Container, New_Item) then
          raise Program_Error with "attempt to replace existing element";
       else
-         --  TBD: The cursor should denote the new element
-         Implementation.Delete (Container.Data, Position.Node);
-         Insert (Container, New_Item);
+         Implementation.Replace_Key
+           (Container.Data, Position.Node, New_Item);
       end if;
    end Replace_Element;
 
@@ -237,7 +248,7 @@ package body Ada.Containers.Hashed_Sets is
       Node : Implementation.Node_Access;
    begin
       Check_Cursors (Container);
-      Implementation.Insert (Container.Data, New_Item, Node, Inserted);
+      Add_Node (Container, New_Item, Node, Inserted);
       Position := To_Cursor (Container.Data, Node);
    end Insert;
 
@@ -482,6 +493,213 @@ package body Ada.Containers.Hashed_Sets is
 
    function Next (Object : Iterator; Position : Cursor) return Cursor is
      (Next (Position));
+
+   --  These have the container as a parameter as well
+
+   function Has_Element (Container : Set; Position : Cursor) return Boolean is
+     (Position.Data = Container.Data and then Has_Element (Position));
+
+   procedure Check_Is_Within (Container : Set; Position : Cursor) is
+   --  Check that Position is No_Element or designates an element of Container
+   begin
+      if Position /= No_Element then
+         Check_Cursor (Container, Position);
+      end if;
+   end Check_Is_Within;
+
+   function Element
+     (Container : Set; Position : Cursor) return Element_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return Element (Position);
+   end Element;
+
+   procedure Query_Element
+     (Container : Set; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type)) is
+   begin
+      Check_Cursor (Container, Position);
+      Query_Element (Position, Process);
+   end Query_Element;
+
+   function Next (Container : Set; Position : Cursor) return Cursor is
+   begin
+      Check_Is_Within (Container, Position);
+      return Next (Position);
+   end Next;
+
+   procedure Next (Container : Set; Position : in out Cursor) is
+   begin
+      Position := Next (Container, Position);
+   end Next;
+
+   function Equivalent_Elements
+     (Left : Cursor; Right : Element_Type) return Boolean is
+   begin
+      Check_Cursor (Left);
+      return Implementation.Equivalent (Left.Node.Key.all, Right);
+   end Equivalent_Elements;
+
+   function Equivalent_Elements
+     (Left : Element_Type; Right : Cursor) return Boolean is
+   begin
+      Check_Cursor (Right);
+      return Implementation.Equivalent (Left, Right.Node.Key.all);
+   end Equivalent_Elements;
+
+   package body Generic_Keys is
+
+      procedure Free is new Ada.Unchecked_Deallocation (Key_Type, Old_Key);
+
+      function Same_Key (Left, Right : Key_Type) return Boolean is
+        (Equivalent_Keys (Left, Right)
+         and then Hash (Left) = Hash (Right));
+
+      function Search
+        (T : Implementation.Table_Access; Key : Key_Type)
+         return Implementation.Node_Access
+      is
+         Code   : constant Hash_Type := Hash (Key);
+         Result : Implementation.Node_Access;
+      begin
+         if Implementation.Length (T) = 0 then
+            return null;
+         end if;
+         Result := T.Buckets (Code mod T.Size);
+         while Result /= null loop
+            exit when Result.Hash_Code = Code
+              and then Equivalent_Keys
+                (Generic_Keys.Key (Result.Key.all), Key);
+            Result := Result.Chain;
+         end loop;
+         return Result;
+      end Search;
+
+      function Find_Node
+        (Container : Set; Key : Key_Type) return Implementation.Node_Access is
+      --  Raise Constraint_Error if it is not there
+         Result : constant Implementation.Node_Access :=
+           Search (Container.Data, Key);
+      begin
+         if Result = null then
+            raise Constraint_Error with "key not in set";
+         end if;
+         return Result;
+      end Find_Node;
+
+      function Key (Position : Cursor) return Key_Type is
+      begin
+         Check_Cursor (Position);
+         return Key (Position.Node.Key.all);
+      end Key;
+
+      function Key (Container : Set; Position : Cursor) return Key_Type is
+      begin
+         Check_Cursor (Container, Position);
+         return Key (Position.Node.Key.all);
+      end Key;
+
+      function Element
+        (Container : Set; Key : Key_Type) return Element_Type is
+        (Find_Node (Container, Key).Key.all);
+
+      procedure Replace
+        (Container : in out Set; Key : Key_Type; New_Item : Element_Type) is
+      begin
+         Check_Cursors (Container);
+         Replace_Element
+           (Container, (Container.Data, Find_Node (Container, Key)),
+            New_Item);
+      end Replace;
+
+      procedure Exclude (Container : in out Set; Key : Key_Type) is
+         Node : constant Implementation.Node_Access :=
+           Search (Container.Data, Key);
+      begin
+         Check_Cursors (Container);
+         if Node /= null then
+            Implementation.Delete (Container.Data, Node);
+         end if;
+      end Exclude;
+
+      procedure Delete (Container : in out Set; Key : Key_Type) is
+      begin
+         Check_Cursors (Container);
+         Implementation.Delete (Container.Data, Find_Node (Container, Key));
+      end Delete;
+
+      function Find (Container : Set; Key : Key_Type) return Cursor is
+        (To_Cursor (Container.Data, Search (Container.Data, Key)));
+
+      function Contains (Container : Set; Key : Key_Type) return Boolean is
+        (Search (Container.Data, Key) /= null);
+
+      procedure Check_Key
+        (Data : Implementation.Table_Access;
+         Node : Implementation.Node_Access; Key : Key_Type) is
+      --  Check that Node still has the given key, or else delete it
+      begin
+         if not Same_Key (Key, Generic_Keys.Key (Node.Key.all)) then
+            Implementation.Delete (Data, Node);
+            raise Program_Error with "the key of the element has changed";
+         end if;
+      end Check_Key;
+
+      procedure Update_Element_Preserving_Key
+        (Container : in out Set; Position : Cursor;
+         Process : not null access procedure
+           (Element : in out Element_Type)) is
+      begin
+         Check_Cursor (Container, Position);
+         declare
+            Saved : constant Key_Type := Key (Position);
+         begin
+            declare
+               Mark : Tampering.Mark;
+            begin
+               Mark.Start (Container.Data.Counts'Access);
+               Process (Position.Node.Key.all);
+            end;
+            Check_Key (Container.Data, Position.Node, Saved);
+         end;
+      end Update_Element_Preserving_Key;
+
+      overriding procedure Finalize (Object : in out Key_Check) is
+      begin
+         if Object.Key /= null then
+            declare
+               Saved : constant Key_Type := Object.Key.all;
+            begin
+               Free (Object.Key);
+               Check_Key (Object.Data, Object.Node, Saved);
+            end;
+         end if;
+      end Finalize;
+
+      function Reference_Preserving_Key
+        (Container : in out Set; Position : Cursor) return Reference_Type is
+      begin
+         Check_Cursor (Container, Position);
+         return Result : Reference_Type do
+            Result.Element := Position.Node.Key;
+            Result.Check.Data := Container.Data;
+            Result.Check.Node := Position.Node;
+            Result.Check.Key := new Key_Type'(Key (Position));
+            Result.Mark.Start (Container.Data.Counts'Access);
+         end return;
+      end Reference_Preserving_Key;
+
+      function Constant_Reference
+        (Container : Set; Key : Key_Type) return Constant_Reference_Type is
+        (Constant_Reference
+           (Container, Cursor'(Container.Data, Find_Node (Container, Key))));
+
+      function Reference_Preserving_Key
+        (Container : in out Set; Key : Key_Type) return Reference_Type is
+        (Reference_Preserving_Key
+           (Container, Cursor'(Container.Data, Find_Node (Container, Key))));
+
+   end Generic_Keys;
 
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;

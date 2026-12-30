@@ -14,6 +14,10 @@ pq 4
 pq 4
 abcabcpq
 Exit status 0
+*** nested_use.adb
+ 4
+ 5
+Exit status 0
 *** package_constant_copies.adb
  3TRUE 7abc
 Exit status 0

@@ -705,6 +705,11 @@ package body PSC.Trees.Semantics is
       end if;
    end Note_Unknown_Name;
 
+   procedure Forget_Unknown_Name (Pos : Source_Positions.Source_Position) is
+   begin
+      Unknown_Names.Exclude ((Pos.File, Pos.Line, Pos.Col, 0, 0));
+   end Forget_Unknown_Name;
+
    package Name_Sets is new Ada.Containers.Hashed_Sets
      (Strings.U_String, Hash => Hash_Str,
       Equivalent_Elements => Strings."=", "=" => Strings."=");

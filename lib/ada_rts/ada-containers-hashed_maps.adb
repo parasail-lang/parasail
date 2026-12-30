@@ -81,6 +81,14 @@ package body Ada.Containers.Hashed_Maps is
       return Container.Data;
    end Data_Of;
 
+   procedure Add_Node
+     (Container : in out Map; Key : Key_Type;
+      Node : out Implementation.Node_Access; Inserted : out Boolean) is
+   --  Add a node, unless there is one with an equivalent key
+   begin
+      Implementation.Insert (Container.Data, Key, Node, Inserted);
+   end Add_Node;
+
    ----------------
    -- Life cycle --
    ----------------
@@ -123,7 +131,11 @@ package body Ada.Containers.Hashed_Maps is
          raise Capacity_Error with
            "Requested capacity is less than Source length";
       end if;
-      return Source;
+      return Result : Map := Source do
+         if Capacity > 0 then
+            Reserve_Capacity (Result, Capacity);
+         end if;
+      end return;
    end Copy;
 
    function Capacity (Container : Map) return Count_Type is
@@ -294,7 +306,7 @@ package body Ada.Containers.Hashed_Maps is
       Node : Implementation.Node_Access;
    begin
       Check_Cursors (Container);
-      Implementation.Insert (Container.Data, Key, Node, Inserted);
+      Add_Node (Container, Key, Node, Inserted);
       if Inserted then
          Set_Element (Container, Node, New_Item);
       end if;
@@ -319,7 +331,7 @@ package body Ada.Containers.Hashed_Maps is
       Inserted : Boolean;
    begin
       Check_Cursors (Container);
-      Implementation.Insert (Container.Data, Key, Node, Inserted);
+      Add_Node (Container, Key, Node, Inserted);
       Set_Element (Container, Node, New_Item);
    end Include;
 
@@ -419,6 +431,78 @@ package body Ada.Containers.Hashed_Maps is
 
    function Next (Object : Iterator; Position : Cursor) return Cursor is
      (Next (Position));
+
+   --  These have the container as a parameter as well
+
+   function Has_Element (Container : Map; Position : Cursor) return Boolean is
+     (Position.Data = Container.Data and then Has_Element (Position));
+
+   procedure Check_Is_Within (Container : Map; Position : Cursor) is
+   --  Check that Position is No_Element or designates an element of Container
+   begin
+      if Position /= No_Element then
+         Check_Cursor (Container, Position);
+      end if;
+   end Check_Is_Within;
+
+   function Element
+     (Container : Map; Position : Cursor) return Element_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return Element (Position);
+   end Element;
+
+   procedure Query_Element
+     (Container : Map; Position : Cursor;
+      Process : not null access procedure
+        (Key : Key_Type; Element : Element_Type)) is
+   begin
+      Check_Cursor (Container, Position);
+      Query_Element (Position, Process);
+   end Query_Element;
+
+   function Next (Container : Map; Position : Cursor) return Cursor is
+   begin
+      Check_Is_Within (Container, Position);
+      return Next (Position);
+   end Next;
+
+   procedure Next (Container : Map; Position : in out Cursor) is
+   begin
+      Position := Next (Container, Position);
+   end Next;
+
+   function Key (Container : Map; Position : Cursor) return Key_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return Key (Position);
+   end Key;
+
+   procedure Insert
+     (Container : in out Map; Key : Key_Type;
+      Position : out Cursor; Inserted : out Boolean) is
+   begin
+      Check_Cursors (Container);
+      Add_Node (Container, Key, Position.Node, Inserted);
+      if Inserted then
+         Position.Node.Element := new Element_Type;
+      end if;
+      Position.Data := Container.Data;
+   end Insert;
+
+   function Equivalent_Keys
+     (Left : Cursor; Right : Key_Type) return Boolean is
+   begin
+      Check_Cursor (Left);
+      return Implementation.Equivalent (Left.Node.Key.all, Right);
+   end Equivalent_Keys;
+
+   function Equivalent_Keys
+     (Left : Key_Type; Right : Cursor) return Boolean is
+   begin
+      Check_Cursor (Right);
+      return Implementation.Equivalent (Left, Right.Node.Key.all);
+   end Equivalent_Keys;
 
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;

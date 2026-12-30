@@ -432,9 +432,10 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   `T@Constant_Indexing`; `Expand_Loop` turns `for E of C` into a loop over
   cursors, and `Expand_Quantified` does the same for `for all E of C`. Not
   handled is `X : T := V.Constant_Reference (C)` without `.Element.all`.
-* Limits: `Empty_Map` and `Empty_Set` are functions; after
-  `Set.Replace_Element` the old cursor does not follow the element;
-  `Update_Element_Preserving_Key` is missing.
+* Limit: `Empty_Map` and `Empty_Set` are functions.
+* The bounded containers are generated from the unbounded ones by
+  `build/make_bounded_containers.py`; run it after changing one of those. See
+  `rm_a_15_missing_library_units_plan.md`.
 * Aggregates evaluate the value of each component separately, as Ada requires,
   but `(1 .. 3 => Next, others => Next)` evaluates `others` first.
 * Speed (debug build): about 0.24 ms for each `Append`; 5000 inserts in an
@@ -557,10 +558,9 @@ for `String`); complex and random numbers; `Ada.Decimal`; `Ada.Real_Time`; the
 task packages; `Ada.Tags`; `Interfaces`, `.C`, `.C.Strings` and `.Fortran`; and
 `System.Storage_Elements`.
 
-**Missing, by number of 4.2 tests that stop there:** bounded containers (18),
+**Missing, by number of 4.2 tests that stop there:**
 `Text_IO.Editing`
-(12), `Interfaces.COBOL` (8), `Asynchronous_Task_Control` (5), multiway trees
-(5), `Wide_Text_IO` and `Wide_Wide_Text_IO` (5), queues (4),
+(12), `Interfaces.COBOL` (8), `Asynchronous_Task_Control` (5), `Wide_Text_IO` and `Wide_Wide_Text_IO` (5), queues (4),
 `Interfaces.C.Pointers` (4), `System.RPC` (3), `Directories` (3),
 `Environment_Variables` (3), `Storage_IO` (2), and `Command_Line`, `Locales`,
 `Calendar.Formatting`, `Task_Termination`, `Indefinite_Holders` and

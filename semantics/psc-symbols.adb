@@ -597,6 +597,37 @@ package body PSC.Symbols is
          return null;
       elsif Strs (Strs'First) = Local_Use_Str then
          Sym := Used_Local_Package (Strs, Orig_Region);
+         for I in 1 .. Lists.Length (Clauses) loop
+            exit when Sym /= null;
+            --  Perhaps it is within a package that another clause names
+            declare
+               Other : constant Optional_Tree :=
+                 Lists.Nth_Element (Clauses, I);
+               Other_Strs : constant Str_Array := Name_Strings (Other);
+            begin
+               if Other_Strs'Length >= 2
+                 and then Other_Strs (Other_Strs'Last) = Star_Str
+                 and then Other_Strs (Other_Strs'First) /= Standard_Str
+               then
+                  Sym :=
+                    (if Other_Strs (Other_Strs'First) = Local_Use_Str
+                     then Used_Local_Package (Other_Strs, Orig_Region)
+                     else Lookup_Standalone_Item
+                       (Library_Region, Semantics.Prefix (Other)));
+                  for J in Strs'First + 1 .. Strs'Last - 1 loop
+                     exit when Sym = null;
+                     Sym :=
+                       (if Sym.Nested_Region = null
+                          or else Sym.Nested_Region.Syms = null
+                        then null
+                        else Lookup_In_Region (Sym.Nested_Region, Strs (J)));
+                  end loop;
+                  if Sym /= null and then Sym.Kind /= Module_Sym_Kind then
+                     Sym := null;
+                  end if;
+               end if;
+            end;
+         end loop;
       else
          Sym := Lookup_Standalone_Item
            (Library_Region, Semantics.Prefix (Clause));

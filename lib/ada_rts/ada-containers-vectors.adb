@@ -1097,6 +1097,64 @@ package body Ada.Containers.Vectors is
 
    end Generic_Sorting;
 
+   --  These have the container as a parameter as well
+
+   function Has_Element
+     (Container : Vector; Position : Cursor) return Boolean is
+     (Position.Data = Container.Data and then Has_Element (Position));
+
+   procedure Check_Is_Within (Container : Vector; Position : Cursor) is
+   --  Check that Position is No_Element or designates an element of Container
+   begin
+      if Position /= No_Element then
+         Check_Cursor (Container, Position);
+      end if;
+   end Check_Is_Within;
+
+   function Element
+     (Container : Vector; Position : Cursor) return Element_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return Element (Position);
+   end Element;
+
+   procedure Query_Element
+     (Container : Vector; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type)) is
+   begin
+      Check_Cursor (Container, Position);
+      Query_Element (Position, Process);
+   end Query_Element;
+
+   function To_Index
+     (Container : Vector; Position : Cursor) return Extended_Index is
+   begin
+      Check_Is_Within (Container, Position);
+      return To_Index (Position);
+   end To_Index;
+
+   function Next (Container : Vector; Position : Cursor) return Cursor is
+   begin
+      Check_Is_Within (Container, Position);
+      return Next (Position);
+   end Next;
+
+   procedure Next (Container : Vector; Position : in out Cursor) is
+   begin
+      Position := Next (Container, Position);
+   end Next;
+
+   function Previous (Container : Vector; Position : Cursor) return Cursor is
+   begin
+      Check_Is_Within (Container, Position);
+      return Previous (Position);
+   end Previous;
+
+   procedure Previous (Container : Vector; Position : in out Cursor) is
+   begin
+      Position := Previous (Container, Position);
+   end Previous;
+
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
       Arg    : in Vector)

@@ -21,3 +21,12 @@ Exit status 0
  2 5 10 17
  4
 Exit status 0
+*** nested_elements.adb
+ 2 3 2; 4 4 1;
+ 0 30 2; 0 0 1;
+ 10
+ 5 30 0 5 0
+ 78 6 3;
+TRUE
+FALSE
+Exit status 0

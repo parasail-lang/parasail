@@ -1,3 +1,51 @@
+*** container_and_cursor.adb
+TRUE 2 4
+ 1 9 2 4 3 1; 2
+TRUE 2 3TRUETRUE 1 3 2
+TRUEFALSETRUETRUE
+Exit status 0
+*** maps_and_sets.adb
+Capacity_Error, hashed map
+Capacity_Error, ordered map
+Capacity_Error, hashed set
+Capacity_Error, ordered set
+ 3 22 33
+ 1 1
+TRUE
+FALSETRUE
+ 3 9
+Capacity_Error, Assign
+ 3 0
+FALSE 2
+ 1 => 10; 2 => 5; 3 => 77;
+ 20FALSE 30
+ 40 60 5
+ 99 2
+ 2 2
+ 50 51 60 61
+TRUETRUE
+ 1 2 3 4 6
+ 1 2 4
+ 3
+ 3 6
+TRUEFALSETRUE
+Exit status 0
+*** trees.adb
+ 1( 2 3 3) 5( 4)
+ 7 4 3 3
+Capacity_Error
+ 1( 2 3 3 9) 5( 4)
+ 4TRUETRUE
+ 1 20 3 3 9 5 4
+ 10 4 4 21
+ 1( 4 10) 5( 4) 4
+ 5( 4) 4
+TRUE
+ 5( 4) 4 30
+TRUEFALSE
+ 5( 4) 4 30 5( 4)
+TRUE
+Exit status 0
 *** vectors_and_lists.adb
 aggregate (capacity 4) 1 2 3 4
 other capacity: Constraint_Error

@@ -40,6 +40,8 @@ is
 
    function Has_Element (Position : Cursor) return Boolean
      with Global => in all, Use_Formal => null;
+   function Has_Element (Container : Vector; Position : Cursor) return Boolean
+     with Global => null, Use_Formal => null;
 
    package Vector_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
@@ -58,9 +60,11 @@ is
    function Empty_Vector return Vector
      with Global => null;
    --  This is a constant in the RM
-   function Empty (Capacity : Count_Type := 0) return Vector
+   function Empty (Capacity : Count_Type := 100) return Vector
      with Global => null;
 
+   function Maximum_Length return Count_Type
+     with Global => null, Use_Formal => null;
    function To_Vector (Length : Count_Type) return Vector;
    function To_Vector
      (New_Item : Element_Type; Length : Count_Type) return Vector;
@@ -86,12 +90,18 @@ is
      with Global => null, Use_Formal => null;
    function To_Index (Position : Cursor) return Extended_Index
      with Global => in all;
+   function To_Index
+     (Container : Vector; Position : Cursor) return Extended_Index
+     with Global => null, Use_Formal => null;
 
    function Element
      (Container : Vector; Index : Index_Type) return Element_Type
      with Global => null, Use_Formal => Element_Type;
    function Element (Position : Cursor) return Element_Type
      with Global => in all, Use_Formal => Element_Type;
+   function Element
+     (Container : Vector; Position : Cursor) return Element_Type
+     with Global => null, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Vector; Index : Index_Type; New_Item : Element_Type);
    procedure Replace_Element
@@ -104,6 +114,9 @@ is
      (Position : Cursor;
       Process : not null access procedure (Element : Element_Type))
      with Global => in all;
+   procedure Query_Element
+     (Container : Vector; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type));
    procedure Update_Element
      (Container : in out Vector; Index : Index_Type;
       Process : not null access procedure (Element : in out Element_Type));
@@ -115,7 +128,7 @@ is
 
    --  While a reference exists, tampering with elements is prohibited
    type Constant_Reference_Type is record
-      Element : Element_Access;
+      Element : access constant Element_Type;
       Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
    type Reference_Type is record
@@ -225,10 +238,18 @@ is
      with Global => in all, Use_Formal => null;
    procedure Next (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Next (Container : Vector; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Next (Container : Vector; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
    function Previous (Position : Cursor) return Cursor
      with Global => in all, Use_Formal => null;
    procedure Previous (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Previous (Container : Vector; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Previous (Container : Vector; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
 
    function Find_Index
      (Container : Vector; Item : Element_Type;

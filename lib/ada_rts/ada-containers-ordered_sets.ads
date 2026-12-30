@@ -2,7 +2,8 @@
 --
 --  Element_Type can be indefinite, so that Indefinite_Ordered_Sets is the
 --  same package.
---  TBD: There is no Update_Element_Preserving_Key or Reference_Preserving_Key.
+--
+--  build/make_bounded_containers.py makes the bounded version from this one.
 
 with Ada.Containers.Ordered_Trees;
 with Ada.Finalization;
@@ -38,6 +39,8 @@ is
 
    function Has_Element (Position : Cursor) return Boolean
      with Global => in all, Use_Formal => null;
+   function Has_Element (Container : Set; Position : Cursor) return Boolean
+     with Global => null, Use_Formal => null;
 
    package Set_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
@@ -64,16 +67,22 @@ is
 
    function Element (Position : Cursor) return Element_Type
      with Global => in all, Use_Formal => Element_Type;
+   function Element
+     (Container : Set; Position : Cursor) return Element_Type
+     with Global => null, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Set; Position : Cursor; New_Item : Element_Type);
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure (Element : Element_Type))
      with Global => in all;
+   procedure Query_Element
+     (Container : Set; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type));
 
    --  While a reference exists, tampering with elements is prohibited
    type Constant_Reference_Type is record
-      Element : Implementation.Key_Access;
+      Element : access constant Element_Type;
       Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
    function Constant_Reference
@@ -122,10 +131,18 @@ is
      with Global => in all, Use_Formal => null;
    procedure Next (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Next (Container : Set; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Next (Container : Set; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
    function Previous (Position : Cursor) return Cursor
      with Global => in all, Use_Formal => null;
    procedure Previous (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Previous (Container : Set; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Previous (Container : Set; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
 
    function Find (Container : Set; Item : Element_Type) return Cursor;
    function Floor (Container : Set; Item : Element_Type) return Cursor;
@@ -135,6 +152,14 @@ is
    function "<" (Left, Right : Cursor) return Boolean
      with Global => in all;
    function ">" (Left, Right : Cursor) return Boolean
+     with Global => in all;
+   function "<" (Left : Cursor; Right : Element_Type) return Boolean
+     with Global => in all;
+   function ">" (Left : Cursor; Right : Element_Type) return Boolean
+     with Global => in all;
+   function "<" (Left : Element_Type; Right : Cursor) return Boolean
+     with Global => in all;
+   function ">" (Left : Element_Type; Right : Cursor) return Boolean
      with Global => in all;
 
    procedure Iterate
@@ -149,6 +174,66 @@ is
      return Set_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
    function Iterate (Container : Set; Start : Cursor)
      return Set_Iterator_Interfaces.Reversible_Iterator'Class;
+
+   generic
+      type Key_Type (<>) is private;
+      with function Key (Element : Element_Type) return Key_Type;
+      with function "<" (Left, Right : Key_Type) return Boolean is <>;
+   package Generic_Keys
+     with Nonblocking
+   is
+      --  The RM has Global => null here as well, which 6.1.2 (10/5) allows
+      --  only for library packages
+      function Equivalent_Keys (Left, Right : Key_Type) return Boolean;
+
+      function Key (Position : Cursor) return Key_Type
+        with Global => in all;
+      function Key (Container : Set; Position : Cursor) return Key_Type;
+
+      function Element
+        (Container : Set; Key : Key_Type) return Element_Type;
+      procedure Replace
+        (Container : in out Set; Key : Key_Type; New_Item : Element_Type);
+      procedure Exclude (Container : in out Set; Key : Key_Type);
+      procedure Delete (Container : in out Set; Key : Key_Type);
+      function Find (Container : Set; Key : Key_Type) return Cursor;
+      function Floor (Container : Set; Key : Key_Type) return Cursor;
+      function Ceiling (Container : Set; Key : Key_Type) return Cursor;
+      function Contains (Container : Set; Key : Key_Type) return Boolean;
+
+      procedure Update_Element_Preserving_Key
+        (Container : in out Set; Position : Cursor;
+         Process : not null access procedure
+           (Element : in out Element_Type));
+
+      type Key_Check is limited private;
+      --  Checks when it is finalized that the key is still the same
+
+      type Reference_Type is limited record
+         Element : Implementation.Key_Access;
+         Check   : Key_Check;
+         Mark    : Tampering.Reference_Mark;
+      end record with Implicit_Dereference => Element;
+
+      function Reference_Preserving_Key
+        (Container : in out Set; Position : Cursor) return Reference_Type;
+      function Constant_Reference
+        (Container : Set; Key : Key_Type) return Constant_Reference_Type;
+      function Reference_Preserving_Key
+        (Container : in out Set; Key : Key_Type) return Reference_Type;
+
+   private
+
+      type Old_Key is access Key_Type;
+
+      type Key_Check is new Ada.Finalization.Limited_Controlled with record
+         Data : Implementation.Table_Access;
+         Node : Implementation.Node_Access;
+         Key  : Old_Key;  --  Null if there is nothing to check
+      end record;
+      overriding procedure Finalize (Object : in out Key_Check);
+
+   end Generic_Keys;
 
 private
 

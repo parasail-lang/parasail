@@ -7,6 +7,23 @@ package body Ada.Containers.Multiway_Trees is
    procedure Free is new
      Ada.Unchecked_Deallocation (Tree_Data, Data_Access);
 
+   ----------------------- Cursors -----------------------
+
+   --  An assignment replaces the data of a tree, but a cursor to its root
+   --  still designates the root afterward (RM A.18.10 (222/3) to (226/3) only
+   --  concern elements).  The old root then refers to the tree.
+
+   function Has_Moved (Position : Cursor) return Boolean is
+     (Position.Ptr /= null and then Position.Ptr.Home /= null
+      and then Position.Ptr.Home.Data /= null);
+
+   function Node_Of (Position : Cursor) return Node_Access is
+     (if Has_Moved (Position) then Position.Ptr.Home.Data.Root
+      else Position.Ptr);
+
+   function Data_Of (Position : Cursor) return Data_Access is
+     (if Has_Moved (Position) then Position.Ptr.Home.Data else Position.Data);
+
    ----------------------- Checks -----------------------
 
    procedure Check_Node (Position : Cursor) is
@@ -14,7 +31,7 @@ package body Ada.Containers.Multiway_Trees is
    begin
       if Position.Ptr = null then
          raise Constraint_Error with "Position cursor has no element";
-      elsif Position.Ptr.Is_Deleted then
+      elsif Node_Of (Position).Is_Deleted then
          raise Program_Error with "Position cursor is invalid";
       end if;
    end Check_Node;
@@ -22,7 +39,7 @@ package body Ada.Containers.Multiway_Trees is
    procedure Check_Node (Container : Tree; Position : Cursor) is
    begin
       Check_Node (Position);
-      if Position.Data /= Container.Data then
+      if Data_Of (Position) /= Container.Data then
          raise Program_Error with
            "Position cursor denotes wrong container";
       end if;
@@ -49,12 +66,20 @@ package body Ada.Containers.Multiway_Trees is
       Check_Node (Container, Parent);
       if Before.Ptr /= null then
          Check_Node (Container, Before);
-         if Before.Ptr.Parent /= Parent.Ptr then
+         if Before.Ptr.Parent /= Node_Of (Parent) then
             raise Constraint_Error with
               "Before cursor does not designate a child of Parent";
          end if;
       end if;
    end Check_Place;
+
+   procedure Check_Room (Container : Tree; Count : Count_Type) is
+   --  Raise an exception if Count elements cannot be added
+   begin
+      if Count >= Count_Type'Last - Container.Data.Count then
+         raise Constraint_Error with "Too many elements";
+      end if;
+   end Check_Room;
 
    ----------------------- Tampering -----------------------
 
@@ -247,6 +272,7 @@ package body Ada.Containers.Multiway_Trees is
       if Container.Data /= null then
          Clear (Container);
          Container.Data.Root.Is_Deleted := True;
+         Container.Data.Root.Home := Container'Unchecked_Access;
          Free (Container.Data);
       end if;
    end Finalize;
@@ -265,7 +291,8 @@ package body Ada.Containers.Multiway_Trees is
       return
         (Is_Root (Left_Position)
          or else Left_Position.Ptr.Item.all = Right_Position.Ptr.Item.all)
-        and then Same_Children (Left_Position.Ptr, Right_Position.Ptr);
+        and then Same_Children
+          (Node_Of (Left_Position), Node_Of (Right_Position));
    end Equal_Subtree;
 
    overriding function "=" (Left, Right : Tree) return Boolean is
@@ -278,6 +305,11 @@ package body Ada.Containers.Multiway_Trees is
       return Result;
    end Empty_Tree;
 
+   function Empty return Tree is
+   begin
+      return Result : Tree;
+   end Empty;
+
    function Is_Empty (Container : Tree) return Boolean is
      (Container.Data.Count = 0);
 
@@ -285,10 +317,10 @@ package body Ada.Containers.Multiway_Trees is
      (Container.Data.Count + 1);
 
    function Subtree_Node_Count (Position : Cursor) return Count_Type is
-     (if Position.Ptr = null then 0 else Size (Position.Ptr));
+     (if Position.Ptr = null then 0 else Size (Node_Of (Position)));
 
    function Depth (Position : Cursor) return Count_Type is
-      Item   : Node_Access := Position.Ptr;
+      Item   : Node_Access := Node_Of (Position);
       Result : Count_Type := 0;
    begin
       while Item /= null loop
@@ -302,7 +334,7 @@ package body Ada.Containers.Multiway_Trees is
      (Position.Ptr /= null and then Position.Ptr.Parent = null);
 
    function Is_Leaf (Position : Cursor) return Boolean is
-     (Position.Ptr /= null and then Position.Ptr.First = null);
+     (Node_Of (Position) /= null and then Node_Of (Position).First = null);
 
    function Root (Container : Tree) return Cursor is
      ((Container.Data, Container.Data.Root));
@@ -376,7 +408,9 @@ package body Ada.Containers.Multiway_Trees is
    begin
       Check_Cursors (Target);
       if Target.Data /= Source.Data then
-         Target := Source;
+         Clear (Target);
+         Copy_Children
+           (Source.Data.Root, Target.Data.Root, Target.Data.Count);
       end if;
    end Assign;
 
@@ -387,9 +421,9 @@ package body Ada.Containers.Multiway_Trees is
       Check_Cursors (Target);
       Check_Cursors (Source);
       if Target.Data /= Source.Data then
-         Finalize (Target);
-         Target.Data := Source.Data;
-         Initialize (Source);
+         Clear (Target);
+         Splice_Children
+           (Target, Root (Target), No_Element, Source, Root (Source));
       end if;
    end Move;
 
@@ -446,12 +480,12 @@ package body Ada.Containers.Multiway_Trees is
       Next : Node_Access;
    begin
       Check_Node (Position);
-      Next := First_In (Position.Ptr);
+      Next := First_In (Node_Of (Position));
       while Next /= null loop
          if Next.Item.all = Item then
-            return (Position.Data, Next);
+            return (Data_Of (Position), Next);
          end if;
-         Next := Next_In (Position.Ptr, Next);
+         Next := Next_In (Node_Of (Position), Next);
       end loop;
       return No_Element;
    end Find_In_Subtree;
@@ -462,12 +496,12 @@ package body Ada.Containers.Multiway_Trees is
    function Ancestor_Find
      (Position : Cursor; Item : Element_Type) return Cursor
    is
-      Next : Node_Access := Position.Ptr;
+      Next : Node_Access := Node_Of (Position);
    begin
       Check_Node (Position);
       while Next.Parent /= null loop
          if Next.Item.all = Item then
-            return (Position.Data, Next);
+            return (Data_Of (Position), Next);
          end if;
          Next := Next.Parent;
       end loop;
@@ -493,15 +527,12 @@ package body Ada.Containers.Multiway_Trees is
       Next : Node_Access;
       Mark : Tampering.Mark;
    begin
-      if Position.Ptr = null then
-         return;
-      end if;
       Check_Node (Position);
-      Mark.Start (Position.Data.Counts'Access);
-      Next := First_In (Position.Ptr);
+      Mark.Start (Data_Of (Position).Counts'Access);
+      Next := First_In (Node_Of (Position));
       while Next /= null loop
-         Process ((Position.Data, Next));
-         Next := Next_In (Position.Ptr, Next);
+         Process ((Data_Of (Position), Next));
+         Next := Next_In (Node_Of (Position), Next);
       end loop;
    end Iterate_Subtree;
 
@@ -515,12 +546,12 @@ package body Ada.Containers.Multiway_Trees is
       Check_Node (Position);
       return Result : Subtree_Iterator do
          Result.Top := Position;
-         Result.Mark.Start (Position.Data.Counts'Access);
+         Result.Mark.Start (Data_Of (Position).Counts'Access);
       end return;
    end Iterate_Subtree;
 
    overriding function First (Object : Subtree_Iterator) return Cursor is
-     (Cursor_To (Object.Top.Data, First_In (Object.Top.Ptr)));
+     (Cursor_To (Data_Of (Object.Top), First_In (Node_Of (Object.Top))));
 
    overriding function Next
      (Object : Subtree_Iterator; Position : Cursor) return Cursor is
@@ -530,7 +561,8 @@ package body Ada.Containers.Multiway_Trees is
       end if;
       Check_Node (Position);
       return Cursor_To
-        (Position.Data, Next_In (Object.Top.Ptr, Position.Ptr));
+        (Data_Of (Position),
+         Next_In (Node_Of (Object.Top), Node_Of (Position)));
    end Next;
 
    procedure Iterate_Children
@@ -541,10 +573,10 @@ package body Ada.Containers.Multiway_Trees is
       Mark : Tampering.Mark;
    begin
       Check_Node (Parent);
-      Mark.Start (Parent.Data.Counts'Access);
-      Child := Parent.Ptr.First;
+      Mark.Start (Data_Of (Parent).Counts'Access);
+      Child := Node_Of (Parent).First;
       while Child /= null loop
-         Process ((Parent.Data, Child));
+         Process ((Data_Of (Parent), Child));
          Child := Child.Next;
       end loop;
    end Iterate_Children;
@@ -557,10 +589,10 @@ package body Ada.Containers.Multiway_Trees is
       Mark : Tampering.Mark;
    begin
       Check_Node (Parent);
-      Mark.Start (Parent.Data.Counts'Access);
-      Child := Parent.Ptr.Last;
+      Mark.Start (Data_Of (Parent).Counts'Access);
+      Child := Node_Of (Parent).Last;
       while Child /= null loop
-         Process ((Parent.Data, Child));
+         Process ((Data_Of (Parent), Child));
          Child := Child.Prev;
       end loop;
    end Reverse_Iterate_Children;
@@ -571,7 +603,7 @@ package body Ada.Containers.Multiway_Trees is
       Check_Node (Container, Parent);
       return Result : Child_Iterator do
          Result.Parent := Parent;
-         Result.Mark.Start (Parent.Data.Counts'Access);
+         Result.Mark.Start (Data_Of (Parent).Counts'Access);
       end return;
    end Iterate_Children;
 
@@ -596,7 +628,7 @@ package body Ada.Containers.Multiway_Trees is
       Result : Count_Type := 0;
    begin
       if Parent.Ptr /= null then
-         Child := Parent.Ptr.First;
+         Child := Node_Of (Parent).First;
       end if;
       while Child /= null loop
          Result := Result + 1;
@@ -606,12 +638,12 @@ package body Ada.Containers.Multiway_Trees is
    end Child_Count;
 
    function Child_Depth (Parent, Child : Cursor) return Count_Type is
-      Item   : Node_Access := Child.Ptr;
+      Item   : Node_Access := Node_Of (Child);
       Result : Count_Type := 0;
    begin
       Check_Node (Parent);
       Check_Node (Child);
-      while Item /= Parent.Ptr loop
+      while Item /= Node_Of (Parent) loop
          Result := Result + 1;
          Item := Item.Parent;
          if Item = null then
@@ -644,10 +676,35 @@ package body Ada.Containers.Multiway_Trees is
          Position := Before;
          return;
       end if;
+      Check_Room (Container, Count);
       for I in 1 .. Count loop
          Item := new Node'
            (Item => new Element_Type'(New_Item), others => <>);
-         Link (Parent.Ptr, Before.Ptr, Item);
+         Link (Node_Of (Parent), Before.Ptr, Item);
+         if First = null then
+            First := Item;
+         end if;
+      end loop;
+      Container.Data.Count := Container.Data.Count + Count;
+      Position := (Container.Data, First);
+   end Insert_Child;
+
+   procedure Insert_Child
+     (Container : in out Tree; Parent : Cursor; Before : Cursor;
+      Position : out Cursor; Count : Count_Type := 1)
+   is
+      Item, First : Node_Access;
+   begin
+      Check_Cursors (Container);
+      Check_Place (Container, Parent, Before);
+      if Count = 0 then
+         Position := Before;
+         return;
+      end if;
+      Check_Room (Container, Count);
+      for I in 1 .. Count loop
+         Item := new Node'(Item => new Element_Type, others => <>);
+         Link (Node_Of (Parent), Before.Ptr, Item);
          if First = null then
             First := Item;
          end if;
@@ -677,7 +734,7 @@ package body Ada.Containers.Multiway_Trees is
    begin
       Check_Cursors (Container);
       Check_Node (Container, Parent);
-      Remove_Children (Parent.Ptr, Container.Data.Count);
+      Remove_Children (Node_Of (Parent), Container.Data.Count);
    end Delete_Children;
 
    procedure Copy_Subtree
@@ -693,13 +750,14 @@ package body Ada.Containers.Multiway_Trees is
       elsif Is_Root (Source) then
          raise Constraint_Error with "Source cursor designates the root";
       end if;
+      Check_Room (Target, Size (Source.Ptr));
       --  The copy is complete before it is added, in case it is added to
       --  the subtree itself
       Item := new Node'
         (Item => new Element_Type'(Source.Ptr.Item.all), others => <>);
       Target.Data.Count := Target.Data.Count + 1;
       Copy_Children (Source.Ptr, Item, Target.Data.Count);
-      Link (Parent.Ptr, Before.Ptr, Item);
+      Link (Node_Of (Parent), Before.Ptr, Item);
    end Copy_Subtree;
 
    procedure Splice_Subtree
@@ -717,8 +775,9 @@ package body Ada.Containers.Multiway_Trees is
       Check_Place (Target, Parent, Before);
       Check_Element (Source, Position);
       Moved := Size (Position.Ptr);
+      Check_Room (Target, Moved);
       Unlink (Position.Ptr);
-      Link (Parent.Ptr, Before.Ptr, Position.Ptr);
+      Link (Node_Of (Parent), Before.Ptr, Node_Of (Position));
       Source.Data.Count := Source.Data.Count - Moved;
       Target.Data.Count := Target.Data.Count + Moved;
       Position := (Target.Data, Position.Ptr);
@@ -731,16 +790,16 @@ package body Ada.Containers.Multiway_Trees is
       Check_Cursors (Container);
       Check_Place (Container, Parent, Before);
       Check_Element (Container, Position);
-      if Position.Ptr.Parent = Parent.Ptr
+      if Node_Of (Position).Parent = Node_Of (Parent)
         and then (Position.Ptr = Before.Ptr
                   or else Position.Ptr.Next = Before.Ptr)
       then
          return;
-      elsif Is_Within (Parent.Ptr, Position.Ptr) then
+      elsif Is_Within (Node_Of (Parent), Node_Of (Position)) then
          raise Constraint_Error with "Position is an ancestor of Parent";
       end if;
       Unlink (Position.Ptr);
-      Link (Parent.Ptr, Before.Ptr, Position.Ptr);
+      Link (Node_Of (Parent), Before.Ptr, Node_Of (Position));
    end Splice_Subtree;
 
    procedure Move_Children (From, To, Before : Node_Access) is
@@ -769,8 +828,10 @@ package body Ada.Containers.Multiway_Trees is
       end if;
       Check_Place (Target, Target_Parent, Before);
       Check_Node (Source, Source_Parent);
-      Moved := Size (Source_Parent.Ptr) - 1;
-      Move_Children (Source_Parent.Ptr, Target_Parent.Ptr, Before.Ptr);
+      Moved := Size (Node_Of (Source_Parent)) - 1;
+      Check_Room (Target, Moved);
+      Move_Children
+        (Node_Of (Source_Parent), Node_Of (Target_Parent), Before.Ptr);
       Source.Data.Count := Source.Data.Count - Moved;
       Target.Data.Count := Target.Data.Count + Moved;
    end Splice_Children;
@@ -782,13 +843,14 @@ package body Ada.Containers.Multiway_Trees is
       Check_Cursors (Container);
       Check_Place (Container, Target_Parent, Before);
       Check_Node (Container, Source_Parent);
-      if Target_Parent.Ptr = Source_Parent.Ptr then
+      if Node_Of (Target_Parent) = Node_Of (Source_Parent) then
          return;
-      elsif Is_Within (Target_Parent.Ptr, Source_Parent.Ptr) then
+      elsif Is_Within (Node_Of (Target_Parent), Node_Of (Source_Parent)) then
          raise Constraint_Error with
            "Source_Parent is an ancestor of Target_Parent";
       end if;
-      Move_Children (Source_Parent.Ptr, Target_Parent.Ptr, Before.Ptr);
+      Move_Children
+        (Node_Of (Source_Parent), Node_Of (Target_Parent), Before.Ptr);
    end Splice_Children;
 
    function Parent (Position : Cursor) return Cursor is
@@ -798,7 +860,7 @@ package body Ada.Containers.Multiway_Trees is
    function First_Child (Parent : Cursor) return Cursor is
    begin
       Check_Node (Parent);
-      return Cursor_To (Parent.Data, Parent.Ptr.First);
+      return Cursor_To (Data_Of (Parent), Node_Of (Parent).First);
    end First_Child;
 
    function First_Child_Element (Parent : Cursor) return Element_Type is
@@ -807,7 +869,7 @@ package body Ada.Containers.Multiway_Trees is
    function Last_Child (Parent : Cursor) return Cursor is
    begin
       Check_Node (Parent);
-      return Cursor_To (Parent.Data, Parent.Ptr.Last);
+      return Cursor_To (Data_Of (Parent), Node_Of (Parent).Last);
    end Last_Child;
 
    function Last_Child_Element (Parent : Cursor) return Element_Type is
@@ -830,6 +892,210 @@ package body Ada.Containers.Multiway_Trees is
    begin
       Position := Previous_Sibling (Position);
    end Previous_Sibling;
+
+   --  These have the tree as a parameter as well as a cursor
+
+   function Has_Element (Container : Tree; Position : Cursor) return Boolean is
+     (Position.Data = Container.Data and then Has_Element (Position));
+
+   procedure Check_Meaningful (Container : Tree; Position : Cursor) is
+   --  Check that Position is No_Element or designates a node of Container
+   begin
+      if Position /= No_Element then
+         Check_Node (Container, Position);
+      end if;
+   end Check_Meaningful;
+
+   function Is_Root (Container : Tree; Position : Cursor) return Boolean is
+     (Data_Of (Position) = Container.Data and then Is_Root (Position));
+
+   function Is_Ancestor_Of
+     (Container : Tree; Parent : Cursor; Position : Cursor) return Boolean is
+   begin
+      Check_Meaningful (Container, Position);
+      Check_Meaningful (Container, Parent);
+      return Parent.Ptr /= null and then Position.Ptr /= null
+        and then Is_Within (Node_Of (Position), Node_Of (Parent));
+   end Is_Ancestor_Of;
+
+   function Child_Depth
+     (Container : Tree; Parent, Child : Cursor) return Count_Type is
+   begin
+      Check_Node (Container, Parent);
+      Check_Node (Container, Child);
+      return Child_Depth (Parent, Child);
+   end Child_Depth;
+
+   function Iterate_Subtree (Container : Tree; Position : Cursor)
+     return Tree_Iterator_Interfaces.Parallel_Iterator'Class is
+   begin
+      Check_Node (Container, Position);
+      return Iterate_Subtree (Position);
+   end Iterate_Subtree;
+
+   procedure Copy_Local_Subtree
+     (Target : in out Tree; Parent : Cursor; Before : Cursor;
+      Source : Cursor) is
+   begin
+      Check_Cursors (Target);
+      Check_Place (Target, Parent, Before);
+      Check_Meaningful (Target, Source);
+      Copy_Subtree (Target, Parent, Before, Source);
+   end Copy_Local_Subtree;
+
+   procedure Copy_Subtree
+     (Target : in out Tree; Parent : Cursor; Before : Cursor;
+      Source : Tree; Subtree : Cursor) is
+   begin
+      Check_Cursors (Target);
+      Check_Place (Target, Parent, Before);
+      Check_Meaningful (Source, Subtree);
+      Copy_Subtree (Target, Parent, Before, Subtree);
+   end Copy_Subtree;
+
+   function Subtree_Node_Count
+     (Container : Tree; Position : Cursor) return Count_Type is
+   begin
+      Check_Meaningful (Container, Position);
+      return Subtree_Node_Count (Position);
+   end Subtree_Node_Count;
+
+   function Depth
+     (Container : Tree; Position : Cursor) return Count_Type is
+   begin
+      Check_Meaningful (Container, Position);
+      return Depth (Position);
+   end Depth;
+
+   function Is_Leaf
+     (Container : Tree; Position : Cursor) return Boolean is
+   begin
+      Check_Meaningful (Container, Position);
+      return Is_Leaf (Position);
+   end Is_Leaf;
+
+   function Element
+     (Container : Tree; Position : Cursor) return Element_Type is
+   begin
+      Check_Element (Container, Position);
+      return Element (Position);
+   end Element;
+
+   function Child_Count
+     (Container : Tree; Parent : Cursor) return Count_Type is
+   begin
+      Check_Meaningful (Container, Parent);
+      return Child_Count (Parent);
+   end Child_Count;
+
+   function Parent
+     (Container : Tree; Position : Cursor) return Cursor is
+   begin
+      Check_Meaningful (Container, Position);
+      return Parent (Position);
+   end Parent;
+
+   function First_Child
+     (Container : Tree; Parent : Cursor) return Cursor is
+   begin
+      Check_Node (Container, Parent);
+      return First_Child (Parent);
+   end First_Child;
+
+   function First_Child_Element
+     (Container : Tree; Parent : Cursor) return Element_Type is
+   begin
+      Check_Node (Container, Parent);
+      return First_Child_Element (Parent);
+   end First_Child_Element;
+
+   function Last_Child
+     (Container : Tree; Parent : Cursor) return Cursor is
+   begin
+      Check_Node (Container, Parent);
+      return Last_Child (Parent);
+   end Last_Child;
+
+   function Last_Child_Element
+     (Container : Tree; Parent : Cursor) return Element_Type is
+   begin
+      Check_Node (Container, Parent);
+      return Last_Child_Element (Parent);
+   end Last_Child_Element;
+
+   function Next_Sibling
+     (Container : Tree; Position : Cursor) return Cursor is
+   begin
+      Check_Meaningful (Container, Position);
+      return Next_Sibling (Position);
+   end Next_Sibling;
+
+   function Previous_Sibling
+     (Container : Tree; Position : Cursor) return Cursor is
+   begin
+      Check_Meaningful (Container, Position);
+      return Previous_Sibling (Position);
+   end Previous_Sibling;
+
+   procedure Next_Sibling
+     (Container : Tree; Position : in out Cursor) is
+   begin
+      Position := Next_Sibling (Container, Position);
+   end Next_Sibling;
+
+   procedure Previous_Sibling
+     (Container : Tree; Position : in out Cursor) is
+   begin
+      Position := Previous_Sibling (Container, Position);
+   end Previous_Sibling;
+
+   procedure Query_Element
+     (Container : Tree; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type)) is
+   begin
+      Check_Element (Container, Position);
+      Query_Element (Position, Process);
+   end Query_Element;
+
+   function Find_In_Subtree
+     (Container : Tree; Position : Cursor; Item : Element_Type)
+      return Cursor is
+   begin
+      Check_Node (Container, Position);
+      return Find_In_Subtree (Position, Item);
+   end Find_In_Subtree;
+
+   function Ancestor_Find
+     (Container : Tree; Position : Cursor; Item : Element_Type)
+      return Cursor is
+   begin
+      Check_Node (Container, Position);
+      return Ancestor_Find (Position, Item);
+   end Ancestor_Find;
+
+   procedure Iterate_Subtree
+     (Container : Tree; Position : Cursor;
+      Process : not null access procedure (Position : Cursor)) is
+   begin
+      Check_Node (Container, Position);
+      Iterate_Subtree (Position, Process);
+   end Iterate_Subtree;
+
+   procedure Iterate_Children
+     (Container : Tree; Parent : Cursor;
+      Process : not null access procedure (Position : Cursor)) is
+   begin
+      Check_Node (Container, Parent);
+      Iterate_Children (Parent, Process);
+   end Iterate_Children;
+
+   procedure Reverse_Iterate_Children
+     (Container : Tree; Parent : Cursor;
+      Process : not null access procedure (Position : Cursor)) is
+   begin
+      Check_Node (Container, Parent);
+      Reverse_Iterate_Children (Parent, Process);
+   end Reverse_Iterate_Children;
 
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;

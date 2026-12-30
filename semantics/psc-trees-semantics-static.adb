@@ -32751,7 +32751,10 @@ package body PSC.Trees.Semantics.Static is
             end;
          end if;
 
-         if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor) then
+         if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor)
+           and then not Is_Inherited_Op
+           --  Otherwise the package was removed from the name of a function
+         then
             Handle_Strict_Call (T);
             if T.Sem_Info /= null then
                Visitor.Context := Call_Context;
@@ -33011,6 +33014,9 @@ package body PSC.Trees.Semantics.Static is
                   then
                      Strict_Ada.Check_Prefixed_Call
                        (Obj_Op.Prefix, Obj_Op.Selector, Visitor.Decl_Region);
+                     --  It need not be directly visible
+                     Forget_Unknown_Name (Find_Source_Pos (Obj_Op.Selector));
+                     Forget_Unknown_Name (Find_Source_Pos (Obj_Op.Prefix));
                   end if;
                end if;
             end;

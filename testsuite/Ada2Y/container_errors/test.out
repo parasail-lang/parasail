@@ -1,0 +1,23 @@
+*** constant_elements.adb
+constant_elements.adb:18:4: Error: LHS not a variable:
+constant_elements.adb:18:4: Info:   S(S.First)
+constant_elements.adb:21:4: Error: LHS not a variable:
+constant_elements.adb:21:4: Info:   C(1)
+constant_elements.adb:22:20: Error: LHS not a variable:
+constant_elements.adb:22:20: Info:   E
+constant_elements.adb:23:20: Error: LHS not a variable:
+constant_elements.adb:23:20: Info:   E
+constant_elements.adb:17:12: Error: Must be a variable because formal X is a variable:
+constant_elements.adb:17:12: Info:   "deref"(Constant_Reference(S, First(S)).Element)
+constant_elements.adb:18:4: Info:   "deref"(Constant_Reference(S, First(S)).Element)
+constant_elements.adb:19:51: Error: Must be a variable because formal X is a variable:
+constant_elements.adb:19:51: Info:   "deref"(Constant_Reference(S, First(S)).Element)
+constant_elements.adb:20:12: Error: Must be a variable because formal X is a variable:
+constant_elements.adb:20:12: Info:   "deref"(Constant_Reference(C, "from_univ"(1)).Element)
+constant_elements.adb:21:4: Info:   "deref"(Constant_Reference(C, "from_univ"(1)).Element)
+constant_elements.adb:24:28: Error: Must be a variable because formal X is a variable:
+constant_elements.adb:24:28: Info:   E
+ 12 semantic errors found
+---- All done ----
+
+Exit status 1

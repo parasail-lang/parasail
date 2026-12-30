@@ -749,6 +749,56 @@ package body Ada.Containers.Doubly_Linked_Lists is
 
    end Generic_Sorting;
 
+   --  These have the container as a parameter as well
+
+   function Has_Element (Container : List; Position : Cursor) return Boolean is
+     (Position.Data = Container.Data and then Has_Element (Position));
+
+   procedure Check_Is_Within (Container : List; Position : Cursor) is
+   --  Check that Position is No_Element or designates an element of Container
+   begin
+      if Position /= No_Element then
+         Check_Cursor (Container, Position);
+      end if;
+   end Check_Is_Within;
+
+   function Element
+     (Container : List; Position : Cursor) return Element_Type is
+   begin
+      Check_Cursor (Container, Position);
+      return Element (Position);
+   end Element;
+
+   procedure Query_Element
+     (Container : List; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type)) is
+   begin
+      Check_Cursor (Container, Position);
+      Query_Element (Position, Process);
+   end Query_Element;
+
+   function Next (Container : List; Position : Cursor) return Cursor is
+   begin
+      Check_Is_Within (Container, Position);
+      return Next (Position);
+   end Next;
+
+   procedure Next (Container : List; Position : in out Cursor) is
+   begin
+      Position := Next (Container, Position);
+   end Next;
+
+   function Previous (Container : List; Position : Cursor) return Cursor is
+   begin
+      Check_Is_Within (Container, Position);
+      return Previous (Position);
+   end Previous;
+
+   procedure Previous (Container : List; Position : in out Cursor) is
+   begin
+      Position := Previous (Container, Position);
+   end Previous;
+
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
       Arg    : in List)

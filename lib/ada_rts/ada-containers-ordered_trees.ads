@@ -55,6 +55,8 @@ is
    --  Add a node without an element, unless there is one with the same key
 
    procedure Delete (T : Table_Access; N : Node_Access);
+   procedure Replace_Key (T : Table_Access; N : Node_Access; Key : Key_Type);
+   --  Give N another key, which no other node of T has
    procedure Clear (T : Table_Access);
    procedure Free (T : in out Table_Access);
    --  Raise Program_Error if tampering is prohibited

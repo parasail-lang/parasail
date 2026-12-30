@@ -2,6 +2,8 @@
 --
 --  Key_Type and Element_Type can be indefinite, so that
 --  Indefinite_Hashed_Maps is the same package.
+--
+--  build/make_bounded_containers.py makes the bounded version from this one.
 
 with Ada.Containers.Hash_Tables;
 with Ada.Finalization;
@@ -38,6 +40,8 @@ is
 
    function Has_Element (Position : Cursor) return Boolean
      with Global => in all, Use_Formal => null;
+   function Has_Element (Container : Map; Position : Cursor) return Boolean
+     with Global => null, Use_Formal => null;
 
    package Map_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
@@ -71,8 +75,13 @@ is
 
    function Key (Position : Cursor) return Key_Type
      with Global => in all, Use_Formal => Key_Type;
+   function Key (Container : Map; Position : Cursor) return Key_Type
+     with Global => null, Use_Formal => Key_Type;
    function Element (Position : Cursor) return Element_Type
      with Global => in all, Use_Formal => Element_Type;
+   function Element
+     (Container : Map; Position : Cursor) return Element_Type
+     with Global => null, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out Map; Position : Cursor; New_Item : Element_Type);
 
@@ -81,6 +90,10 @@ is
       Process : not null access procedure
         (Key : Key_Type; Element : Element_Type))
      with Global => in all;
+   procedure Query_Element
+     (Container : Map; Position : Cursor;
+      Process : not null access procedure
+        (Key : Key_Type; Element : Element_Type));
    procedure Update_Element
      (Container : in out Map; Position : Cursor;
       Process : not null access procedure
@@ -88,7 +101,7 @@ is
 
    --  While a reference exists, tampering with elements is prohibited
    type Constant_Reference_Type is record
-      Element : Implementation.Element_Access;
+      Element : access constant Element_Type;
       Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
    type Reference_Type is record
@@ -117,6 +130,11 @@ is
      (Container : in out Map; Key : Key_Type; New_Item : Element_Type;
       Position : out Cursor; Inserted : out Boolean);
    procedure Insert
+     (Container : in out Map; Key : Key_Type;
+      Position : out Cursor; Inserted : out Boolean);
+   --  The element has the default value.  This is not in the packages for
+   --  indefinite elements.
+   procedure Insert
      (Container : in out Map; Key : Key_Type; New_Item : Element_Type);
    procedure Include
      (Container : in out Map; Key : Key_Type; New_Item : Element_Type);
@@ -132,12 +150,22 @@ is
      with Global => in all, Use_Formal => null;
    procedure Next (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Next (Container : Map; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Next (Container : Map; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
 
    function Find (Container : Map; Key : Key_Type) return Cursor;
    function Element (Container : Map; Key : Key_Type) return Element_Type;
    function Contains (Container : Map; Key : Key_Type) return Boolean;
 
    function Equivalent_Keys (Left, Right : Cursor) return Boolean
+     with Global => in all;
+   function Equivalent_Keys
+     (Left : Cursor; Right : Key_Type) return Boolean
+     with Global => in all;
+   function Equivalent_Keys
+     (Left : Key_Type; Right : Cursor) return Boolean
      with Global => in all;
 
    procedure Iterate

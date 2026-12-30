@@ -146,7 +146,8 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | 2 Calendar | c78d110 | `calendar/local_times.adb`, `calendar/differences.adb`; C961001 to C961004 pass |
 | 3 Command_Line | f470017 | `command_line` in Ada2Y; CXAF001 passes |
 | 4 Directories | d3470a0 | `directories` in Ada2Y; CXAG001 to CXAG007 pass |
-| 5 Script, bounded vectors and lists | this commit | `bounded_containers` and `subprograms/implicit_dereference.adb` in Ada2Y; CXAI001, 002, 010, 011, 017 to 021, 024 to 026, CXAIA02 and CXAIB02 pass |
+| 5 Script, bounded vectors and lists | ad49ec3 | `bounded_containers` and `subprograms/implicit_dereference.adb` in Ada2Y; CXAI001, 002, 010, 011, 017 to 021, 024 to 026, CXAIA02 and CXAIB02 pass |
+| 6 Bounded maps, sets and trees | this commit | `bounded_containers`, `container_errors`, `containers/nested_elements.adb`, `packages/nested_use.adb` and `private_types/deferred_in_function.adb` in Ada2Y; 58 of the 70 ACATS tests of containers pass |
 
 **Step 1.**
 
@@ -205,3 +206,32 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
   dereference of a whole object or function result (4.1.5) was missing, and is now an interpretation
   of the name beside the direct one, which is preferred. `case R is`, with no expected type, is not handled.
 * `Insert` with default elements was missing in the unbounded vectors and lists.
+
+**Step 6.**
+
+* A script compared our specifications with the text of the RM. All operations of Ada 2022 that were
+  missing in the unbounded containers were added: those with a container and a cursor, `Maximum_Length`,
+  `Insert` with default elements, `Generic_Keys` with `Update_Element_Preserving_Key` and
+  `Reference_Preserving_Key`, `Copy_Local_Subtree`, `Meaningful_For`, `Is_Ancestor_Of`, `Empty` and others.
+  `Slice` and `Replace_Slice` are left out, because they belong to the next revision (A.18.2, `/6`).
+* `Capacity_Error` is raised only if an element is really added: `Include` for an existing key is fine for a
+  full map (CXAI012). All insertions in maps and sets go through `Add_Node`.
+* The discriminant `Modulus` of the hashed containers is stored, but the size of the hash table does not depend on it.
+* The cursor of an element of a set still denotes it after `Replace_Element` (`Replace_Key` in `Hash_Tables` and
+  `Ordered_Trees` moves the node).
+* The root node of a tree belongs to the object, so that a cursor to the root is still valid after an
+  assignment. An assignment finalizes the target first, but a moved function result gets no `Adjust`, so
+  `Finalize` leaves the address of the object in its old root (`Home`).
+* RM contradiction: A.18.8 (50/5) and A.18.9 (62/5) give the nested generic package `Generic_Keys` the aspect `Global`, which 6.1.2 (10/5)
+  allows only for library packages, among packages. The aspect is left out in our units.
+* `Constant_Reference_Type.Element` is now of an access-to-constant type, so a change of an element of
+  a set or of a constant container is an error. That needed `Is_Variable` to tell the two kinds of
+  references apart, so that `for E of C` uses `Variable_Indexing` just for a variable (5.5.2 (8/3)). An `in out`
+  actual is checked by the code generator, which does not run if there are other errors. BXAI005 to BXAI008,
+  BXAIA03 and BXAIA04 miss one error each for this reason. The operands of the resolved call would have to be
+  checked in the static phase; those of the original call have not been resolved.
+* An expression function of a visible part that uses a deferred constant is split into a declaration and a
+  completion after the full declarations (`Split_Function` in `ada_strict.y`).
+* `use P; use Q;`, where `Q` is declared in `P`, now works, but not yet if `P` is another library unit of the same
+  file (CXAI008).
+* A call `Maps.Key (C)` was taken for a type conversion if a type `Key` was directly visible.

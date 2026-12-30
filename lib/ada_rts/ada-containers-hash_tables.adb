@@ -113,7 +113,7 @@ package body Ada.Containers.Hash_Tables is
       Free (Old);
    end Free_Node;
 
-   procedure Delete (T : Table_Access; N : Node_Access) is
+   procedure Remove_From_Bucket (T : Table_Access; N : Node_Access) is
       Bucket : constant Hash_Type := N.Hash_Code mod T.Size;
       Prior  : Node_Access := T.Buckets (Bucket);
    begin
@@ -125,6 +125,25 @@ package body Ada.Containers.Hash_Tables is
          end loop;
          Prior.Chain := N.Chain;
       end if;
+   end Remove_From_Bucket;
+
+   procedure Replace_Key (T : Table_Access; N : Node_Access; Key : Key_Type) is
+      Code   : constant Hash_Type := Hash (Key);
+      Bucket : constant Hash_Type := Code mod T.Size;
+      Old    : Key_Access := N.Key;
+      Copy   : constant Key_Access := new Key_Type'(Key);
+   begin
+      Remove_From_Bucket (T, N);
+      N.Key := Copy;
+      N.Hash_Code := Code;
+      N.Chain := T.Buckets (Bucket);
+      T.Buckets (Bucket) := N;
+      Free (Old);
+   end Replace_Key;
+
+   procedure Delete (T : Table_Access; N : Node_Access) is
+   begin
+      Remove_From_Bucket (T, N);
       if N.Before = null then
          T.Head := N.After;
       else

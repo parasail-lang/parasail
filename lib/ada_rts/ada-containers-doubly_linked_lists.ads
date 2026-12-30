@@ -33,6 +33,8 @@ is
 
    function Has_Element (Position : Cursor) return Boolean
      with Global => in all, Use_Formal => null;
+   function Has_Element (Container : List; Position : Cursor) return Boolean
+     with Global => null, Use_Formal => null;
 
    package List_Iterator_Interfaces is new
      Ada.Iterator_Interfaces (Cursor, Has_Element);
@@ -62,12 +64,18 @@ is
 
    function Element (Position : Cursor) return Element_Type
      with Global => in all, Use_Formal => Element_Type;
+   function Element
+     (Container : List; Position : Cursor) return Element_Type
+     with Global => null, Use_Formal => Element_Type;
    procedure Replace_Element
      (Container : in out List; Position : Cursor; New_Item : Element_Type);
    procedure Query_Element
      (Position : Cursor;
       Process : not null access procedure (Element : Element_Type))
      with Global => in all;
+   procedure Query_Element
+     (Container : List; Position : Cursor;
+      Process : not null access procedure (Element : Element_Type));
    procedure Update_Element
      (Container : in out List; Position : Cursor;
       Process : not null access procedure (Element : in out Element_Type));
@@ -76,7 +84,7 @@ is
 
    --  While a reference exists, tampering with elements is prohibited
    type Constant_Reference_Type is record
-      Element : Element_Access;
+      Element : access constant Element_Type;
       Mark    : Tampering.Reference_Mark;
    end record with Implicit_Dereference => Element;
    type Reference_Type is record
@@ -147,8 +155,16 @@ is
      with Global => in all, Use_Formal => null;
    procedure Next (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Next (Container : List; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Next (Container : List; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
    procedure Previous (Position : in out Cursor)
      with Global => in all, Use_Formal => null;
+   function Previous (Container : List; Position : Cursor) return Cursor
+     with Global => null, Use_Formal => null;
+   procedure Previous (Container : List; Position : in out Cursor)
+     with Global => null, Use_Formal => null;
 
    function Find
      (Container : List; Item : Element_Type; Position : Cursor := No_Element)

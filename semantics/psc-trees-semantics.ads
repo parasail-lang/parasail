@@ -188,6 +188,9 @@ package PSC.Trees.Semantics is
    --  one for an expression that includes the name, then it is
    --  reported as an unknown name instead.
 
+   procedure Forget_Unknown_Name (Pos : Source_Positions.Source_Position);
+   --  Note that the name at Pos has been found in another way
+
    procedure Skip_Other_Errors (Pos : Source_Positions.Source_Position);
    --  An error has been reported at Pos.  Do not report others on the same
    --  line, since they are probably due to it, unless all are wanted.

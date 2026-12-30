@@ -172,7 +172,11 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * For a formal type T, `T'Base'Last` is the same as `T'Last`.
 * Named numbers and static expressions of type universal_real are 64-bit floats, not
   exact: with `Tenth : constant := 0.1;`, `Tenth + 0.2 = 0.3` is False.
-* Missing units: the bounded maps, sets and trees, `Indefinite_Holders`, the queue containers,
+* `C (I)`, for a constant container or a set `C`, as an actual for an `in out` parameter is reported only
+  if the unit has no other errors (BXAI005 to BXAI008, BXAIA03, BXAIA04).
+* `use Q;`, where `Q` is declared in a package `P` that is another library unit of the same file, after `use P;`
+  (CXAI008).
+* Missing units: `Indefinite_Holders`, the queue containers,
   `Ada.Wide_Text_IO`, `Ada.Text_IO.Editing`, `Ada.Locales`, `Ada.Execution_Time`,
   `Ada.Dispatching`, `Ada.Real_Time.Timing_Events`, `Ada.Synchronous_Barriers`,
   `Ada.Task_Termination`, `Ada.Numerics.Generic_Real_Arrays`, `System.Multiprocessors`,

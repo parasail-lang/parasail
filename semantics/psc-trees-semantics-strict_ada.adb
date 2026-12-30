@@ -4473,11 +4473,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
       function Dereferenced (Sym : Sym_Ptr) return Sym_Ptr is
       --  If Sym is a reference type, then return the type of the element
          Discr : constant String := Aspect_Name (Sym, "Implicit_Dereference");
+         Comp : Sym_Ptr;
       begin
-         return
-           (if Discr = "" then Sym
-            else Designated_Type (Symbol_Type (Component
-              (Sym, Id (Discr, Source_Positions.Null_Source_Position)))));
+         if Discr = "" then
+            return Sym;
+         end if;
+         Comp := Component
+           (Sym, Id (Discr, Source_Positions.Null_Source_Position));
+         if Comp /= null and then Symbol_Type (Comp) = null
+           and then Not_Null (Comp.Definition)
+           and then Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
+         then
+            --  It is of an anonymous access type
+            return Designated_By
+              (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Obj_Type,
+               Comp.Enclosing_Region);
+         end if;
+         return Designated_Type (Symbol_Type (Comp));
       end Dereferenced;
    begin
       if Is_Null (Name) then
@@ -4593,6 +4605,86 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end;
    end Extended_Type;
 
+   function Designates_Constant (Name : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+   --  Return True if Name, which denotes an access value, is of an
+   --  access-to-constant type
+      T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+
+      function Names_Constants (Access_Type : Optional_Tree) return Boolean is
+        (Not_Null (Access_Type)
+         and then Ada.Strings.Fixed.Index
+           (Subtree_Image (Access_Type), "Access_Constant_Values") > 0);
+
+      function Record_Type (Prefix : Optional_Tree) return Sym_Ptr is
+      --  Return the type of Prefix.  Unlike Extended_Type, don't go on to the
+      --  designated type if this is a call Obj.F (X) that returns a reference
+      begin
+         if Tree_Ptr_Of (Prefix).all in Invocation.Tree then
+            declare
+               Call : Invocation.Tree renames
+                 Invocation.Tree (Tree_Ptr_Of (Prefix).all);
+               Num_Args : constant Natural := Lists.Length (Call.Operands);
+            begin
+               if Not_Null (Call.Prefix)
+                 and then Tree_Ptr_Of (Call.Prefix).all in Selection.Tree
+                 and then Is_Prefixed_Function (Call.Prefix, From, Num_Args)
+               then
+                  return Result_Type (For_Call
+                    (Operation_Of
+                       (Extended_Type
+                          (Selection.Tree
+                             (Tree_Ptr_Of (Call.Prefix).all).Prefix, From),
+                        Strings.To_String (Identifier.Tree (Tree_Ptr_Of
+                          (Selection.Tree (Tree_Ptr_Of
+                             (Call.Prefix).all).Selector).all).Str)),
+                     Num_Args + 1));
+               end if;
+            end;
+         end if;
+         return Extended_Type (Prefix, From);
+      end Record_Type;
+
+      Sym, Named_Type : Sym_Ptr;
+   begin
+      if T in Selection.Tree then
+         Sym := Component
+           (Record_Type (Selection.Tree (T).Prefix),
+            Selection.Tree (T).Selector);
+      end if;
+      if Sym = null and then T in Identifier.Tree | Selection.Tree then
+         Sym := Name_Symbol (Name, From);
+      end if;
+      if Sym /= null and then Not_Null (Sym.Definition) then
+         declare
+            Def : Trees.Tree'Class renames Tree_Ptr_Of (Sym.Definition).all;
+         begin
+            if (Def in Obj_Decl.Tree
+                and then Names_Constants (Obj_Decl.Tree (Def).Obj_Type))
+              or else
+                (Def in Param_Decl.Tree
+                 and then Names_Constants (Param_Decl.Tree (Def).Param_Type))
+            then
+               return True;
+            end if;
+         end;
+      end if;
+      Named_Type :=
+        (if Sym = null then Extended_Type (Name, From) else Symbol_Type (Sym));
+      for I in 1 .. Max_Chain loop
+         exit when Named_Type = null or else Is_Null (Named_Type.Definition)
+           or else Tree_Ptr_Of (Named_Type.Definition).all not in
+             Type_Decl.Tree;
+         if Names_Constants (Type_Decl.Tree
+           (Tree_Ptr_Of (Named_Type.Definition).all).Type_Definition)
+         then
+            return True;
+         end if;
+         Named_Type := Parent (Named_Type);
+      end loop;
+      return False;
+   end Designates_Constant;
+
    function Is_Variable (Name : Optional_Tree; From : Region_Ptr)
      return Boolean is
    --  Return True if Name, which denotes an object, can be updated
@@ -4616,7 +4708,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
               and then Strings.To_String (Identifier.Tree
                 (Tree_Ptr_Of (Prefix).all).Str) = """deref"""
             then
-               return True;
+               return not Designates_Constant
+                 (Lists.Nth_Element (Invocation.Tree (T).Operands, 1), From);
             end if;
             Sym := Name_Symbol (Prefix, From);
             if Sym /= null and then Sym.Kind = Type_Sym_Kind then
@@ -4650,7 +4743,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else
             return Def in Iterator.Tree
               and then Iterator."="
-                (Iterator.Tree (Def).Kind, Iterator.Each_Value);
+                (Iterator.Tree (Def).Kind, Iterator.Each_Value)
+              and then Is_Variable
+                (Iterator.Tree (Def).Obj_Value, Sym.Enclosing_Region);
          end if;
       end;
    end Is_Variable;
@@ -4698,8 +4793,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Func : constant String :=
            (if For_Variable /= ""
               and then (For_Constant = ""
-                or else (Want_Variable and then Is_Null (Object)
-                         and then Is_Variable (Name, From)))
+                or else
+                  (Want_Variable
+                   and then Is_Variable
+                     ((if Is_Null (Object) then Name else Object), From)))
             then For_Variable else For_Constant);
          Element : Sym_Ptr;
       begin

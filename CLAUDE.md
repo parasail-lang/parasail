@@ -162,7 +162,7 @@ Source (.psl/.psi/.a2x/etc.)
 | `semantics/` | Type system, name resolution, semantic analysis, PSVM code generation (~75K lines) |
 | `interpreter/` | ParaSail Virtual Machine (PSVM) instruction set and execution engine (~32K lines) |
 | `lib/` | Standard library written in ParaSail/PSI |
-| `lib/ada_rts/` | Run-time library for strict Ada units (`Ada.Text_IO`, `Ada.Containers.*` and so on), found by file name. `build/make_wide_strings.py` generates the units for wide strings; run it after changing those for `String` |
+| `lib/ada_rts/` | Run-time library for strict Ada units (`Ada.Text_IO`, `Ada.Containers.*` and so on), found by file name. `build/make_wide_strings.py` generates the units for wide strings; run it after changing those for `String`. `build/make_bounded_containers.py` generates the bounded containers from the unbounded ones; run it after changing those |
 | `build/` | GNAT project files (`.gpr`) and build configuration |
 | `testsuite/` | Regression tests organized by language (ParaSail, Ada202x, Sparkel, etc.) |
 | `ada202x_parser/`, `sparkel_parser/`, `javallel_parser/`, `parython_parser/` | Language-variant parsers |

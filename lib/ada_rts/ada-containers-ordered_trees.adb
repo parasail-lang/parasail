@@ -145,6 +145,24 @@ package body Ada.Containers.Ordered_Trees is
       end if;
    end Rotate_Up;
 
+   procedure Link
+     (T : Table_Access; Parent : Node_Access; Is_Left : Boolean;
+      N : Node_Access) is
+   --  Add N below Parent, which has no child there, or as the root
+   begin
+      N.Parent := Parent;
+      if Parent = null then
+         T.Root := N;
+      elsif Is_Left then
+         Parent.Left := N;
+      else
+         Parent.Right := N;
+      end if;
+      while N.Parent /= null and then N.Parent.Priority < N.Priority loop
+         Rotate_Up (T, N);
+      end loop;
+   end Link;
+
    procedure Insert
      (T : in out Table_Access; Key : Key_Type;
       N : out Node_Access; Inserted : out Boolean)
@@ -177,18 +195,8 @@ package body Ada.Containers.Ordered_Trees is
       T.Seed := (T.Seed * 16807) mod 2147483647;
       N := new Node;
       N.Key := new Key_Type'(Key);
-      N.Parent := Parent;
       N.Priority := T.Seed;
-      if Parent = null then
-         T.Root := N;
-      elsif Is_Left then
-         Parent.Left := N;
-      else
-         Parent.Right := N;
-      end if;
-      while N.Parent /= null and then N.Parent.Priority < N.Priority loop
-         Rotate_Up (T, N);
-      end loop;
+      Link (T, Parent, Is_Left, N);
       T.Length := T.Length + 1;
       Inserted := True;
    end Insert;
@@ -203,7 +211,8 @@ package body Ada.Containers.Ordered_Trees is
       Free (Old);
    end Free_Node;
 
-   procedure Delete (T : Table_Access; N : Node_Access) is
+   procedure Unlink (T : Table_Access; N : Node_Access) is
+   --  Remove N from the tree
    begin
       while N.Left /= null or else N.Right /= null loop
          if N.Left = null
@@ -222,9 +231,33 @@ package body Ada.Containers.Ordered_Trees is
       else
          N.Parent.Right := null;
       end if;
+   end Unlink;
+
+   procedure Delete (T : Table_Access; N : Node_Access) is
+   begin
+      Unlink (T, N);
       T.Length := T.Length - 1;
       Free_Node (N);
    end Delete;
+
+   procedure Replace_Key (T : Table_Access; N : Node_Access; Key : Key_Type) is
+      Old     : Key_Access := N.Key;
+      Copy    : constant Key_Access := new Key_Type'(Key);
+      Next    : Node_Access;
+      Parent  : Node_Access;
+      Is_Left : Boolean := False;
+   begin
+      Unlink (T, N);
+      N.Key := Copy;
+      Next := T.Root;
+      while Next /= null loop
+         Parent := Next;
+         Is_Left := Key < Next.Key.all;
+         Next := (if Is_Left then Next.Left else Next.Right);
+      end loop;
+      Link (T, Parent, Is_Left, N);
+      Free (Old);
+   end Replace_Key;
 
    procedure Free_Subtree (N : Node_Access) is
    begin

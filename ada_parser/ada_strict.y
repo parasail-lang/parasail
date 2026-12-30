@@ -7145,6 +7145,8 @@ package body Ada_Strict_Parser is
    --  So a private type can be completed by any kind of type, and it can have
    --  discriminants.  The full declaration refers to the private one, so that
    --  the semantic phase can tell what is visible (see Has_Full_View).
+   --  An expression function that uses a deferred constant is split, and its
+   --  second part put after these declarations.
 
       function Is_Private_Type (Decl : Optional_Tree) return Boolean;
 
@@ -7189,6 +7191,64 @@ package body Ada_Strict_Parser is
       Last : Natural := 0;
       --  The last item to move
       New_Visible, New_Private : Lists.List;
+      Constants : Lists.List;
+      --  The deferred constants so far that are completed in Private_Part
+      Completions : Lists.List;
+      --  The expression functions that follow the full declarations
+
+      function Uses_Constant (Value : Optional_Tree) return Boolean is
+      --  Return True if one of the Constants might be named in Value
+         Image : constant String := ' ' & Lower (Subtree_Image (Value)) & ' ';
+
+         function Is_Part (C : Character) return Boolean is
+           (C in 'a' .. 'z' | '0' .. '9' | '_' | '@' | '#');
+
+         function Is_Named (Name : String) return Boolean is
+           (for some I in Image'First + 1 .. Image'Last - Name'Length =>
+              Image (I .. I + Name'Length - 1) = Name
+              and then not Is_Part (Image (I - 1))
+              and then not Is_Part (Image (I + Name'Length)));
+      begin
+         return (for some I in 1 .. Lists.Length (Constants) =>
+                   Is_Named (Name_Of (Lists.Nth_Element (Constants, I))));
+      end Uses_Constant;
+
+      procedure Split_Function (Decl : Optional_Tree) is
+      --  If Decl is an expression function that uses a deferred constant,
+      --  change it into a declaration, and add the expression function that
+      --  completes it to Completions, so that the constant has its value.
+      begin
+         if Lists.Is_Empty (Constants) or else Is_Null (Decl)
+           or else Tree_Ptr_Of (Decl).all not in Operation.Tree
+           or else Ada.Strings.Fixed.Index (Name_Of (Decl), "@") > 0
+           --  Not for the default value of a type
+         then
+            return;
+         end if;
+         declare
+            Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Decl).all);
+            Completion : Optional_Tree;
+         begin
+            if Op.Is_Expression_Function and then Uses_Constant (Op.Statements)
+            then
+               Completion := Operation.Make
+                 (Name => Copy_Tree (Op.Name),
+                  Operation_Kind => Op.Operation_Kind,
+                  Operation_Inputs => Copy_List (Op.Operation_Inputs),
+                  Operation_Outputs => Copy_List (Op.Operation_Outputs),
+                  Preconditions => Null_Optional_Tree,
+                  Postconditions => Null_Optional_Tree,
+                  Is_Def => True,
+                  Is_Expression_Function => True,
+                  Statements => Op.Statements);
+               Lists.Append (Completions, Completion);
+               Op.Is_Def := False;
+               Op.Is_Expression_Function := False;
+               Op.Statements := Null_Optional_Tree;
+            end if;
+         end;
+      end Split_Function;
 
       procedure Check_Nonblocking (Name : String) is
       --  Report the aspect Nonblocking of the full view of type Name
@@ -7240,9 +7300,13 @@ package body Ada_Strict_Parser is
                end loop;
             end if;
             if Completion = 0 then
+               Split_Function (Decl);
                Lists.Append (New_Visible, Decl);
-            elsif Completion > Last then
-               Last := Completion;
+            else
+               if Tree_Ptr_Of (Decl).all in Obj_Decl.Tree then
+                  Lists.Append (Constants, Decl);
+               end if;
+               Last := Natural'Max (Last, Completion);
             end if;
          end;
       end loop;
@@ -7281,6 +7345,7 @@ package body Ada_Strict_Parser is
             Lists.Append (New_Private, Lists.Nth_Element (Private_Part, I));
          end if;
       end loop;
+      Append_List (New_Visible, Completions);
       Visible_Part := New_Visible;
       Private_Part := New_Private;
    end Complete_Private_Types;
