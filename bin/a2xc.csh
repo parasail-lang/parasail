@@ -166,6 +166,10 @@ if ($checks == 1) set flags = ($flags "--checks")
 #  the linker should keep only one
 if (`uname` != "Darwin") set flags = ($flags "--comdat")
 
+#  Many Linux compilers link position-independent executables by default, but
+#  llc makes position-dependent code there unless told otherwise
+set llc = (llc -relocation-model=pic)
+
 if (! -x "$native") then
    set use_interpreter = 1
 endif
@@ -255,8 +259,8 @@ foreach i ($srcs)
       set exit_stat = 1
       goto clean_up
    endif
-   if ($chatty == 1) echo llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
-   llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+   if ($chatty == 1) echo $llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+   $llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
    set exit_stat = $status
    if ($exit_stat != 0) goto clean_up
    if ($keep == 0) rm -f "$i.ll"
@@ -323,7 +327,7 @@ if ($do_library == 1) then
       goto clean_up
    endif
    foreach i ($libs)
-      llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+      $llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
       set exit_stat = $status
       if ($exit_stat != 0) goto clean_up
    end
@@ -342,7 +346,7 @@ if ($do_library == 1) then
       grep -h -i "error" $tmp/part.*.log
       goto clean_up
    endif
-   sed -e 's/$/.ll/' $tmp/files | xargs -P 4 -n 1 llc -O=$optim -filetype=obj
+   sed -e 's/$/.ll/' $tmp/files | xargs -P 4 -n 1 $llc -O=$optim -filetype=obj
    set exit_stat = $status
    if ($exit_stat != 0) goto clean_up
    #  Make one object file, so that all of it will be linked in
@@ -368,7 +372,7 @@ if ($do_compiler == 1) then
    if ($exit_stat != 0) goto clean_up
    set objs = ()
    foreach i ($to_compile)
-      llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
+      $llc -O=$optim -filetype=obj "$i.ll" -o "$i.o"
       set exit_stat = $status
       if ($exit_stat != 0) goto clean_up
       set objs = ($objs "$i.o")

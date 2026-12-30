@@ -116,6 +116,10 @@ cp tmp/tmp.out apply_op/test.out
 
 Each test in `testsuite/ParaSail/<testname>/` contains `test.sh` (execution script) and optionally `test.out` (expected output).
 
+`python3 testsuite/check_platform.py` builds and tests everything in a copy of the
+sources, `<root>-check`, and writes `report.txt` there. It is meant for trying
+another machine, such as one with Linux; `-h` lists its options.
+
 ## Compiling Strict Ada
 
 `bin/a2xc.csh` runs the LLVM-generating compiler (`lib/compiler.psl`) on strict

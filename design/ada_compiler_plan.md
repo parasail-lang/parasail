@@ -85,7 +85,8 @@ objects of library packages are created again when the program starts.
 - Assignments to and from objects with aspect `Atomic` are ordinary stores and
   loads in compiled code.
 - Linux: unwinding through LLVM frames has only been tried on macOS arm64.
-  Functions probably need the `uwtable` attribute there; test early.
+  The `uwtable` attribute is not needed: `llc -mtriple=x86_64-linux-gnu` writes
+  unwind tables for all functions as it is (2026-12-29).
 
 ### Step 3: run ACATS compiled
 
@@ -123,7 +124,11 @@ time.
 - Link without `gprbuild`.  Every link binds the run-time again, and only one
   can be done at a time; the script uses a lock.  Make the run-time one archive
   with its binder file, and call the linker directly.
-- Linux: nothing has been run there yet.  Known differences: `flock` instead of
+- Linux: `testsuite/check_platform.py` builds and tests everything and writes
+  a short report.  For x86-64, `llc` makes code that cannot be linked into a
+  position-independent executable, the default of many compilers, so the
+  scripts now use `-relocation-model=pic` (checked with `ld.lld`).
+  Nothing has been run there yet.  Known differences: `flock` instead of
   `lockf` (the script tries both), and link names have no extra underscore
   (`semantics/psc-link_names-common.ads`).
 - Run `compiled.py` in CI.

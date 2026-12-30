@@ -710,8 +710,8 @@ commit before this one fails for the same tests.
 
 ### Risks
 
-- **Linux.** The personality routine is in another library there, and functions
-  need the `uwtable` attribute. If that fails, the second alternative above would
+- **Linux.** The personality routine is in another library there. The `uwtable`
+  attribute turned out not to be needed for unwind tables. If that fails, the second alternative above would
   do for the frames that register objects.
 - **Threads that move.** The stack belongs to a server. A thread is executed by one
   server from start to end, and a server that waits runs others on top of it, so
