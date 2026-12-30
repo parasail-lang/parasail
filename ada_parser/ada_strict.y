@@ -757,14 +757,17 @@ range_spec :
 access_definition :
     ACCESS_kw subtype_indication {
         $$ := (One_Tree, Access_To ("Access_Values", Mark_Of ($2.Tree), $1));
+        Note_Constraint ($$.Tree, $2.Tree);
     }
   | ACCESS_kw ALL_kw subtype_indication {
         $$ := (One_Tree, Access_To ("Access_Values", Mark_Of ($3.Tree), $1));
+        Note_Constraint ($$.Tree, $3.Tree);
         Qualified_Name.Tree (Tree_Ptr_Of ($$.Tree).all).Is_Aliased := True;
     }
   | ACCESS_kw CONSTANT_kw subtype_indication {
         $$ := (One_Tree, Access_To
           ("Access_Constant_Values", Mark_Of ($3.Tree), $1));
+        Note_Constraint ($$.Tree, $3.Tree);
     }
   | ACCESS_kw opt_PROTECTED_kw PROCEDURE_kw opt_parameters {
         $$ := (One_Tree, Make_Operation
@@ -1337,7 +1340,7 @@ formal_item :
   ;
 
 opt_type_default : { $$ := (One_Tree, Null_Optional_Tree); }
-  | OR_kw USE_kw name { $$ := $3; }
+  | OR_kw USE_kw name { $$ := (One_Tree, Subtype_Mark ($3)); }
   ;
 
 --  The default is in Def_Tree
@@ -1348,7 +1351,7 @@ formal_tail : {
         $$ := (Type_Def, Derived_Def, Def_Aspects => $1.List, others => <>);
     }
   | OR_kw USE_kw name opt_aspects {
-        $$ := (Type_Def, Derived_Def, Def_Tree => $3.Tree,
+        $$ := (Type_Def, Derived_Def, Def_Tree => Subtype_Mark ($3),
                Def_Aspects => $4.List, others => <>);
     }
   | WITH_kw PRIVATE_kw opt_type_default opt_aspects {
@@ -8116,6 +8119,16 @@ package body Ada_Strict_Parser is
         and then Lists.Is_Empty (Discriminants.List)
       then (Optional, Is_Present => False)
       else Discriminants);
+
+   procedure Note_Constraint (Definition, Indication : Optional_Tree) is
+   --  Definition is what Access_To returns for the designated subtype that
+   --  Indication gives
+   begin
+      Qualified_Name.Tree (Tree_Ptr_Of (Definition).all).Has_Constraint :=
+        Is_Index_Constraint (Indication)
+        or else Is_Composite_Constraint (Indication)
+        or else Not_Null (Constraint_Of (Indication));
+   end Note_Constraint;
 
    function Is_Box_Part (Discriminants : YYSType) return Boolean is
      (Discriminants.Kind = One_List

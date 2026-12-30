@@ -168,10 +168,9 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `use Big_Integers;`, with the simple name of a sibling, has no effect in the body of a
   child unit. The same is true of a nested package that is named by means of another use
   clause, if both units are in the same file. An inherited subprogram is visible only with a use clause for its unit.
-* The actual type of a generic is not compared with the formal type: neither its kind (`range <>`, `mod <>`), nor
-  whether it is limited, indefinite or tagged, nor component, index and designated types (steps 4 and 5 of
-  `rm_12_5_formal_type_defaults_plan.md`), nor its aspect `Atomic`; `aliased` is not required of an
-  actual parameter for an `aliased` formal parameter.
+* The actual type of a generic is compared with the formal type (12.5.1 to 12.5.5), but not its aspect `Atomic`, nor an
+  actual package with the actual part of a formal package; see section 6 of `rm_12_5_formal_type_defaults_plan.md`.
+  `aliased` is not required of an actual parameter for an `aliased` formal parameter.
 * Parameters of an imported function are not checked against their range.
 * Signed arithmetic is done in 64 bits: exceeding a smaller base range is not detected.
 * For a formal type T, `T'Base'Last` is the same as `T'Last`.

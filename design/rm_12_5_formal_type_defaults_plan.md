@@ -106,7 +106,7 @@ and designated subtypes, and of discriminants.
 | 2 | Formal packages without an actual part | done; also defaults of other formal parameters, unless there is `(<>)` or `others => <>` |
 | 3 | The default is checked at the generic declaration: its name, and what is checked for actuals today | done; the rules are in the new unit `PSC.Trees.Semantics.Actual_Types`; `T@Default` is a subtype in the sample of the unit, and nothing is reported again in an instance that uses the default |
 | 4 | Matching, for defaults and actuals: private, tagged, derived, incomplete and scalar types (12.5.1, 12.5.2) | done, for all actual types; 30 more B tests of ACATS 4.2 pass. A missing actual is reported last, so that it does not hide other errors |
-| 5 | Matching, for defaults and actuals: array and access types (12.5.3, 12.5.4) | |
+| 5 | Matching, for defaults and actuals: array and access types (12.5.3, 12.5.4) | done; BC50006 and 36 more B tests of ACATS 4.2 pass. The profile for an access-to-subprogram type must be *subtype* conformant (AI05-0288-1). `Is_Aliased` of the definition's tree tells `access all` and aliased components |
 | 6 | Full ACATS, the six suites, compiled code; notes | |
 
 After steps 1 and 2 legal programs work. BC50006 passes after step 5.
@@ -120,3 +120,7 @@ be done.
 
 * An actual package is not compared with the actual part of the formal package (12.7 (6 to 8); BC53).
 * The aspects of an actual type, such as `Atomic` (C.6).
+* A constraint that is not static, or not understood, is not reported: real ranges (one case of BC51004), and an index
+  constraint that is just the names of subtypes, `Matrix (Size2, Size2)`.
+* Discriminants of the actual type that do not correspond to those of the ancestor, if their number is the same (12.5.1 (10)).
+* For two constrained subtypes of a type with discriminants, the values are not compared.

@@ -1,3 +1,109 @@
+*** access_types.adb
+access_types.adb:67:37: Error: the actual type for T cannot be an access-to-constant type:
+access_types.adb:67:37: Info:   !Const_Rec
+access_types.adb:68:37: Error: the actual type for T must designate subtype D:
+access_types.adb:68:37: Info:   !Int_Ptr
+access_types.adb:69:41: Error: the actual type for T must designate subtype D:
+access_types.adb:69:41: Info:   !Digit_Ptr
+access_types.adb:70:37: Error: the actual type for T must designate subtype D:
+access_types.adb:70:37: Info:   !Tag_Class_Ptr
+access_types.adb:71:44: Error: the actual type for T must designate subtype D:
+access_types.adb:71:44: Info:   !Tag_Ptr
+access_types.adb:72:41: Error: the actual type for T must designate subtype D:
+access_types.adb:72:41: Info:   !Name_Ptr
+access_types.adb:73:38: Error: the actual type for T cannot exclude null, since the formal type does not:
+access_types.adb:73:38: Info:   !Some_Rec
+access_types.adb:74:38: Error: the actual type for T must be an access type:
+access_types.adb:74:38: Info:   !Rec
+access_types.adb:75:38: Error: the actual type for T must be an access-to-object type:
+access_types.adb:75:38: Info:   !Proc
+access_types.adb:78:32: Error: the actual type for T must be a general access type (access all):
+access_types.adb:78:32: Info:   !Rec_Ptr
+access_types.adb:79:32: Error: the actual type for T cannot be an access-to-constant type:
+access_types.adb:79:32: Info:   !Const_Rec
+access_types.adb:81:33: Error: the actual type for T must be an access-to-constant type:
+access_types.adb:81:33: Info:   !Any_Rec
+access_types.adb:84:33: Error: the actual type for T must exclude null, since the formal type does:
+access_types.adb:84:33: Info:   !Rec_Ptr
+access_types.adb:87:29: Error: the actual type for T must have the profile of the formal type:
+access_types.adb:87:29: Info:   !Proc_2
+access_types.adb:88:29: Error: the actual type for T must have the profile of the formal type:
+access_types.adb:88:29: Info:   !Proc_Out
+access_types.adb:89:29: Error: the actual type for T must have the profile of the formal type:
+access_types.adb:89:29: Info:   !Proc_Real
+access_types.adb:90:29: Error: the actual type for T cannot be an access-to-protected-subprogram type:
+access_types.adb:90:29: Info:   !Proc_Prot
+access_types.adb:91:29: Error: the actual type for T must have the profile of the formal type:
+access_types.adb:91:29: Info:   !Func
+access_types.adb:92:29: Error: the actual type for T must be an access-to-subprogram type:
+access_types.adb:92:29: Info:   !Rec_Ptr
+access_types.adb:94:29: Error: the actual type for T must be an access-to-protected-subprogram type:
+access_types.adb:94:29: Info:   !Proc
+access_types.adb:103:38: Error: the actual type for T must have the profile of the formal type:
+access_types.adb:103:38: Info:   !Class_Proc
+access_types.adb:105:40: Error: the actual type for T must designate subtype D:
+access_types.adb:105:40: Info:   !Three_Ptr
+access_types.adb:108:31: Error: the actual type for T cannot exclude null, since Rec_Ptr does not:
+access_types.adb:108:31: Info:   !Some_Rec
+access_types.adb:109:31: Error: the actual type for T must be derived from Rec_Ptr:
+access_types.adb:109:31: Info:   !Any_Rec
+access_types.adb:120:40: Error: the actual type for T must designate subtype D:
+access_types.adb:120:40: Info:   !Elem_Ptr
+ 25 semantic errors found
+---- All done ----
+
+Exit status 1
+*** array_types.adb
+array_types.adb:60:46: Error: the actual type for T must have the index subtype Index:
+array_types.adb:60:46: Info:   !Pos_Row
+array_types.adb:61:44: Error: the actual type for T must have the index subtype Index:
+array_types.adb:61:44: Info:   !Int_Row
+array_types.adb:62:46: Error: the components of the actual type for T must be of subtype Comp:
+array_types.adb:62:46: Info:   !Real_Row
+array_types.adb:63:46: Error: the components of the actual type for T must be of subtype Comp:
+array_types.adb:63:46: Info:   !Digit_Row
+array_types.adb:64:47: Error: the actual type for T cannot be constrained, since the formal type is not:
+array_types.adb:64:47: Info:   !Ten
+array_types.adb:65:45: Error: the actual type for T must have 1 dimension:
+array_types.adb:65:45: Info:   !Grid
+array_types.adb:66:47: Error: the actual type for T must be an array type:
+array_types.adb:66:47: Info:   !Integer
+array_types.adb:68:47: Error: the components of the actual type for T must be of subtype Comp:
+array_types.adb:68:47: Info:   !New_Row
+array_types.adb:69:47: Error: the actual type for T must have the index subtype Index:
+array_types.adb:69:47: Info:   !Int_Row
+array_types.adb:74:45: Error: the actual type for T must have the index range of Index:
+array_types.adb:74:45: Info:   !Per_Warm
+array_types.adb:75:45: Error: the actual type for T must have the index range of Index:
+array_types.adb:75:45: Info:   !Per_Number
+array_types.adb:76:45: Error: the actual type for T must have the index range of Index:
+array_types.adb:76:45: Info:   !Per_Number
+array_types.adb:77:47: Error: the actual type for T must be constrained, since the formal type is:
+array_types.adb:77:47: Info:   !Int_Row
+array_types.adb:78:43: Error: the components of the actual type for T must be of subtype Comp:
+array_types.adb:78:43: Info:   !Per_Color
+array_types.adb:81:36: Error: the actual type for T must have aliased components:
+array_types.adb:81:36: Info:   !Int_Row
+array_types.adb:84:30: Error: the actual type for T must have the index range of Color for dimension 1:
+array_types.adb:84:30: Info:   !Turned
+array_types.adb:85:30: Error: the actual type for T must be constrained, since the formal type is:
+array_types.adb:85:30: Info:   !Grid
+array_types.adb:86:30: Error: the actual type for T must have 2 dimensions:
+array_types.adb:86:30: Info:   !Per_Color
+array_types.adb:88:29: Error: the actual type for T cannot be constrained, since the formal type is not:
+array_types.adb:88:29: Info:   !Table
+array_types.adb:91:31: Error: the actual type for T must be derived from Int_Row:
+array_types.adb:91:31: Info:   !Pos_Row
+array_types.adb:100:44: Error: the actual type for T cannot be constrained, since the formal type is not:
+array_types.adb:100:44: Info:   !Row
+array_types.adb:101:47: Error: the components of the actual type for T must be of subtype Comp:
+array_types.adb:101:47: Info:   !List
+array_types.adb:103:47: Error: the actual type for T must have the index range of Index:
+array_types.adb:103:47: Info:   !Row
+ 23 semantic errors found
+---- All done ----
+
+Exit status 1
 *** derived_types.adb
 derived_types.adb:64:30: Error: the actual type for T must be derived from Shape:
 derived_types.adb:64:30: Info:   !Other

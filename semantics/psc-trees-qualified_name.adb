@@ -34,7 +34,7 @@ package body PSC.Trees.Qualified_Name is
    begin
       return Optional (Tree'(Trees.Tree with Prefix => Prefix, Id => Id,
         Uses_Selection_Syntax => Uses_Selection_Syntax,
-        Is_Aliased => False));
+        Is_Aliased | Has_Constraint => False));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

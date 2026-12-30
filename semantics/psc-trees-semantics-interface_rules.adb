@@ -507,8 +507,6 @@ package body PSC.Trees.Semantics.Interface_Rules is
         (Qualifier.Is_Polymorphic));
 
    function Designated_Mark (Mark : Optional_Tree) return Optional_Tree is
-   --  If Mark is the tree for an access definition, then return the name of
-   --  the designated subtype, else null.  See Access_To in ada_strict.y.
       Def : constant Optional_Tree := Qualifier.Unqualified_Tree (Mark);
       Prefix : Optional_Tree;
    begin
@@ -693,6 +691,12 @@ package body PSC.Trees.Semantics.Interface_Rules is
       end loop;
       return Result;
    end Compare_Profiles;
+
+   function Have_Same_Values (Left, Right : Sym_Ptr) return Boolean
+     renames Same_Subtype;
+
+   function Have_Same_Mode (Left, Right : Optional_Tree) return Boolean is
+     (Mode_Of (Left) = Mode_Of (Right));
 
    function Num_Marks (Op : Operation.Tree) return Natural is
      (Lists.Length (Op.Operation_Inputs) + Lists.Length (Op.Operation_Outputs));

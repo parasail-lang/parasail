@@ -38,6 +38,17 @@ package PSC.Trees.Semantics.Interface_Rules is
    --  Return True unless it is certain that the two subtypes, each named in
    --  its region, do not match statically (RM 4.9.1)
 
+   function Have_Same_Values (Left, Right : Symbols.Sym_Ptr) return Boolean;
+   --  Return True unless it is certain that two scalar subtypes of the same
+   --  type do not match statically
+
+   function Have_Same_Mode (Left, Right : Optional_Tree) return Boolean;
+   --  Return True for two parameters with the same mode
+
+   function Designated_Mark (Mark : Optional_Tree) return Optional_Tree;
+   --  If Mark is the tree for an access definition, then return the name of
+   --  the designated subtype, else null.  See Access_To in ada_strict.y.
+
    procedure Check_Object (Obj : Obj_Decl.Tree; From : Symbols.Region_Ptr);
    --  Check that the type of the object, component or formal object that is
    --  declared by Obj in region From is not abstract

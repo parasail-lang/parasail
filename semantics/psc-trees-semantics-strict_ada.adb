@@ -10977,29 +10977,66 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
    end Get_Bound;
 
+   function Index_Range (Sym : Sym_Ptr; Dimension : Positive)
+     return Static_Subtype is
+      Image : constant String := Positive'Image (Dimension);
+      Num   : constant String := "_" & Image (Image'First + 1 .. Image'Last);
+      First : Sym_Ptr := Find (Sym, "First" & Num);
+      Last  : Sym_Ptr := Find (Sym, "Last" & Num);
+      --  From an index constraint, or for dimension 1
+      Low, High : Long_Long_Integer;
+      Low_Known, High_Known : Boolean;
+   begin
+      if Find (Sym, "Constraint") /= null then
+         return (Is_Known => False, Values => <>);
+      elsif First = null then
+         First := Find (Row_Type (Sym, Dimension), "First_1");
+         Last := Find (Row_Type (Sym, Dimension), "Last_1");
+      end if;
+      if First /= null
+        and then Tree_Ptr_Of (Obj_Decl.Tree
+          (Tree_Ptr_Of (First.Definition).all).Obj_Value).all in Property.Tree
+      then
+         --  It is the range of a subtype; see Declare_Array
+         declare
+            Value : Property.Tree renames Property.Tree
+              (Tree_Ptr_Of (Obj_Decl.Tree
+                 (Tree_Ptr_Of (First.Definition).all).Obj_Value).all);
+         begin
+            if Subtree_Image (Value.Property_Id) = "@First"
+              and then Type_Symbol (Value.Operand, First.Enclosing_Region)
+                /= null
+            then
+               return Static_Values
+                 (Type_Symbol (Value.Operand, First.Enclosing_Region));
+            end if;
+         end;
+      end if;
+      Get_Bound (First, Low, Low_Known);
+      Get_Bound (Last, High, High_Known);
+      return Result : Static_Subtype do
+         Result.Is_Known := Low_Known and High_Known;
+         if Result.Is_Known and then Low <= High then
+            Result.Values.Append
+              (Value_Range'(Static_Integer (Low), Static_Integer (High)));
+         end if;
+      end return;
+   end Index_Range;
+
    function Have_Same_Index_Ranges (Left, Right : Sym_Ptr) return Boolean is
-      Left_Row, Right_Row : Sym_Ptr;
-      Left_Value, Right_Value : Long_Long_Integer;
-      Left_Known, Right_Known : Boolean;
+      Left_Range, Right_Range : Static_Subtype;
+      use type Value_Set;
    begin
       for I in 1 .. Max_Chain loop
-         Left_Row := Row_Type (Left, I);
-         Right_Row := Row_Type (Right, I);
-         for Is_Low in Boolean loop
-            Get_Bound
-              (Find (Left_Row, (if Is_Low then "First_1" else "Last_1")),
-               Left_Value, Left_Known);
-            Get_Bound
-              (Find (Right_Row, (if Is_Low then "First_1" else "Last_1")),
-               Right_Value, Right_Known);
-            if Left_Known and then Right_Known
-              and then Left_Value /= Right_Value
-            then
-               return False;
-            end if;
-         end loop;
-         exit when Find (Left_Row, "Row") = null
-           or else Find (Right_Row, "Row") = null;
+         Left_Range := Index_Range (Left, I);
+         Right_Range := Index_Range (Right, I);
+         if Left_Range.Is_Known and then Right_Range.Is_Known
+           and then Left_Range.Values /= Right_Range.Values
+         then
+            return False;
+         end if;
+         exit when Find (Row_Type (Left, I), "Row") = null
+           or else Find (Row_Type (Right, I), "Row") = null;
       end loop;
       return True;
    end Have_Same_Index_Ranges;
@@ -14593,6 +14630,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
      (Are_Same_Type (Declared_Type (Left), Declared_Type (Right))
       or else
         (Left /= null and then Right /= null
+         and then not Is_Strict_Ada_Region
+           (Declared_Type (Left).Enclosing_Region)
+         and then not Is_Strict_Ada_Region
+           (Declared_Type (Right).Enclosing_Region)
+         --  Not for a type derived from Integer
          and then Standard_Name (Declared_Type (Left)) in
            "integer" | "natural" | "positive"
          and then Standard_Name (Declared_Type (Right)) in

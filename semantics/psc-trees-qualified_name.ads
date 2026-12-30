@@ -29,6 +29,9 @@ package PSC.Trees.Qualified_Name is
       Is_Aliased : Boolean := False;
       --  True for the definition of an array type of strict Ada with aliased
       --  components, or of an access type with "all"
+      Has_Constraint : Boolean := False;
+      --  True for the definition of an access type whose designated subtype
+      --  is given with a constraint, which is not kept
    end record;
 
    function Make

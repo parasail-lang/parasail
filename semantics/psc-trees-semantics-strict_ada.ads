@@ -404,6 +404,11 @@ package PSC.Trees.Semantics.Strict_Ada is
      (Find (Row_Type (Sym, Dimension), "Index_1"));
    --  Return the index subtype of the given dimension of array type Sym
 
+   function Index_Range
+     (Sym : Symbols.Sym_Ptr; Dimension : Positive) return Static_Subtype;
+   --  Return the index range of the given dimension of the constrained array
+   --  subtype Sym.  Is_Known is False if it is not static.
+
    function Have_Same_Index_Ranges
      (Left, Right : Symbols.Sym_Ptr) return Boolean;
    --  Return False if the static bounds of two constrained array subtypes
