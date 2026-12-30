@@ -1237,8 +1237,9 @@ formal_item :
         $$ := (One_List, Make_Parameters
                  ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
     }
-  | TYPE_kw id opt_discriminants IS_kw formal_type opt_aspects ';' {
-        Check_Aspects ($6.List, A_Formal_Type);
+  | TYPE_kw id opt_discriminants IS_kw formal_type opt_type_default
+      opt_aspects ';' {
+        Check_Aspects ($7.List, A_Formal_Type);
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Type
                     (Copy_Tree ($2.Tree), Known ($3), $5, Lists.Empty_List),
@@ -1246,13 +1247,14 @@ formal_item :
                     and then $5.Def_Flags = (others => False)
                     and then $3.Kind = Optional
                     and then not $3.Is_Present,
-                  Aspects => Unit_Aspects ($6.List, Global => False)))));
+                  Aspects => Unit_Aspects ($7.List, Global => False),
+                  Default => $6.Tree))));
         Declare_Formal_Condition
-          ($2.Tree, $6.List, Is_Allowed => $5.Def_Kind = Record_Def,
+          ($2.Tree, $7.List, Is_Allowed => $5.Def_Kind = Record_Def,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
            To => Lists.Nth_Element ($$.List, 1));
     }
-  | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
+  | TYPE_kw id opt_discriminants IS_kw derived_head formal_tail ';' {
         Check_Aspects ($6.Def_Aspects, A_Formal_Type);
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Derived
@@ -1260,31 +1262,34 @@ formal_item :
                      (if $6.Def_Kind = Private_Ext_Def
                       then (Type_Def, Extension_Def, others => <>)
                       else $6),
-                     Is_Formal => $6.Def_Kind = Private_Ext_Def)))));
+                     Is_Formal => $6.Def_Kind = Private_Ext_Def),
+                  Default => $6.Def_Tree))));
         Declare_Formal_Condition
           ($2.Tree, $6.Def_Aspects, Is_Allowed => True,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
            To => Lists.Nth_Element ($$.List, 1));
     }
-  | TYPE_kw id opt_discriminants opt_aspects ';' {
-        Check_Aspects ($4.List, A_Formal_Type);
+  | TYPE_kw id opt_discriminants opt_type_default opt_aspects ';' {
+        Check_Aspects ($5.List, A_Formal_Type);
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Type
                     (Copy_Tree ($2.Tree), Known ($3),
                      (Type_Def, Record_Def, others => <>),
-                     Lists.Empty_List), Is_Incomplete => True))));
+                     Lists.Empty_List), Is_Incomplete => True,
+                  Default => $4.Tree))));
         Declare_Formal_Condition
-          ($2.Tree, $4.List, Is_Allowed => False, Has_Unknown => False,
+          ($2.Tree, $5.List, Is_Allowed => False, Has_Unknown => False,
            To => Lists.Nth_Element ($$.List, 1));
     }
-  | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
+  | TYPE_kw id opt_discriminants IS_kw TAGGED_kw opt_type_default ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type
                  ($2.Tree, Make_Type
                     (Copy_Tree ($2.Tree), Known ($3),
                      (Type_Def, Record_Def,
                       Def_Flags => (Is_Tagged => True, others => False),
                       others => <>),
-                     Lists.Empty_List), Is_Incomplete => True))));
+                     Lists.Empty_List), Is_Incomplete => True,
+                  Default => $6.Tree))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
         Check_Aspects ($4.List, A_Formal_Subprogram);
@@ -1307,6 +1312,27 @@ formal_item :
         Not_Here_Policy;
     }
   | error ';' { $$ := (One_List, Lists.Empty_List); }
+  ;
+
+opt_type_default : { $$ := (One_Tree, Null_Optional_Tree); }
+  | OR_kw USE_kw name { $$ := $3; }
+  ;
+
+--  The default is in Def_Tree
+formal_tail : {
+        $$ := (Type_Def, Derived_Def, others => <>);
+    }
+  | aspect_spec {
+        $$ := (Type_Def, Derived_Def, Def_Aspects => $1.List, others => <>);
+    }
+  | OR_kw USE_kw name opt_aspects {
+        $$ := (Type_Def, Derived_Def, Def_Tree => $3.Tree,
+               Def_Aspects => $4.List, others => <>);
+    }
+  | WITH_kw PRIVATE_kw opt_type_default opt_aspects {
+        $$ := (Type_Def, Private_Ext_Def, Def_Tree => $3.Tree,
+               Def_Aspects => $4.List, others => <>);
+    }
   ;
 
 formal_default : { $$ := (One_Tree, Null_Optional_Tree); }
@@ -8070,7 +8096,8 @@ package body Ada_Strict_Parser is
    function Formal_Type
      (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False;
       Aspects : Lists.List := Lists.Empty_List;
-      Is_Incomplete : Boolean := False)
+      Is_Incomplete : Boolean := False;
+      Default : Optional_Tree := Null_Optional_Tree)
      return Optional_Tree is
    --  Sample has the declarations of a type that takes the place of an actual
    --  type when the generic unit itself is analyzed.  They are kept in a
@@ -8095,6 +8122,7 @@ package body Ada_Strict_Parser is
       Annotation.Add_Annotation (Result, Aspects);
       Type_Decl.Tree (Tree_Ptr_Of (Result).all).Is_Incomplete :=
         Is_Incomplete;
+      Type_Decl.Tree (Tree_Ptr_Of (Result).all).Default := Default;
       return Result;
    end Formal_Type;
 

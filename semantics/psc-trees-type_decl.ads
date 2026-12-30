@@ -33,6 +33,8 @@ package PSC.Trees.Type_Decl is
       Formal : Optional_Tree;
       --  In an instance of a generic unit of strict Ada, the declaration of
       --  the formal type, if this gives its actual type, or null
+      Default : Optional_Tree;
+      --  In a formal type of strict Ada, the name after "or use", or null
       Is_Incomplete : Boolean := False;
       --  True for a formal incomplete type of a generic unit of strict Ada,
       --  and in an instance for its actual parameter, which is not frozen

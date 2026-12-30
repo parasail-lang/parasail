@@ -641,6 +641,10 @@ package body PSC.Trees.Semantics.Instances is
       --  "+" is a string if the formal is an object
    begin
       if T in Type_Decl.Tree then
+         if Is_Null (Value) then
+            --  Its names are those of the generic unit
+            Value := Deep_Copy (Type_Decl.Tree (T).Default);
+         end if;
          if Not_Null (Value) then
             if Tree_Ptr_Of (Value).all in Property.Tree
               and then Id_Str (Property.Tree

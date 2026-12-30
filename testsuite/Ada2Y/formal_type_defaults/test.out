@@ -1,0 +1,16 @@
+*** formal_objects.adb
+FALSE= 5 TRUE= 7 
+FALSE=x TRUE=x 
+ 100
+ 101
+Constraint_Error
+Exit status 0
+*** incomplete.adb
+ 3 abc
+Exit status 0
+*** with_aspects.adb
+RED 1 0
+FALSE-1-9223372036854775807
+RED GREEN BLUE 
+FALSE TRUE 
+Exit status 0

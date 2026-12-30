@@ -1,6 +1,6 @@
 # Defaults of formal types in strict Ada (RM 12.5)
 
-Item 11 of `ada_2022_gaps.md`. Plan of 2026-12-30; the questions in section 5 await the user.
+Item 11 of `ada_2022_gaps.md`. Plan of 2026-12-30, approved by the user the same day.
 
     generic
        type Count is range <> or use Natural;
@@ -102,7 +102,7 @@ and designated subtypes, and of discriminants.
 
 | Step | Contents | Done |
 |---|---|---|
-| 1 | Syntax, and the default in instances; tests in `Ada2Y` | |
+| 1 | Syntax, and the default in instances; tests in `Ada2Y` | done; `Ada2Y/formal_type_defaults` |
 | 2 | Formal packages without an actual part | |
 | 3 | The default is checked at the generic declaration: its name, and what is checked for actuals today | |
 | 4 | Matching, for defaults and actuals: private, tagged, derived, incomplete and scalar types (12.5.1, 12.5.2) | |
@@ -111,11 +111,10 @@ and designated subtypes, and of discriminants.
 
 After steps 1 and 2 legal programs work. BC50006 passes after step 5.
 
-## 5. Questions
+## 5. Decisions of the user (2026-12-30)
 
-1. **Matching for all actual types (steps 4 and 5), or only for defaults?** The work is the same, since both use one
-   comparison. Recommended: for all. It closes an old gap with several hundred errors of the ACATS.
-2. **Errors or warnings for wrong actual types?** Recommended: errors, as for any other legality rule.
+The comparison is made for all actual types, not only for defaults (steps 4 and 5), and gives errors. All steps are to
+be done.
 
 ## 6. Not covered
 
