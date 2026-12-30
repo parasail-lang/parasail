@@ -30478,7 +30478,14 @@ package body PSC.Trees.Semantics.Static is
          Trial : Trial_State;
          Succeeded : Boolean;
       begin
-         if Discr = "" or else Sym.Sem_Info = null
+         if Sym = null and then T.Assign_Operator = Assign_Op
+           and then Is_Strict (Visitor)
+           and then Tree_Ptr_Of (T.LHS).all in Selection.Tree
+         then
+            --  F := E, where F is a function without parameters
+            return Strict_Ada.Dereferenced_Reference
+              (T.LHS, Null_Optional_Tree, Visitor.Decl_Region);
+         elsif Discr = "" or else Sym.Sem_Info = null
            or else Sym.Sem_Info.all not in Type_Semantic_Info'Class
          then
             return Null_Optional_Tree;
@@ -32675,12 +32682,36 @@ package body PSC.Trees.Semantics.Static is
                Add_Implicit_Dereference
                  (Selection.Tree (Tree_Ptr_Of (T.Prefix).all).Prefix,
                   Visitor.Decl_Region, Is_Prefix => True);
+               --  F (...).Op (...) can mean Op (F (...).Discr.all, ...)
+               declare
+                  Selected : Selection.Tree renames
+                    Selection.Tree (Tree_Ptr_Of (T.Prefix).all);
+                  Equiv : constant Optional_Tree :=
+                    Strict_Ada.Dereferenced_Reference
+                      (Selected.Prefix, Selected.Selector,
+                       Visitor.Decl_Region);
+               begin
+                  if Not_Null (Equiv) then
+                     Selected.Prefix := Equiv;
+                  end if;
+               end;
             end if;
             if T.Kind = General_Invocation
               and then not Lists.Is_Empty (T.Operands)
             then
                --  P (I) can mean P.all (I)
                Add_Implicit_Dereference (T.Prefix, Visitor.Decl_Region);
+               --  X (I) can mean X.Discr.all (I)
+               declare
+                  Equiv : constant Optional_Tree :=
+                    Strict_Ada.Dereferenced_Reference
+                      (T.Prefix, Null_Optional_Tree, Visitor.Decl_Region,
+                       Without_Parameters => True);
+               begin
+                  if Not_Null (Equiv) then
+                     T.Prefix := Equiv;
+                  end if;
+               end;
             end if;
             declare
                Equiv : Optional_Tree := Strict_Ada.Concurrent_Call

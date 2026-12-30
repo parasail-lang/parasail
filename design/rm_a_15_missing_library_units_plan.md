@@ -147,7 +147,9 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | 3 Command_Line | f470017 | `command_line` in Ada2Y; CXAF001 passes |
 | 4 Directories | d3470a0 | `directories` in Ada2Y; CXAG001 to CXAG007 pass |
 | 5 Script, bounded vectors and lists | ad49ec3 | `bounded_containers` and `subprograms/implicit_dereference.adb` in Ada2Y; CXAI001, 002, 010, 011, 017 to 021, 024 to 026, CXAIA02 and CXAIB02 pass |
-| 6 Bounded maps, sets and trees | this commit | `bounded_containers`, `container_errors`, `containers/nested_elements.adb`, `packages/nested_use.adb` and `private_types/deferred_in_function.adb` in Ada2Y; 58 of the 70 ACATS tests of containers pass |
+| 6 Bounded maps, sets and trees | 92aec94 | `bounded_containers`, `container_errors`, `containers/nested_elements.adb`, `packages/nested_use.adb` and `private_types/deferred_in_function.adb` in Ada2Y; 58 of the 70 ACATS tests of containers pass |
+| 7 Streams | e308a04 | `streams/container_streams.adb`, `streams/bounded_input.adb` and `packages/hiding_object.adb` in Ada2Y |
+| 8 Queues and holders | this commit | `containers/queues.adb`, `containers/holders.adb` and `containers/deref_call.adb` in Ada2Y; CXAI009 and CXAI033 to CXAI036 pass. Of the 70 ACATS tests of containers, 64 pass |
 
 **Step 1.**
 
@@ -235,3 +237,34 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 * `use P; use Q;`, where `Q` is declared in `P`, now works, but not yet if `P` is another library unit of the same
   file (CXAI008).
 * A call `Maps.Key (C)` was taken for a type conversion if a type `Key` was directly visible.
+
+**Step 7.**
+
+* Each container has `Read` and `Write` of its own: the number of elements (`Count_Type`) and then each element,
+  or its key and the element, with `'Output`, since the types can be indefinite. A tree has the number of its nodes,
+  and then for each node the number of its children and the children.
+* A bounded container writes the same, so `'Read` works between the two kinds. Its `'Output` has no
+  discriminants either; `'Input` makes an object whose capacity is the number of elements (and the default `Modulus`).
+  `'Read` raises `Capacity_Error` if the elements don't fit.
+* `'Read` and `'Write` of a cursor raise `Program_Error`.
+* GNAT 15.1.2 and 16.2.0 raise `Capacity_Error` when a set that was written with `Hashed_Sets.Set'Output` is
+  read with `Bounded_Hashed_Sets.Set'Input`, in `streams/bounded_input.adb`.
+* An object hides the enclosing unit of the same name: in the instance L of a generic package, `L.Next` is a
+  component of a local variable L (8.3).
+
+**Step 8.**
+
+* The queues are protected types that implement the interface; nothing was needed in the front end. The body of
+  an unbounded queue has a linked list as its component, which is finalized with it. A bounded queue has an array.
+  A bounded priority queue is a sorted array with the head at its end, so `Enqueue` moves elements but `Dequeue` does not.
+* RM contradiction: A.18.28 (6/5), and the same in the other three packages, gives the protected functions
+  `Current_Use` and `Peak_Use` the aspect `Nonblocking`, which 9.5 (21/5) does not allow for protected operations.
+  The aspect is left out in our units.
+* `Max_Capacity` (A.18.29 (2/6)) belongs to the next revision and is left out.
+* `Empty_Holder` is a function, as the other empty containers are. There are no pre- and postconditions as in the RM; the
+  bodies make the checks.
+* A reference that is the result of a function without parameters is now dereferenced in a prefix: `H.Reference.Size`,
+  `H.Reference.Area`, `H.Reference (2)` and `H.Reference := X`, and so is an object of a reference type,
+  `R.Size` (4.1.5). GNAT 15.1.2 and 16.2.0 reject `H.Reference (2)` ("too many arguments in call"), although they
+  accept the slice `H.Reference (2 .. 3)`; `containers/deref_call.adb` has that, and is the only new
+  test that GNAT does not compile.

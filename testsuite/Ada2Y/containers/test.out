@@ -13,6 +13,20 @@ i 4 m 1 p 2 s 4
  11 3 2
 already there
 Exit status 0
+*** deref_call.adb
+ 10 10 5
+( 1, 2)
+ 5 5
+ 1 2
+ 5 9
+ 3 2
+ 2 2
+ 4 12 33 8
+-4-4 12-7-7 21
+ 15 28
+ 5
+ 6-6 12
+Exit status 0
 *** function_results.adb
  1 4 9 16
  1 4 9 16
@@ -20,6 +34,34 @@ Exit status 0
  16 9 4 1
  2 5 10 17
  4
+Exit status 0
+*** holders.adb
+A: empty
+B: "hello"
+TRUE
+A: "hello"
+B: "good morning"
+FALSEFALSE
+ 5 hello
+A: "Jello"
+JELlo
+A: "JELlo!"
+A: "good morning"
+A: "JELlo!"
+B: empty
+A: empty
+B: "JELlo!"
+A: "JELlo!"
+Constraint_Error
+Program_Error
+A: empty
+TRUE 5
+FALSE 6
+list: "one"
+list: empty
+list: "three"
+B: "in a file"
+B: empty
 Exit status 0
 *** nested_elements.adb
  2 3 2; 4 4 1;
@@ -29,4 +71,17 @@ Exit status 0
  78 6 3;
 TRUE
 FALSE
+Exit status 0
+*** queues.adb
+ 6 6: a 1 b 2 c 0 d 1 e 2 f 0; 0 6
+ 2 6: x 1 y 2; 0 6
+ 9 9: b 2 e 2 h 2 a 1 d 1 g 1 c 0 f 0 i 0; 0 9
+ 6 6: b 2 e 2 a 1 d 1 c 0 f 0; 0 6
+full at 4
+abcef
+ 3 3: g 7 h 8 i 9; 0 3
+empty
+b 2a 1d 1;d 1
+b 2;b 3
+ 1830 0TRUE
 Exit status 0

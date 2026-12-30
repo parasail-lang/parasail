@@ -565,6 +565,8 @@ task packages; `Ada.Tags`; `Interfaces`, `.C`, `.C.Strings` and `.Fortran`; and
 `Environment_Variables` (3), `Storage_IO` (2), and `Command_Line`, `Locales`,
 `Calendar.Formatting`, `Task_Termination`, `Indefinite_Holders` and
 `Tags.Generic_Dispatching_Constructor` (1 each).
+Added since then, 2026-12-29: `Directories`, `Command_Line`, `Calendar.Formatting`, the queues and
+`Indefinite_Holders` (see `rm_a_15_missing_library_units_plan.md`).
 
 ## Streams
 

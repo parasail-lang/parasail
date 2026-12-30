@@ -70,7 +70,7 @@ of them.
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
-| 12 | `Ada.Containers.Bounded_Indefinite_Holders`, `Ada.Directories.Hierarchical_File_Names` | A.18.32, A.16.1 | missing; the second needs `Ada.Directories` (6) | medium |
+| 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
@@ -80,7 +80,6 @@ of them.
 | 19 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
 | 20 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
 | 21 | `C_Variadic_n` | B.3 | convention not known | small |
-| 22 | Containers: operations with both a container and a cursor | A.18 | missing | small |
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
 (`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0
@@ -130,9 +129,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * The body of an entry is not checked for its aspect Global (6.1.2; found 2026-12-29).
 * The image of `array (1 .. 2) of T` is `[ 1 => ...,  2 => ...]`, whereas GNAT omits the indexes, since the lower
   bound is that of the index subtype (4.10; found 2026-12-29).
-* `package L is new Ada.Containers.Doubly_Linked_Lists (T)` is rejected ("not resolved: L.Next"), since the name of the
-  instance hides a local variable L in the body of the generic package (8.3, 12.3; found 2026-12-29).
-* `Ada.Containers.Indefinite_Holders` is missing (A.18.18).
 * Illegal programs that are accepted (found 2026-12-29 while looking for features of AIs):
   - `case X is` where X is a record or a string (5.4 (4)); for a record with `<>` in a choice the wrong alternative is
     chosen. AI22-0153-1 (generalized case statement) would allow this, but it is not implemented.
@@ -154,7 +150,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   since c062869).
 * An object from an allocator of a local access type to an interface class, `new Moved'Class'(F)`, that is initialized
   with a class-wide function result is not finalized with its collection (7.6.1; found 2026-12-29).
-* After `'Write` and `'Read` of a container, the two containers share their data (13.13.2; found 2026-12-29).
 * Implicit dereference of a whole object without an expected type, `case Ref_Obj is` (4.1.5).
 * Objects allocated for a local access type to a library-level type are finalized only at the end
   of the program (7.6.1(11); C761002).
@@ -176,7 +171,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   if the unit has no other errors (BXAI005 to BXAI008, BXAIA03, BXAIA04).
 * `use Q;`, where `Q` is declared in a package `P` that is another library unit of the same file, after `use P;`
   (CXAI008).
-* Missing units: `Indefinite_Holders`, the queue containers,
+* Missing units:
   `Ada.Wide_Text_IO`, `Ada.Text_IO.Editing`, `Ada.Locales`, `Ada.Execution_Time`,
   `Ada.Dispatching`, `Ada.Real_Time.Timing_Events`, `Ada.Synchronous_Barriers`,
   `Ada.Task_Termination`, `Ada.Numerics.Generic_Real_Arrays`, `System.Multiprocessors`,

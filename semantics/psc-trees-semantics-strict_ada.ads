@@ -592,11 +592,14 @@ package PSC.Trees.Semantics.Strict_Ada is
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
 
    function Dereferenced_Reference
-     (Name, Selector : Optional_Tree; From : Symbols.Region_Ptr)
+     (Name, Selector : Optional_Tree; From : Symbols.Region_Ptr;
+      Without_Parameters : Boolean := False)
       return Optional_Tree;
-   --  If Name is a call on a function that returns a reference type (RM
-   --  4.1.5), and Selector is not a component of that type, then return the
-   --  element that the result refers to, else a null tree
+   --  If Name is an object of a reference type (RM 4.1.5) or a call on a
+   --  function that returns one, and Selector is not a component of that type,
+   --  then return the element that it refers to, else a null tree.  If
+   --  Without_Parameters is True, then ignore functions that can have more
+   --  parameters than the prefix.
 
    procedure Expand_Loop
      (T : in out For_Loop_Construct.Tree; From : Symbols.Region_Ptr);

@@ -4942,34 +4942,84 @@ package body PSC.Trees.Semantics.Strict_Ada is
    end Denotes_Package;
 
    function Dereferenced_Reference
-     (Name, Selector : Optional_Tree; From : Region_Ptr)
+     (Name, Selector : Optional_Tree; From : Region_Ptr;
+      Without_Parameters : Boolean := False)
       return Optional_Tree is
       Pos : constant Position := Find_Source_Pos (Name);
       Prefix : Optional_Tree;
-      Func, Result : Sym_Ptr;
+      Func, Result : Sym_Ptr := null;
+      Num_Implied : Natural := 0;
+      --  1 for Object.Operation
+
+      function Has_No_More_Parameters return Boolean is
+      --  Return True if no homonym of Func has more than Num_Implied
+      --  parameters
+         Sym : Sym_Ptr := Func;
+      begin
+         while Sym /= null loop
+            if Sym.Kind = Operation_Sym_Kind
+              and then Tree_Ptr_Of (Sym.Definition).all in Operation.Tree
+              and then Lists.Length (Operation.Tree
+                (Tree_Ptr_Of (Sym.Definition).all).Operation_Inputs) >
+                  Num_Implied
+            then
+               return False;
+            end if;
+            Sym := Next_Homonym_In_Region (Sym);
+         end loop;
+         return True;
+      end Has_No_More_Parameters;
    begin
-      if Is_Null (Name) or else Tree_Ptr_Of (Name).all not in Invocation.Tree
-        or else Is_Null (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix)
+      if Is_Null (Name) then
+         return Null_Optional_Tree;
+      elsif Tree_Ptr_Of (Name).all in Identifier.Tree | Selection.Tree then
+         Result := Subtype_Of (Name, From);
+         --  If null, this can be a call without parameters
+         Prefix := Name;
+      elsif Tree_Ptr_Of (Name).all in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix)
       then
+         Prefix := Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix;
+      else
          return Null_Optional_Tree;
       end if;
-      Prefix := Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix;
-      Func := Name_Symbol (Prefix, From);
-      if Func = null and then Tree_Ptr_Of (Prefix).all in Selection.Tree
-        and then Tree_Ptr_Of (Selection.Tree
-          (Tree_Ptr_Of (Prefix).all).Selector).all in Identifier.Tree
-      then
-         --  Object.Operation (...)
-         Func := Operation_Of
-           (Extended_Type
-              (Selection.Tree (Tree_Ptr_Of (Prefix).all).Prefix, From),
-            Strings.To_String (Identifier.Tree (Tree_Ptr_Of (Selection.Tree
-              (Tree_Ptr_Of (Prefix).all).Selector).all).Str));
+      if Result = null then
+         Func := Name_Symbol (Prefix, From);
+         if Func = null and then Tree_Ptr_Of (Prefix).all in Selection.Tree
+           and then Tree_Ptr_Of (Selection.Tree
+             (Tree_Ptr_Of (Prefix).all).Selector).all in Identifier.Tree
+         then
+            --  Object.Operation (...)
+            declare
+               Selected : Selection.Tree renames
+                 Selection.Tree (Tree_Ptr_Of (Prefix).all);
+               Its_Type : constant Sym_Ptr :=
+                 Extended_Type (Selected.Prefix, From);
+            begin
+               if Its_Type = null
+                 or else Component (Its_Type, Selected.Selector) /= null
+               then
+                  return Null_Optional_Tree;
+               end if;
+               Func := Operation_Of
+                 (Its_Type,
+                  Strings.To_String (Identifier.Tree
+                    (Tree_Ptr_Of (Selected.Selector).all).Str));
+               Num_Implied := 1;
+            end;
+         end if;
+         if Func = null or else Func.Kind /= Operation_Sym_Kind
+           or else (Without_Parameters and then not Has_No_More_Parameters)
+           or else (Tree_Ptr_Of (Name).all in Invocation.Tree
+                    and then not Lists.Is_Empty
+                      (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands)
+                    and then Has_No_More_Parameters)
+           --  F (I) means F.Discr.all (I)
+         then
+            return Null_Optional_Tree;
+         end if;
+         Result := Result_Type (Func);
       end if;
-      if Func = null or else Func.Kind /= Operation_Sym_Kind then
-         return Null_Optional_Tree;
-      end if;
-      Result := Result_Type (Func);
       if Aspect_Name (Result, "Implicit_Dereference") = ""
         or else
           (Not_Null (Selector) and then Component (Result, Selector) /= null)
