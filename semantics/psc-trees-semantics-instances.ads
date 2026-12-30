@@ -76,8 +76,10 @@ package PSC.Trees.Semantics.Instances is
 
    procedure Expand_Spec
      (Template : Template_Index; Unit : in out Module.Tree;
-      Parent : out Symbols.Region_Ptr);
+      Is_Whole_Sample : Boolean; Parent : out Symbols.Region_Ptr);
    --  Unit is an instance of the template.  Fill in its declarations.
+   --  Is_Whole_Sample is True if Unit was made by Make_Sample; the sample of
+   --  a formal package can have actual parameters and defaults.
    --  Parent is where names in them are to be looked up.
 
    procedure Expand_Body

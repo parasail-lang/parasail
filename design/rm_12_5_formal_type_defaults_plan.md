@@ -103,7 +103,7 @@ and designated subtypes, and of discriminants.
 | Step | Contents | Done |
 |---|---|---|
 | 1 | Syntax, and the default in instances; tests in `Ada2Y` | done; `Ada2Y/formal_type_defaults` |
-| 2 | Formal packages without an actual part | |
+| 2 | Formal packages without an actual part | done; also defaults of other formal parameters, unless there is `(<>)` or `others => <>` |
 | 3 | The default is checked at the generic declaration: its name, and what is checked for actuals today | |
 | 4 | Matching, for defaults and actuals: private, tagged, derived, incomplete and scalar types (12.5.1, 12.5.2) | |
 | 5 | Matching, for defaults and actuals: array and access types (12.5.3, 12.5.4) | |

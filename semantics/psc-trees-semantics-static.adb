@@ -3416,6 +3416,7 @@ package body PSC.Trees.Semantics.Static is
       Template : constant Instances.Template_Index :=
         (if Unit.Template /= 0 then Instances.Template_Index (Unit.Template)
          else Template_Of (Find_Unit (Name, Region)));
+      Is_Whole_Sample : constant Boolean := Unit.Template /= 0;
       use type Instances.Template_Index;
    begin
       Parent := null;
@@ -3441,7 +3442,7 @@ package body PSC.Trees.Semantics.Static is
                      else Unit.Subprogram)));
          end if;
       elsif Unit.Is_Interface then
-         Instances.Expand_Spec (Template, Unit, Parent);
+         Instances.Expand_Spec (Template, Unit, Is_Whole_Sample, Parent);
          if Globals.Is_Used then
             Globals.Add_Defaults
               (Unit.Aspects, Instances.Spec_Region (Template));

@@ -875,7 +875,7 @@ package body PSC.Trees.Semantics.Instances is
 
    procedure Expand_Spec
      (Template : Template_Index; Unit : in out Module.Tree;
-      Parent : out Symbols.Region_Ptr) is
+      Is_Whole_Sample : Boolean; Parent : out Symbols.Region_Ptr) is
 
       Info : constant Template_Info := Templates (Positive (Template));
       Spec : Module.Tree renames
@@ -938,6 +938,22 @@ package body PSC.Trees.Semantics.Instances is
          end if;
       end Name_Subprogram_Type;
 
+      function Is_Others (Actual : Optional_Tree) return Boolean is
+      --  Return True for "others => <>"; "others" is a full range
+        (Tree_Ptr_Of (Actual).all in Reference.Tree
+         and then Is_Box (Reference.Tree (Tree_Ptr_Of (Actual).all).Key));
+
+      Others_Are_Open : constant Boolean := Unit.Is_Sample
+        and then
+          (Is_Whole_Sample
+           or else (Used'Length = 1
+                    and then Is_Box (Lists.Nth_Element (Actuals, 1)))
+           or else (for some I in Used'Range =>
+                      Is_Others (Lists.Nth_Element (Actuals, I))));
+      --  True if any actual parameter will do where none is given: this is the
+      --  sample of a generic unit, or a formal package with "(<>)" or
+      --  "others => <>".  Otherwise the defaults are used, RM 12.7 (5/2).
+
       Conditions : Lists.List;
       --  The functions for Default_Initial_Condition of formal types
    begin
@@ -954,7 +970,9 @@ package body PSC.Trees.Semantics.Instances is
                  (Type_Decl.Tree (Tree_Ptr_Of (Formal).all))));
             end if;
             if Unit.Is_Sample
-              and then (Is_Null (Actual) or else Is_Box (Actual))
+              and then
+                (if Is_Null (Actual) then Others_Are_Open
+                 else Is_Box (Actual))
             then
                declare
                   Sample : constant Lists.List := Sample_Of (Formal);

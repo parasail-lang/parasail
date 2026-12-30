@@ -5,6 +5,13 @@ FALSE=x TRUE=x
  101
 Constraint_Error
 Exit status 0
+*** formal_packages.adb
+ 4 CUP
+ 4 TRUE
+ 4 TRUE 2
+TRUE
+ 4 'c'
+Exit status 0
 *** incomplete.adb
  3 abc
 Exit status 0
