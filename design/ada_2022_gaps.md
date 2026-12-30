@@ -68,7 +68,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
+| 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; plan in `rm_13_13_1_memory_streams_plan.md`, not started | small, with two corrections of the front end |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
@@ -136,10 +136,15 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   - A record type with a component of its own type (3.10.1, 3.11.1). This gives "stack overflow" as an internal
     error, not a message about the type.
   - The initialization of a limited object by another one, `Y : T := X;` (7.5).
+  - Assignment and `"="` for an extension of a limited type, and for a record with a limited component (7.5; found
+    2026-12-30). Part of the plan for 13.13.1.
+  - `D : A (0 .. N - 1);` where N is a discriminant (3.8 (12); B38003A, B38003B; found 2026-12-30).
   - A primitive operation of a tagged type T with a parameter of a subtype that does not statically match T (3.9.2 (10)).
 * `B.Append (X & "x");`, where B is a vector of strings, is ambiguous, or `Append` is said not to be visible: the
   operators `"&"` of the instance are considered although there is no use clause for it (8.3, 8.4;
   found 2026-12-29).
+* An array with more than 65533 components raises `Constraint_Error`, also in `Append` of a vector
+  (3.6; found 2026-12-30).
 * A controlled type with an interface as progenitor that is declared directly in a subprogram, not in a
   package, raised an internal `Constraint_Error` (3.9.4). A simple case works at 314fd29.
 * `for C in P.Iterate`, where P is of an access type to a container, is rejected; `P.all.Iterate` works (4.1.3,
