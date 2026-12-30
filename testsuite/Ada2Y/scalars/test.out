@@ -62,6 +62,13 @@ Exit status 0
  255 4294967295
  18446744073709551615 15
 Exit status 0
+*** mod_conversions.adb
+ 44 255 1
+ 44 188 188 232 255
+ 38
+ 226
+ 87
+Exit status 0
 *** number_copies.adb
  15 15 15TRUE
 ok

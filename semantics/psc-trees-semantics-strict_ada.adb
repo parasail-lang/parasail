@@ -3720,6 +3720,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (Property.Tree (Tree_Ptr_Of (Name).all).Operand)
       else Null_Optional_Tree);
 
+   function Is_Conversion (OT : Optional_Tree; From : Region_Ptr)
+     return Boolean;
+   --  Return True if OT is a type conversion
+
    function Mod_Attribute
      (Name : Optional_Tree; Operands : Lists.List; From : Region_Ptr;
       Pos : Position;
@@ -3744,7 +3748,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Null_Optional_Tree;
       end if;
       Value := Lists.Nth_Element (Operands, 1);
-      if not Is_Universal (Value) then
+      if not Is_Universal (Value) or else Is_Conversion (Value, From)
+      then
+         --  The interpretation of a conversion can still be universal
          Value := Call
            (Id ("""to_univ""", Pos), Lists.Make ((1 => Value)), Pos);
       end if;
