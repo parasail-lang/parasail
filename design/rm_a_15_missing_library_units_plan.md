@@ -144,7 +144,8 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | 0 Tests | 448dffc in ACATS_2Y | C961002 to C961004, CXAG004 to CXAG006. GNAT 16.2.0 fails C961002, CXAG004 and CXAG006, see `GNAT_Issues_*.md` there; it does not have the new functions of C961004 |
 | 1 The front end | c062869 | `tasks/bounded_buffer.adb`, `tagged/convert_result.adb` in Ada2Y |
 | 2 Calendar | c78d110 | `calendar/local_times.adb`, `calendar/differences.adb`; C961001 to C961004 pass |
-| 3 Command_Line | this commit | `command_line` in Ada2Y; CXAF001 passes |
+| 3 Command_Line | f470017 | `command_line` in Ada2Y; CXAF001 passes |
+| 4 Directories | this commit | `directories` in Ada2Y; CXAG001 to CXAG007 pass |
 
 **Step 1.**
 
@@ -178,3 +179,14 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
   arguments are those of the host.
 * In compiled code, an argument that is used in the elaboration of a library package is not seen, since that is
   done by the compiler. This is an old limitation, which also concerns `Clock` and environment variables.
+
+**Step 4.**
+
+* All operations go through `#host_directory_text`, whose first parameter says which; the error message of the
+  host is that of the exception. `Host_IO.Check` now takes such a message.
+* A search reads the kind, size, time and names of all entries when it starts, so an entry keeps those values if
+  the file changes (note 2 in A.16). The size of an entry that is not an ordinary file is 0.
+* Two errors of GNAT are avoided: a null string as a base name (issue 2 in `GNAT_Issues_RM_A_16_Directories.md`), and
+  the missing dot in `Hierarchical_File_Names.Compose` (issue 3). Issue 1 does not concern us, since
+  `Start_Search` ends the earlier search first.
+* `Set_Directory` is no problem for the interpreter: all sources have been read when the program starts.

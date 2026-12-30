@@ -18,7 +18,7 @@ package Host_IO is
    Data_Err   : constant := 7;
    Layout_Err : constant := 8;
 
-   procedure Check (Status : Integer);
+   procedure Check (Status : Integer; Message : String := "");
    --  Raise the exception for Status, if it is negative
 
    function Text_Of (Result : Univ_String) return String;
@@ -167,5 +167,42 @@ package Host_IO is
    --  Return '0' if the variable doesn't exist or can't be set.  Otherwise
    --  return '1', followed by the value for Env_Value, or by Name=Value and a
    --  null character for each variable for Env_All.
+
+   --  Operations on directories and file names
+   Dir_Current_Directory : constant := 0;
+   Dir_Set_Directory : constant := 1;
+   Dir_Create_Directory : constant := 2;
+   Dir_Delete_Directory : constant := 3;
+   Dir_Create_Path : constant := 4;
+   Dir_Delete_Tree : constant := 5;
+   Dir_Delete_File : constant := 6;
+   Dir_Rename : constant := 7;
+   Dir_Copy_File : constant := 8;
+   Dir_Full_Name : constant := 9;
+   Dir_Simple_Name : constant := 10;
+   Dir_Containing_Directory : constant := 11;
+   Dir_Extension : constant := 12;
+   Dir_Base_Name : constant := 13;
+   Dir_Compose : constant := 14;
+   Dir_Name_Case_Equivalence : constant := 15;
+   Dir_Exists : constant := 16;
+   Dir_Kind : constant := 17;
+   Dir_Size : constant := 18;
+   Dir_Modification_Time : constant := 19;
+   Dir_Search : constant := 20;
+   Dir_Is_Simple_Name : constant := 21;
+   Dir_Is_Root_Directory_Name : constant := 22;
+   Dir_Is_Parent_Directory_Name : constant := 23;
+   Dir_Is_Current_Directory_Name : constant := 24;
+   Dir_Is_Full_Name : constant := 25;
+   Dir_Is_Relative_Name : constant := 26;
+   Dir_Initial_Directory : constant := 27;
+   Dir_Relative_Name : constant := 28;
+   Dir_Compose_Relative : constant := 29;
+
+   function Host_Directory_Text
+     (Op : Integer; Name, Other, Form : Univ_String) return Univ_String
+     with Import, External_Name => "#host_directory_text";
+   --  See interpreter/psc-interpreter-host_io.adb
 
 end Host_IO;

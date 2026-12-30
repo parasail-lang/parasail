@@ -47,6 +47,12 @@ is
    function Until_Time (Date : Time) return Duration
      with Global => null;
 
+   --  Used by Ada.Directories, which is not a child:
+   function Time_Of_Nanos (Nanos : Integer) return Time
+     with Global => null;
+   --  Return the time with the given UTC, in nanoseconds since the start of
+   --  2150
+
 private
 
    type Time is range Integer'First .. Integer'Last;

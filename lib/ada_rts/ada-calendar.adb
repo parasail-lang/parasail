@@ -109,6 +109,8 @@ package body Ada.Calendar is
 
    function Clock return Time is (Time (Host_IO.UTC_Clock));
 
+   function Time_Of_Nanos (Nanos : Integer) return Time is (Time (Nanos));
+
    function Until_Time (Date : Time) return Duration is
       Nanos : constant Integer := Integer (Date) - Integer (Clock);
    begin

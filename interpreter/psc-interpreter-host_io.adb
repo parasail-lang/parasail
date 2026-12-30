@@ -31,6 +31,7 @@ with Ada.Characters.Conversions;
 with Ada.Characters.Handling;  use Ada.Characters.Handling;
 with Ada.Command_Line;
 with Ada.Containers.Vectors;
+with Ada.Directories.Hierarchical_File_Names;
 with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -929,8 +930,161 @@ package body PSC.Interpreter.Host_IO is
          GNAT.Task_Lock.Unlock;
    end Environment;
 
+   --------------------
+   -- Directory_Text --
+   --------------------
+
+   type Directory_Operation is
+     (Current_Directory, Set_Directory, Create_Directory, Delete_Directory,
+      Create_Path, Delete_Tree, Delete_File, Rename, Copy_File, Full_Name,
+      Simple_Name, Containing_Directory, Extension, Base_Name, Compose,
+      Name_Case_Equivalence, Exists, Kind, Size, Modification_Time, Search,
+      Is_Simple_Name, Is_Root_Directory_Name, Is_Parent_Directory_Name,
+      Is_Current_Directory_Name, Is_Full_Name, Is_Relative_Name,
+      Initial_Directory, Relative_Name, Compose_Relative);
+   --  The positions must match the constants in lib/ada_rts/host_io.ads
+
+   procedure Directory_Text
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Directory_Text (Op : Integer; Name, Other, Form : Univ_String)
+   --    return Univ_String
+   --  Perform an operation of Ada.Directories, or of its child
+   --  Hierarchical_File_Names.  A Boolean result is "0" or "1", an
+   --  enumeration literal is a digit, and a number is an image.  If there is
+   --  an error, the text after the status is its message.
+   pragma Export (Ada, Directory_Text, "_psc_host_directory_text");
+
+   procedure Directory_Text
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      use Ada.Directories;
+      package Names renames Ada.Directories.Hierarchical_File_Names;
+      package Unb renames Ada.Strings.Unbounded;
+
+      Op    : constant Directory_Operation :=
+        Directory_Operation'Val (Fetch_Word (Params, 1));
+      Name  : constant String := Text_Param (Params, 2);
+      Other : constant String := Text_Param (Params, 3);
+      Form  : constant String := Text_Param (Params, 4);
+
+      function Digit (Pos : Natural) return String is
+        ((1 => Character'Val (Character'Pos ('0') + Pos)));
+      function Digit (B : Boolean) return String is
+        (Digit (Boolean'Pos (B)));
+      function Digit (K : File_Kind) return String is
+        (Digit (File_Kind'Pos (K)));
+
+      function Done return String is ("");
+
+      function Entries_In (Directory, Pattern : String) return String;
+      --  Return the entries that match Pattern and the filter, for which
+      --  Form has a digit for each File_Kind.  Each entry consists of the
+      --  kind, the size, the time, the simple and the full name, each
+      --  followed by a null character.
+
+      function Entries_In (Directory, Pattern : String) return String is
+         Result : Unb.Unbounded_String;
+         Filter : Filter_Type;
+         Items  : Search_Type;
+         Item   : Directory_Entry_Type;
+
+         procedure Add (Text : String) is
+         begin
+            Unb.Append (Result, Text & ASCII.NUL);
+         end Add;
+      begin
+         for K in File_Kind loop
+            Filter (K) := Form (Form'First + File_Kind'Pos (K)) = '1';
+         end loop;
+         Start_Search (Items, Directory, Pattern, Filter);
+         while More_Entries (Items) loop
+            Get_Next_Entry (Items, Item);
+            Add (Digit (Kind (Item)));
+            Add
+              (if Kind (Item) = Ordinary_File then Size (Item)'Image
+               else " 0");
+            Add (To_Nanos (Modification_Time (Item))'Image);
+            Add (Simple_Name (Item));
+            Add (Full_Name (Item));
+         end loop;
+         End_Search (Items);
+         return Unb.To_String (Result);
+      end Entries_In;
+
+      function Command return String;
+      --  Do the operations that are procedures
+
+      function Command return String is
+      begin
+         case Op is
+            when Set_Directory    => Set_Directory (Name);
+            when Create_Directory => Create_Directory (Name, Form);
+            when Delete_Directory => Delete_Directory (Name);
+            when Create_Path      => Create_Path (Name, Form);
+            when Delete_Tree      => Delete_Tree (Name);
+            when Delete_File      => Delete_File (Name);
+            when Rename           => Rename (Name, Other);
+            when Copy_File        => Copy_File (Name, Other, Form);
+            when others           => raise Program_Error;
+         end case;
+         return Done;
+      end Command;
+
+      function Result return String is
+        (case Op is
+            when Current_Directory     => Ada.Directories.Current_Directory,
+            when Set_Directory .. Copy_File => Command,
+            when Full_Name             => Full_Name (Name),
+            when Simple_Name           => Simple_Name (Name),
+            when Containing_Directory  => Containing_Directory (Name),
+            when Extension             => Extension (Name),
+            when Base_Name             => Base_Name (Name),
+            when Compose               => Compose (Name, Other, Form),
+            when Name_Case_Equivalence =>
+               Digit (Name_Case_Kind'Pos (Name_Case_Equivalence (Name))),
+            when Exists                => Digit (Exists (Name)),
+            when Kind                  => Digit (Kind (Name)),
+            when Size                  => Size (Name)'Image,
+            when Modification_Time     =>
+               To_Nanos (Modification_Time (Name))'Image,
+            when Search                => Entries_In (Name, Other),
+            when Is_Simple_Name        =>
+               Digit (Names.Is_Simple_Name (Name)),
+            when Is_Root_Directory_Name =>
+               Digit (Names.Is_Root_Directory_Name (Name)),
+            when Is_Parent_Directory_Name =>
+               Digit (Names.Is_Parent_Directory_Name (Name)),
+            when Is_Current_Directory_Name =>
+               Digit (Names.Is_Current_Directory_Name (Name)),
+            when Is_Full_Name          => Digit (Names.Is_Full_Name (Name)),
+            when Is_Relative_Name      =>
+               Digit (Names.Is_Relative_Name (Name)),
+            when Initial_Directory     => Names.Initial_Directory (Name),
+            when Relative_Name         => Names.Relative_Name (Name),
+            when Compose_Relative      => Names.Compose (Name, Other, Form));
+   begin
+      GNAT.Task_Lock.Lock;
+      Return_Text (Params, Result);
+      GNAT.Task_Lock.Unlock;
+   exception
+      when E : Ada.Text_IO.Status_Error | Ada.Text_IO.Name_Error
+         | Ada.Text_IO.Use_Error | Ada.Text_IO.Device_Error =>
+         GNAT.Task_Lock.Unlock;
+         Return_Text
+           (Params, Ada.Exceptions.Exception_Message (E), Status_Of (E));
+      when E : others =>
+         GNAT.Task_Lock.Unlock;
+         Return_Text (Params, Ada.Exceptions.Exception_Message (E), Use_Err);
+   end Directory_Text;
+
    use PSC.Strings;
 begin
+   Builtins.Register_Builtin
+     (String_Lookup ("#host_directory_text"), Directory_Text'Access);
    Builtins.Register_Builtin
      (String_Lookup ("#host_environment"), Environment'Access);
    Builtins.Register_Builtin
