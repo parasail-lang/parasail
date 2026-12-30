@@ -69,7 +69,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
+| 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error; `rm_12_5_formal_type_defaults_plan.md` | small, but matching of actual types is medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
@@ -168,8 +168,9 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `use Big_Integers;`, with the simple name of a sibling, has no effect in the body of a
   child unit. The same is true of a nested package that is named by means of another use
   clause, if both units are in the same file. An inherited subprogram is visible only with a use clause for its unit.
-* The actual type of a generic is not compared with the kind of the formal type
-  (`range <>`, `mod <>`) nor with its aspect `Atomic`; `aliased` is not required of an
+* The actual type of a generic is not compared with the formal type: neither its kind (`range <>`, `mod <>`), nor
+  whether it is limited, indefinite or tagged, nor component, index and designated types (steps 4 and 5 of
+  `rm_12_5_formal_type_defaults_plan.md`), nor its aspect `Atomic`; `aliased` is not required of an
   actual parameter for an `aliased` formal parameter.
 * Parameters of an imported function are not checked against their range.
 * Signed arithmetic is done in 64 bits: exceeding a smaller base range is not detected.
