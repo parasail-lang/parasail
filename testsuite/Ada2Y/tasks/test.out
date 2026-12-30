@@ -18,6 +18,12 @@ open 4
 open 5
 open 2
 Exit status 0
+*** bounded_buffer.adb
+full
+ 11 1 3 3 7 3 10 ***
+ 22 33 44
+ 5 5 5-1 5 10 *****
+Exit status 0
 *** caller_attribute.adb
 good
 Exit status 0

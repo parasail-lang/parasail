@@ -19266,6 +19266,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Poly_VM_Info : VM_Obj_Id_Type;
       Part_VM_Info : VM_Obj_Id_Type;
       Result : Object_Locator;
+      Operand_Location : Object_Locator;
 
       procedure Check_Tag (Poly_Obj : Object_Locator) is
       --  Check that the tag of Poly_Obj identifies a descendant of Target
@@ -19317,6 +19318,15 @@ package body PSC.Trees.Semantics.Dynamic is
                            (Target.Associated_Module.Is_Abstract
                             or else Source.Associated_Module.Is_Abstract)));
       --  Whether the result is the operand itself rather than a part of it
+
+      Is_Move : constant Boolean :=
+        Has_Temp and then not Is_Lvalue and then not Suppress_Adjust
+        and then not Target_Obj_Is_Null (Target_Object)
+        and then Source.Is_Polymorphic and then Target.Is_Polymorphic
+        and then Is_New_Object (Opnd);
+      --  Whether a new object becomes an object of the class of another type.
+      --  Its value is moved, so it is not adjusted, and the operand is only
+      --  finalized if the conversion fails.
    begin
       if Is_View_Conversion and then not Has_Temp then
          Emit_Code_For_Resolved_Tree (Opnd, Visitor);
@@ -19340,7 +19350,14 @@ package body PSC.Trees.Semantics.Dynamic is
          Visitor.Target_Object := Null_Object_Locator;
          Visitor.Target_VM_Info := Poly_VM_Info;
          Check_And_Set_Local_Offset (Visitor, Temp);
-         Emit_And_Register (Visitor, Opnd);
+         if Is_Move then
+            Emit_Code_For_Resolved_Tree (Opnd, Visitor);
+            Operand_Location := (Local_Area, Temp, Poly_VM_Info);
+            Copy_To_Variable (Visitor, Operand_Location, Source, Pos);
+            Emit_Lifetime (Visitor, Register_Part, Operand_Location, Pos);
+         else
+            Emit_And_Register (Visitor, Opnd);
+         end if;
          Visitor.Target_Local_Offset := Offset;
          if Needs_Check and then not Is_View_Conversion then
             Check_Tag ((Local_Area, Temp, Poly_VM_Info));
@@ -19368,6 +19385,7 @@ package body PSC.Trees.Semantics.Dynamic is
          if Is_Lvalue then
             Visitor.Lvalue_Location := Result;
          else
+            Suppress_Adjust := Suppress_Adjust or else Is_Move;
             Emit_Copy_Obj_Or_Word
               (Visitor,
                Destination => (Local_Area, Offset, Target_VM_Info),
@@ -19376,6 +19394,10 @@ package body PSC.Trees.Semantics.Dynamic is
                Target_Object => Target_Object,
                Opnd_Sem => Conv_Sem,
                Source_Pos => Pos);
+            Suppress_Adjust := Suppress_Adjust and then not Is_Move;
+            if Is_Move then
+               Emit_Lifetime (Visitor, Release_Object, Operand_Location, Pos);
+            end if;
          end if;
          --  Protect the result
          Check_And_Set_Local_Offset (Visitor, Offset + 1);

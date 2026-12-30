@@ -136,3 +136,22 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 4. **Extra units**: the queues, `Indefinite_Holders` and `Hierarchical_File_Names` are included.
    `Bounded_Indefinite_Holders` stays with item 12.
 5. **Streams of containers** are corrected (step 7).
+
+## 9. Progress and findings
+
+| Step | Commit | Remarks |
+|---|---|---|
+| 0 Tests | 448dffc in ACATS_2Y | C961002 to C961004, CXAG004 to CXAG006. GNAT 16.2.0 fails C961002, CXAG004 and CXAG006, see `GNAT_Issues_*.md` there; it does not have the new functions of C961004 |
+| 1 The front end | this commit | `tasks/bounded_buffer.adb`, `tagged/convert_result.adb` in Ada2Y |
+
+**Step 1.**
+
+* The parser keeps the constraint of a component of a protected type if it depends on a discriminant, and
+  `Declare_Concurrent` treats it like that of a record component. `T.Capacity`, with the name of the type
+  as the prefix, is still not accepted in the private part.
+* A class-wide result that is converted to the class of an interface other than the first progenitor needs
+  another view, so the object was copied. Both copies were finalized, but the limited value was not adjusted:
+  the count of the iterators became negative. `Emit_Type_Conversion` now moves the value: the operand
+  is registered as a part until the new object has it, and is then released.
+* Errors that are not reported: a discriminant that is not alone in a constraint, `Capacity .. 2 * Capacity`
+  (3.8 (12/3)), and a limited component in an extension of a type that is not limited (3.9.1).

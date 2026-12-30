@@ -4543,6 +4543,8 @@ package body Ada_Strict_Parser is
    end Declare_Array;
 
 
+   function Depends_On_Discriminant (OT : Optional_Tree) return Boolean;
+
    function With_Object_Type
      (Names : Lists.List; Obj_Type : YYSType; Objects : Lists.List)
       return Lists.List is
@@ -4555,6 +4557,11 @@ package body Ada_Strict_Parser is
       if Obj_Type.Kind = Type_Def then
          Mark := Hidden (Name, "Type");
          Declare_Array (Mark, Obj_Type, Result);
+      elsif In_Protected
+        and then Depends_On_Discriminant (Constraint_Of (Obj_Type.Tree))
+      then
+         --  A component of a protected unit; see Declare_Concurrent
+         Mark := Obj_Type.Tree;
       elsif Not_Null (Constraint_Of (Obj_Type.Tree)) then
          Mark := Hidden (Name, "Type");
          Declare_Subtype (Mark, Obj_Type.Tree, Result);

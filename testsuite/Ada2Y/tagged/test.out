@@ -38,6 +38,21 @@ marked , 21
 mark -
 TRUE
 Exit status 0
+*** convert_result.adb
+circle 1circle 2circle 3circle 4 4
+After objects: 0
+circle 5 1
+circle 6 1
+After calls: 0
+ 1 2 3 3
+ 5 2 4 3
+ 6
+ 7
+After values: 0
+ 1 2 3 3 2 1
+ 3
+ 4
+Exit status 0
 *** dispatching.adb
 woof on 3 dog named Rex
 woof! 1 on 3 dog aged 1 named Rex
