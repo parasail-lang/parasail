@@ -1,0 +1,62 @@
+*** components.adb
+components.adb:6:45: Error: Count is a component of the full type T, which is not visible here
+components.adb:11:40: Error: Count is a component of the full type V, which is not visible here
+components.adb:10:49: Error: Count is a component of the full type V, which is not visible here
+components.adb:16:56: Error: Count is a component of the full type W, which is not visible here
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** expressions.adb
+expressions.adb:5:43: Error: not resolved:
+expressions.adb:5:43: Info:   Count(@V)
+expressions.adb:5:43: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+expressions.adb:5:43: Info: operand Count(@V) is of type *not* convertible to (Boolean<>.)Boolean<>
+expressions.adb:8:51: Error: use of Helpers.Is_Fine not resolved:
+expressions.adb:8:51: Info:   Helpers.Is_Fine(@V)
+expressions.adb:8:60: Info: operand's type (U@Default_Condition<>.)@NT is new # 1 U<> does not match param type U is record ...
+expressions.adb:8:60: Info: operand @V does not match X : U
+expressions.adb:8:60: Info: operand's type (U@Default_Condition<>.)@NT is new # 1 U<> does not match param type V is record ...
+expressions.adb:8:60: Info: operand @V does not match X : V
+expressions.adb:8:60: Info: operand's type (U@Default_Condition<>.)@NT is new # 1 U<> does not match param type W is record ...
+expressions.adb:8:60: Info: operand @V does not match X : W
+expressions.adb:10:51: Error: use of Helpers.Is_Fine not resolved:
+expressions.adb:10:51: Info:   Helpers.Is_Fine(@V)
+expressions.adb:10:60: Info: operand's type (V@Default_Condition<>.)@NT is new V with record ... does not match param type U is record ...
+expressions.adb:10:60: Info: operand @V does not match X : U
+expressions.adb:10:60: Info: operand's type (V@Default_Condition<>.)@NT is new V with record ... does not match param type V is record ...
+expressions.adb:10:60: Info: operand @V does not match X : V
+expressions.adb:10:60: Info: operand's type (V@Default_Condition<>.)@NT is new V with record ... does not match param type W is record ...
+expressions.adb:10:60: Info: operand @V does not match X : W
+ 3 semantic errors found
+---- All done ----
+
+Exit status 1
+*** inherited.adb
+inherited.adb:6:14: Error: Default_Initial_Condition cannot be specified for a type that inherits unknown discriminants
+inherited.adb:16:14: Error: Default_Initial_Condition cannot be specified for a type that inherits unknown discriminants
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** places.adb
+places.adb:6:23: Error: Default_Initial_Condition can only be specified for a private type or a private extension, and not for the completion of one
+places.adb:8:14: Error: Default_Initial_Condition can only be specified for a private type or a private extension, and not for the completion of one
+places.adb:10:14: Error: Default_Initial_Condition can only be specified for a private type or a private extension, and not for the completion of one
+places.adb:13:14: Error: the aspect "Default_Initial_Condition" cannot be specified for a subtype
+places.adb:15:14: Error: Default_Initial_Condition cannot be specified for a type with unknown discriminants
+places.adb:17:14: Error: Default_Initial_Condition cannot be specified for a type with unknown discriminants
+places.adb:20:14: Error: Default_Initial_Condition can only be specified for a private type or a private extension, and not for the completion of one
+places.adb:31:14: Error: Default_Initial_Condition can only be specified for a formal private type or a formal derived type
+places.adb:33:14: Error: Default_Initial_Condition cannot be specified for a type with unknown discriminants
+places.adb:35:14: Error: Default_Initial_Condition can only be specified for a formal private type or a formal derived type
+ 10 semantic errors found
+---- All done ----
+
+Exit status 1
+*** values.adb
+values.adb:4:59: Error: A boolean expression is expected here, not null
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1

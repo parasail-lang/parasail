@@ -105,6 +105,14 @@ instances in the body: no exception
  9 fits
  9 is good
  9 fits
+*** local_types.adb
+Is_Ok of T; Local
+Is_Ok of Other 3; Other
+Is_Ok of Other 3; Third
+Is_Ok of Inner; Inner
+Is_Ok of T; In_Block
+Is_Zero; More_Plain
+Is_Zero;Is_Ok of T; More_Local
 *** main_cases.adb
 result, right: no exception
 result, wrong: exception
@@ -176,3 +184,11 @@ inside 1: no exception
 inside 0: no exception
 task 1: no exception
 task 0: exception
+*** return_objects.adb
+T 1;T 1;T 1; array
+T 1;T 1;T 1; boxes
+T 1;T 1;T 1; boxes with choices
+T 1; in F; F
+D 3; in G; G
+T 1;T 1; long
+T 1; short

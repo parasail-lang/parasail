@@ -3,8 +3,8 @@ procedure No_Effect is
    --  Aspects that are known, but have no effect yet, and others that have
    package Counters is
       type Counter is private
-        with Type_Invariant => Value (Counter) >= 0,          --  Warning
-             Default_Initial_Condition => Value (Counter) = 0;  --  Warning
+        with Type_Invariant => Value (Counter) >= 0,          --  Checked
+             Default_Initial_Condition => Value (Counter) = 0;  --  Checked
       function Value (C : Counter) return Integer;
       procedure Step (C : in out Counter)
         with Post => Value (C) = Value (C)'Old + 1;           --  Checked

@@ -1,6 +1,7 @@
 --  Ada.Strings.Text_Buffers.Bounded (RM A.4.12)
 --
---  TBD: The aspect Default_Initial_Condition is ignored.
+--  The aspect Default_Initial_Condition is left out on purpose: it can never
+--  be False, and would cost a call for each buffer.
 
 package Ada.Strings.Text_Buffers.Bounded
   with Nonblocking, Global => null

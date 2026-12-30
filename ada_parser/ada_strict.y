@@ -1247,6 +1247,10 @@ formal_item :
                     and then $3.Kind = Optional
                     and then not $3.Is_Present,
                   Aspects => Unit_Aspects ($6.List, Global => False)))));
+        Declare_Formal_Condition
+          ($2.Tree, $6.List, Is_Allowed => $5.Def_Kind = Record_Def,
+           Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
+           To => Lists.Nth_Element ($$.List, 1));
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
         Check_Aspects ($6.Def_Aspects, A_Formal_Type);
@@ -1257,6 +1261,10 @@ formal_item :
                       then (Type_Def, Extension_Def, others => <>)
                       else $6),
                      Is_Formal => $6.Def_Kind = Private_Ext_Def)))));
+        Declare_Formal_Condition
+          ($2.Tree, $6.Def_Aspects, Is_Allowed => True,
+           Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
+           To => Lists.Nth_Element ($$.List, 1));
     }
   | TYPE_kw id opt_discriminants opt_aspects ';' {
         Check_Aspects ($4.List, A_Formal_Type);
@@ -1265,6 +1273,9 @@ formal_item :
                     (Copy_Tree ($2.Tree), Known ($3),
                      (Type_Def, Record_Def, others => <>),
                      Lists.Empty_List), Is_Incomplete => True))));
+        Declare_Formal_Condition
+          ($2.Tree, $4.List, Is_Allowed => False, Has_Unknown => False,
+           To => Lists.Nth_Element ($$.List, 1));
     }
   | TYPE_kw id opt_discriminants IS_kw TAGGED_kw ';' {
         $$ := (One_List, Lists.Make ((1 => Formal_Type
@@ -4439,6 +4450,13 @@ package body Ada_Strict_Parser is
    --  Declare the functions that check the type invariants in Aspects, if
    --  any, of the type Name
 
+   procedure Declare_Formal_Condition
+     (Name : Optional_Tree; Aspects : Lists.List;
+      Is_Allowed, Has_Unknown : Boolean; To : Optional_Tree);
+   --  Declare the functions that check the Default_Initial_Condition of the
+   --  formal type Name, if any.  To is its declaration made by Formal_Type.
+   --  Is_Allowed is False if it is not a private or derived type.
+
    procedure Declare_Subtype
      (Name, Indication : Optional_Tree; To : in out Lists.List;
       Aspects : Lists.List := Lists.Empty_List) is
@@ -5962,8 +5980,8 @@ package body Ada_Strict_Parser is
                 (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
          begin
             if Lower (Id_Str (Aspect.Key)) in
-              "type_invariant" | "dynamic_predicate" | "static_predicate"
-                | "predicate"
+              "type_invariant" | "default_initial_condition"
+                | "dynamic_predicate" | "static_predicate" | "predicate"
             then
                Aspect.Referent := Bound (Aspect.Referent);
             end if;
@@ -11237,6 +11255,132 @@ package body Ada_Strict_Parser is
       end loop;
    end Remove_After;
 
+   function Test_Function
+     (Its_Name, Of_Type, Value : Optional_Tree; Aspects : Lists.List)
+      return Optional_Tree is
+   --  Return "function Its_Name (@V : Of_Type) return Boolean is (Value)"
+      Pos : constant Src_Pos := Find_Source_Pos (Its_Name);
+      Func : constant Optional_Tree := Make_Operation
+        (Its_Name, Operation.Function_Operation,
+         Lists.Make ((1 => Make_Parameter
+           (Id_Tree ("@V", Pos), Param_Decl.Default_Param,
+            Of_Type, Null_Optional_Tree))),
+         Selection.Make
+           (Prefix => Id_Tree ("Standard", Pos),
+            Selector => Id_Tree ("Boolean", Pos)));
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Func).all);
+   begin
+      Op.Is_Def := True;
+      Op.Is_Expression_Function := True;
+      Op.Statements := As_Class_Aggregate ((One_Tree, Value));
+      Op.Aspects := Unit_Aspects (Aspects, Global => False);
+      return Func;
+   end Test_Function;
+
+   function Holds_Function
+     (Its_Name, Of_Type, Value : Optional_Tree; Type_Name : String;
+      Aspects : Lists.List) return Optional_Tree is
+   --  Return a function that tells whether the condition Value for the type
+   --  Type_Name, in lower case, holds.  Value can be of any boolean type.
+      Pos : constant Src_Pos := Find_Source_Pos (Its_Name);
+      Test : constant Optional_Tree := Copy_Tree (Value);
+   begin
+      if Subtree_Image (Value) = "null" then
+         Complain ("A boolean expression is expected here, not null",
+                   Find_Source_Pos (Value));
+      end if;
+      Set_Current_Instance (Test, Type_Name);
+      return Test_Function
+        (Its_Name, Of_Type,
+         Conditional.Make
+           (Source_Pos => Find_Source_Pos (Value),
+            Kind => Conditional.If_Expr,
+            Cond => Test,
+            Then_Part => Id_Tree ("#True", Pos),
+            Else_Part => Id_Tree ("#False", Pos)), Aspects);
+   end Holds_Function;
+
+   function Upheld_Function
+     (Its_Name, Of_Type, Holds, Name : Optional_Tree; What : String;
+      Aspects : Lists.List) return Optional_Tree is
+   --  Return a function that calls Holds, and raises the exception for a
+   --  failed check of What, which has been specified for the type Name
+      Pos : constant Src_Pos := Find_Source_Pos (Its_Name);
+   begin
+      return Test_Function
+        (Its_Name, Of_Type,
+         Binary.Make
+           (Operator => Binary.Or_Else_Op,
+            Left_Operand => Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Holds,
+               Operands => Lists.Make ((1 => Id_Tree ("@V", Pos))),
+               Source_Pos => Pos),
+            Right_Operand => Raise_Expression
+              (Qualified_Name.Make
+                 (Prefix => Core_Name ("Exceptions", Pos),
+                  Id => Id_Tree ("Assertion_Error", Pos)),
+               Id_Tree
+                 ("""the " & What & " of " & Id_Str (Name)
+                  & " is not satisfied""", Pos),
+               (One_Token, Source_Pos => Pos,
+                Str => PSC.Strings.Null_U_String)),
+            Source_Pos => Pos), Aspects);
+   end Upheld_Function;
+
+   Unknown_Problem : constant String :=
+     "Default_Initial_Condition cannot be specified for a type with unknown "
+     & "discriminants";
+
+   procedure Declare_Formal_Condition
+     (Name : Optional_Tree; Aspects : Lists.List;
+      Is_Allowed, Has_Unknown : Boolean; To : Optional_Tree) is
+   --  For Default_Initial_Condition of a formal type T, declare
+   --    T@Default_Condition_Holds (V)
+   --    T@Default_Condition_Upheld (V)   unless the policy is Ignore
+   --  They are put aside as Class_Locals of the sample for T.  Instances
+   --  declares them after all of the formal parameters, since the condition
+   --  can use those that follow T.
+      Its_Decls : Lists.List;
+      Place : Src_Pos;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames
+              Reference.Tree (Tree_Of (Lists.Nth_Element (Aspects, I)));
+         begin
+            if Lower (Id_Str (Aspect.Key)) = "default_initial_condition"
+              and then Not_Null (Aspect.Referent)
+            then
+               Place := Find_Source_Pos (Aspect.Key);
+               if not Is_Allowed then
+                  Complain
+                    ("Default_Initial_Condition can only be specified for a "
+                     & "formal private type or a formal derived type", Place);
+                  return;
+               elsif Has_Unknown then
+                  Complain (Unknown_Problem, Place);
+                  return;
+               end if;
+               PSC.Ada_Aspects.Has_Default_Conditions := True;
+               Lists.Append (Its_Decls, Holds_Function
+                 (Hidden (Name, "Default_Condition_Holds"), Copy_Tree (Name),
+                  Aspect.Referent, Lower (Id_Str (Name)), Lists.Empty_List));
+               if not Is_Ignored ("default_initial_condition", Place) then
+                  Lists.Append (Its_Decls, Upheld_Function
+                    (Hidden (Name, "Default_Condition_Upheld"),
+                     Copy_Tree (Name),
+                     Hidden (Name, "Default_Condition_Holds"), Name,
+                     "default initial condition", Lists.Empty_List));
+               end if;
+               Module.Tree (Tree_Ptr_Of (Type_Decl.Tree
+                 (Tree_Ptr_Of (To).all).Type_Definition).all).Class_Locals :=
+                   Its_Decls;
+            end if;
+         end;
+      end loop;
+   end Declare_Formal_Condition;
+
    procedure Declare_Invariants
      (Name : Optional_Tree; Aspects : Lists.List; View : Type_View;
       Is_Tagged, Is_Extension, Is_Abstract, Has_Unknown : Boolean;
@@ -11254,9 +11398,13 @@ package body Ada_Strict_Parser is
    --  and for Type_Invariant'Class
    --    T@Class_Invariant            a generic package with such functions
    --    T@Class_Invariant_Unchecked  a constant, if the policy is Ignore
+   --  and in the same way for Default_Initial_Condition
+   --    T@Default_Condition, T@Default_Condition_Unchecked
+   --    T@Default_Condition_Place    a constant for a private extension; its
+   --                                 value has the position of the aspect
    --  The formal type NT of the generic package is derived from T, so that
    --  each descendant of T gets a copy of the expression that is bound to
-   --  its own operations, RM 7.3.2 (5/6, 22.1/4).
+   --  its own operations, RM 7.3.2 (5/6, 22.1/4), 7.3.3 (4/5, 9/5).
       Pos : constant Src_Pos := Find_Source_Pos (Name);
       Type_Name : constant String := Lower (Id_Str (Name));
 
@@ -11265,66 +11413,73 @@ package body Ada_Strict_Parser is
            (Prefix => Id_Tree ("Standard", Pos),
             Selector => Id_Tree ("Boolean", Pos)));
 
-      function Test_Function
-        (Its_Name, Of_Type, Value : Optional_Tree) return Optional_Tree is
-         Func : constant Optional_Tree := Make_Operation
-           (Its_Name, Operation.Function_Operation,
-            Lists.Make ((1 => Make_Parameter
-              (Id_Tree ("@V", Pos), Param_Decl.Default_Param,
-               Of_Type, Null_Optional_Tree))),
-            Its_Boolean);
-         Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Func).all);
-      begin
-         Op.Is_Def := True;
-         Op.Is_Expression_Function := True;
-         Op.Statements := As_Class_Aggregate ((One_Tree, Value));
-         Op.Aspects := Unit_Aspects (Aspects, Global => False);
-         return Func;
-      end Test_Function;
-
       function Holds
         (Its_Name, Of_Type, Value : Optional_Tree) return Optional_Tree is
-      --  Value can be of any boolean type
-         Test : constant Optional_Tree := Copy_Tree (Value);
-      begin
-         Set_Current_Instance (Test, Type_Name);
-         return Test_Function
-           (Its_Name, Of_Type,
-            Conditional.Make
-              (Source_Pos => Find_Source_Pos (Value),
-               Kind => Conditional.If_Expr,
-               Cond => Test,
-               Then_Part => Id_Tree ("#True", Pos),
-               Else_Part => Id_Tree ("#False", Pos)));
-      end Holds;
+        (Holds_Function (Its_Name, Of_Type, Value, Type_Name, Aspects));
 
       function Upheld
-        (Its_Name, Of_Type, Holds : Optional_Tree) return Optional_Tree is
-        (Test_Function
-           (Its_Name, Of_Type,
-            Binary.Make
-              (Operator => Binary.Or_Else_Op,
-               Left_Operand => Invocation.Make
-                 (Kind => Invocation.Operation_Call,
-                  Prefix => Holds,
-                  Operands => Lists.Make ((1 => Id_Tree ("@V", Pos))),
-                  Source_Pos => Pos),
-               Right_Operand => Raise_Expression
-                 (Qualified_Name.Make
-                    (Prefix => Core_Name ("Exceptions", Pos),
-                     Id => Id_Tree ("Assertion_Error", Pos)),
-                  Id_Tree
-                    ("""the invariant of " & Id_Str (Name)
-                     & " is not satisfied""", Pos),
-                  (One_Token, Source_Pos => Pos,
-                   Str => PSC.Strings.Null_U_String)),
-               Source_Pos => Pos)));
+        (Its_Name, Of_Type, Holds : Optional_Tree;
+         What : String := "invariant") return Optional_Tree is
+        (Upheld_Function (Its_Name, Of_Type, Holds, Name, What, Aspects));
+
+      procedure Declare_Unit
+        (Its_Name : String; Value : Optional_Tree; What : String) is
+      --  Declare the generic package T@Its_Name
+         function NT return Optional_Tree is (Id_Tree ("@NT", Pos));
+
+         Unit : constant YYSType := Make_Package
+           (Hidden (Name, Its_Name), True, Null_Optional_Tree,
+            Lists.Empty_List,
+            Lists.Make
+              ((Holds (Id_Tree ("Holds", Pos), NT, Value),
+                Upheld (Id_Tree ("Upheld", Pos), NT,
+                        Id_Tree ("Holds", Pos), What))),
+            Lists.Empty_List);
+      begin
+         Add_Formals
+           (Unit, Lists.Make ((1 => Formal_Type
+             (NT, Make_Derived
+                (NT, (Optional, Is_Present => False),
+                 (Type_Def, Derived_Def, Def_Tree => Copy_Tree (Name),
+                  Def_Pos => Pos, others => <>),
+                 (Type_Def, (if Is_Tagged then Extension_Def else Derived_Def),
+                  others => <>))))));
+         Append_List (To, Unit.List);
+      end Declare_Unit;
+
+      procedure Declare_Default_Condition (Key, Value : Optional_Tree) is
+         Place : constant Src_Pos := Find_Source_Pos (Key);
+      begin
+         if Is_Null (Value) then
+            return;  --  This has been reported
+         elsif View /= Partial_View then
+            Complain
+              ("Default_Initial_Condition can only be specified for a private "
+               & "type or a private extension, and not for the completion of "
+               & "one", Place);
+            return;
+         elsif Has_Unknown then
+            Complain (Unknown_Problem, Place);
+            return;
+         end if;
+         PSC.Ada_Aspects.Has_Default_Conditions := True;
+         Declare_Unit
+           ("Default_Condition", Value, "default initial condition");
+         if Is_Extension then
+            Declare_Constant
+              (Hidden (Name, "Default_Condition_Place"),
+               Its_Boolean, Id_Tree ("#True", Place), To);
+         end if;
+         if Is_Ignored ("default_initial_condition", Pos) then
+            Declare_Constant
+              (Hidden (Name, "Default_Condition_Unchecked"),
+               Its_Boolean, Id_Tree ("#True", Pos), To);
+         end if;
+      end Declare_Default_Condition;
 
       procedure Declare_One (Key, Value : Optional_Tree) is
          Is_Class : constant Boolean := Is_Class_Mark (Key);
          Place : constant Src_Pos := Find_Source_Pos (Key);
-
-         function NT return Optional_Tree is (Id_Tree ("@NT", Pos));
       begin
          if Is_Null (Value) then
             return;  --  This has been reported
@@ -11375,25 +11530,7 @@ package body Ada_Strict_Parser is
                  (Hidden (Name, "Upheld"), Copy_Tree (Name),
                   Hidden (Name, "Holds")));
          else
-            declare
-               Unit : constant YYSType := Make_Package
-                 (Hidden (Name, "Class_Invariant"), True, Null_Optional_Tree,
-                  Lists.Empty_List,
-                  Lists.Make
-                    ((Holds (Id_Tree ("Holds", Pos), NT, Value),
-                      Upheld (Id_Tree ("Upheld", Pos), NT,
-                              Id_Tree ("Holds", Pos)))),
-                  Lists.Empty_List);
-            begin
-               Add_Formals
-                 (Unit, Lists.Make ((1 => Formal_Type
-                   (NT, Make_Derived
-                      (NT, (Optional, Is_Present => False),
-                       (Type_Def, Derived_Def, Def_Tree => Copy_Tree (Name),
-                        Def_Pos => Pos, others => <>),
-                       (Type_Def, Extension_Def, others => <>))))));
-               Append_List (To, Unit.List);
-            end;
+            Declare_Unit ("Class_Invariant", Value, "invariant");
          end if;
          if Is_Ignored
            ((if Is_Class then "type_invariant'class" else "type_invariant"),
@@ -11431,6 +11568,9 @@ package body Ada_Strict_Parser is
          begin
             if Lower (Id_Str (Aspect.Key)) = "type_invariant" then
                Declare_One (Aspect.Key, Aspect.Referent);
+            elsif Lower (Id_Str (Aspect.Key)) = "default_initial_condition"
+            then
+               Declare_Default_Condition (Aspect.Key, Aspect.Referent);
             end if;
          end;
       end loop;

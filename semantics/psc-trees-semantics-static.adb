@@ -3466,6 +3466,44 @@ package body PSC.Trees.Semantics.Static is
       end loop;
    end Set_Num_Visible;
 
+   procedure Add_Local_Instances
+     (Region : Region_Ptr; Statements : in out Optional_Tree) is
+   --  Statements belongs to a subprogram, a block, or the body of a local
+   --  package.  Add the instances for the types that it declares; see
+   --  Strict_Ada.Invariant_Instances.
+      Types, Units : Lists.List;
+
+      procedure Look_At (Tree : Optional_Tree) is
+      begin
+         if Is_Null (Tree) then
+            return;
+         elsif Tree_Ptr_Of (Tree).all in Binary.Tree then
+            Look_At (Binary.Tree (Tree_Ptr_Of (Tree).all).Left_Operand);
+            Look_At (Binary.Tree (Tree_Ptr_Of (Tree).all).Right_Operand);
+         elsif Tree_Ptr_Of (Tree).all in Type_Decl.Tree then
+            declare
+               New_Units : constant Lists.List :=
+                 Strict_Ada.Invariant_Instances
+                   (Lists.Make ((1 => Tree)), Region);
+            begin
+               for I in 1 .. Lists.Length (New_Units) loop
+                  Lists.Append (Types, Tree);
+                  Lists.Append
+                    (Units, Instances.Sequence
+                       (Lists.Make ((1 => Lists.Nth_Element (New_Units, I)))));
+               end loop;
+            end;
+         end if;
+      end Look_At;
+   begin
+      if PSC.Ada_Aspects.Has_Conditions and then Is_Strict_Ada_Region (Region)
+      then
+         Look_At (Statements);
+         First_Pass_List (Region, Units);
+         Strict_Ada.Insert_After (Types, Units, Statements);
+      end if;
+   end Add_Local_Instances;
+
    procedure Local_Package
      (Visitor : in out Sem_First_Pass_Visitor; T : in out Block_Stmt.Tree) is
    --  Handle a package that is declared within a subprogram.  Its contents
@@ -3632,6 +3670,7 @@ package body PSC.Trees.Semantics.Static is
             Pkg_Region.Syms := Pkg_Sym.Nested_Region.Syms;
             Visitor.Decl_Region := Pkg_Region;
             Visit (T.Block_Body, Visitor);
+            Add_Local_Instances (Pkg_Region, T.Block_Body);
          end;
       end if;
       Comp_Sem.Is_Package := True;
@@ -5236,6 +5275,7 @@ package body PSC.Trees.Semantics.Static is
             Op_Sem.Body_Region.Associated_Symbol := New_Op;
             Lists.Append (Op_Sem.Body_Region.Stmt_List, T.Statements);
             First_Pass (Op_Sem.Body_Region, T.Statements);
+            Add_Local_Instances (Op_Sem.Body_Region, T.Statements);
          end if;
       end if;
    end Operation_Action;
@@ -5913,6 +5953,7 @@ package body PSC.Trees.Semantics.Static is
       --  Set region for nested block
       Visitor.Decl_Region := Block_Region;
       Visit (T.Block_Body, Visitor);
+      Add_Local_Instances (Block_Region, T.Block_Body);
       Visit (T.End_With_Values, Visitor);
 
       --  Restore region
@@ -17311,10 +17352,23 @@ package body PSC.Trees.Semantics.Static is
              .Referent);
       Parent : constant Module_Sem_Ptr :=
         Target_Type.Associated_Module.Parent_Module;
-      Extend : Sym_Ptr;
+      Extend, Ancestor_Sym : Sym_Ptr;
       Operands : Lists.List;
       Equiv, Chosen : Optional_Tree;
       Interp_Added : Boolean;
+
+      function Is_In_Init return Boolean is
+      --  Return True if the aggregate is that of T@Init, which gives an object
+      --  of type T its default value.  The object is tested as a whole.
+         Op : constant Operation_Sem_Ptr :=
+           Find_Enclosing_Operation (Agg_Sem.Decl_Region);
+      begin
+         return Op /= null and then Op.Associated_Symbol /= null
+           and then Target_Type.Associated_Symbol /= null
+           and then Sym_Name (Op.Associated_Symbol) =
+             Sym_Name (Target_Type.Associated_Symbol) & "@Init";
+      end Is_In_Init;
+
       Generic_Param_Map : Param_Mapping_Ptr := null;
       Ambiguity : Ambiguity_List := null;
    begin
@@ -17344,13 +17398,18 @@ package body PSC.Trees.Semantics.Static is
             end;
          end loop;
       else
-         if Strict_Ada.Type_Symbol (Ancestor, Agg_Sem.Decl_Region) /= null
-         then
+         Ancestor_Sym :=
+           Strict_Ada.Type_Symbol (Ancestor, Agg_Sem.Decl_Region);
+         if Ancestor_Sym /= null then
             --  The components of the ancestor get their default values
             Ancestor := Property.Make
               (Operand => Ancestor,
                Property_Id => Identifier.Make ("@Default", Pos),
                Source_Pos => Pos);
+            if not Is_In_Init then
+               Ancestor := Strict_Ada.Upheld_Default
+                 (Ancestor, Ancestor_Sym, Agg_Sem.Decl_Region);
+            end if;
          end if;
          Lists.Append (Operands, Ancestor);
       end if;
@@ -27785,11 +27844,12 @@ package body PSC.Trees.Semantics.Static is
       end Add_Check;
 
       procedure Check_Default (Obj, Obj_Type : Sym_Ptr) is
-      --  Check the type invariants of Obj, which is initialized by default
+      --  Check the type invariants and default initial conditions of Obj,
+      --  which is initialized by default
          Pos : constant Source_Positions.Source_Position :=
            T.Name.Source_Pos;
       begin
-         if PSC.Ada_Aspects.Has_Invariants then
+         if PSC.Ada_Aspects.Has_Conditions then
             Add_Check (Strict_Ada.Default_Test
               (Identifier.Make (Obj.Str, Pos), Obj_Type, Visitor.Decl_Region,
                Pos));

@@ -90,7 +90,7 @@ package body PSC.Ada_Aspects is
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Default_Component_Value"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
-      (U ("Default_Initial_Condition"), U ("Tc"), U (""),
+      (U ("Default_Initial_Condition"), U ("Tfc"), U ("Tf"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Default_Iterator"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),

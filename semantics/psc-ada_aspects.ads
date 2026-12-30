@@ -61,12 +61,19 @@ package PSC.Ada_Aspects is
    function Hint (Aspect : String) return String;
    --  Return "; did you mean XXX?" if Aspect resembles a known aspect, else ""
 
-   Ignore_Assertions : Boolean := False;
    Has_Class_Contracts : Boolean := False;
    --  True if Pre'Class or Post'Class has been specified
 
    Has_Invariants : Boolean := False;
    --  Whether some type has the aspect Type_Invariant
+
+   Has_Default_Conditions : Boolean := False;
+   --  Whether some type has the aspect Default_Initial_Condition
+
+   function Has_Conditions return Boolean is
+     (Has_Invariants or else Has_Default_Conditions);
+
+   Ignore_Assertions : Boolean := False;
    --  Set by "-assertions ignore".  True means that the assertion policy is
    --  Ignore where no pragma Assertion_Policy applies.  This does not concern
    --  the units of the library, as their assertions are part of what they do.

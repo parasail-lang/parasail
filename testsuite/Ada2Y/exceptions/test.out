@@ -36,6 +36,13 @@ Exit status 0
 *** regions.adb
  1062 1941 390 20;40;60;
 Exit status 0
+*** renamed_in_handled_body.adb
+ 1 by a renaming
+ 2 in an instance
+ 3 in a procedure
+ 4 in a nested block
+ 4 calls
+Exit status 0
 *** stack_overflow.adb
 Storage_Error
 Exit status 0

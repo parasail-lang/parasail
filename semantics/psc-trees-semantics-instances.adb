@@ -865,6 +865,10 @@ package body PSC.Trees.Semantics.Instances is
       return Result;
    end Make_Sample;
 
+   function Condition_Functions (Formal : Type_Decl.Tree) return Lists.List is
+   --  Return what Declare_Formal_Condition in ada_strict.y has declared
+     (Module.Tree (Tree_Ptr_Of (Formal.Type_Definition).all).Class_Locals);
+
    procedure Expand_Spec
      (Template : Template_Index; Unit : in out Module.Tree;
       Parent : out Symbols.Region_Ptr) is
@@ -929,6 +933,9 @@ package body PSC.Trees.Semantics.Instances is
             end if;
          end if;
       end Name_Subprogram_Type;
+
+      Conditions : Lists.List;
+      --  The functions for Default_Initial_Condition of formal types
    begin
       Parent := Info.Spec_Region;
       for I in 1 .. Lists.Length (Spec.Module_Formals) loop
@@ -938,6 +945,10 @@ package body PSC.Trees.Semantics.Instances is
             Actual : constant Optional_Tree := Actual_For (Formal, I);
             Binding : Optional_Tree;
          begin
+            if Tree_Ptr_Of (Formal).all in Type_Decl.Tree then
+               Lists.Append (Conditions, Deep_Copy (Condition_Functions
+                 (Type_Decl.Tree (Tree_Ptr_Of (Formal).all))));
+            end if;
             if Unit.Is_Sample
               and then (Is_Null (Actual) or else Is_Box (Actual))
             then
@@ -976,6 +987,7 @@ package body PSC.Trees.Semantics.Instances is
                "There is no such generic formal parameter");
          end if;
       end loop;
+      Lists.Append (Result, Conditions);
       Lists.Append (Result, Deep_Copy (Spec.Module_Exports));
       Unit.Module_Exports := Result;
       Unit.Aspects := Deep_Copy (Module.Tree
@@ -1020,7 +1032,9 @@ package body PSC.Trees.Semantics.Instances is
       begin
          if T in Type_Decl.Tree then
             return
-              (if Subtree_Image (Module.Tree (Tree_Ptr_Of
+              (if not Lists.Is_Empty (Condition_Functions (Type_Decl.Tree (T)))
+               then "Default_Initial_Condition of a formal type"
+               elsif Subtree_Image (Module.Tree (Tree_Ptr_Of
                  (Type_Decl.Tree (T).Type_Definition).all).Name) = "@Private"
                then "" else "formal type that is not just private");
          elsif T in Param_Decl.Tree then
@@ -1106,6 +1120,11 @@ package body PSC.Trees.Semantics.Instances is
 
    function Body_Region (Template : Template_Index) return Symbols.Region_Ptr
      is (Templates (Positive (Template)).Body_Region);
+
+   function Exports (Template : Template_Index) return Lists.List is
+     (if Template = No_Template then Lists.Empty_List
+      else Module.Tree (Tree_Ptr_Of
+        (Templates (Positive (Template)).Spec).all).Module_Exports);
 
    function Formals (Template : Template_Index) return Lists.List is
      (Module.Tree (Tree_Ptr_Of (Templates (Positive (Template)).Spec).all)

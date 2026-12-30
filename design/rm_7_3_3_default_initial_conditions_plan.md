@@ -1,7 +1,7 @@
 # Default initial conditions in strict Ada (RM 7.3.3)
 
-Item 7 of `ada_2022_gaps.md`. Plan of 2026-12-29, waiting for the review of the user; section 6 has the
-questions. Today the aspect gives the warning that it has no effect, and nothing is checked.
+Item 7 of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day with
+both recommendations of section 6. At the start the aspect gave the warning that it has no effect, and nothing was checked.
 
     type Stack is private
       with Default_Initial_Condition => Is_Empty (Stack);
@@ -45,8 +45,8 @@ instances and controlled types. These cases differ:
 | 5 | `(Pk.T with W => 3)`, where the ancestor part is a subtype mark | No check; question 1 |
 | 6 | A condition of the formal type itself | Rejected |
 
-`type W is new M.M with null record;`, where M is an instance as in 3 and W is declared in a subprogram, is rejected ("Type of object not
-defined"), with or without aspects. It is looked at with 3.
+`type W is new M.M with null record;` is rejected ("Type of object not defined"), with or without aspects. This turned out not to
+depend on instances: a package has the same name as one of its types. It is recorded in `ada_2022_gaps.md`.
 
 ## 2. Approach
 
@@ -109,7 +109,7 @@ task; this one is small, so they can wait for the next one.
 * *Generic packages in generic units* (`T@Default_Condition` for a type in a generic package) are where case 3 fails, so step 1 comes
   first.
 
-## 6. Questions
+## 6. Questions (both decided as recommended, 2026-12-29)
 
 1. **Extension aggregates with a subtype mark**, `(T with X => 1)`: is the condition of T tested for the ancestor part? The RM doesn't say it
    clearly; the components are initialized "as for an object of the ancestor type" (4.3.2 (7)), and `Initialize` is called
@@ -118,3 +118,28 @@ task; this one is small, so they can wait for the next one.
    `Is_Empty (Holder)`. They can never be False (11.4.2 (23.4/6)), so a program can't see whether they are there, but each default
    initialization of a container would cost a call. **Recommended:** leave them out, with a comment. The one with a visible
    effect, `(raise Program_Error)` for an uninitialized reference, needs private reference types, which ours are not.
+
+## 7. Results
+
+All steps were made together and are one commit, since they touch the same functions. B733001 and C733002 to C733004 pass.
+The components of the full type are reported in the aspect of a partial view by a check of its own, also for
+`Type_Invariant'Class`, since the front end sees them everywhere in the visible part.
+
+Found and corrected on the way, all older than this feature:
+
+* The return object of an extended return statement was not tested after its default initialization, also not for
+  type invariants (`type_invariants/return_objects.adb`).
+* A box for several components of an array was evaluated once if the value was a declare expression.
+* A call of a local function by a renaming, or by the name of a formal subprogram, in a block with its own frame got the wrong
+  static link, and so wrong variables of the enclosing subprogram (`exceptions/renamed_in_handled_body.adb`).
+
+Limits:
+
+* In a generic unit, a type that is derived from a formal type with a condition uses the operations of the formal type in it,
+  not those that it overrides.
+* Inherited unknown discriminants are not reported for a formal derived type.
+* A condition of a formal type can hardly use the object, since formal subprograms are not primitive operations; see problem W4 in
+  `RM_7_3_3_Problems.md` of the tests.
+
+GNAT differs from us in this: no test for some allocators, the text of the message, and the aspect for formal
+types, which it rejects.

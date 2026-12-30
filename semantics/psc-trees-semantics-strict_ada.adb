@@ -723,7 +723,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          else
             --  A lambda or a statement might have such calls inside
             return T not in Operation.Tree | Control_Stmt.Tree
-              | Conditional.Tree | Block_Stmt.Tree;
+              | Conditional.Tree | Block_Stmt.Tree | For_Loop_Construct.Tree;
          end if;
       end;
    end Is_Evaluated_Once;
@@ -7761,6 +7761,55 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
    end Presence_For_Object;
 
+   function Is_Specified_Component (Its_Type : Sym_Ptr; Name : String)
+     return Boolean is
+   --  Return True if Its_Type has a function T@Init, in which the value of
+   --  the component Name is not just the default value of its subtype
+      Init : constant Sym_Ptr := Hidden (Its_Type, "Init");
+      Value : Optional_Tree;
+   begin
+      if Init = null or else Is_Null (Init.Definition)
+        or else Tree_Ptr_Of (Init.Definition).all not in Operation.Tree
+      then
+         return False;
+      end if;
+      Value := Operation.Tree (Tree_Ptr_Of (Init.Definition).all).Statements;
+      if Is_Null (Value)
+        or else Tree_Ptr_Of (Value).all not in Invocation.Tree
+      then
+         return False;
+      end if;
+      declare
+         Items : constant Lists.List :=
+           Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
+      begin
+         for I in 1 .. Lists.Length (Items) loop
+            Value := Lists.Nth_Element (Items, I);
+            if Tree_Ptr_Of (Value).all in Reference.Tree
+              and then To_Lower (Subtree_Image
+                (Reference.Tree (Tree_Ptr_Of (Value).all).Key)) =
+                  To_Lower (Name)
+            then
+               Value := Reference.Tree (Tree_Ptr_Of (Value).all).Referent;
+               if Not_Null (Value)
+                 and then Tree_Ptr_Of (Value).all in Conditional.Tree
+               then
+                  --  A component of a variant
+                  Value := Conditional.Tree
+                    (Tree_Ptr_Of (Value).all).Then_Part;
+               end if;
+               return Not_Null (Value)
+                 and then Subtree_Image (Value) /= "null"
+                 and then
+                   (Tree_Ptr_Of (Value).all not in Property.Tree
+                    or else Subtree_Image (Property.Tree
+                      (Tree_Ptr_Of (Value).all).Property_Id) /= "@Default");
+            end if;
+         end loop;
+      end;
+      return False;
+   end Is_Specified_Component;
+
    function Presence_Check
      (Comp : Sym_Ptr; Object_Name : String; From : Region_Ptr; Pos : Position)
       return Optional_Tree is
@@ -8503,7 +8552,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Changed := True;
             Equiv := Default_From_Init (Comp);
             if Not_Null (Equiv) then
-               return Equiv;
+               return
+                 (if Comp_Type = null
+                    or else Is_Specified_Component
+                      (Declared_Type (Sym), Sym_Name (Comp))
+                  then Equiv
+                  else Upheld_Default (Equiv, Comp_Type, From));
             end if;
             if Has_Default (Comp) then
                return Null_Optional_Tree;
@@ -8887,6 +8941,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
               or else Ada.Strings.Fixed.Index (Name, "@Upheld") > 0
               or else Ada.Strings.Fixed.Index (Name, "@Class_Invariant") > 0
               or else Ada.Strings.Fixed.Index (Name, "@Class_Holds") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@Default_Condition") > 0
+              or else Ada.Strings.Fixed.Index (Name, "@Default_Holds") > 0
             then
                return True;
             end if;
@@ -9483,6 +9539,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Equivalent_Keys => "=");
    Known_Parts : Sym_Flags.Map;
    --  For a type, whether it has a part with an invariant
+   Known_Defaults : Sym_Flags.Map;
+   --  For a type, whether something is checked after an object is initialized
+   --  by default
 
    function Has_Invariant (Sym : Sym_Ptr) return Boolean is
    --  Return True if an invariant that is checked applies to type Sym itself
@@ -9546,18 +9605,233 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Class_Invariant_Owners;
 
-   function Class_Holds (I : Positive) return String is
-     ("Class_Holds_" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left));
+   function Condition_Owners
+     (Sym : Sym_Ptr; Conversion : Boolean; Only_Checked : Boolean := True)
+      return Sym_List is
+   --  Return the types whose Default_Initial_Condition applies to Sym and is
+   --  checked, RM 7.3.3 (6/5): Sym itself and its ancestors.  If Conversion
+   --  is True, only those for which an object of type Sym is converted to
+   --  the ancestor, else those that need an instance for Sym.
+   --  The former are the untagged ancestors: an operation of the ancestor is
+   --  called even if Sym overrides it, RM 7.3.3 (9.a/5).
+      Result : Sym_List;
+      Next : Sym_Ptr := Sym;
+   begin
+      if not PSC.Ada_Aspects.Has_Default_Conditions or else Sym = null
+        or else Is_Abstract_Type (Sym)
+      then
+         return Result;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Hidden (Next, "Default_Condition") /= null
+           and then
+             (not Only_Checked
+              or else Hidden (Next, "Default_Condition_Unchecked") = null)
+           and then Conversion =
+             (Next /= Sym and then Hidden (Next, "Partial_View") = null)
+         then
+            Result.Append (Next);
+         end if;
+         Next := Declared_Type (Record_Parent (Next));
+      end loop;
+      return Result;
+   end Condition_Owners;
 
-   function Class_Invariants (Sym : Sym_Ptr) return Natural is
-   --  Return the number of instances that Invariant_Instances has made
+   function Formal_Owners (Sym : Sym_Ptr) return Sym_List is
+   --  Return the formal types whose Default_Initial_Condition applies to Sym
+   --  and is checked, RM 7.3.3 (10/5).  In an instance they are subtypes of
+   --  the actual type.
+      Result : Sym_List;
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if Hidden (Next, "Default_Condition_Upheld") /= null then
+            Result.Append (Next);
+         end if;
+         Next := Record_Parent (Next);
+      end loop;
+      return Result;
+   end Formal_Owners;
+
+   function Numbered (Name : String; I : Positive) return String is
+     (Name & "_" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left));
+
+   function Class_Holds (I : Positive) return String is
+     (Numbered ("Class_Holds", I));
+
+   function Default_Holds (I : Positive) return String is
+     (Numbered ("Default_Holds", I));
+
+   function Num_Instances (Sym : Sym_Ptr; Name : String) return Natural is
+   --  Return the number of instances called Name that Invariant_Instances
+   --  has made
    begin
       return Result : Natural := 0 do
-         while Hidden (Sym, Class_Holds (Result + 1)) /= null loop
+         while Hidden (Sym, Numbered (Name, Result + 1)) /= null loop
             Result := Result + 1;
          end loop;
       end return;
-   end Class_Invariants;
+   end Num_Instances;
+
+   function Class_Invariants (Sym : Sym_Ptr) return Natural is
+     (Num_Instances (Sym, "Class_Holds"));
+
+   function Default_Conditions (Sym : Sym_Ptr) return Natural is
+     (Num_Instances (Sym, "Default_Holds"));
+
+   type Late_Error is record
+      Tree : Optional_Tree;
+      Text : Strings.U_String;
+      Is_Place : Boolean := False;  --  Tree just gives the position
+   end record;
+
+   package Error_Vectors is new Ada.Containers.Vectors (Positive, Late_Error);
+   Late_Errors : Error_Vectors.Vector;
+   --  Found in the first pass.  Errors reported in the first pass would keep
+   --  the second one from finding others.
+
+   procedure Check_Default_Condition (Sym : Sym_Ptr) is
+   --  Report the aspect Default_Initial_Condition of Sym if the partial view
+   --  has inherited unknown discriminants, RM 7.3.3 (5/5)
+      Place : constant Sym_Ptr := Hidden (Sym, "Default_Condition_Place");
+      Next : Sym_Ptr := Sym;
+   begin
+      if Place = null then
+         return;
+      end if;
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null
+           or else Has_Discriminants (Next);
+         if Hidden (Next, "Unknown_Discriminants") /= null then
+            Late_Errors.Append
+              ((Obj_Decl.Tree
+                  (Tree_Ptr_Of (Place.Definition).all).Obj_Value,
+                Strings.String_Lookup
+                  ("Default_Initial_Condition cannot be specified for a type "
+                   & "that inherits unknown discriminants"),
+                Is_Place => True));
+            return;
+         end if;
+         Next := Declared_Type (Record_Parent (Next));
+      end loop;
+   end Check_Default_Condition;
+
+   procedure Check_Component_Names (Sym : Sym_Ptr; Unit_Name : String) is
+   --  Report the components of the full type in a condition of the private
+   --  type Sym: the names in an aspect of the partial view are resolved at
+   --  the end of the visible part, RM 13.1.1 (11/3).
+   --  Unit_Name is Default_Condition or Class_Invariant.
+      Unit : constant Sym_Ptr := Hidden (Sym, Unit_Name);
+
+      function Has_Component (Name : String) return Boolean is
+      --  Return True if the full type declares the component itself.
+      --  The symbols of an extension's components are not all there yet.
+         Next : Sym_Ptr := Lookup_In_Region (Sym.Enclosing_Region, Sym.Str);
+      begin
+         while Next /= null loop
+            if Next.Kind = Module_Sym_Kind and then Not_Null (Next.Definition)
+              and then Tree_Ptr_Of (Next.Definition).all in Module.Tree
+            then
+               declare
+                  Decls : Lists.List renames Module.Tree
+                    (Tree_Ptr_Of (Next.Definition).all).Module_Exports;
+               begin
+                  if (for some I in 1 .. Lists.Length (Decls) =>
+                        Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all
+                          in Obj_Decl.Tree
+                        and then To_Lower (Subtree_Image (Obj_Decl.Tree
+                          (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all)
+                             .Name)) = To_Lower (Name))
+                  then
+                     return True;
+                  end if;
+               end;
+            end if;
+            Next := Next_Homonym_In_Region (Next);
+         end loop;
+         return False;
+      end Has_Component;
+
+      function Is_Discriminant (Name : String) return Boolean is
+         Constrain : constant Sym_Ptr := Find (Sym, "Constrain");
+      begin
+         if Constrain = null or else Is_Null (Constrain.Definition)
+           or else Tree_Ptr_Of (Constrain.Definition).all
+             not in Operation.Tree
+         then
+            return False;
+         end if;
+         declare
+            Params : Lists.List renames Operation.Tree
+              (Tree_Ptr_Of (Constrain.Definition).all).Operation_Inputs;
+         begin
+            return
+              (for some I in 1 .. Lists.Length (Params) =>
+                 Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all
+                   in Param_Decl.Tree
+                 and then To_Lower (Subtree_Image (Param_Decl.Tree
+                   (Tree_Ptr_Of (Lists.Nth_Element (Params, I)).all).Name)) =
+                     To_Lower (Name));
+         end;
+      end Is_Discriminant;
+
+      procedure Check (OT : Optional_Tree) is
+      begin
+         if Is_Null (OT) then
+            return;
+         elsif Tree_Ptr_Of (OT).all in Selection.Tree
+           and then Subtree_Image
+             (Selection.Tree (Tree_Ptr_Of (OT).all).Prefix) = "@V"
+         then
+            declare
+               Selector : constant Optional_Tree :=
+                 Selection.Tree (Tree_Ptr_Of (OT).all).Selector;
+               Name : constant String := Subtree_Image (Selector);
+            begin
+               if Has_Component (Name) and then not Is_Discriminant (Name)
+               then
+                  Late_Errors.Append
+                    ((Selector, Strings.String_Lookup
+                       (Name & " is a component of the full type "
+                        & Sym_Name (Sym) & ", which is not visible here"),
+                      Is_Place => True));
+               end if;
+            end;
+            return;
+         end if;
+         for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+            Check (Nth_Operand (Tree_Ptr_Of (OT).all, I));
+         end loop;
+      end Check;
+   begin
+      if Unit = null
+        or else (Unit_Name = "Class_Invariant"
+                 and then Hidden (Sym, "Partial_View") = null)
+        --  The second one is for interfaces
+      then
+         return;
+      end if;
+      if Not_Null (Unit.Definition)
+        and then Tree_Ptr_Of (Unit.Definition).all in Module.Tree
+      then
+         declare
+            Decls : constant Lists.List := Instances.Exports
+              (Instances.Template_Index (Module.Tree
+                (Tree_Ptr_Of (Unit.Definition).all).Template));
+         begin
+            --  The first one is Holds
+            if not Lists.Is_Empty (Decls)
+              and then Tree_Ptr_Of (Lists.Nth_Element (Decls, 1)).all
+                in Operation.Tree
+            then
+               Check (Operation.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (Decls, 1)).all).Statements);
+            end if;
+         end;
+      end if;
+   end Check_Component_Names;
 
    function Invariant_Instances
      (Decls : Lists.List; From : Region_Ptr) return Lists.List
@@ -9565,12 +9839,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Result : Lists.List;
 
       procedure Add_For (Sym : Sym_Ptr; Pos : Position) is
-         Owners : constant Sym_List := Class_Invariant_Owners (Sym);
-         Unit : Optional_Tree;
-      begin
-         for I in 1 .. Owners.Last_Index loop
-            Unit := Module.Make
-              (Name => Id (Sym_Name (Sym) & "@" & Class_Holds (I), Pos),
+         procedure Add
+           (Name, Generic_Name : String; Owner : Sym_Ptr) is
+            Unit : constant Optional_Tree := Module.Make
+              (Name => Id (Sym_Name (Sym) & "@" & Name, Pos),
                Add_On_Label => Lists.Empty_List,
                Is_Interface => True,
                Is_Abstract => False,
@@ -9585,18 +9857,42 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Module_Exports => Lists.Empty_List,
                Module_New_Exports => Lists.Empty_List,
                Module_Implements => Lists.Empty_List);
+         begin
             Module.Tree (Tree_Ptr_Of (Unit).all).Instance_Of :=
               Invocation.Make
                 (Kind => Invocation.Operation_Call,
                  Prefix => Reference_To
-                   (Hidden (Owners (I), "Class_Invariant"), From, Pos),
+                   (Hidden (Owner, Generic_Name), From, Pos),
                  Operands => Lists.Make ((1 => Id (Sym_Name (Sym), Pos))),
                  Source_Pos => Pos);
             Lists.Append (Result, Unit);
+         end Add;
+
+         Owners : Sym_List := Class_Invariant_Owners (Sym);
+      begin
+         for I in 1 .. Owners.Last_Index loop
+            Add (Class_Holds (I), "Class_Invariant", Owners (I));
          end loop;
+         Owners := Condition_Owners (Sym, Conversion => False);
+         for I in 1 .. Owners.Last_Index loop
+            Add (Default_Holds (I), "Default_Condition", Owners (I));
+         end loop;
+         Check_Default_Condition (Sym);
+         Check_Component_Names (Sym, "Class_Invariant");
+         Check_Component_Names (Sym, "Default_Condition");
       end Add_For;
+
+      function Is_New (Sym : Sym_Ptr) return Boolean is
+      --  Return True if the instances for Sym have not been made
+        (Class_Invariants (Sym) = 0 and then Default_Conditions (Sym) = 0
+         and then
+           (for all J in 1 .. Lists.Length (Result) =>
+              Subtree_Image (Module.Tree (Tree_Ptr_Of
+                (Lists.Nth_Element (Result, J)).all).Name) not in
+                  Sym_Name (Sym) & "@" & Class_Holds (1)
+                  | Sym_Name (Sym) & "@" & Default_Holds (1)));
    begin
-      if not PSC.Ada_Aspects.Has_Invariants then
+      if not PSC.Ada_Aspects.Has_Conditions then
          return Result;
       end if;
       for I in 1 .. Lists.Length (Decls) loop
@@ -9612,12 +9908,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                if Sym /= null and then Declared_Type (Sym) = Sym
                  and then Ada.Strings.Fixed.Index (Sym_Name (Sym), "@") = 0
                  --  Not the formal type of A@Class_Invariant
-                 and then Class_Invariants (Sym) = 0
-                 and then
-                   (for all J in 1 .. Lists.Length (Result) =>
-                      Subtree_Image (Module.Tree (Tree_Ptr_Of
-                        (Lists.Nth_Element (Result, J)).all).Name) /=
-                          Sym_Name (Sym) & "@" & Class_Holds (1))
+                 and then Is_New (Sym)
                then
                   Add_For (Sym, Find_Source_Pos (Name));
                end if;
@@ -9637,6 +9928,41 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Result : Optional_Tree;
       Known : Sym_Flags.Cursor;
 
+      procedure Add (Test : Optional_Tree);
+      --  Add Test to Result
+
+      procedure Add_Instances (Name : String; Number : Natural) is
+      --  Add the tests of the instances called Name
+      begin
+         for I in 1 .. Number loop
+            Add (Call
+              (Selection.Make
+                 (Prefix => Reference_To
+                    (Hidden (Its_Type, Numbered (Name, I)), From, Pos),
+                  Selector => Id ("Upheld", Pos)),
+               Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
+         end loop;
+      end Add_Instances;
+
+      procedure Add_Default_Conditions is
+         Owners : constant Sym_List :=
+           Condition_Owners (Its_Type, Conversion => True);
+      begin
+         Add_Instances ("Default_Holds", Default_Conditions (Its_Type));
+         for Owner of Owners loop
+            Add (Call
+              (Selection.Make
+                 (Prefix => Reference_To
+                    (Hidden (Owner, Default_Holds (1)), From, Pos),
+                  Selector => Id ("Upheld", Pos)),
+               Lists.Make
+                 ((1 => Call
+                     (Reference_To (Owner, From, Pos),
+                      Lists.Make ((1 => Unresolved_Copy (Value))), Pos))),
+               Pos));
+         end loop;
+      end Add_Default_Conditions;
+
       procedure Add (Test : Optional_Tree) is
       begin
          if Is_Null (Result) then
@@ -9653,13 +9979,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Selector => Identifier.Make (Comp.Str, Pos)));
 
       function Has_Value (Comp : Sym_Ptr) return Boolean is
-      --  Return True if the component has a default expression
-        (Not_Null (Comp.Definition)
-         and then Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
-         and then Not_Null (Obj_Decl.Tree
-           (Tree_Ptr_Of (Comp.Definition).all).Obj_Value)
-         and then Subtree_Image (Obj_Decl.Tree
-           (Tree_Ptr_Of (Comp.Definition).all).Obj_Value) /= "null");
+      --  Return True if the component has a default expression.  If the type
+      --  has discriminants, then only its T@Init has this expression.
+        (Is_Specified_Component (Its_Type, Sym_Name (Comp))
+         or else
+           (Not_Null (Comp.Definition)
+            and then Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
+            and then Not_Null (Obj_Decl.Tree
+              (Tree_Ptr_Of (Comp.Definition).all).Obj_Value)
+            and then Subtree_Image (Obj_Decl.Tree
+              (Tree_Ptr_Of (Comp.Definition).all).Obj_Value) /= "null"));
 
       procedure Add_Elements is
          Element : constant Optional_Tree := Id
@@ -9717,17 +10046,42 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end loop;
       end Add_Components;
    begin
+      if Default_Only and then PSC.Ada_Aspects.Has_Default_Conditions
+        and then Sym /= null and then Sym.Kind = Type_Sym_Kind
+        and then not Is_Abstract_Type (Sym)
+      then
+         for Owner of Formal_Owners (Sym) loop
+            Add (Call
+              (Reference_To
+                 (Hidden (Owner, "Default_Condition_Upheld"), From, Pos),
+               Lists.Make
+                 ((1 =>
+                     (if Declared_Type (Owner) = Its_Type
+                      then Unresolved_Copy (Value)
+                      else Call
+                        (Reference_To (Owner, From, Pos),
+                         Lists.Make ((1 => Unresolved_Copy (Value))), Pos)))),
+               Pos));
+         end loop;
+      end if;
       if Its_Type = null or else Its_Type.Kind /= Type_Sym_Kind
         or else Its_Type.Enclosing_Region = null
         or else not Is_Strict_Ada_Region (Its_Type.Enclosing_Region)
       then
-         return Null_Optional_Tree;
+         return Result;
       end if;
-      Known := Known_Parts.Find (Its_Type);
+      if Default_Only then
+         Known := Known_Defaults.Find (Its_Type);
+      else
+         Known := Known_Parts.Find (Its_Type);
+      end if;
       if Sym_Flags.Has_Element (Known)
         and then not Sym_Flags.Element (Known)
       then
-         return Null_Optional_Tree;
+         return Result;
+      end if;
+      if Default_Only then
+         Add_Default_Conditions;
       end if;
       if not (Default_Only and then
                 Hidden (Its_Type, "Unknown_Discriminants") /= null)
@@ -9740,22 +10094,19 @@ package body PSC.Trees.Semantics.Strict_Ada is
               (Reference_To (Hidden (Its_Type, "Upheld"), From, Pos),
                Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
          end if;
-         for I in 1 .. Class_Invariants (Its_Type) loop
-            Add (Call
-              (Selection.Make
-                 (Prefix => Reference_To
-                    (Hidden (Its_Type, Class_Holds (I)), From, Pos),
-                  Selector => Id ("Upheld", Pos)),
-               Lists.Make ((1 => Unresolved_Copy (Value))), Pos));
-         end loop;
+         Add_Instances ("Class_Holds", Class_Invariants (Its_Type));
       end if;
       if Is_Array (Its_Type) then
          Add_Elements;
       elsif not Is_Scalar (Its_Type) and then Is_Record (Its_Type) then
          Add_Components;
       end if;
-      if Applies = null and then not Default_Only then
-         Known_Parts.Include (Its_Type, Not_Null (Result));
+      if Applies = null then
+         if Default_Only then
+            Known_Defaults.Include (Its_Type, Not_Null (Result));
+         else
+            Known_Parts.Include (Its_Type, Not_Null (Result));
+         end if;
       end if;
       return Result;
    end Invariant_Test;
@@ -9763,9 +10114,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Default_Test
      (Object : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
       Pos : Position) return Optional_Tree is
-     (if Is_Null (Invariant_Test (Object, Sym, From, Pos))
-      then Null_Optional_Tree
-      else Invariant_Test (Object, Sym, From, Pos, Default_Only => True));
+     (Invariant_Test (Object, Sym, From, Pos, Default_Only => True));
 
    function With_Test (Value, Test : Optional_Tree; Pos : Position)
      return Optional_Tree is
@@ -9790,7 +10139,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Optional_Tree is
       Pos : Position;
    begin
-      if not PSC.Ada_Aspects.Has_Invariants or else Is_Null (Value) then
+      if not PSC.Ada_Aspects.Has_Conditions or else Is_Null (Value) then
          return Value;
       end if;
       Pos := Find_Source_Pos (Value);
@@ -12135,21 +12484,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Null_Optional_Tree;
    end Class_Wide_Operation;
 
-   type Late_Error is record
-      Tree : Optional_Tree;
-      Text : Strings.U_String;
-   end record;
-
-   package Error_Vectors is new Ada.Containers.Vectors (Positive, Late_Error);
-   Late_Errors : Error_Vectors.Vector;
-   --  Found in the first pass.  Errors reported in the first pass would keep
-   --  the second one from finding others.
-
    procedure Report_Late_Errors is
    begin
       for Next of Late_Errors loop
-         if Subtree_Image (Next.Tree) in "Pre@Class" | "Post@Class" then
-            --  The name of an aspect, which the user has not written like that
+         if Next.Is_Place
+           or else Subtree_Image (Next.Tree) in "Pre@Class" | "Post@Class"
+         then
+            --  For the second one: the name of an aspect, which the user has
+            --  not written like that
             Sem_Error (Strings.To_String (Next.Text),
                        Src_Pos => Find_Source_Pos (Next.Tree));
          else
@@ -12287,7 +12629,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                               & " of " & Sym_Name (Ancestor)
                               & " must be overridden, since a "
                               & "Type_Invariant'Class applies to "
-                              & Sym_Name (Ancestor))));
+                              & Sym_Name (Ancestor)),
+                            Is_Place => False));
                      end if;
                   end;
                end loop;
@@ -12372,7 +12715,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Late_Errors.Append
               ((Place_Of (Aspect), Strings.String_Lookup
                  ("Pre'Class has no effect here, since the operation "
-                  & "overrides one without a class-wide precondition")));
+                  & "overrides one without a class-wide precondition"),
+                Is_Place => False));
          end if;
       end Check_Precondition;
 
@@ -12388,7 +12732,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  ((Place_Of (Name), Strings.String_Lookup
                     ("A renaming cannot override an operation if other "
                      & "class-wide preconditions apply to "
-                     & Sym_Name (Renamed))));
+                     & Sym_Name (Renamed)), Is_Place => False));
                Renamed := null;
             end if;
          end Check;
@@ -12525,7 +12869,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Late_Errors.Append
               ((Place_Of (Where), Strings.String_Lookup
                  (What & " in a class-wide precondition or postcondition, "
-                  & "which also applies to descendants of the type")));
+                  & "which also applies to descendants of the type"),
+                Is_Place => False));
          end Report;
 
          procedure Check_Call (Call : Invocation.Tree) is
@@ -12691,7 +13036,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  ((Place_Of (Its_Type.Definition), Strings.String_Lookup
                     ("The operation " & Sym_Name (P2) & " must be overridden, "
                      & "since the parent type and the interface have "
-                     & "different class-wide preconditions")));
+                     & "different class-wide preconditions"),
+                Is_Place => False));
             end if;
          end Check_Operation;
 

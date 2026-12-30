@@ -265,13 +265,15 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Is_In_Invariant (Region : Symbols.Region_Ptr) return Boolean;
    --  Return True if Region is within a hidden function for a type invariant
+   --  or a default initial condition
 
    function Default_Test
      (Object : Optional_Tree; Sym : Symbols.Sym_Ptr;
       From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
    --  Return a test that raises an exception if a part of Object, which is of
    --  subtype Sym and has been initialized by default, does not satisfy its
-   --  type invariant.  Return null if there is nothing to test.
+   --  type invariant or the default initial conditions that apply.  Return
+   --  null if there is nothing to test.
 
    function Upheld_Default
      (Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
@@ -939,7 +941,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  For each nonabstract type T in Decls, which are in From, and each
    --  Type_Invariant'Class of an ancestor A that applies to it, return an
    --  instance T@Class_Holds_<n> of A@Class_Invariant for T; see
-   --  Declare_Invariants in ada_strict.y
+   --  Declare_Invariants in ada_strict.y.  In the same way
+   --  T@Default_Holds_<n> is for a Default_Initial_Condition; for an untagged
+   --  type only for that of T itself.
 
    procedure Check_Inherited_Private
      (Decls : Lists.List; From : Symbols.Region_Ptr);

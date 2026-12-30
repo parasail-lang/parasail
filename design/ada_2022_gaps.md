@@ -51,6 +51,8 @@ Features that are older than Ada 2022, which the survey found missing:
 | `Pre'Class` and `Post'Class` | 6.1.1 | `rm_6_1_1_class_wide_contracts_plan.md` | ACATS 4.2 | inherited, with the legality rules |
 | Finalization of the result in `F (X).C` | 7.6.1 | `rm_7_6_1_finalization_of_prefixes_plan.md` | `Tests_RM_7_6_1` | except for tasks in the result (step 6) and explicitly aliased parameters (step 7), which await a decision |
 | Components of a variant that do not exist | 4.1.3 | `rm_4_1_3_variant_components_plan.md` | `Tests_RM_4_1_3` | for all uses, not only assignments |
+| Library units: `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar` with its children, bounded containers, queues, holders | A.15, A.16, 9.6.1, A.18 | `rm_a_15_missing_library_units_plan.md` | `Tests_RM_A_16`, `Tests_RM_9_6_1`, ACATS 4.2 | also `Hierarchical_File_Names` and streams of containers; arguments of the program follow `-run` or `-command P` |
+| Default initial conditions | 7.3.3 | `rm_7_3_3_default_initial_conditions_plan.md` | `Tests_RM_7_3_3` | also of formal types; left out in the run-time library, where they can never be False |
 | Synchronized, task and protected interfaces | 3.9.4, 9.1, 9.4 | `rm_3_9_4_synchronized_interfaces_plan.md` | `Tests_RM_3_9_4` | with select, requeue and controlling access parameters |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
@@ -58,15 +60,13 @@ one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 5 and 9 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 6. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 7 and 9 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 8. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing; in progress, `rm_a_15_missing_library_units_plan.md` | large, in parts |
-| 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning; planned, `rm_7_3_3_default_initial_conditions_plan.md` | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
@@ -181,8 +181,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `testsuite/Ada2Y/tasks/overflow_with_task` fails about once in 40 runs under load, with "erroneous memory access"
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
 * Functions with a controlling access result, `return access T`, do not dispatch (3.9.2 (4)).
-* `Type_Invariant'Class` is not checked for a type that is derived directly in a subprogram, nor for a private extension in a
-  generic package whose parent is a formal type (7.3.2; found 2026-12-29 with the plan for 7.3.3).
+* A package with the same name as a type that it declares: `type W is new M.M with null record;` is rejected with "Type of
+  object not defined", as is `new M.N` for another type of M. This does not depend on instances or aspects (found
+  2026-12-29 with 7.3.3).
+* Within the visible part of a package, the components of a private type are visible before its full declaration, for
+  example in an expression function or in `Type_Invariant => T.Count = 0`. `Default_Initial_Condition` and
+  `Type_Invariant'Class` have a check of their own.
 
 ## 5. What worked already at the time of the survey
 

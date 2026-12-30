@@ -1,0 +1,49 @@
+*** descendants.adb
+Clean drill;Weighed; Drill
+Sharp saw;Clean saw;Weighed; Saw
+Sharp chain saw 30;Clean saw;Weighed; Chain_Saw
+Sharp saw;Clean saw;Weighed; extension aggregate
+Sharp chain saw 30;Clean saw;Weighed; class-wide access type
+Zero Id; Id
+Zero Id; Other_Id
+Zero Id; Third_Id
+*** formal_types.adb
+Character; Element
+Character;Character; Pair
+Character; Copy
+Mark;Is_Low; Element
+Mark;Is_Low;Mark;Is_Low; Pair
+Mark;Is_Low; Copy
+Is_Low; Kind 3
+Is_Low; Kind 3
+ Assertion_Error
+*** local_types.adb
+Is_Ok of T; Local
+Is_Ok of Other 3; Other
+Is_Ok of Other 3; Third
+Is_Ok of Inner; Inner
+Is_Ok of T; In_Block
+Is_Zero; More_Plain
+Is_Zero;Is_Ok of T; More_Local
+*** objects.adb
+Is_New 0; protected
+Is_New 0; object
+ no default
+Is_Blank 4; discriminant
+Initialize;Count; controlled
+Is_Free; limited
+Is_New 0; record
+Is_New 0;Is_Blank 3; with a variant
+Is_New 0; box
+ box for a component with a default
+Is_New 0;Is_New 0;Is_New 0; array
+Is_New 0;Is_New 0; boxes
+ null array
+Is_New 0; allocator
+ with a value
+Is_New 0; in Make; function
+Is_Blank 0;the default initial condition of Text is not satisfied
+Is_New 0; Assertion_Error
+*** policies.adb
+ Off
+Checked;invariant; On

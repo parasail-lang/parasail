@@ -3,7 +3,8 @@
 --  The characters are kept as they are, not encoded.  A line ends with one
 --  line feed.
 --
---  TBD: The aspect Default_Initial_Condition is ignored.
+--  The aspect Default_Initial_Condition is left out on purpose: it can never
+--  be False, and would cost a call for each buffer.
 
 with Ada.Strings.UTF_Encoding;
 package Ada.Strings.Text_Buffers is

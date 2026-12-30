@@ -11017,7 +11017,9 @@ package body PSC.Trees.Semantics.Dynamic is
                Adjust_For_Level_And_Prefix
                  (Current_Level => Current_Level,
                   Obj_Location => (Local_Area, 0, No_VM_Obj_Id),
-                  Obj_Level => Op_Sem.Level);
+                  Obj_Level => Follow_Op_Equiv (Op_Sem).Level);
+            --  A renaming, or a formal subprogram, can be at another level
+            --  than the operation that is called
          begin
             if Debug_Code_Gen then
                Put_Line (" Static link needed in call on " &
@@ -20164,6 +20166,15 @@ package body PSC.Trees.Semantics.Dynamic is
 
                         --  Set high-water and cut back target_local_offset
                         Check_And_Set_Local_Offset (Visitor, Result_Offset);
+
+                        --  Test the invariants and default initial conditions
+                        --  of the return object, if any
+                        if Not_Null (Return_Stmts) then
+                           Visit
+                             (Tree_Ptr_Of (Binary.Tree (Tree_Ptr_Of
+                                (T.Values).all).Left_Operand).Post_Annotation,
+                              Visitor);
+                        end if;
 
                         --  Do handled seq of statements, if any
                         if Not_Null (Return_Stmts) then
