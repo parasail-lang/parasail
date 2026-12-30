@@ -29,6 +29,7 @@ with Ada.Calendar.Formatting;
 with Ada.Calendar.Time_Zones;
 with Ada.Characters.Conversions;
 with Ada.Characters.Handling;  use Ada.Characters.Handling;
+with Ada.Command_Line;
 with Ada.Containers.Vectors;
 with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
@@ -800,6 +801,71 @@ package body PSC.Interpreter.Host_IO is
    end UTC_Offset;
 
    -----------------
+   -- Set_Command --
+   -----------------
+
+   type Word_Array_Ptr is access Strings.U_String_Array;
+   Command : Word_Array_Ptr;
+   --  The name of the program and its arguments, or null
+
+   procedure Set_Command (Words : Strings.U_String_Array) is
+   begin
+      Command := new Strings.U_String_Array'(Words);
+      --  Not worth releasing
+   end Set_Command;
+
+   --------------------
+   -- Argument_Count --
+   --------------------
+
+   procedure Argument_Count
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Argument_Count () return Integer
+   pragma Export (Ada, Argument_Count, "_psc_host_argument_count");
+
+   procedure Argument_Count
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr) is
+   begin
+      Store_Word
+        (Params, 0,
+         Word_Type
+           (if Command = null then Ada.Command_Line.Argument_Count
+            else Command'Length - 1));
+   end Argument_Count;
+
+   --------------
+   -- Argument --
+   --------------
+
+   procedure Argument
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr);
+   --  func Argument (Number : Integer) return Univ_String
+   --  Return the argument with the given number, or the name of the program
+   --  if it is 0.  The number must not be too large.
+   pragma Export (Ada, Argument, "_psc_host_argument");
+
+   procedure Argument
+     (Context     : in out Exec_Context;
+      Params      : Word_Ptr;
+      Static_Link : Non_Op_Map_Type_Ptr)
+   is
+      Number : constant Natural := Natural (Fetch_Word (Params, 1));
+   begin
+      Return_Text
+        (Params,
+         (if Command /= null
+          then Strings.To_String (Command (Command'First + Number))
+          elsif Number = 0 then Ada.Command_Line.Command_Name
+          else Ada.Command_Line.Argument (Number)));
+   end Argument;
+
+   -----------------
    -- Environment --
    -----------------
 
@@ -867,6 +933,10 @@ package body PSC.Interpreter.Host_IO is
 begin
    Builtins.Register_Builtin
      (String_Lookup ("#host_environment"), Environment'Access);
+   Builtins.Register_Builtin
+     (String_Lookup ("#host_argument_count"), Argument_Count'Access);
+   Builtins.Register_Builtin
+     (String_Lookup ("#host_argument"), Argument'Access);
    Builtins.Register_Builtin
      (String_Lookup ("#host_utc_clock"), UTC_Clock'Access);
    Builtins.Register_Builtin

@@ -144,6 +144,16 @@ package Host_IO is
    --  The number of minutes that the local time is ahead of UTC at a time
    --  given like that, or Unknown_Offset
 
+   function Argument_Count return Integer
+     with Import, External_Name => "#host_argument_count";
+
+   function Argument (Number : Integer) return Univ_String
+     with Import, External_Name => "#host_argument";
+   --  Argument number 0 is the name of the program
+
+   procedure Set_Exit_Status (Code : Integer)
+     with Import, External_Name => "#set_exit_status";
+
    --  Operations on environment variables
    Env_Value     : constant := 0;
    Env_Set       : constant := 1;

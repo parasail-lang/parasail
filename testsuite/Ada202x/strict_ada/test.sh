@@ -4,7 +4,7 @@ RUN="a2xi ../aaa.a2i -I ../../ACATS/support -I units"
 #  case of names do not matter, and a context clause applies also to the
 #  body and the children of the unit.
 
-echo "*** Test 1: -run without a name runs the procedure in the .adb file"
+echo "*** Test 1: -run runs the procedure in the .adb file"
 $RUN main.adb -run
 
 echo "*** Test 2: The case of the name does not matter"

@@ -81,8 +81,10 @@ package PSC.Syntax is
    --  2) If there were no errors, analyze all modules in the library.
    --     If "-command <op> <args>" was given, execute that command;
    --     otherwise prompt for commands and execute them.
-   --     "-run" means the same as "-command".  If nothing follows it,
-   --     execute the main procedure of the last ".adb" file named.
+   --     If "-run <args>" was given, execute the main procedure of the
+   --     last ".adb" file named.  The same is done for "-command" if nothing
+   --     follows it.  If there is no ".adb" file, "-run" means the same as
+   --     "-command".
    --  3) Shut down the thread servers, and set the exit status.
 
    --  Exit status set by Parse_Analyze_And_Interpret_All.

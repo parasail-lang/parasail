@@ -1,4 +1,4 @@
-*** Test 1: -run without a name runs the procedure in the .adb file
+*** Test 1: -run runs the procedure in the .adb file
 
 ,.,. MAIN ACATS (Ada202x interpreter)
 ---- MAIN Try strict Ada.

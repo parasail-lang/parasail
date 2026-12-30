@@ -1445,6 +1445,9 @@ package body PSC.Syntax is
       Main_File     : Strings.U_String;
       Used_Strict_Ada : Boolean;
 
+      Runs_Main     : Boolean := False;
+      --  True if the main procedure of Main_File is to be executed
+
       function Main_Procedure return String is
         (if Strings."=" (Main_File, Strings.Null_U_String) then ""
          else PSC.Trees.Semantics.Library_Units.Main_Procedure
@@ -1472,12 +1475,22 @@ package body PSC.Syntax is
          Total_Errors := 0;
       end if;
 
+      --  What follows "-run" is for the program, if there is a ".adb" file.
+      --  What follows "-command" starts with the name of an operation.
+      Runs_Main := Command_Index > 0
+        and then
+          (Command_Index = Argument_Count
+             or else
+               (Argument (Command_Index) = "-run"
+                  and then Strings."/=" (Main_File, Strings.Null_U_String)));
+
       if Total_Errors = 0 and then PSC.Trees.Semantics.Num_Syntax_Errors = 0
-        and then Command_Index = Argument_Count
-        and then Command_Index > 0 and then Main_Procedure = ""
+        and then Runs_Main and then Main_Procedure = ""
       then
          --  Nothing says what to execute
-         Put_Line (Standard_Error, "Error: " & Argument (Command_Index) &
+         Put_Line (Standard_Error, "Error: " &
+           (if Command_Index = Argument_Count
+            then Argument (Command_Index) else "-command") &
            (if Strings."=" (Main_File, Strings.Null_U_String)
             then " must be followed by the name of an operation, unless "
               & "a "".adb"" file is given"
@@ -1493,15 +1506,16 @@ package body PSC.Syntax is
       if Command_Index > 0 and then Total_Errors = 0 then
          declare
             use PSC.Strings;
-            Command : U_String_Array
-              (1 .. Natural'Max (1, Argument_Count - Command_Index));
+            Offset : constant Natural :=
+              Command_Index - (if Runs_Main then 1 else 0);
+            Command : U_String_Array (1 .. Argument_Count - Offset);
          begin
-            if Command_Index = Argument_Count then
-               Command (1) := String_Lookup (Main_Procedure);
-            else
-               for I in Command'Range loop
-                  Command (I) := String_Lookup (Argument (I + Command_Index));
-               end loop;
+            for I in Command'Range loop
+               Command (I) := String_Lookup
+                 (if I = 1 and then Runs_Main then Main_Procedure
+                  else Argument (I + Offset));
+            end loop;
+            if not Runs_Main then
                if Used_Strict_Ada then
                   --  Case does not matter in the name of the operation
                   Command (1) :=

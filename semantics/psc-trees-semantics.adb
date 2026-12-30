@@ -27,6 +27,7 @@ with Ada.Text_IO; use Ada.Text_IO;
 with PSC.Ada_Issues;
 with PSC.Command_Input;
 with PSC.Interpreter;
+with PSC.Interpreter.Host_IO;
 with PSC.Object_Access;
 with PSC.Languages;
 with PSC.Messages;
@@ -339,7 +340,11 @@ package body PSC.Trees.Semantics is
                     Lists.Length (Op_Def.Operation_Outputs);
                   Last_Param : Info.Param_Sem_Ptr := null;
                   Last_Param_Is_Array : Boolean := False;
+                  Is_Ada_Main : constant Boolean :=
+                    Strict_Ada_Checks and then Num_Inputs = 0;
+                  --  The words are only the result of Ada.Command_Line
                begin
+                  Interpreter.Host_IO.Set_Command (Words);
                   if Num_Inputs > 0 then
                      --  Check to see if last input is an array
                      declare
@@ -362,6 +367,7 @@ package body PSC.Trees.Semantics is
                   if Op_Sem.Routine = null then
                      Command_Error (Op_Name & " has not been compiled.");
                   elsif Num_Inputs /= Words'Length - 1
+                    and then not Is_Ada_Main
                     and then (not Last_Param_Is_Array
                       or else Words'Length - 1 < Num_Inputs - 1)
                   then
@@ -1306,6 +1312,11 @@ package body PSC.Trees.Semantics is
 
       if Verbose_Semantics then
          Put_Line ("Evaluating global constants.");
+      end if;
+
+      if Command_To_Execute'Length > 0 then
+         --  The elaboration of a library package might use Ada.Command_Line
+         Interpreter.Host_IO.Set_Command (Command_To_Execute);
       end if;
 
       --  Now we need to actually start up thread servers

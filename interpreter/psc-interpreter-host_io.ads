@@ -27,6 +27,7 @@
 with Ada.Calendar;
 with Ada.Exceptions;
 with Ada.Text_IO.Text_Streams;
+with PSC.Strings;
 package PSC.Interpreter.Host_IO is
    --  Built-ins that give the body of Ada.Text_IO (lib/ada_rts) access to
    --  the Ada.Text_IO of the host.
@@ -48,6 +49,11 @@ package PSC.Interpreter.Host_IO is
      return Status_Code;
    --  Return the code for the exception, or raise it again if it is not one
    --  of those in Ada.IO_Exceptions
+
+   procedure Set_Command (Words : Strings.U_String_Array);
+   --  Make the first word the name of the program, and the others its
+   --  arguments, for Ada.Command_Line.  If this is not called, the name and
+   --  the arguments are those of the host, as is right for compiled code.
 
    function Text_Stream (Number : Word_Type)
      return Ada.Text_IO.Text_Streams.Stream_Access;

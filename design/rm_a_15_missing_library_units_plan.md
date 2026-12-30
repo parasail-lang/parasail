@@ -88,7 +88,7 @@ The arguments of an interpreted program have to be told from those of `a2xi`. Th
     a2xi main.adb -command P first second
 
 * After `-run` there is no name of a procedure any more: the main procedure of the last `.adb` file is executed.
-  Up to now `-run P` meant the same as `-command P`.
+  Up to now `-run P` meant the same as `-command P`; that is still so if no `.adb` file is named, as for ParaSail.
 * If P has parameters, the words are its parameters, as now. If it has none, as the main subprogram of an Ada
   program, they are only the arguments that `Ada.Command_Line` returns; that was an error.
 
@@ -143,7 +143,8 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 |---|---|---|
 | 0 Tests | 448dffc in ACATS_2Y | C961002 to C961004, CXAG004 to CXAG006. GNAT 16.2.0 fails C961002, CXAG004 and CXAG006, see `GNAT_Issues_*.md` there; it does not have the new functions of C961004 |
 | 1 The front end | c062869 | `tasks/bounded_buffer.adb`, `tagged/convert_result.adb` in Ada2Y |
-| 2 Calendar | this commit | `calendar/local_times.adb`, `calendar/differences.adb`; C961001 to C961004 pass |
+| 2 Calendar | c78d110 | `calendar/local_times.adb`, `calendar/differences.adb`; C961001 to C961004 pass |
+| 3 Command_Line | this commit | `command_line` in Ada2Y; CXAF001 passes |
 
 **Step 1.**
 
@@ -169,3 +170,11 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 * An ambiguous call is not always reported: after `use Ada.Calendar, Ada.Calendar.Formatting`, a call
   `Time_Of (Y, M, D, S)` is ambiguous (8.6), because of the parameters with defaults, but one is taken.
 * GNAT 16.2.0 is wrong for differences of centuries; see issue 3 in `GNAT_Issues_RM_9_6_1_Calendar_Formatting.md`.
+
+**Step 3.**
+
+* The interpreter gives the words after `-run` or `-command` to `PSC.Interpreter.Host_IO`, both before the library
+  packages are elaborated and when a command is executed. Compiled code does not do that, so there the
+  arguments are those of the host.
+* In compiled code, an argument that is used in the elaboration of a library package is not seen, since that is
+  done by the compiler. This is an old limitation, which also concerns `Clock` and environment variables.

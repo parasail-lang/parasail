@@ -74,8 +74,11 @@ psli main.psl -I ../lib_dir -command main
   Ada call one shared copy of the body, if that is possible; the default is
   `none`. `report` is `all` with a list. `A2XI_SHARE` in the environment sets the
   default, to run a test suite both ways. See `design/ada_generic_sharing_plan.md`.
-- `-run` means the same as `-command`. If nothing follows it, the main
-  procedure of the last `.adb` file named is executed.
+- `-run` executes the main procedure of the last `.adb` file named, and
+  `-command P` executes `P`. The flags of the interpreter come before these; what follows
+  them belongs to the program: the parameters of `P`, if it has any, and
+  the arguments that `Ada.Command_Line` returns. If no `.adb` file is named, `-run`
+  means the same as `-command`.
 - `a2xi` parses `.ads` and `.adb` files (and `.ada .a .am .au .dep`, if named
   on the command line) with the strict Ada parser in `ada_parser/`: layout has
   no meaning and case does not matter. `.a2i` and `.a2x` files use the

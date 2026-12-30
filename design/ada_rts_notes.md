@@ -688,9 +688,17 @@ Many others followed; `ada_2022_gaps.md` lists what is done and what is missing.
 
 ## Running programs
 
-`-run` is a synonym of `-command`. With nothing after it, the last library-level
-procedure without parameters in the last `.adb` file is run. If there is none
-the exit status is 2. Bare `-command` used to fall into the interactive prompt.
+`-run` runs the last library-level procedure without parameters in the last `.adb` file. If
+there is none the exit status is 2. The words after it are the arguments of the
+program (`Ada.Command_Line`), whatever they look like; the flags of `a2xi` come before it.
+After `-command P` the words are the parameters of `P`, if it has any, and the arguments as
+well. `-command` alone means `-run`, and `-run` means `-command` if there is no `.adb` file. An
+exit status set by the program is that of `a2xi`, unless the program ends with an
+unhandled exception (3) or was not run (1 and 2).
+
+A compiled program uses its real arguments and name. But library packages are
+elaborated by the compiler, so a constant of a package that is initialized with
+`Argument_Count` has the value from the time of compilation, which is 0.
 
 ## Bugs found and fixed
 
