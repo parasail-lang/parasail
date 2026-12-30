@@ -107,7 +107,7 @@ and designated subtypes, and of discriminants.
 | 3 | The default is checked at the generic declaration: its name, and what is checked for actuals today | done; the rules are in the new unit `PSC.Trees.Semantics.Actual_Types`; `T@Default` is a subtype in the sample of the unit, and nothing is reported again in an instance that uses the default |
 | 4 | Matching, for defaults and actuals: private, tagged, derived, incomplete and scalar types (12.5.1, 12.5.2) | done, for all actual types; 30 more B tests of ACATS 4.2 pass. A missing actual is reported last, so that it does not hide other errors |
 | 5 | Matching, for defaults and actuals: array and access types (12.5.3, 12.5.4) | done; BC50006 and 36 more B tests of ACATS 4.2 pass. The profile for an access-to-subprogram type must be *subtype* conformant (AI05-0288-1). `Is_Aliased` of the definition's tree tells `access all` and aliased components |
-| 6 | Full ACATS, the six suites, compiled code; notes | |
+| 6 | Full ACATS, the six suites, compiled code; notes | begun 2026-12-30: all B tests of ACATS 4.2 run at 0f32c43, no losses and 74 more pass. The C tests C9 to CZ, D, E, L, the six suites and compiled code are still to be run |
 
 After steps 1 and 2 legal programs work. BC50006 passes after step 5.
 

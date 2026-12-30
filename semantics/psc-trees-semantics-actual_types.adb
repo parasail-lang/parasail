@@ -469,8 +469,7 @@ package body PSC.Trees.Semantics.Actual_Types is
          elsif Strict_Ada.Is_Class_Wide_Subtype (Next)
            and then Strict_Ada.Parent (Next) = null
          then
-            Parent := Type_Decl.Tree
-              (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+            --  The specific type is not known
             return True;
          else
             Next := Strict_Ada.Record_Parent (Next);
@@ -1043,10 +1042,12 @@ package body PSC.Trees.Semantics.Actual_Types is
                   & " must have the profile of the formal type");
             end if;
          end;
-      elsif Is_Access_To_Constant (Wanted) /= Is_Access_To_Constant (Given) then
+      elsif Is_Access_To_Constant (Wanted) /= Is_Access_To_Constant (Given)
+      then
          Sem_Error
            (T.Type_Definition, What (T)
-            & (if Is_Access_To_Constant (Wanted) then " must be" else " cannot be")
+            & (if Is_Access_To_Constant (Wanted) then " must be"
+               else " cannot be")
             & " an access-to-constant type");
       elsif Is_General (Wanted) and then not Is_General (Given) then
          Sem_Error
@@ -1157,8 +1158,9 @@ package body PSC.Trees.Semantics.Actual_Types is
             if Its_View.Class /= An_Array then
                Report ("an array type");
             else
-               Check_Array (T, Type_Decl.Tree (Tree_Ptr_Of (T.Formal).all),
-                            Sym, Its_View, From);
+               Check_Array
+                 (T, Type_Decl.Tree (Tree_Ptr_Of (T.Formal).all),
+                  Sym, Its_View, From);
             end if;
             return;
 
@@ -1166,8 +1168,9 @@ package body PSC.Trees.Semantics.Actual_Types is
             if Its_View.Class /= An_Access then
                Report ("an access type");
             else
-               Check_Access (T, Type_Decl.Tree (Tree_Ptr_Of (T.Formal).all),
-                             Sym, Its_View, From);
+               Check_Access
+                 (T, Type_Decl.Tree (Tree_Ptr_Of (T.Formal).all),
+                  Sym, Its_View, From);
             end if;
             return;
 
