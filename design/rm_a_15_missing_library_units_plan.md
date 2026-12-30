@@ -149,7 +149,7 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | 5 Script, bounded vectors and lists | ad49ec3 | `bounded_containers` and `subprograms/implicit_dereference.adb` in Ada2Y; CXAI001, 002, 010, 011, 017 to 021, 024 to 026, CXAIA02 and CXAIB02 pass |
 | 6 Bounded maps, sets and trees | 92aec94 | `bounded_containers`, `container_errors`, `containers/nested_elements.adb`, `packages/nested_use.adb` and `private_types/deferred_in_function.adb` in Ada2Y; 58 of the 70 ACATS tests of containers pass |
 | 7 Streams | e308a04 | `streams/container_streams.adb`, `streams/bounded_input.adb` and `packages/hiding_object.adb` in Ada2Y |
-| 8 Queues and holders | this commit | `containers/queues.adb`, `containers/holders.adb` and `containers/deref_call.adb` in Ada2Y; CXAI009 and CXAI033 to CXAI036 pass. Of the 70 ACATS tests of containers, 64 pass |
+| 8 Queues and holders | c8dfbac | `containers/queues.adb`, `containers/holders.adb` and `containers/deref_call.adb` in Ada2Y; CXAI009 and CXAI033 to CXAI036 pass. Of the 70 ACATS tests of containers, 64 pass |
 
 **Step 1.**
 

@@ -66,7 +66,7 @@ of them.
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
 | 6 | `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar.Formatting`, the bounded containers (E) | A.15, A.16, 9.6.1, A.18 | missing; in progress, `rm_a_15_missing_library_units_plan.md` | large, in parts |
-| 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning | small |
+| 7 | `Default_Initial_Condition` | 7.3.3 | not checked, with a warning; planned, `rm_7_3_3_default_initial_conditions_plan.md` | small |
 | 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
@@ -181,6 +181,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `testsuite/Ada2Y/tasks/overflow_with_task` fails about once in 40 runs under load, with "erroneous memory access"
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
 * Functions with a controlling access result, `return access T`, do not dispatch (3.9.2 (4)).
+* `Type_Invariant'Class` is not checked for a type that is derived directly in a subprogram, nor for a private extension in a
+  generic package whose parent is a formal type (7.3.2; found 2026-12-29 with the plan for 7.3.3).
 
 ## 5. What worked already at the time of the survey
 
