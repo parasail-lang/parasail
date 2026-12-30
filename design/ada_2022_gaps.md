@@ -222,5 +222,10 @@ parameters; `Discrete_Random.Random` with bounds.
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
 | Compiled code | 322 programs give the same as with the interpreter, 106 are skipped, 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as at 314fd29). All files agree on the type descriptors |
 
+Since then, at 0795804 (`Ada.Streams.Storage` and the rules for limited types): Ada2Y, all 89 tests pass; ACATS_2Y, 129
+tests pass; ACATS 4.2, a random sample of 200 of the tests that passed, and the 458 tests that concern limited types, with
+no losses and six more that pass (B45207N, O, P, T, U and V); compiled code, 327 programs give the same, 109 are skipped,
+and the same 3 differ. The full ACATS and the suites of the other languages have not been run again.
+
 Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
 counted here as not passed.

@@ -86,7 +86,7 @@ One commit each. After each step: the tests of ACATS_2Y, Ada2Y, and a random sam
 | 2 | Limited types: assignment, equality, initialization | done, see "What was found" |
 | 3 | `'Mod` of a conversion | done; the operand counted as universal, since the first interpretation of a conversion is that of its operand |
 | 4 | The three packages; tests in Ada2Y, `streams`: the model, a stream of more than 65533 elements, an extension | done |
-| 5 | Compiled code for the packages, since the interpreter hid an error of the containers there; notes. The full ACATS waits for the end of the next major task | |
+| 5 | Compiled code for the packages, since the interpreter hid an error of the containers there; notes. The full ACATS waits for the end of the next major task | done; `storage_model`, `storage_streams` and `mod_conversions` compile with `-O2` and print the same as with the interpreter, and nothing had to be changed |
 
 ## What was found
 
