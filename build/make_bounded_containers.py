@@ -16,6 +16,8 @@ the RM advises against (A.18.19(16/3)), but permits.
 
 import os
 
+import make_stable_containers
+
 DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    'lib', 'ada_rts')
 
@@ -598,10 +600,11 @@ def main():
     for unit, changes in UNITS.items():
         name = package_name(unit)
         old, new = SECTIONS[unit]
+        texts = []
         for suffix in 'ads', 'adb':
             source = os.path.join(DIR, f'ada-containers-{unit}.{suffix}')
             with open(source, encoding='latin-1') as f:
-                text = f.read()
+                text = make_stable_containers.without_stable(f.read())
             for before, after in changes[suffix]:
                 count = text.count(before)
                 if count != 1:
@@ -612,10 +615,14 @@ def main():
             text = text.replace(f'Ada.Containers.{name}',
                                 f'Ada.Containers.Bounded_{name}')
             text = text.replace(f'(RM {old})', f'(RM {new})')
+            texts.append(NOTE + text)
+        texts = make_stable_containers.with_stable(
+            unit, *texts, f'Bounded_{name}')
+        for suffix, text in zip(('ads', 'adb'), texts):
             target = os.path.join(
                 DIR, f'ada-containers-bounded_{unit}.{suffix}')
             with open(target, 'w', encoding='latin-1') as f:
-                f.write(NOTE + text)
+                f.write(text)
 
 
 if __name__ == '__main__':

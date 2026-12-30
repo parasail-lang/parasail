@@ -587,4 +587,216 @@ package body Ada.Containers.Hashed_Maps is
       raise Program_Error with "stream attribute of a cursor";
    end Write_Cursor;
 
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package body Stable is
+
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Hashed_Maps.Map, Owned_Access);
+
+      overriding procedure Initialize (Container : in out Map) is
+      begin
+         Container.Mark.Start
+           (Data_Of (Container.Base.all).Counts'Access, With_Elements => True);
+      end Initialize;
+
+      overriding procedure Finalize (Container : in out Map) is
+      begin
+         Container.Mark.Stop;
+         if Container.Owned /= null then
+            Free (Container.Owned);
+         end if;
+      end Finalize;
+
+      function Copy (Source : Hashed_Maps.Map) return Map is
+         New_Base : constant Owned_Access :=
+           new Hashed_Maps.Map'(Source);
+      begin
+         return Result : Map (New_Base) do
+            Result.Owned := New_Base;
+         end return;
+      end Copy;
+
+      function Empty_Map return Map is
+        (Copy (Hashed_Maps.Empty_Map));
+
+      procedure Assign
+        (Target : in out Hashed_Maps.Map; Source : Map) is
+      begin
+         Hashed_Maps.Assign (Target, Source.Base.all);
+      end Assign;
+
+      function No_Element return Cursor is
+        (Outer => Hashed_Maps.No_Element);
+
+      function Has_Element (Position : Cursor) return Boolean is
+        (Hashed_Maps.Has_Element (Position.Outer));
+
+      function Has_Element
+        (Container : Map; Position : Cursor) return Boolean is
+        (Hashed_Maps.Has_Element (Container.Base.all, Position.Outer));
+
+      function Constant_Reference
+        (Container : Map; Position : Cursor)
+         return Constant_Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Node.Element);
+      end Constant_Reference;
+
+      function Reference
+        (Container : in out Map; Position : Cursor)
+         return Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Node.Element);
+      end Reference;
+
+      function Constant_Reference
+        (Container : Map; Key : Key_Type)
+         return Constant_Reference_Type is
+      begin
+         return (Element => Find_Key (Container.Base.all, Key).Element);
+      end Constant_Reference;
+
+      function Reference
+        (Container : in out Map; Key : Key_Type)
+         return Reference_Type is
+      begin
+         return (Element => Find_Key (Container.Base.all, Key).Element);
+      end Reference;
+
+      type Iterator is limited new
+        Map_Iterator_Interfaces.Parallel_Iterator with
+      record
+         Inner : Hashed_Maps.Iterator;
+      end record;
+      overriding function First (Object : Iterator) return Cursor is
+        (Outer => First (Object.Inner));
+      overriding function Next
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer));
+      overriding function Is_Split (Object : Iterator) return Boolean is
+        (Is_Split (Object.Inner));
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Map_Iterator_Interfaces.Chunk_Index);
+      overriding function Chunk_Count
+        (Object : Iterator) return Map_Iterator_Interfaces.Chunk_Index is
+        (Chunk_Count (Object.Inner));
+      overriding function First
+        (Object : Iterator;
+         Chunk  : Map_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => First (Object.Inner, Chunk));
+      overriding function Next
+        (Object   : Iterator;
+         Position : Cursor;
+         Chunk    : Map_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer, Chunk));
+
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Map_Iterator_Interfaces.Chunk_Index) is
+      begin
+         Split_Into_Chunks (Object.Inner, Max_Chunks);
+      end Split_Into_Chunks;
+
+      function "=" (Left, Right : Map) return Boolean is
+        (Hashed_Maps."=" (Left.Base.all, Right.Base.all));
+
+      function Empty (Capacity : Count_Type := 0) return Map is
+        (Copy (Hashed_Maps.Empty (Capacity)));
+
+      function Capacity (Container : Map) return Count_Type is
+        (Hashed_Maps.Capacity (Container.Base.all));
+
+      function Length (Container : Map) return Count_Type is
+        (Hashed_Maps.Length (Container.Base.all));
+
+      function Is_Empty (Container : Map) return Boolean is
+        (Hashed_Maps.Is_Empty (Container.Base.all));
+
+      function Key (Container : Map; Position : Cursor) return Key_Type is
+        (Hashed_Maps.Key (Container.Base.all, Position.Outer));
+
+      function Element
+        (Container : Map; Position : Cursor) return Element_Type is
+        (Hashed_Maps.Element (Container.Base.all, Position.Outer));
+
+      procedure Replace_Element
+        (Container : in out Map; Position : Cursor; New_Item : Element_Type) is
+      begin
+         Hashed_Maps.Replace_Element
+           (Container.Base.all, Position.Outer, New_Item);
+      end Replace_Element;
+
+      procedure Query_Element
+        (Container : Map; Position : Cursor;
+         Process : not null access procedure
+           (Key : Key_Type; Element : Element_Type)) is
+      begin
+         Hashed_Maps.Query_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Query_Element;
+
+      procedure Update_Element
+        (Container : in out Map; Position : Cursor;
+         Process : not null access procedure
+           (Key : Key_Type; Element : in out Element_Type)) is
+      begin
+         Hashed_Maps.Update_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Update_Element;
+
+      procedure Replace
+        (Container : in out Map; Key : Key_Type; New_Item : Element_Type) is
+      begin
+         Hashed_Maps.Replace (Container.Base.all, Key, New_Item);
+      end Replace;
+
+      function First (Container : Map) return Cursor is
+        (Outer => Hashed_Maps.First (Container.Base.all));
+
+      function Next (Container : Map; Position : Cursor) return Cursor is
+        (Outer => Hashed_Maps.Next (Container.Base.all, Position.Outer));
+
+      procedure Next (Container : Map; Position : in out Cursor) is
+      begin
+         Hashed_Maps.Next (Container.Base.all, Position.Outer);
+      end Next;
+
+      function Find (Container : Map; Key : Key_Type) return Cursor is
+        (Outer => Hashed_Maps.Find (Container.Base.all, Key));
+
+      function Element (Container : Map; Key : Key_Type) return Element_Type is
+        (Hashed_Maps.Element (Container.Base.all, Key));
+
+      function Contains (Container : Map; Key : Key_Type) return Boolean is
+        (Hashed_Maps.Contains (Container.Base.all, Key));
+
+      procedure Iterate
+        (Container : Map;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Hashed_Maps.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Hashed_Maps.Iterate (Container.Base.all, Visit'Access);
+      end Iterate;
+
+      function Iterate (Container : Map)
+        return Map_Iterator_Interfaces.Parallel_Iterator'Class
+      is
+      begin
+         return Result : Iterator do
+            Result.Inner.Data := Container.Base.Data;
+         end return;
+      end Iterate;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
+
 end Ada.Containers.Hashed_Maps;

@@ -1210,4 +1210,378 @@ package body Ada.Containers.Multiway_Trees is
       raise Program_Error with "stream attribute of a cursor";
    end Write_Cursor;
 
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package body Stable is
+
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Multiway_Trees.Tree, Owned_Access);
+
+      overriding procedure Initialize (Container : in out Tree) is
+      begin
+         Container.Mark.Start
+           (Container.Base.Data.Counts'Access, With_Elements => True);
+      end Initialize;
+
+      overriding procedure Finalize (Container : in out Tree) is
+      begin
+         Container.Mark.Stop;
+         if Container.Owned /= null then
+            Free (Container.Owned);
+         end if;
+      end Finalize;
+
+      function Copy (Source : Multiway_Trees.Tree) return Tree is
+         New_Base : constant Owned_Access :=
+           new Multiway_Trees.Tree'(Source);
+      begin
+         return Result : Tree (New_Base) do
+            Result.Owned := New_Base;
+         end return;
+      end Copy;
+
+      function Empty_Tree return Tree is
+        (Copy (Multiway_Trees.Empty_Tree));
+
+      procedure Assign
+        (Target : in out Multiway_Trees.Tree; Source : Tree) is
+      begin
+         Multiway_Trees.Assign (Target, Source.Base.all);
+      end Assign;
+
+      function No_Element return Cursor is
+        (Outer => Multiway_Trees.No_Element);
+
+      function Has_Element (Position : Cursor) return Boolean is
+        (Multiway_Trees.Has_Element (Position.Outer));
+
+      function Has_Element
+        (Container : Tree; Position : Cursor) return Boolean is
+        (Multiway_Trees.Has_Element (Container.Base.all, Position.Outer));
+
+      function Constant_Reference
+        (Container : Tree; Position : Cursor)
+         return Constant_Reference_Type is
+      begin
+         Check_Element (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Ptr.Item);
+      end Constant_Reference;
+
+      function Reference
+        (Container : in out Tree; Position : Cursor)
+         return Reference_Type is
+      begin
+         Check_Element (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Ptr.Item);
+      end Reference;
+
+      type Iterator is limited new
+        Tree_Iterator_Interfaces.Parallel_Iterator with
+      record
+         Inner : Multiway_Trees.Subtree_Iterator;
+      end record;
+      overriding function First (Object : Iterator) return Cursor is
+        (Outer => First (Object.Inner));
+      overriding function Next
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer));
+      overriding function Is_Split (Object : Iterator) return Boolean is
+        (Is_Split (Object.Inner));
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Tree_Iterator_Interfaces.Chunk_Index);
+      overriding function Chunk_Count
+        (Object : Iterator) return Tree_Iterator_Interfaces.Chunk_Index is
+        (Chunk_Count (Object.Inner));
+      overriding function First
+        (Object : Iterator;
+         Chunk  : Tree_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => First (Object.Inner, Chunk));
+      overriding function Next
+        (Object   : Iterator;
+         Position : Cursor;
+         Chunk    : Tree_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer, Chunk));
+
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Tree_Iterator_Interfaces.Chunk_Index) is
+      begin
+         Split_Into_Chunks (Object.Inner, Max_Chunks);
+      end Split_Into_Chunks;
+
+      type Child_Iterator is limited new
+        Tree_Iterator_Interfaces.Parallel_Reversible_Iterator with
+      record
+         Inner : Multiway_Trees.Child_Iterator;
+      end record;
+      overriding function First (Object : Child_Iterator) return Cursor is
+        (Outer => First (Object.Inner));
+      overriding function Next
+        (Object : Child_Iterator; Position : Cursor) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer));
+      overriding function Last (Object : Child_Iterator) return Cursor is
+        (Outer => Last (Object.Inner));
+      overriding function Previous
+        (Object : Child_Iterator; Position : Cursor) return Cursor is
+        (Outer => Previous (Object.Inner, Position.Outer));
+      overriding function Is_Split (Object : Child_Iterator) return Boolean is
+        (Is_Split (Object.Inner));
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Child_Iterator;
+         Max_Chunks : in     Tree_Iterator_Interfaces.Chunk_Index);
+      overriding function Chunk_Count
+        (Object : Child_Iterator)
+          return Tree_Iterator_Interfaces.Chunk_Index is
+        (Chunk_Count (Object.Inner));
+      overriding function First
+        (Object : Child_Iterator;
+         Chunk  : Tree_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => First (Object.Inner, Chunk));
+      overriding function Next
+        (Object   : Child_Iterator;
+         Position : Cursor;
+         Chunk    : Tree_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer, Chunk));
+
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Child_Iterator;
+         Max_Chunks : in     Tree_Iterator_Interfaces.Chunk_Index) is
+      begin
+         Split_Into_Chunks (Object.Inner, Max_Chunks);
+      end Split_Into_Chunks;
+
+      function "=" (Left, Right : Tree) return Boolean is
+        (Multiway_Trees."=" (Left.Base.all, Right.Base.all));
+
+      function Empty return Tree is
+        (Copy (Multiway_Trees.Empty));
+
+      function Is_Empty (Container : Tree) return Boolean is
+        (Multiway_Trees.Is_Empty (Container.Base.all));
+
+      function Node_Count (Container : Tree) return Count_Type is
+        (Multiway_Trees.Node_Count (Container.Base.all));
+
+      function Subtree_Node_Count
+        (Container : Tree; Position : Cursor) return Count_Type is
+        (Multiway_Trees.Subtree_Node_Count
+          (Container.Base.all, Position.Outer));
+
+      function Depth
+        (Container : Tree; Position : Cursor) return Count_Type is
+        (Multiway_Trees.Depth (Container.Base.all, Position.Outer));
+
+      function Is_Root
+        (Container : Tree; Position : Cursor) return Boolean is
+        (Multiway_Trees.Is_Root (Container.Base.all, Position.Outer));
+
+      function Is_Leaf
+        (Container : Tree; Position : Cursor) return Boolean is
+        (Multiway_Trees.Is_Leaf (Container.Base.all, Position.Outer));
+
+      function Is_Ancestor_Of
+        (Container : Tree; Parent : Cursor;
+         Position : Cursor) return Boolean is
+        (Multiway_Trees.Is_Ancestor_Of
+           (Container.Base.all, Parent.Outer, Position.Outer));
+
+      function Root (Container : Tree) return Cursor is
+        (Outer => Multiway_Trees.Root (Container.Base.all));
+
+      function Meaningful_For
+        (Container : Tree; Position : Cursor) return Boolean is
+        (Multiway_Trees.Meaningful_For (Container.Base.all, Position.Outer));
+
+      function Element
+        (Container : Tree; Position : Cursor) return Element_Type is
+        (Multiway_Trees.Element (Container.Base.all, Position.Outer));
+
+      procedure Replace_Element
+        (Container : in out Tree; Position : Cursor;
+         New_Item : Element_Type) is
+      begin
+         Multiway_Trees.Replace_Element
+           (Container.Base.all, Position.Outer, New_Item);
+      end Replace_Element;
+
+      procedure Query_Element
+        (Container : Tree; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type)) is
+      begin
+         Multiway_Trees.Query_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Query_Element;
+
+      procedure Update_Element
+        (Container : in out Tree; Position : Cursor;
+         Process : not null access procedure
+           (Element : in out Element_Type)) is
+      begin
+         Multiway_Trees.Update_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Update_Element;
+
+      procedure Swap (Container : in out Tree; I, J : Cursor) is
+      begin
+         Multiway_Trees.Swap (Container.Base.all, I.Outer, J.Outer);
+      end Swap;
+
+      function Find (Container : Tree; Item : Element_Type) return Cursor is
+        (Outer => Multiway_Trees.Find (Container.Base.all, Item));
+
+      function Find_In_Subtree
+        (Container : Tree; Position : Cursor; Item : Element_Type)
+         return Cursor is
+        (Outer => Multiway_Trees.Find_In_Subtree
+           (Container.Base.all, Position.Outer, Item));
+
+      function Ancestor_Find
+        (Container : Tree; Position : Cursor; Item : Element_Type)
+         return Cursor is
+        (Outer => Multiway_Trees.Ancestor_Find
+           (Container.Base.all, Position.Outer, Item));
+
+      function Contains (Container : Tree;
+      Item : Element_Type) return Boolean is
+        (Multiway_Trees.Contains (Container.Base.all, Item));
+
+      procedure Iterate
+        (Container : Tree;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Multiway_Trees.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Multiway_Trees.Iterate (Container.Base.all, Visit'Access);
+      end Iterate;
+
+      procedure Iterate_Subtree
+        (Container : Tree; Position : Cursor;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Multiway_Trees.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Multiway_Trees.Iterate_Subtree
+           (Container.Base.all, Position.Outer, Visit'Access);
+      end Iterate_Subtree;
+
+      function Iterate (Container : Tree)
+        return Tree_Iterator_Interfaces.Parallel_Iterator'Class
+      is
+      begin
+         return Result : Iterator do
+            Result.Inner.Top := Root (Container.Base.all);
+         end return;
+      end Iterate;
+
+      function Iterate_Subtree (Container : Tree; Position : Cursor)
+        return Tree_Iterator_Interfaces.Parallel_Iterator'Class
+      is
+      begin
+         Check_Node (Container.Base.all, Position.Outer);
+         return Result : Iterator do
+            Result.Inner.Top := Position.Outer;
+         end return;
+      end Iterate_Subtree;
+
+      function Child_Count
+        (Container : Tree; Parent : Cursor) return Count_Type is
+        (Multiway_Trees.Child_Count (Container.Base.all, Parent.Outer));
+
+      function Child_Depth
+        (Container : Tree; Parent, Child : Cursor) return Count_Type is
+        (Multiway_Trees.Child_Depth
+           (Container.Base.all, Parent.Outer, Child.Outer));
+
+      function Parent
+        (Container : Tree; Position : Cursor) return Cursor is
+        (Outer => Multiway_Trees.Parent (Container.Base.all, Position.Outer));
+
+      function First_Child
+        (Container : Tree; Parent : Cursor) return Cursor is
+        (Outer => Multiway_Trees.First_Child
+          (Container.Base.all, Parent.Outer));
+
+      function First_Child_Element
+        (Container : Tree; Parent : Cursor) return Element_Type is
+        (Multiway_Trees.First_Child_Element
+          (Container.Base.all, Parent.Outer));
+
+      function Last_Child
+        (Container : Tree; Parent : Cursor) return Cursor is
+        (Outer => Multiway_Trees.Last_Child
+          (Container.Base.all, Parent.Outer));
+
+      function Last_Child_Element
+        (Container : Tree; Parent : Cursor) return Element_Type is
+        (Multiway_Trees.Last_Child_Element (Container.Base.all, Parent.Outer));
+
+      function Next_Sibling
+        (Container : Tree; Position : Cursor) return Cursor is
+        (Outer => Multiway_Trees.Next_Sibling
+           (Container.Base.all, Position.Outer));
+
+      function Previous_Sibling
+        (Container : Tree; Position : Cursor) return Cursor is
+        (Outer => Multiway_Trees.Previous_Sibling
+           (Container.Base.all, Position.Outer));
+
+      procedure Next_Sibling
+        (Container : Tree; Position : in out Cursor) is
+      begin
+         Multiway_Trees.Next_Sibling (Container.Base.all, Position.Outer);
+      end Next_Sibling;
+
+      procedure Previous_Sibling
+        (Container : Tree; Position : in out Cursor) is
+      begin
+         Multiway_Trees.Previous_Sibling (Container.Base.all, Position.Outer);
+      end Previous_Sibling;
+
+      procedure Iterate_Children
+        (Container : Tree; Parent : Cursor;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Multiway_Trees.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Multiway_Trees.Iterate_Children
+           (Container.Base.all, Parent.Outer, Visit'Access);
+      end Iterate_Children;
+
+      procedure Reverse_Iterate_Children
+        (Container : Tree; Parent : Cursor;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Multiway_Trees.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Multiway_Trees.Reverse_Iterate_Children
+           (Container.Base.all, Parent.Outer, Visit'Access);
+      end Reverse_Iterate_Children;
+
+      function Iterate_Children (Container : Tree; Parent : Cursor)
+        return Tree_Iterator_Interfaces.Parallel_Reversible_Iterator'Class
+      is
+      begin
+         Check_Node (Container.Base.all, Parent.Outer);
+         return Result : Child_Iterator do
+            Result.Inner.Parent := Parent.Outer;
+         end return;
+      end Iterate_Children;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
+
 end Ada.Containers.Multiway_Trees;

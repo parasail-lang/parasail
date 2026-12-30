@@ -31,6 +31,7 @@ is
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
           Iterator_Element  => Element_Type,
+          Iterator_View     => Stable.Map,
           Aggregate         => (Empty     => Empty,
                                 Add_Named => Insert);
 
@@ -175,6 +176,135 @@ is
      with Allows_Exit;
    function Iterate (Container : Map)
      return Map_Iterator_Interfaces.Parallel_Iterator'Class;
+
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package Stable is
+
+      type Map (Base : not null access Bounded_Hashed_Maps.Map) is
+        tagged limited private
+        with Constant_Indexing => Constant_Reference,
+             Variable_Indexing => Reference,
+             Default_Iterator  => Iterate,
+             Iterator_Element  => Element_Type;
+      --  A view of Base, or the owner of Base.  Either way, tampering with the
+      --  elements of Base is prohibited as long as this exists.
+
+      type Cursor is private;
+      function No_Element return Cursor
+        with Global => null;
+      --  This is a constant in the RM
+
+      function Has_Element (Position : Cursor) return Boolean
+        with Global => in all, Use_Formal => null;
+      function Has_Element
+        (Container : Map; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+
+      package Map_Iterator_Interfaces is new
+        Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+      function Empty_Map return Map
+        with Global => null;
+      --  This is a constant in the RM
+
+      procedure Assign
+        (Target : in out Bounded_Hashed_Maps.Map; Source : Map);
+      function Copy (Source : Bounded_Hashed_Maps.Map) return Map;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+
+      function Constant_Reference
+        (Container : Map; Position : Cursor)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+      function Reference
+        (Container : in out Map; Position : Cursor)
+         return Reference_Type
+        with Global => null, Use_Formal => null;
+      function Constant_Reference
+        (Container : Map; Key : Key_Type)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+      function Reference
+        (Container : in out Map; Key : Key_Type)
+         return Reference_Type
+        with Global => null, Use_Formal => null;
+
+      function "=" (Left, Right : Map) return Boolean;
+      function Empty (Capacity : Count_Type := 100) return Map
+        with Global => null;
+      function Length (Container : Map) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Is_Empty (Container : Map) return Boolean
+        with Global => null, Use_Formal => null;
+      function Key (Container : Map; Position : Cursor) return Key_Type
+        with Global => null, Use_Formal => Key_Type;
+      function Element
+        (Container : Map; Position : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      procedure Replace_Element
+        (Container : in out Map; Position : Cursor; New_Item : Element_Type);
+      procedure Query_Element
+        (Container : Map; Position : Cursor;
+         Process : not null access procedure
+           (Key : Key_Type; Element : Element_Type));
+      procedure Update_Element
+        (Container : in out Map; Position : Cursor;
+         Process : not null access procedure
+           (Key : Key_Type; Element : in out Element_Type));
+      procedure Replace
+        (Container : in out Map; Key : Key_Type; New_Item : Element_Type);
+      function First (Container : Map) return Cursor
+        with Global => null, Use_Formal => null;
+      function Next (Container : Map; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Next (Container : Map; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Find (Container : Map; Key : Key_Type) return Cursor;
+      function Element (Container : Map; Key : Key_Type) return Element_Type;
+      function Contains (Container : Map; Key : Key_Type) return Boolean;
+      procedure Iterate
+        (Container : Map;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      function Iterate (Container : Map)
+        return Map_Iterator_Interfaces.Parallel_Iterator'Class;
+
+   private
+
+      type Owned_Access is access all Bounded_Hashed_Maps.Map;
+
+      type Map (Base : not null access Bounded_Hashed_Maps.Map) is
+        new Ada.Finalization.Limited_Controlled with
+      record
+         Owned : Owned_Access;  --  Null for a view
+         Mark  : Tampering.Mark;
+      end record;
+      overriding procedure Initialize (Container : in out Map);
+      overriding procedure Finalize (Container : in out Map);
+
+      type Cursor is record
+         Outer : Bounded_Hashed_Maps.Cursor;
+      end record;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited null record;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited null record;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
 
 private
 

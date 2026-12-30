@@ -6288,6 +6288,21 @@ package body Ada_Strict_Parser is
             elsif Mark = "aggregate" then
                Declare_Aggregate_Names
                  (Name, Aspect.Referent, Pos, Result);
+            elsif Mark = "iterator_view" then
+               --  The type is usually declared later, so keep its name.  See
+               --  PSC.Trees.Semantics.Iterator_Views.
+               Lists.Append (Result, Obj_Decl.Make
+                 (Name => Identifier.Tree
+                    (Tree_Of (Hidden (Name, "Iterator_View"))),
+                  Is_Var => False,
+                  Is_Const => True,
+                  Is_Ref => False,
+                  Is_Optional => False,
+                  Obj_Type => Selection.Make
+                    (Prefix => Id_Tree ("Standard", Pos),
+                     Selector => Id_Tree ("String", Pos)),
+                  Obj_Value => Id_Tree
+                    ('"' & Subtree_Image (Aspect.Referent) & '"', Pos)));
             elsif Mark in "constant_indexing" | "variable_indexing"
               | "default_iterator" | "implicit_dereference"
               | "integer_literal" | "real_literal" | "string_literal"

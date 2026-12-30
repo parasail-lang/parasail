@@ -3,7 +3,7 @@
 Plan of 2026-12-28, for the question that was left open in
 `rm_7_6_1_finalization_of_prefixes_plan.md` (section 7). The user chose A with E on 2026-12-29.
 All six steps were done on that day; section 8 says what was learned. This was item 9 of
-`ada_2022_gaps.md`. The nested packages `Stable` (item 8) are still missing.
+`ada_2022_gaps.md`. The nested packages `Stable` (item 8) came later, see `rm_a_18_stable_containers_plan.md`.
 
 ## 1. The problem
 
@@ -142,7 +142,7 @@ Each step is a commit, with tests.
    each `V (I) := ...`, and should be measured first.
 6. *The warning.*
 
-Then `Stable` (item 8) with `Iterator_View`, by its own plan.
+`Stable` (item 8) with `Iterator_View` has its own plan, `rm_a_18_stable_containers_plan.md`.
 
 Points to watch:
 

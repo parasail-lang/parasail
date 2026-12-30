@@ -3,7 +3,6 @@
 --  Element_Type can be indefinite, so that Indefinite_Multiway_Trees is the
 --  same package.  As for the other containers, a tree refers to a separate
 --  object, which cursors refer to as well.
---  TBD: Package Stable is missing.
 --
 --  build/make_bounded_containers.py makes the bounded version from this one.
 
@@ -26,7 +25,8 @@ is
      with Constant_Indexing => Constant_Reference,
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
-          Iterator_Element  => Element_Type;
+          Iterator_Element  => Element_Type,
+          Iterator_View     => Stable.Tree;
 
    type Cursor is private;
    No_Element : constant Cursor;
@@ -300,6 +300,190 @@ is
 
    function Iterate_Children (Container : Tree; Parent : Cursor)
      return Tree_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
+
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package Stable is
+
+      type Tree (Base : not null access Multiway_Trees.Tree) is
+        tagged limited private
+        with Constant_Indexing => Constant_Reference,
+             Variable_Indexing => Reference,
+             Default_Iterator  => Iterate,
+             Iterator_Element  => Element_Type;
+      --  A view of Base, or the owner of Base.  Either way, tampering with the
+      --  elements of Base is prohibited as long as this exists.
+
+      type Cursor is private;
+      function No_Element return Cursor
+        with Global => null;
+      --  This is a constant in the RM
+
+      function Has_Element (Position : Cursor) return Boolean
+        with Global => in all, Use_Formal => null;
+      function Has_Element
+        (Container : Tree; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+
+      package Tree_Iterator_Interfaces is new
+        Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+      function Empty_Tree return Tree
+        with Global => null;
+      --  This is a constant in the RM
+
+      procedure Assign
+        (Target : in out Multiway_Trees.Tree; Source : Tree);
+      function Copy (Source : Multiway_Trees.Tree) return Tree;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+
+      function Constant_Reference
+        (Container : Tree; Position : Cursor)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+      function Reference
+        (Container : in out Tree; Position : Cursor)
+         return Reference_Type
+        with Global => null, Use_Formal => null;
+
+      function "=" (Left, Right : Tree) return Boolean;
+      function Empty return Tree
+        with Global => null;
+      function Is_Empty (Container : Tree) return Boolean
+        with Global => null, Use_Formal => null;
+      function Node_Count (Container : Tree) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Subtree_Node_Count
+        (Container : Tree; Position : Cursor) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Depth
+        (Container : Tree; Position : Cursor) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Is_Root
+        (Container : Tree; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+      function Is_Leaf
+        (Container : Tree; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+      function Is_Ancestor_Of
+        (Container : Tree; Parent : Cursor; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+      function Root (Container : Tree) return Cursor
+        with Global => null, Use_Formal => null;
+      function Meaningful_For
+        (Container : Tree; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+      function Element
+        (Container : Tree; Position : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      procedure Replace_Element
+        (Container : in out Tree; Position : Cursor; New_Item : Element_Type);
+      procedure Query_Element
+        (Container : Tree; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type));
+      procedure Update_Element
+        (Container : in out Tree; Position : Cursor;
+         Process : not null access procedure (Element : in out Element_Type));
+      procedure Swap (Container : in out Tree; I, J : Cursor);
+      function Find (Container : Tree; Item : Element_Type) return Cursor;
+      function Find_In_Subtree
+        (Container : Tree; Position : Cursor; Item : Element_Type)
+         return Cursor;
+      function Ancestor_Find
+        (Container : Tree; Position : Cursor; Item : Element_Type)
+         return Cursor;
+      function Contains (Container : Tree; Item : Element_Type) return Boolean;
+      procedure Iterate
+        (Container : Tree;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      procedure Iterate_Subtree
+        (Container : Tree; Position : Cursor;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      function Iterate (Container : Tree)
+        return Tree_Iterator_Interfaces.Parallel_Iterator'Class;
+      function Iterate_Subtree (Container : Tree; Position : Cursor)
+        return Tree_Iterator_Interfaces.Parallel_Iterator'Class;
+      function Child_Count
+        (Container : Tree; Parent : Cursor) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Child_Depth
+        (Container : Tree; Parent, Child : Cursor) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Parent
+        (Container : Tree; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      function First_Child
+        (Container : Tree; Parent : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      function First_Child_Element
+        (Container : Tree; Parent : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      function Last_Child
+        (Container : Tree; Parent : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      function Last_Child_Element
+        (Container : Tree; Parent : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      function Next_Sibling
+        (Container : Tree; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      function Previous_Sibling
+        (Container : Tree; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Next_Sibling
+        (Container : Tree; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      procedure Previous_Sibling
+        (Container : Tree; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      procedure Iterate_Children
+        (Container : Tree; Parent : Cursor;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      procedure Reverse_Iterate_Children
+        (Container : Tree; Parent : Cursor;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      function Iterate_Children (Container : Tree; Parent : Cursor)
+        return Tree_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
+
+   private
+
+      type Owned_Access is access all Multiway_Trees.Tree;
+
+      type Tree (Base : not null access Multiway_Trees.Tree) is
+        new Ada.Finalization.Limited_Controlled with
+      record
+         Owned : Owned_Access;  --  Null for a view
+         Mark  : Tampering.Mark;
+      end record;
+      overriding procedure Initialize (Container : in out Tree);
+      overriding procedure Finalize (Container : in out Tree);
+
+      type Cursor is record
+         Outer : Multiway_Trees.Cursor;
+      end record;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited null record;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited null record;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
 
 private
 

@@ -54,20 +54,20 @@ Features that are older than Ada 2022, which the survey found missing:
 | Library units: `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar` with its children, bounded containers, queues, holders | A.15, A.16, 9.6.1, A.18 | `rm_a_15_missing_library_units_plan.md` | `Tests_RM_A_16`, `Tests_RM_9_6_1`, ACATS 4.2 | also `Hierarchical_File_Names` and streams of containers; arguments of the program follow `-run` or `-command P` |
 | Default initial conditions | 7.3.3 | `rm_7_3_3_default_initial_conditions_plan.md` | `Tests_RM_7_3_3` | also of formal types; left out in the run-time library, where they can never be False |
 | Synchronized, task and protected interfaces | 3.9.4, 9.1, 9.4 | `rm_3_9_4_synchronized_interfaces_plan.md` | `Tests_RM_3_9_4` | with select, requeue and controlling access parameters |
+| Stable views of containers, `Iterator_View` | A.18, 5.5.1, 5.5.2 | `rm_a_18_stable_containers_plan.md` | `Tests_RM_A_18`, `Tests_RM_5_5_2` | the indefinite containers have some operations in `Stable` that the RM omits |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
 one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 7 and 9 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 8. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 9 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 10. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 8 | Containers: the nested package `Stable` | A.18 | missing | medium |
 | 10 | `Ada.Streams.Storage`, `.Bounded` and `.Unbounded` | 13.13.1 | missing; the survey did not have them | small |
 | 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error | medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
@@ -184,6 +184,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * A package with the same name as a type that it declares: `type W is new M.M with null record;` is rejected with "Type of
   object not defined", as is `new M.N` for another type of M. This does not depend on instances or aspects (found
   2026-12-29 with 7.3.3).
+* A function with a parameter of a tagged type T and a result of a private type is not inherited by an extension of T that is
+  declared in the same visible part, before the full declaration of the private type (3.4, 7.3.1). An extension in
+  another package inherits it (found 2026-12-29 with A.18).
+* `X'Access` and `X'Unchecked_Access` are accepted if X is not aliased (3.10.2 (24, 25); found 2026-12-29).
+* `List (C) := 1;`, where C is a cursor of `Stable`, gives the message `"Reference" is not visible` without a position, besides
+  the right one (found 2026-12-29).
 * Within the visible part of a package, the components of a private type are visible before its full declaration, for
   example in an expression function or in `Type_Invariant => T.Count = 0`. `Default_Initial_Condition` and
   `Type_Invariant'Class` have a check of their own.
@@ -204,7 +210,7 @@ parameters; `Discrete_Random.Random` with bounds.
 | ACATS 4.2 | 2295 tests pass, 71 more than at 314fd29. Six of them ran out of time or memory in the full run on a busy computer, and passed when run again |
 | ACATS_2Y | 117 tests pass; most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
-| Compiled code (at 314fd29; the run at c8dfbac is not finished) | 288 programs give the same as with the interpreter, 98 are skipped, 2 differ, both known (`tasks/overflow_with_task`, `user_defined_literal_errors/aspects`); all files agree on the type descriptors |
+| Compiled code | 307 programs give the same as with the interpreter, 100 are skipped, 2 differ, both as expected (`user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable); all files agree on the type descriptors |
 
 Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
 counted here as not passed.

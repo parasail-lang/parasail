@@ -101,6 +101,9 @@ package PSC.Trees.Semantics.Instances is
    function Body_Region (Template : Template_Index) return Symbols.Region_Ptr;
    --  Return the region in which names in the body are looked up
 
+   function Unit_Name (Template : Template_Index) return String;
+   --  Return the name with which the generic unit was declared
+
    function Exports (Template : Template_Index) return Lists.List;
    --  Return the visible declarations of the generic package as they were
    --  written

@@ -10673,13 +10673,18 @@ package body PSC.Trees.Semantics.Dynamic is
                   then
                      --  Check whether actual is a variable
                      --  (Split_Into_Chunks can be called for a constant that
-                     --  is the iterator of a parallel loop)
+                     --  is the iterator of a parallel loop, and an
+                     --  Iterator_View can refer to a constant)
                      if not Static.Sem_Info_Is_For_Variable
                               (Sem_Ptr (Actual_Sem))
                        and then
                          (Actual_Sem.Associated_Symbol = null
                           or else Sym_Name (Actual_Sem.Associated_Symbol) /=
                             "@Iterator")
+                       and then
+                         (Call_Sem = null or else Is_Null (Call_Sem.Definition)
+                          or else not Tree_Ptr_Of
+                            (Call_Sem.Definition).Sees_Full_View)
                      then
                         Sem_Error
                           (Actual_Operand,

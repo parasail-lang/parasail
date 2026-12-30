@@ -1121,6 +1121,10 @@ package body PSC.Trees.Semantics.Instances is
    function Body_Region (Template : Template_Index) return Symbols.Region_Ptr
      is (Templates (Positive (Template)).Body_Region);
 
+   function Unit_Name (Template : Template_Index) return String is
+     (Subtree_Image (Module.Tree (Tree_Ptr_Of
+        (Templates (Positive (Template)).Spec).all).Name));
+
    function Exports (Template : Template_Index) return Lists.List is
      (if Template = No_Template then Lists.Empty_List
       else Module.Tree (Tree_Ptr_Of
@@ -1551,9 +1555,59 @@ package body PSC.Trees.Semantics.Instances is
       end;
    end Add_Names;
 
+   procedure Add_Default_Names
+     (OT : Optional_Tree; Names : in out Name_Sets.Set;
+      In_Default : Boolean := False) is
+   --  If OT is a package, then add the names of the types whose default values
+   --  are used for the components of the types declared in it, which are in
+   --  the functions T@Init.  In_Default is True within such a function.
+      procedure Add_List (List : Lists.List) is
+      begin
+         for I in 1 .. Lists.Length (List) loop
+            Add_Default_Names
+              (Lists.Nth_Element (List, I), Names, In_Default);
+         end loop;
+      end Add_List;
+   begin
+      if Is_Null (OT) then
+         return;
+      end if;
+      declare
+         T : Tree'Class renames Tree_Ptr_Of (OT).all;
+      begin
+         if In_Default then
+            if T in Identifier.Tree then
+               Names.Include (Plain_Name (Id_Str (OT)));
+            elsif T in Reference.Tree then
+               Add_Default_Names (Reference.Tree (T).Referent, Names, True);
+            elsif T in Selection.Tree then
+               --  The enclosing package can be the prefix
+               Add_Default_Names (Selection.Tree (T).Prefix, Names, True);
+               Add_Default_Names (Selection.Tree (T).Selector, Names, True);
+            else
+               for I in 1 .. Num_Operands (T) loop
+                  Add_Default_Names (Nth_Operand (T, I), Names, True);
+               end loop;
+            end if;
+         elsif T in Module.Tree and then not Module.Tree (T).Treat_As_Type then
+            Add_List (Module.Tree (T).Module_Exports);
+            Add_List (Module.Tree (T).Module_Implements);
+         elsif T in Operation.Tree
+           and then Ada.Strings.Fixed.Tail
+             (Id_Str (Operation.Tree (T).Name), 5) = "@Init"
+         then
+            Add_Default_Names (Operation.Tree (T).Statements, Names, True);
+         elsif T in Implements_Element.Tree then
+            Add_List (Implements_Element.Tree (T).Elements);
+         end if;
+      end;
+   end Add_Default_Names;
+
    procedure Put_Types_First (Decls : in out Lists.List) is
       Num : constant Natural := Lists.Length (Decls);
       Used : array (1 .. Num) of Name_Sets.Set;
+      Used_Defaults : array (1 .. Num) of Name_Sets.Set;
+      --  See Add_Default_Names
       Is_Done : array (1 .. Num) of Boolean := (others => False);
       Result : Lists.List;
 
@@ -1586,7 +1640,8 @@ package body PSC.Trees.Semantics.Instances is
       function Uses_Default_Of (I, J : Positive) return Boolean is
       --  Return True if J is the function T@Init of a type T that is used by
       --  I, which is such a function of another type, or if I is a hidden
-      --  function of T that calls J
+      --  function of T that calls J, or if I is a package with such a function
+      --  that uses T
         ((Has_Suffix (Name (J), "@Init")
           and then
             (Has_Suffix (Name (I), "@Init")
@@ -1603,7 +1658,11 @@ package body PSC.Trees.Semantics.Instances is
         or else
           --  T@Init_From calls T@Init
           (Has_Suffix (Name (J), "@Init")
-           and then Name (I) = Name (J) & "_From"));
+           and then Name (I) = Name (J) & "_From")
+        or else
+          (Has_Suffix (Name (J), "@Init")
+           and then Used_Defaults (I).Contains
+             (Name (J) (Name (J)'First .. Name (J)'Last - 5))));
 
       function Is_Blocked (I : Positive) return Boolean is
       --  Return True if I uses a type that is still to come, or something
@@ -1623,6 +1682,7 @@ package body PSC.Trees.Semantics.Instances is
             return;
          end if;
          Add_Names (Decl (I), Used (I));
+         Add_Default_Names (Decl (I), Used_Defaults (I));
          if Tree_Ptr_Of (Decl (I)).all in Operation.Tree
            and then
              (Has_Suffix (Name (I), "@Init")

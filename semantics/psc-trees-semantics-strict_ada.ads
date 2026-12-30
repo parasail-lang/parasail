@@ -576,12 +576,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Indexed_Container
      (Name : Optional_Tree; Operands : Lists.List;
       From : Symbols.Region_Ptr; Want_Variable : Boolean; Pos : Position;
-      Object : Optional_Tree := Null_Optional_Tree) return Optional_Tree;
+      Object : Optional_Tree := Null_Optional_Tree;
+      View : Symbols.Sym_Ptr := null) return Optional_Tree;
    --  If Name denotes an object of a type with user-defined indexing (RM
    --  4.1.6), then return the call that Name (Operands) stands for, else a
    --  null tree.  Nothing has been visited.  Want_Variable is True if the
    --  result might be updated.  If Object is given, then it is the name of an
-   --  object with the value of the function call Name.
+   --  object with the value of the function call Name.  If View is not null,
+   --  then Object is of that type, and a view of Name.
 
    function Is_Inherited_Operation
      (Name : Optional_Tree; From : Symbols.Region_Ptr;
@@ -770,6 +772,23 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Extended_Type (Name : Optional_Tree; From : Symbols.Region_Ptr)
      return Symbols.Sym_Ptr;
    --  Return the type of the object denoted by Name, or null if not known
+
+   function Crosses_New_Type
+     (Sym : Symbols.Sym_Ptr; Suffix : String) return Boolean;
+   --  Return True if a derived type comes between Sym and the type that
+   --  declares Sym@Suffix
+
+   function Inherited
+     (Sym : Symbols.Sym_Ptr; Suffix : String) return Symbols.Sym_Ptr;
+   --  Like Find, but look at the ancestors of tagged types as well
+
+   function Operation_Of
+     (Sym : Symbols.Sym_Ptr; Name : String) return Symbols.Sym_Ptr;
+   --  Return a primitive operation of type Sym, or another operation with
+   --  the given name declared next to the type or to an ancestor of it
+
+   function Class_Mark (Prefix : Optional_Tree) return Optional_Tree;
+   --  If Prefix is T'Class, then return T.  Otherwise return a null tree.
 
    function Has_User_Literals (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if type Sym, which may be null, has the aspect
@@ -984,6 +1003,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  If a dispatching call of Name with an operand of type Its_Type'Class has
    --  to check a class-wide precondition, then return the name of the
    --  operation to be called instead, Name@Checked, else a null tree
+
+   procedure Check_Iterator_Views
+     (Decls : Lists.List; From : Symbols.Region_Ptr);
+   --  Check the aspect Iterator_View of the types in Decls, which are
+   --  declared in region From
 
    procedure Check_Class_Contracts
      (Decls : Lists.List; From : Symbols.Region_Ptr);

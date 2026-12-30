@@ -31,6 +31,7 @@ is
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
           Iterator_Element  => Element_Type,
+          Iterator_View     => Stable.Vector,
           Aggregate         => (Empty          => Empty,
                                 Add_Unnamed    => Append,
                                 New_Indexed    => New_Vector,
@@ -289,6 +290,198 @@ is
       procedure Sort (Container : in out Vector);
       procedure Merge (Target : in out Vector; Source : in out Vector);
    end Generic_Sorting;
+
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package Stable is
+
+      type Vector (Base : not null access Vectors.Vector) is
+        tagged limited private
+        with Constant_Indexing => Constant_Reference,
+             Variable_Indexing => Reference,
+             Default_Iterator  => Iterate,
+             Iterator_Element  => Element_Type;
+      --  A view of Base, or the owner of Base.  Either way, tampering with the
+      --  elements of Base is prohibited as long as this exists.
+
+      type Cursor is private;
+      function No_Element return Cursor
+        with Global => null;
+      --  This is a constant in the RM
+
+      function Has_Element (Position : Cursor) return Boolean
+        with Global => in all, Use_Formal => null;
+      function Has_Element
+        (Container : Vector; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+
+      package Vector_Iterator_Interfaces is new
+        Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+      function Empty_Vector return Vector
+        with Global => null;
+      --  This is a constant in the RM
+
+      procedure Assign
+        (Target : in out Vectors.Vector; Source : Vector);
+      function Copy (Source : Vectors.Vector) return Vector;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+
+      function Constant_Reference
+        (Container : Vector; Index : Index_Type)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+      function Reference
+        (Container : in out Vector; Index : Index_Type)
+         return Reference_Type
+        with Global => null, Use_Formal => null;
+      function Constant_Reference
+        (Container : Vector; Position : Cursor)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+      function Reference
+        (Container : in out Vector; Position : Cursor)
+         return Reference_Type
+        with Global => null, Use_Formal => null;
+
+      function "=" (Left, Right : Vector) return Boolean;
+      function Empty (Capacity : Count_Type := 0) return Vector
+        with Global => null;
+      function To_Vector (Length : Count_Type) return Vector;
+      function To_Vector
+        (New_Item : Element_Type; Length : Count_Type) return Vector;
+      function New_Vector (First, Last : Index_Type) return Vector
+        with Pre => First = Index_Type'First or else raise Constraint_Error;
+      function "&" (Left, Right : Vector) return Vector;
+      function "&" (Left : Vector; Right : Element_Type) return Vector;
+      function "&" (Left : Element_Type; Right : Vector) return Vector;
+      function "&" (Left, Right : Element_Type) return Vector;
+      function Capacity (Container : Vector) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Length (Container : Vector) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Is_Empty (Container : Vector) return Boolean
+        with Global => null, Use_Formal => null;
+      function To_Cursor
+        (Container : Vector; Index : Extended_Index) return Cursor
+        with Global => null, Use_Formal => null;
+      function To_Index
+        (Container : Vector; Position : Cursor) return Extended_Index
+        with Global => null, Use_Formal => null;
+      function Element
+        (Container : Vector; Index : Index_Type) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      function Element
+        (Container : Vector; Position : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      procedure Replace_Element
+        (Container : in out Vector; Index : Index_Type;
+         New_Item : Element_Type);
+      procedure Replace_Element
+        (Container : in out Vector; Position : Cursor;
+         New_Item : Element_Type);
+      procedure Query_Element
+        (Container : Vector; Index : Index_Type;
+         Process : not null access procedure (Element : Element_Type));
+      procedure Query_Element
+        (Container : Vector; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type));
+      procedure Update_Element
+        (Container : in out Vector; Index : Index_Type;
+         Process : not null access procedure (Element : in out Element_Type));
+      procedure Update_Element
+        (Container : in out Vector; Position : Cursor;
+         Process : not null access procedure (Element : in out Element_Type));
+      procedure Reverse_Elements (Container : in out Vector);
+      procedure Swap (Container : in out Vector; I, J : Index_Type);
+      procedure Swap (Container : in out Vector; I, J : Cursor);
+      function First_Index (Container : Vector) return Index_Type
+        with Global => null, Use_Formal => null;
+      function First (Container : Vector) return Cursor
+        with Global => null, Use_Formal => null;
+      function First_Element (Container : Vector) return Element_Type;
+      function Last_Index (Container : Vector) return Extended_Index
+        with Global => null, Use_Formal => null;
+      function Last (Container : Vector) return Cursor
+        with Global => null, Use_Formal => null;
+      function Last_Element (Container : Vector) return Element_Type;
+      function Next (Container : Vector; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Next (Container : Vector; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Previous (Container : Vector; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Previous (Container : Vector; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Find_Index
+        (Container : Vector; Item : Element_Type;
+         Index : Index_Type := Index_Type'First) return Extended_Index;
+      function Find
+        (Container : Vector; Item : Element_Type;
+         Position : Cursor := No_Element) return Cursor;
+      function Reverse_Find_Index
+        (Container : Vector; Item : Element_Type;
+         Index : Index_Type := Index_Type'Last) return Extended_Index;
+      function Reverse_Find
+        (Container : Vector; Item : Element_Type;
+         Position : Cursor := No_Element) return Cursor;
+      function Contains
+        (Container : Vector; Item : Element_Type) return Boolean;
+      procedure Iterate
+        (Container : Vector;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      procedure Reverse_Iterate
+        (Container : Vector;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      function Iterate (Container : Vector)
+        return Vector_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
+      function Iterate (Container : Vector; Start : Cursor)
+        return Vector_Iterator_Interfaces.Reversible_Iterator'Class;
+
+      generic
+         with function "<" (Left, Right : Element_Type) return Boolean is <>;
+      package Generic_Sorting is
+         function Is_Sorted (Container : Vector) return Boolean;
+         procedure Sort (Container : in out Vector);
+      end Generic_Sorting;
+
+   private
+
+      type Owned_Access is access all Vectors.Vector;
+
+      type Vector (Base : not null access Vectors.Vector) is
+        new Ada.Finalization.Limited_Controlled with
+      record
+         Owned : Owned_Access;  --  Null for a view
+         Mark  : Tampering.Mark;
+      end record;
+      overriding procedure Initialize (Container : in out Vector);
+      overriding procedure Finalize (Container : in out Vector);
+
+      type Cursor is record
+         Outer : Vectors.Cursor;
+      end record;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited null record;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited null record;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
 
 private
 

@@ -3367,6 +3367,27 @@ package body PSC.Trees.Semantics.Static is
                      .all).Name)), Generic_Name)
          then
             Add_Alias (Instance_Region, Generic_Name, Instance_Sym);
+            --  Generic_Name can come from a renaming, but the unit uses the
+            --  name with which it was declared
+            declare
+               Template : constant Instances.Template_Index :=
+                 (if Unit.Is_Sample then Instances.No_Template
+                  else Template_Of (Find_Unit
+                    ((if Tree_Ptr_Of (Unit.Instance_Of).all in Invocation.Tree
+                      then Invocation.Tree
+                        (Tree_Ptr_Of (Unit.Instance_Of).all).Prefix
+                      else Unit.Instance_Of), Decl_Region)));
+               Own_Name : Strings.U_String;
+               use type Strings.U_String, Instances.Template_Index;
+            begin
+               if Template /= Instances.No_Template then
+                  Own_Name := Strings.String_Lookup
+                    (Strings.Simple_Name (Instances.Unit_Name (Template)));
+                  if Own_Name /= Generic_Name then
+                     Add_Alias (Instance_Region, Own_Name, Instance_Sym);
+                  end if;
+               end if;
+            end;
          end if;
          return;
       end if;
@@ -3612,6 +3633,10 @@ package body PSC.Trees.Semantics.Static is
             Strict_Ada.Check_Class_Contracts
               (Unit.Module_Exports, Pkg_Region);
             if Is_Null (Unit.Instance_Of) or else Unit.Is_Sample then
+               Strict_Ada.Check_Iterator_Views
+                 (Unit.Module_Exports, Pkg_Region);
+               Strict_Ada.Check_Iterator_Views
+                 (Unit.Module_Implements, Pkg_Region);
                --  Nothing overrides in the private part of an instance unless
                --  it does in the generic unit
                Strict_Ada.Check_Class_Contracts
@@ -4399,6 +4424,10 @@ package body PSC.Trees.Semantics.Static is
             then
                Strict_Ada.Check_Class_Contracts (T.Module_Exports, Mod_Region);
                if Is_Null (T.Instance_Of) or else T.Is_Sample then
+                  Strict_Ada.Check_Iterator_Views
+                    (T.Module_Exports, Mod_Region);
+                  Strict_Ada.Check_Iterator_Views
+                    (T.Module_Implements, Mod_Region);
                   Strict_Ada.Check_Class_Contracts
                     (T.Module_Implements, Mod_Region);
                end if;
@@ -11873,6 +11902,15 @@ package body PSC.Trees.Semantics.Static is
         and then Strict_Ada.Has_User_Literals
           (Strict_Type_Symbol (Resolved_Type (Interp))));
 
+   function Is_Dispatching (Interp : Optional_Tree) return Boolean is
+   --  Return True if Interp is a call with a class-wide controlling operand
+      Sem : constant Sem_Ptr :=
+        Sem_Ptr (Underlying_Sem_Info (Without_Selectors (Interp)));
+   begin
+      return Sem /= null and then Sem.all in Call_Semantic_Info'Class
+        and then Call_Sem_Ptr (Sem).Polymorphic_Param_Index /= 0;
+   end Is_Dispatching;
+
    function Is_Dispatching_Function (Interp : Optional_Tree) return Boolean is
    --  Return True if Interp is a dispatching call in strict Ada, with a
    --  controlling result, so that the result is class-wide
@@ -11934,6 +11972,13 @@ package body PSC.Trees.Semantics.Static is
            and then not Calls_Primitive (Prior_Interp)
          then
             --  Only the operation found in the type is able to dispatch
+            return Prefer_New;
+         elsif Calls_Primitive (New_Interp)
+           and then Is_Dispatching (New_Interp)
+           and then not Is_Dispatching (Prior_Interp)
+         then
+            --  A function with a parameter of type T and a result of type C is
+            --  found in both, and only dispatches as an operation of T
             return Prefer_New;
          end if;
          return Interps_Are_Equiv;
@@ -16815,6 +16860,8 @@ package body PSC.Trees.Semantics.Static is
                      begin
                         --  Carry over annotations
                         Annotation.Add_Annotations (Invoc_Tree, From => Call);
+                        Tree_Ptr_Of (Invoc_Tree).Sees_Full_View :=
+                          Call.Sees_Full_View;
 
                         Interp_Sem.Ambiguity := Ambiguity;
                         --  Remember whether ambiguous
@@ -27966,6 +28013,19 @@ package body PSC.Trees.Semantics.Static is
                                 (T.Obj_Value, Sym, Visitor.Decl_Region));
                         end;
                      elsif not T.Is_Const then
+                        if Strict_Ada.Has_Discriminants (Sym)
+                          and then not Strict_Ada.Is_Constrained (Sym)
+                          and then not Strict_Ada.Has_Default_Discriminants
+                            (Sym)
+                          and then Ada.Strings.Fixed.Index
+                            (Sym_Name (New_Obj), "@") = 0
+                        then
+                           --  RM 3.3.1 (5/2)
+                           Sem_Error
+                             ("an object of a type with discriminants needs "
+                              & "a constraint or an initial value",
+                              Find_Source_Pos (T.Obj_Type));
+                        end if;
                         Check_Default (New_Obj, Sym);
                         T.Obj_Value := Strict_Ada.Default_Object
                           (Strict_Ada.Default_Value
@@ -29960,6 +30020,30 @@ package body PSC.Trees.Semantics.Static is
                  (T : Type_Sem_Ptr; Kind : Literal_Kind_Enum) return Boolean is
                  (T /= null and then Univ_Types (Kind) /= null
                   and then T.U_Base_Type = Univ_Types (Kind).U_Base_Type);
+
+               function Bound_Type return Sym_Ptr is
+               --  If the operand is S'First or S'Last of a scalar subtype,
+               --  then return its type.  The bound of a type that is derived
+               --  from a subtype is converted, see Strict_Ada.Bound, so it
+               --  looks like a universal integer.
+                  Prefix_Type : Sym_Ptr;
+               begin
+                  if Tree_Ptr_Of (T.Operand).all not in Property.Tree
+                    or else Ada.Characters.Handling.To_Lower (Subtree_Image
+                      (Property.Tree (Tree_Ptr_Of (T.Operand).all)
+                         .Property_Id)) not in "@first" | "@last"
+                  then
+                     return null;
+                  end if;
+                  Prefix_Type := Strict_Ada.Type_Symbol
+                    (Property.Tree (Tree_Ptr_Of (T.Operand).all).Operand,
+                     Visitor.Decl_Region);
+                  return
+                    (if Prefix_Type = null
+                       or else Strict_Ada.Is_Array (Prefix_Type)
+                     then null
+                     else Strict_Ada.Declared_Type (Prefix_Type));
+               end Bound_Type;
             begin
                Visitor.Context := Operand_Context;
                Visit (T.Operand, Visitor);
@@ -29978,7 +30062,9 @@ package body PSC.Trees.Semantics.Static is
                if Its_Type = null then
                   Resolve_Expression (Visitor, T.Operand, Its_Type);
                end if;
-               if Is_Universal_Integer (T.Operand)
+               if Its_Type /= null and then Bound_Type /= null then
+                  Sym := Bound_Type;
+               elsif Is_Universal_Integer (T.Operand)
                  or else Is_Univ (Its_Type, Integer_Literal)
                then
                   Sym := Strict_Ada.Type_Symbol
@@ -31028,6 +31114,42 @@ package body PSC.Trees.Semantics.Static is
      (Sym_Name (T.Associated_Module.Associated_Symbol.Enclosing_Region
         .Associated_Symbol) = "Access_Constant_Values");
 
+   function Descends_From
+     (Descendant : Type_Sem_Ptr; Ancestor : Module_Sem_Ptr) return Boolean is
+   --  Return True if Ancestor is the module of Descendant, or of a type from
+   --  which it is derived, directly or indirectly, or of an interface that
+   --  one of these implements
+      Next : Type_Sem_Ptr := Descendant;
+   begin
+      while Next /= null and then Next.Associated_Module /= null loop
+         if Is_Ancestor
+              (Ancestor => Ancestor, Descendant => Next.Associated_Module)
+         then
+            return True;
+         end if;
+         declare
+            Interfaces : constant Lists.List := Module.Tree (Tree_Ptr_Of
+              (Next.Associated_Module.Definition).all).Implements_Interfaces;
+         begin
+            for J in 1 .. Lists.Length (Interfaces) loop
+               declare
+                  Sem : constant Sem_Ptr :=
+                    Underlying_Sem_Info (Lists.Nth_Element (Interfaces, J));
+               begin
+                  if Sem = null
+                    or else Sem.all not in Type_Semantic_Info'Class
+                    or else Descends_From (Type_Sem_Ptr (Sem), Ancestor)
+                  then
+                     return True;
+                  end if;
+               end;
+            end loop;
+         end;
+         Next := Next.Parent_Type;
+      end loop;
+      return False;
+   end Descends_From;
+
    function Conversion_Kind (Source, Target : Type_Sem_Ptr)
      return Access_Conversion_Kind is
       From : constant Type_Sem_Ptr := Designated_Type (Source);
@@ -31044,7 +31166,11 @@ package body PSC.Trees.Semantics.Static is
          return (if To.Is_Polymorphic and then not From.Is_Polymorphic
                  then To_Class else Same_Object);
       elsif To.Is_Polymorphic then
-         return To_Class;
+         return (if From.Is_Polymorphic
+                   or else Descends_From (From, To.Associated_Module)
+                 then To_Class else Not_Convertible);
+         --  Otherwise "=" for an access-to-class type would apply to values
+         --  of any anonymous access type
       elsif Is_Ancestor
               (Ancestor => To.Associated_Module,
                Descendant => From.Associated_Module)
@@ -35411,8 +35537,17 @@ package body PSC.Trees.Semantics.Static is
                   declare
                      Equiv : Optional_Tree := Identifier.Make
                        (Str => Selector_Str, Source_Pos => Id_Tree.Source_Pos);
+                     Orig_Region : constant Region_Ptr := Visitor.Decl_Region;
+                     Outer_View : constant Region_Ptr := View_Region;
                   begin
-                     Second_Pass (Region, Equiv, Context => Context);
+                     --  NOTE: Second_Pass would resolve it, since No_Context
+                     --        is also used for statements, and it can be the
+                     --        prefix of an attribute.
+                     Visitor.Decl_Region := Region;
+                     View_Region := Region;
+                     Visit (Equiv, Visitor);
+                     Visitor.Decl_Region := Orig_Region;
+                     View_Region := Outer_View;
                      T.Sem_Info := Sem_Info (Equiv);
                      return;
                   end;

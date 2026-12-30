@@ -140,7 +140,7 @@ package body PSC.Ada_Aspects is
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Iterator_Element"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
-      (U ("Iterator_View"), U ("Tc"), U (""),
+      (U ("Iterator_View"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Link_Name"), U ("TOUc"), U (""),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),

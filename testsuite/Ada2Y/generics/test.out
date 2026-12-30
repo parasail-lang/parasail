@@ -1,3 +1,8 @@
+*** access_to_class_elements.adb
+TRUE FALSE TRUE
+ 4 9
+ 2
+Exit status 0
 *** attribute_functions.adb
 MON
  6
@@ -33,4 +38,7 @@ xyz
 MON TUE 
 2nd first 
  10 64 30
+Exit status 0
+*** nested_packages.adb
+ 42 42 7
 Exit status 0

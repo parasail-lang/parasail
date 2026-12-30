@@ -65,7 +65,7 @@ package body Ada.Containers.Tampering is
       end if;
    end Adjust;
 
-   overriding procedure Finalize (Object : in out Mark) is
+   procedure Stop (Object : in out Mark) is
       Counts : constant Counts_Access := Object.Counts;
       Old    : aliased Counter;
    begin
@@ -84,6 +84,11 @@ package body Ada.Containers.Tampering is
             null;
          end loop;
       end if;
+   end Stop;
+
+   overriding procedure Finalize (Object : in out Mark) is
+   begin
+      Stop (Object);
    end Finalize;
 
    overriding procedure Finalize (Object : in out Reference_Mark) is

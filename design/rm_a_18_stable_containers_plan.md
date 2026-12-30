@@ -65,7 +65,7 @@ nothing to compare with, except a generic package written by hand (see "Prototyp
   a constant if C is one, although the view is a variable (problem Y2). The access value
   is made without the check for a constant, by the compiler.
 * The same expansion serves quantified expressions, container aggregates and reductions, if they
-  go through `Expand_One_Loop`; this is to be checked.
+  go through `Expand_One_Loop`; `stable_containers/loops.adb` in Ada2Y checks this.
 * **The containers** get `Iterator_View => Stable.Vector` and so on, as in the RM. The effect: tampering with elements
   is prohibited in the whole loop also between two uses of the element, and the loop does
   not start a mark for each element.
@@ -76,6 +76,11 @@ Each instance of a container is compiled anew by the interpreter: 0.65 s for vec
 build. The new operations add to that. It is measured after step 1. If it is much, `Stable`
 is left out of an instance in the interpreter when no unit outside the library names `Stable`.
 
+Measured with the debug build, before and after: a program with one instance of `Vectors` 1.54 s and 1.77 s, with ten 7.1 s
+and 9.2 s, with one of `Ordered_Maps` 1.24 s and 1.47 s, with one of `Multiway_Trees` 1.45 s and 1.70 s. That is about
+0.2 s for each instance, so `Stable` is always included. Loops over the elements gain: 30 loops over 1000 elements of a
+vector and a map take 2.2 s instead of 2.9 s, both with the time for the two instances.
+
 ## Prototype
 
 A generic package written by hand with this structure (without the aspect) gives the same output with our
@@ -85,12 +90,29 @@ interpreter as with GNAT 16.2.0. So nothing is missing in the front end for the 
 
 | Step | Contents | State |
 |------|----------|-------|
-| 1 | `Tampering.Stop`; the script; `Vectors.Stable`; CXAI037; cost of an instance | |
-| 2 | Lists, maps, sets and trees; CXAI038 to CXAI040 | |
-| 3 | Bounded and indefinite containers; CXAI041, BXAI009 | |
-| 4 | `Iterator_View` in the front end; B551003, C552004 | |
-| 5 | The aspect in the containers; speed of loops; topics of Ada2Y; notes | |
+| 1 | `Tampering.Stop`; the script; `Vectors.Stable`; CXAI037; cost of an instance | done |
+| 2 | Lists, maps, sets and trees; CXAI038 to CXAI040 | done |
+| 3 | Bounded and indefinite containers; CXAI041, BXAI009 | done |
+| 4 | `Iterator_View` in the front end; B551003, C552004 | done |
+| 5 | The aspect in the containers; speed of loops; topics of Ada2Y; notes | done, one commit for steps 1 to 5 |
 | 6 | Checks at the end: all suites, full ACATS, compiled code | |
 
 No question for the user is open: the plan has no choice that changes what programs do, except the
 one about cost, which is only taken if the measurement calls for it.
+
+## What was found in the front end
+
+The packages needed more than the prototype showed. These were corrected; the tests are in Ada2Y.
+
+* `generics/nested_packages.adb`: the default value of a private type of a generic package was not found for a component in
+  a nested package; an instance of a generic unit that is named by a renaming did not know the declared name of the unit.
+* `generics/access_to_class_elements.adb`: `access E1` was converted to an access-to-class type also if E1 is not a
+  descendant of the class, so that a formal `"="` applied to the discriminants of a reference type.
+* `tagged/dispatching_results.adb`: a dispatching call of a function whose result is of another type of the same package was
+  taken as an operation of that type and did not dispatch, with a wrong result (`Y : Cursor := X.First`, where X is
+  class-wide). This is older than this plan.
+* `scalars/derived_bounds.adb`: `T'First` had the type of the parent, if T is derived from a constrained integer subtype.
+* `iterator_view_errors/uses.adb`: an object of a type with discriminants needs a constraint or an initial value (3.3.1).
+* `for E of P.Comp`, where P is an access value, was rejected.
+
+Remaining gaps that were found on the way are in section 4 of `ada_2022_gaps.md`.

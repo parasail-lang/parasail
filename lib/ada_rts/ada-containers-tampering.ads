@@ -42,6 +42,10 @@ is
       With_Elements : Boolean := False)
      with Pre => not Is_Started (Object);
 
+   procedure Stop (Object : in out Mark);
+   --  Permit tampering again before Object is finalized.  Has no effect if
+   --  it is not started.
+
    function Is_Started (Object : Mark) return Boolean;
 
    type Reference_Mark is new Ada.Finalization.Controlled with private;

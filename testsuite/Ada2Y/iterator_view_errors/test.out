@@ -1,0 +1,25 @@
+*** aspects.adb
+aspects.adb:16:14: Error: Iterator_View needs an indexable container type, but Plain has neither Constant_Indexing nor Variable_Indexing
+aspects.adb:22:14: Error: Iterator_View must name a type, but Get is not one
+aspects.adb:30:14: Error: View_1 must be an iterable container type for Iterator_View; it needs an indexing aspect, Default_Iterator and Iterator_Element
+aspects.adb:38:14: Error: List_1 must have exactly one discriminant for Iterator_View
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** uses.adb
+uses.adb:7:26: Error: an object of a type with discriminants needs a constraint or an initial value
+uses.adb:10:9: Error: "Append" is not declared in Vector
+uses.adb:11:17: Error: "Clear" is not declared in Stable
+uses.adb:12:4: Error: Assignment to an object of a limited private type:
+uses.adb:12:4: Info:   Copied
+uses.adb:13:12: Error: not resolved:
+uses.adb:13:12: Info:   View
+uses.adb:13:12: Info: operand's type Vector<> does not match param type Vector is new Ada.Finalization.Controlled with record ...
+Error: "Reference" is not visible
+uses.adb:18:7: Error: use of general invocation not resolved:
+uses.adb:18:7: Info:   List(Position)
+ 7 semantic errors found
+---- All done ----
+
+Exit status 1

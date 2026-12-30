@@ -117,7 +117,8 @@ package PSC.Trees is
       --  source of strict Ada, and False if the front end has added it
       Sees_Full_View : Boolean := False;
       --  True for an aggregate, a conversion or part of an image that the front
-      --  end has added, which can be of a private type
+      --  end has added, which can be of a private type; also for the access
+      --  value of a container, which can be a constant, for its Iterator_View
    end record;
 
    type Tree_Ptr is access all Tree'Class;

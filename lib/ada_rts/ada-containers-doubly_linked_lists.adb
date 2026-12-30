@@ -875,4 +875,252 @@ package body Ada.Containers.Doubly_Linked_Lists is
       raise Program_Error with "stream attribute of a cursor";
    end Write_Cursor;
 
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package body Stable is
+
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Doubly_Linked_Lists.List, Owned_Access);
+
+      overriding procedure Initialize (Container : in out List) is
+      begin
+         Container.Mark.Start
+           (Data_Of (Container.Base.all).Counts'Access, With_Elements => True);
+      end Initialize;
+
+      overriding procedure Finalize (Container : in out List) is
+      begin
+         Container.Mark.Stop;
+         if Container.Owned /= null then
+            Free (Container.Owned);
+         end if;
+      end Finalize;
+
+      function Copy (Source : Doubly_Linked_Lists.List) return List is
+         New_Base : constant Owned_Access :=
+           new Doubly_Linked_Lists.List'(Source);
+      begin
+         return Result : List (New_Base) do
+            Result.Owned := New_Base;
+         end return;
+      end Copy;
+
+      function Empty_List return List is
+        (Copy (Doubly_Linked_Lists.Empty_List));
+
+      procedure Assign
+        (Target : in out Doubly_Linked_Lists.List; Source : List) is
+      begin
+         Doubly_Linked_Lists.Assign (Target, Source.Base.all);
+      end Assign;
+
+      function No_Element return Cursor is
+        (Outer => Doubly_Linked_Lists.No_Element);
+
+      function Has_Element (Position : Cursor) return Boolean is
+        (Doubly_Linked_Lists.Has_Element (Position.Outer));
+
+      function Has_Element
+        (Container : List; Position : Cursor) return Boolean is
+        (Doubly_Linked_Lists.Has_Element (Container.Base.all, Position.Outer));
+
+      function Constant_Reference
+        (Container : List; Position : Cursor)
+         return Constant_Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Ptr.Item);
+      end Constant_Reference;
+
+      function Reference
+        (Container : in out List; Position : Cursor)
+         return Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Ptr.Item);
+      end Reference;
+
+      type Iterator is limited new
+        List_Iterator_Interfaces.Parallel_Reversible_Iterator with
+      record
+         Inner : Doubly_Linked_Lists.Iterator;
+      end record;
+      overriding function First (Object : Iterator) return Cursor is
+        (Outer => First (Object.Inner));
+      overriding function Next
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer));
+      overriding function Last (Object : Iterator) return Cursor is
+        (Outer => Last (Object.Inner));
+      overriding function Previous
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Previous (Object.Inner, Position.Outer));
+      overriding function Is_Split (Object : Iterator) return Boolean is
+        (Is_Split (Object.Inner));
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     List_Iterator_Interfaces.Chunk_Index);
+      overriding function Chunk_Count
+        (Object : Iterator) return List_Iterator_Interfaces.Chunk_Index is
+        (Chunk_Count (Object.Inner));
+      overriding function First
+        (Object : Iterator;
+         Chunk  : List_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => First (Object.Inner, Chunk));
+      overriding function Next
+        (Object   : Iterator;
+         Position : Cursor;
+         Chunk    : List_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer, Chunk));
+
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     List_Iterator_Interfaces.Chunk_Index) is
+      begin
+         Split_Into_Chunks (Object.Inner, Max_Chunks);
+      end Split_Into_Chunks;
+
+      function "=" (Left, Right : List) return Boolean is
+        (Doubly_Linked_Lists."=" (Left.Base.all, Right.Base.all));
+
+      function Empty return List is
+        (Copy (Doubly_Linked_Lists.Empty));
+
+      function Length (Container : List) return Count_Type is
+        (Doubly_Linked_Lists.Length (Container.Base.all));
+
+      function Is_Empty (Container : List) return Boolean is
+        (Doubly_Linked_Lists.Is_Empty (Container.Base.all));
+
+      function Element
+        (Container : List; Position : Cursor) return Element_Type is
+        (Doubly_Linked_Lists.Element (Container.Base.all, Position.Outer));
+
+      procedure Replace_Element
+        (Container : in out List; Position : Cursor;
+         New_Item : Element_Type) is
+      begin
+         Doubly_Linked_Lists.Replace_Element
+           (Container.Base.all, Position.Outer, New_Item);
+      end Replace_Element;
+
+      procedure Query_Element
+        (Container : List; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type)) is
+      begin
+         Doubly_Linked_Lists.Query_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Query_Element;
+
+      procedure Update_Element
+        (Container : in out List; Position : Cursor;
+         Process : not null access procedure
+           (Element : in out Element_Type)) is
+      begin
+         Doubly_Linked_Lists.Update_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Update_Element;
+
+      procedure Swap (Container : in out List; I, J : Cursor) is
+      begin
+         Doubly_Linked_Lists.Swap (Container.Base.all, I.Outer, J.Outer);
+      end Swap;
+
+      function First (Container : List) return Cursor is
+        (Outer => Doubly_Linked_Lists.First (Container.Base.all));
+
+      function First_Element (Container : List) return Element_Type is
+        (Doubly_Linked_Lists.First_Element (Container.Base.all));
+
+      function Last (Container : List) return Cursor is
+        (Outer => Doubly_Linked_Lists.Last (Container.Base.all));
+
+      function Last_Element (Container : List) return Element_Type is
+        (Doubly_Linked_Lists.Last_Element (Container.Base.all));
+
+      function Next (Container : List; Position : Cursor) return Cursor is
+        (Outer => Doubly_Linked_Lists.Next
+          (Container.Base.all, Position.Outer));
+
+      procedure Next (Container : List; Position : in out Cursor) is
+      begin
+         Doubly_Linked_Lists.Next (Container.Base.all, Position.Outer);
+      end Next;
+
+      function Previous (Container : List; Position : Cursor) return Cursor is
+        (Outer => Doubly_Linked_Lists.Previous
+           (Container.Base.all, Position.Outer));
+
+      procedure Previous (Container : List; Position : in out Cursor) is
+      begin
+         Doubly_Linked_Lists.Previous (Container.Base.all, Position.Outer);
+      end Previous;
+
+      function Find
+        (Container : List; Item : Element_Type;
+         Position : Cursor := No_Element)
+         return Cursor is
+        (Outer => Doubly_Linked_Lists.Find
+           (Container.Base.all, Item, Position.Outer));
+
+      function Reverse_Find
+        (Container : List; Item : Element_Type;
+         Position : Cursor := No_Element)
+         return Cursor is
+        (Outer => Doubly_Linked_Lists.Reverse_Find
+           (Container.Base.all, Item, Position.Outer));
+
+      function Contains (Container : List;
+      Item : Element_Type) return Boolean is
+        (Doubly_Linked_Lists.Contains (Container.Base.all, Item));
+
+      procedure Iterate
+        (Container : List;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Doubly_Linked_Lists.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Doubly_Linked_Lists.Iterate (Container.Base.all, Visit'Access);
+      end Iterate;
+
+      procedure Reverse_Iterate
+        (Container : List;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Doubly_Linked_Lists.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Doubly_Linked_Lists.Reverse_Iterate
+           (Container.Base.all, Visit'Access);
+      end Reverse_Iterate;
+
+      function Iterate (Container : List)
+        return List_Iterator_Interfaces.Parallel_Reversible_Iterator'Class
+      is
+      begin
+         return Result : Iterator do
+            Result.Inner.Data := Container.Base.Data;
+         end return;
+      end Iterate;
+
+      function Iterate (Container : List; Start : Cursor)
+        return List_Iterator_Interfaces.Reversible_Iterator'Class
+      is
+      begin
+         Check_Cursor (Container.Base.all, Start.Outer);
+         return Result : Iterator do
+            Result.Inner.Data := Container.Base.Data;
+            Result.Inner.Start := Start.Outer.Ptr;
+         end return;
+      end Iterate;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
+
 end Ada.Containers.Doubly_Linked_Lists;

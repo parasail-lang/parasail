@@ -32,6 +32,7 @@ is
      with Constant_Indexing => Constant_Reference,
           Default_Iterator  => Iterate,
           Iterator_Element  => Element_Type,
+          Iterator_View     => Stable.Set,
           Aggregate         => (Empty       => Empty,
                                 Add_Unnamed => Include);
 
@@ -235,6 +236,132 @@ is
       overriding procedure Finalize (Object : in out Key_Check);
 
    end Generic_Keys;
+
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package Stable is
+
+      type Set (Base : not null access Ordered_Sets.Set) is
+        tagged limited private
+        with Constant_Indexing => Constant_Reference,
+             Default_Iterator  => Iterate,
+             Iterator_Element  => Element_Type;
+      --  A view of Base, or the owner of Base.  Either way, tampering with the
+      --  elements of Base is prohibited as long as this exists.
+
+      type Cursor is private;
+      function No_Element return Cursor
+        with Global => null;
+      --  This is a constant in the RM
+
+      function Has_Element (Position : Cursor) return Boolean
+        with Global => in all, Use_Formal => null;
+      function Has_Element
+        (Container : Set; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+
+      package Set_Iterator_Interfaces is new
+        Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+      function Empty_Set return Set
+        with Global => null;
+      --  This is a constant in the RM
+
+      procedure Assign
+        (Target : in out Ordered_Sets.Set; Source : Set);
+      function Copy (Source : Ordered_Sets.Set) return Set;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+
+      function Constant_Reference
+        (Container : Set; Position : Cursor)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+
+      function "=" (Left, Right : Set) return Boolean;
+      function Equivalent_Sets (Left, Right : Set) return Boolean;
+      function Empty return Set
+        with Global => null;
+      function To_Set (New_Item : Element_Type) return Set;
+      function Length (Container : Set) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Is_Empty (Container : Set) return Boolean
+        with Global => null, Use_Formal => null;
+      function Element
+        (Container : Set; Position : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      procedure Query_Element
+        (Container : Set; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type));
+      function Union (Left, Right : Set) return Set;
+      function "or" (Left, Right : Set) return Set renames Union;
+      function Intersection (Left, Right : Set) return Set;
+      function "and" (Left, Right : Set) return Set renames Intersection;
+      function Difference (Left, Right : Set) return Set;
+      function "-" (Left, Right : Set) return Set renames Difference;
+      function Symmetric_Difference (Left, Right : Set) return Set;
+      function "xor" (Left, Right : Set) return Set
+        renames Symmetric_Difference;
+      function Overlap (Left, Right : Set) return Boolean;
+      function Is_Subset (Subset : Set; Of_Set : Set) return Boolean;
+      function First (Container : Set) return Cursor
+        with Global => null, Use_Formal => null;
+      function First_Element (Container : Set) return Element_Type;
+      function Last (Container : Set) return Cursor
+        with Global => null, Use_Formal => null;
+      function Last_Element (Container : Set) return Element_Type;
+      function Next (Container : Set; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Next (Container : Set; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Previous (Container : Set; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Previous (Container : Set; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Find (Container : Set; Item : Element_Type) return Cursor;
+      function Floor (Container : Set; Item : Element_Type) return Cursor;
+      function Ceiling (Container : Set; Item : Element_Type) return Cursor;
+      function Contains (Container : Set; Item : Element_Type) return Boolean;
+      procedure Iterate
+        (Container : Set;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      procedure Reverse_Iterate
+        (Container : Set;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      function Iterate (Container : Set)
+        return Set_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
+      function Iterate (Container : Set; Start : Cursor)
+        return Set_Iterator_Interfaces.Reversible_Iterator'Class;
+
+   private
+
+      type Owned_Access is access all Ordered_Sets.Set;
+
+      type Set (Base : not null access Ordered_Sets.Set) is
+        new Ada.Finalization.Limited_Controlled with
+      record
+         Owned : Owned_Access;  --  Null for a view
+         Mark  : Tampering.Mark;
+      end record;
+      overriding procedure Initialize (Container : in out Set);
+      overriding procedure Finalize (Container : in out Set);
+
+      type Cursor is record
+         Outer : Ordered_Sets.Cursor;
+      end record;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited null record;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
 
 private
 

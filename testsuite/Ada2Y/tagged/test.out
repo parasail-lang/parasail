@@ -62,6 +62,10 @@ Hello Rex
 TRUEFALSE
 not a dog
 Exit status 0
+*** dispatching_results.adb
+ 8 8 8 8 30 30 11 11
+ 25 25 25 25 30 30 11 11
+Exit status 0
 *** implicit_dereference.adb
  10
  20

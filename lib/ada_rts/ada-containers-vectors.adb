@@ -1233,4 +1233,364 @@ package body Ada.Containers.Vectors is
       raise Program_Error with "stream attribute of a cursor";
    end Write_Cursor;
 
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package body Stable is
+
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Vectors.Vector, Owned_Access);
+
+      overriding procedure Initialize (Container : in out Vector) is
+      begin
+         Container.Mark.Start
+           (Data_Of (Container.Base.all).Counts'Access, With_Elements => True);
+      end Initialize;
+
+      overriding procedure Finalize (Container : in out Vector) is
+      begin
+         Container.Mark.Stop;
+         if Container.Owned /= null then
+            Free (Container.Owned);
+         end if;
+      end Finalize;
+
+      function Copy (Source : Vectors.Vector) return Vector is
+         New_Base : constant Owned_Access :=
+           new Vectors.Vector'(Source);
+      begin
+         return Result : Vector (New_Base) do
+            Result.Owned := New_Base;
+         end return;
+      end Copy;
+
+      function Empty_Vector return Vector is
+        (Copy (Vectors.Empty_Vector));
+
+      procedure Assign
+        (Target : in out Vectors.Vector; Source : Vector) is
+      begin
+         Vectors.Assign (Target, Source.Base.all);
+      end Assign;
+
+      function No_Element return Cursor is
+        (Outer => Vectors.No_Element);
+
+      function Has_Element (Position : Cursor) return Boolean is
+        (Vectors.Has_Element (Position.Outer));
+
+      function Has_Element
+        (Container : Vector; Position : Cursor) return Boolean is
+        (Vectors.Has_Element (Container.Base.all, Position.Outer));
+
+      function Constant_Reference
+        (Container : Vector; Index : Index_Type)
+         return Constant_Reference_Type is
+      begin
+         return
+           (Element =>
+              Container.Base.Data.Items
+                (Checked_Position (Container.Base.all, Index)));
+      end Constant_Reference;
+
+      function Reference
+        (Container : in out Vector; Index : Index_Type)
+         return Reference_Type is
+      begin
+         return
+           (Element =>
+              Container.Base.Data.Items
+                (Checked_Position (Container.Base.all, Index)));
+      end Reference;
+
+      function Constant_Reference
+        (Container : Vector; Position : Cursor)
+         return Constant_Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Container.Base.Data.Items (Position.Outer.N));
+      end Constant_Reference;
+
+      function Reference
+        (Container : in out Vector; Position : Cursor)
+         return Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Container.Base.Data.Items (Position.Outer.N));
+      end Reference;
+
+      type Iterator is limited new
+        Vector_Iterator_Interfaces.Parallel_Reversible_Iterator with
+      record
+         Inner : Vectors.Iterator;
+      end record;
+      overriding function First (Object : Iterator) return Cursor is
+        (Outer => First (Object.Inner));
+      overriding function Next
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer));
+      overriding function Last (Object : Iterator) return Cursor is
+        (Outer => Last (Object.Inner));
+      overriding function Previous
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Previous (Object.Inner, Position.Outer));
+      overriding function Is_Split (Object : Iterator) return Boolean is
+        (Is_Split (Object.Inner));
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Vector_Iterator_Interfaces.Chunk_Index);
+      overriding function Chunk_Count
+        (Object : Iterator) return Vector_Iterator_Interfaces.Chunk_Index is
+        (Chunk_Count (Object.Inner));
+      overriding function First
+        (Object : Iterator;
+         Chunk  : Vector_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => First (Object.Inner, Chunk));
+      overriding function Next
+        (Object   : Iterator;
+         Position : Cursor;
+         Chunk    : Vector_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer, Chunk));
+
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Vector_Iterator_Interfaces.Chunk_Index) is
+      begin
+         Split_Into_Chunks (Object.Inner, Max_Chunks);
+      end Split_Into_Chunks;
+
+      function "=" (Left, Right : Vector) return Boolean is
+        (Vectors."=" (Left.Base.all, Right.Base.all));
+
+      function Empty (Capacity : Count_Type := 0) return Vector is
+        (Copy (Vectors.Empty (Capacity)));
+
+      function To_Vector (Length : Count_Type) return Vector is
+        (Copy (Vectors.To_Vector (Length)));
+
+      function To_Vector
+        (New_Item : Element_Type; Length : Count_Type) return Vector is
+        (Copy (Vectors.To_Vector (New_Item, Length)));
+
+      function New_Vector (First, Last : Index_Type) return Vector is
+        (Copy (Vectors.New_Vector (First, Last)));
+
+      function "&" (Left, Right : Vector) return Vector is
+        (Copy (Vectors."&" (Left.Base.all, Right.Base.all)));
+
+      function "&" (Left : Vector; Right : Element_Type) return Vector is
+        (Copy (Vectors."&" (Left.Base.all, Right)));
+
+      function "&" (Left : Element_Type; Right : Vector) return Vector is
+        (Copy (Vectors."&" (Left, Right.Base.all)));
+
+      function "&" (Left, Right : Element_Type) return Vector is
+        (Copy (Vectors."&" (Left, Right)));
+
+      function Capacity (Container : Vector) return Count_Type is
+        (Vectors.Capacity (Container.Base.all));
+
+      function Length (Container : Vector) return Count_Type is
+        (Vectors.Length (Container.Base.all));
+
+      function Is_Empty (Container : Vector) return Boolean is
+        (Vectors.Is_Empty (Container.Base.all));
+
+      function To_Cursor
+        (Container : Vector; Index : Extended_Index) return Cursor is
+        (Outer => Vectors.To_Cursor (Container.Base.all, Index));
+
+      function To_Index
+        (Container : Vector; Position : Cursor) return Extended_Index is
+        (Vectors.To_Index (Container.Base.all, Position.Outer));
+
+      function Element
+        (Container : Vector; Index : Index_Type) return Element_Type is
+        (Vectors.Element (Container.Base.all, Index));
+
+      function Element
+        (Container : Vector; Position : Cursor) return Element_Type is
+        (Vectors.Element (Container.Base.all, Position.Outer));
+
+      procedure Replace_Element
+        (Container : in out Vector; Index : Index_Type;
+         New_Item : Element_Type) is
+      begin
+         Vectors.Replace_Element (Container.Base.all, Index, New_Item);
+      end Replace_Element;
+
+      procedure Replace_Element
+        (Container : in out Vector; Position : Cursor;
+         New_Item : Element_Type) is
+      begin
+         Vectors.Replace_Element
+           (Container.Base.all, Position.Outer, New_Item);
+      end Replace_Element;
+
+      procedure Query_Element
+        (Container : Vector; Index : Index_Type;
+         Process : not null access procedure (Element : Element_Type)) is
+      begin
+         Vectors.Query_Element (Container.Base.all, Index, Process);
+      end Query_Element;
+
+      procedure Query_Element
+        (Container : Vector; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type)) is
+      begin
+         Vectors.Query_Element (Container.Base.all, Position.Outer, Process);
+      end Query_Element;
+
+      procedure Update_Element
+        (Container : in out Vector; Index : Index_Type;
+         Process : not null access procedure
+           (Element : in out Element_Type)) is
+      begin
+         Vectors.Update_Element (Container.Base.all, Index, Process);
+      end Update_Element;
+
+      procedure Update_Element
+        (Container : in out Vector; Position : Cursor;
+         Process : not null access procedure
+           (Element : in out Element_Type)) is
+      begin
+         Vectors.Update_Element (Container.Base.all, Position.Outer, Process);
+      end Update_Element;
+
+      procedure Reverse_Elements (Container : in out Vector) is
+      begin
+         Vectors.Reverse_Elements (Container.Base.all);
+      end Reverse_Elements;
+
+      procedure Swap (Container : in out Vector; I, J : Index_Type) is
+      begin
+         Vectors.Swap (Container.Base.all, I, J);
+      end Swap;
+
+      procedure Swap (Container : in out Vector; I, J : Cursor) is
+      begin
+         Vectors.Swap (Container.Base.all, I.Outer, J.Outer);
+      end Swap;
+
+      function First_Index (Container : Vector) return Index_Type is
+        (Vectors.First_Index (Container.Base.all));
+
+      function First (Container : Vector) return Cursor is
+        (Outer => Vectors.First (Container.Base.all));
+
+      function First_Element (Container : Vector) return Element_Type is
+        (Vectors.First_Element (Container.Base.all));
+
+      function Last_Index (Container : Vector) return Extended_Index is
+        (Vectors.Last_Index (Container.Base.all));
+
+      function Last (Container : Vector) return Cursor is
+        (Outer => Vectors.Last (Container.Base.all));
+
+      function Last_Element (Container : Vector) return Element_Type is
+        (Vectors.Last_Element (Container.Base.all));
+
+      function Next (Container : Vector; Position : Cursor) return Cursor is
+        (Outer => Vectors.Next (Container.Base.all, Position.Outer));
+
+      procedure Next (Container : Vector; Position : in out Cursor) is
+      begin
+         Vectors.Next (Container.Base.all, Position.Outer);
+      end Next;
+
+      function Previous (Container : Vector;
+      Position : Cursor) return Cursor is
+        (Outer => Vectors.Previous (Container.Base.all, Position.Outer));
+
+      procedure Previous (Container : Vector; Position : in out Cursor) is
+      begin
+         Vectors.Previous (Container.Base.all, Position.Outer);
+      end Previous;
+
+      function Find_Index
+        (Container : Vector; Item : Element_Type;
+         Index : Index_Type := Index_Type'First) return Extended_Index is
+        (Vectors.Find_Index (Container.Base.all, Item, Index));
+
+      function Find
+        (Container : Vector; Item : Element_Type;
+         Position : Cursor := No_Element) return Cursor is
+        (Outer => Vectors.Find (Container.Base.all, Item, Position.Outer));
+
+      function Reverse_Find_Index
+        (Container : Vector; Item : Element_Type;
+         Index : Index_Type := Index_Type'Last) return Extended_Index is
+        (Vectors.Reverse_Find_Index (Container.Base.all, Item, Index));
+
+      function Reverse_Find
+        (Container : Vector; Item : Element_Type;
+         Position : Cursor := No_Element) return Cursor is
+        (Outer => Vectors.Reverse_Find
+           (Container.Base.all, Item, Position.Outer));
+
+      function Contains
+        (Container : Vector; Item : Element_Type) return Boolean is
+        (Vectors.Contains (Container.Base.all, Item));
+
+      procedure Iterate
+        (Container : Vector;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Vectors.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Vectors.Iterate (Container.Base.all, Visit'Access);
+      end Iterate;
+
+      procedure Reverse_Iterate
+        (Container : Vector;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Vectors.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Vectors.Reverse_Iterate (Container.Base.all, Visit'Access);
+      end Reverse_Iterate;
+
+      function Iterate (Container : Vector)
+        return Vector_Iterator_Interfaces.Parallel_Reversible_Iterator'Class
+      is
+      begin
+         return Result : Iterator do
+            Result.Inner.Data := Container.Base.Data;
+         end return;
+      end Iterate;
+
+      function Iterate (Container : Vector; Start : Cursor)
+        return Vector_Iterator_Interfaces.Reversible_Iterator'Class
+      is
+      begin
+         Check_Cursor (Container.Base.all, Start.Outer);
+         return Result : Iterator do
+            Result.Inner.Data := Container.Base.Data;
+            Result.Inner.Start := Start.Outer.N;
+         end return;
+      end Iterate;
+
+      package body Generic_Sorting is
+
+         package Outer_Sorting is new Vectors.Generic_Sorting ("<");
+
+         function Is_Sorted (Container : Vector) return Boolean is
+           (Outer_Sorting.Is_Sorted (Container.Base.all));
+
+         procedure Sort (Container : in out Vector) is
+         begin
+            Outer_Sorting.Sort (Container.Base.all);
+         end Sort;
+
+      end Generic_Sorting;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
+
 end Ada.Containers.Vectors;

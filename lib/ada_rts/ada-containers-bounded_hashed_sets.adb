@@ -818,4 +818,191 @@ package body Ada.Containers.Bounded_Hashed_Sets is
       raise Program_Error with "stream attribute of a cursor";
    end Write_Cursor;
 
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package body Stable is
+
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Bounded_Hashed_Sets.Set, Owned_Access);
+
+      overriding procedure Initialize (Container : in out Set) is
+      begin
+         Container.Mark.Start
+           (Data_Of (Container.Base.all).Counts'Access, With_Elements => True);
+      end Initialize;
+
+      overriding procedure Finalize (Container : in out Set) is
+      begin
+         Container.Mark.Stop;
+         if Container.Owned /= null then
+            Free (Container.Owned);
+         end if;
+      end Finalize;
+
+      function Copy (Source : Bounded_Hashed_Sets.Set) return Set is
+         New_Base : constant Owned_Access :=
+           new Bounded_Hashed_Sets.Set'(Source);
+      begin
+         return Result : Set (New_Base) do
+            Result.Owned := New_Base;
+         end return;
+      end Copy;
+
+      function Empty_Set return Set is
+        (Copy (Bounded_Hashed_Sets.Empty_Set));
+
+      procedure Assign
+        (Target : in out Bounded_Hashed_Sets.Set; Source : Set) is
+      begin
+         Bounded_Hashed_Sets.Assign (Target, Source.Base.all);
+      end Assign;
+
+      function No_Element return Cursor is
+        (Outer => Bounded_Hashed_Sets.No_Element);
+
+      function Has_Element (Position : Cursor) return Boolean is
+        (Bounded_Hashed_Sets.Has_Element (Position.Outer));
+
+      function Has_Element
+        (Container : Set; Position : Cursor) return Boolean is
+        (Bounded_Hashed_Sets.Has_Element (Container.Base.all, Position.Outer));
+
+      function Constant_Reference
+        (Container : Set; Position : Cursor)
+         return Constant_Reference_Type is
+      begin
+         Check_Cursor (Container.Base.all, Position.Outer);
+         return (Element => Position.Outer.Node.Key);
+      end Constant_Reference;
+
+      type Iterator is limited new
+        Set_Iterator_Interfaces.Parallel_Iterator with
+      record
+         Inner : Bounded_Hashed_Sets.Iterator;
+      end record;
+      overriding function First (Object : Iterator) return Cursor is
+        (Outer => First (Object.Inner));
+      overriding function Next
+        (Object : Iterator; Position : Cursor) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer));
+      overriding function Is_Split (Object : Iterator) return Boolean is
+        (Is_Split (Object.Inner));
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Set_Iterator_Interfaces.Chunk_Index);
+      overriding function Chunk_Count
+        (Object : Iterator) return Set_Iterator_Interfaces.Chunk_Index is
+        (Chunk_Count (Object.Inner));
+      overriding function First
+        (Object : Iterator;
+         Chunk  : Set_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => First (Object.Inner, Chunk));
+      overriding function Next
+        (Object   : Iterator;
+         Position : Cursor;
+         Chunk    : Set_Iterator_Interfaces.Chunk_Index) return Cursor is
+        (Outer => Next (Object.Inner, Position.Outer, Chunk));
+
+      overriding procedure Split_Into_Chunks
+        (Object     : in out Iterator;
+         Max_Chunks : in     Set_Iterator_Interfaces.Chunk_Index) is
+      begin
+         Split_Into_Chunks (Object.Inner, Max_Chunks);
+      end Split_Into_Chunks;
+
+      function "=" (Left, Right : Set) return Boolean is
+        (Bounded_Hashed_Sets."=" (Left.Base.all, Right.Base.all));
+
+      function Equivalent_Sets (Left, Right : Set) return Boolean is
+        (Bounded_Hashed_Sets.Equivalent_Sets (Left.Base.all, Right.Base.all));
+
+      function Empty (Capacity : Count_Type := 100) return Set is
+        (Copy (Bounded_Hashed_Sets.Empty (Capacity)));
+
+      function To_Set (New_Item : Element_Type) return Set is
+        (Copy (Bounded_Hashed_Sets.To_Set (New_Item)));
+
+      function Length (Container : Set) return Count_Type is
+        (Bounded_Hashed_Sets.Length (Container.Base.all));
+
+      function Is_Empty (Container : Set) return Boolean is
+        (Bounded_Hashed_Sets.Is_Empty (Container.Base.all));
+
+      function Element
+        (Container : Set; Position : Cursor) return Element_Type is
+        (Bounded_Hashed_Sets.Element (Container.Base.all, Position.Outer));
+
+      procedure Query_Element
+        (Container : Set; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type)) is
+      begin
+         Bounded_Hashed_Sets.Query_Element
+           (Container.Base.all, Position.Outer, Process);
+      end Query_Element;
+
+      function Union (Left, Right : Set) return Set is
+        (Copy (Bounded_Hashed_Sets.Union (Left.Base.all, Right.Base.all)));
+
+      function Intersection (Left, Right : Set) return Set is
+        (Copy (Bounded_Hashed_Sets.Intersection
+          (Left.Base.all, Right.Base.all)));
+
+      function Difference (Left, Right : Set) return Set is
+        (Copy (Bounded_Hashed_Sets.Difference
+          (Left.Base.all, Right.Base.all)));
+
+      function Symmetric_Difference (Left, Right : Set) return Set is
+        (Copy (Bounded_Hashed_Sets.Symmetric_Difference
+           (Left.Base.all, Right.Base.all)));
+
+      function Overlap (Left, Right : Set) return Boolean is
+        (Bounded_Hashed_Sets.Overlap (Left.Base.all, Right.Base.all));
+
+      function Is_Subset (Subset : Set; Of_Set : Set) return Boolean is
+        (Bounded_Hashed_Sets.Is_Subset (Subset.Base.all, Of_Set.Base.all));
+
+      function First (Container : Set) return Cursor is
+        (Outer => Bounded_Hashed_Sets.First (Container.Base.all));
+
+      function Next (Container : Set; Position : Cursor) return Cursor is
+        (Outer => Bounded_Hashed_Sets.Next
+          (Container.Base.all, Position.Outer));
+
+      procedure Next (Container : Set; Position : in out Cursor) is
+      begin
+         Bounded_Hashed_Sets.Next (Container.Base.all, Position.Outer);
+      end Next;
+
+      function Find (Container : Set; Item : Element_Type) return Cursor is
+        (Outer => Bounded_Hashed_Sets.Find (Container.Base.all, Item));
+
+      function Contains (Container : Set;
+      Item : Element_Type) return Boolean is
+        (Bounded_Hashed_Sets.Contains (Container.Base.all, Item));
+
+      procedure Iterate
+        (Container : Set;
+         Process : not null access procedure (Position : Cursor)) is
+
+         procedure Visit (Position : Bounded_Hashed_Sets.Cursor) is
+         begin
+            Process ((Outer => Position));
+         end Visit;
+      begin
+         Bounded_Hashed_Sets.Iterate (Container.Base.all, Visit'Access);
+      end Iterate;
+
+      function Iterate (Container : Set)
+        return Set_Iterator_Interfaces.Parallel_Iterator'Class
+      is
+      begin
+         return Result : Iterator do
+            Result.Inner.Data := Container.Base.Data;
+         end return;
+      end Iterate;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
+
 end Ada.Containers.Bounded_Hashed_Sets;

@@ -26,6 +26,7 @@ is
           Variable_Indexing => Reference,
           Default_Iterator  => Iterate,
           Iterator_Element  => Element_Type,
+          Iterator_View     => Stable.List,
           Aggregate         => (Empty       => Empty,
                                 Add_Unnamed => Append);
 
@@ -196,6 +197,142 @@ is
       procedure Sort (Container : in out List);
       procedure Merge (Target : in out List; Source : in out List);
    end Generic_Sorting;
+
+   --  Written by build/make_stable_containers.py; do not edit.
+
+   package Stable is
+
+      type List (Base : not null access Bounded_Doubly_Linked_Lists.List) is
+        tagged limited private
+        with Constant_Indexing => Constant_Reference,
+             Variable_Indexing => Reference,
+             Default_Iterator  => Iterate,
+             Iterator_Element  => Element_Type;
+      --  A view of Base, or the owner of Base.  Either way, tampering with the
+      --  elements of Base is prohibited as long as this exists.
+
+      type Cursor is private;
+      function No_Element return Cursor
+        with Global => null;
+      --  This is a constant in the RM
+
+      function Has_Element (Position : Cursor) return Boolean
+        with Global => in all, Use_Formal => null;
+      function Has_Element
+        (Container : List; Position : Cursor) return Boolean
+        with Global => null, Use_Formal => null;
+
+      package List_Iterator_Interfaces is new
+        Ada.Iterator_Interfaces (Cursor, Has_Element);
+
+      function Empty_List return List
+        with Global => null;
+      --  This is a constant in the RM
+
+      procedure Assign
+        (Target : in out Bounded_Doubly_Linked_Lists.List; Source : List);
+      function Copy (Source : Bounded_Doubly_Linked_Lists.List) return List;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited private
+        with Implicit_Dereference => Element;
+
+      function Constant_Reference
+        (Container : List; Position : Cursor)
+         return Constant_Reference_Type
+        with Global => null, Use_Formal => null;
+      function Reference
+        (Container : in out List; Position : Cursor)
+         return Reference_Type
+        with Global => null, Use_Formal => null;
+
+      function "=" (Left, Right : List) return Boolean;
+      function Empty (Capacity : Count_Type := 100) return List
+        with Global => null;
+      function Length (Container : List) return Count_Type
+        with Global => null, Use_Formal => null;
+      function Is_Empty (Container : List) return Boolean
+        with Global => null, Use_Formal => null;
+      function Element
+        (Container : List; Position : Cursor) return Element_Type
+        with Global => null, Use_Formal => Element_Type;
+      procedure Replace_Element
+        (Container : in out List; Position : Cursor; New_Item : Element_Type);
+      procedure Query_Element
+        (Container : List; Position : Cursor;
+         Process : not null access procedure (Element : Element_Type));
+      procedure Update_Element
+        (Container : in out List; Position : Cursor;
+         Process : not null access procedure (Element : in out Element_Type));
+      procedure Swap (Container : in out List; I, J : Cursor);
+      function First (Container : List) return Cursor
+        with Global => null, Use_Formal => null;
+      function First_Element (Container : List) return Element_Type;
+      function Last (Container : List) return Cursor
+        with Global => null, Use_Formal => null;
+      function Last_Element (Container : List) return Element_Type;
+      function Next (Container : List; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Next (Container : List; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Previous (Container : List; Position : Cursor) return Cursor
+        with Global => null, Use_Formal => null;
+      procedure Previous (Container : List; Position : in out Cursor)
+        with Global => null, Use_Formal => null;
+      function Find
+        (Container : List; Item : Element_Type;
+         Position : Cursor := No_Element)
+         return Cursor;
+      function Reverse_Find
+        (Container : List; Item : Element_Type;
+         Position : Cursor := No_Element)
+         return Cursor;
+      function Contains (Container : List; Item : Element_Type) return Boolean;
+      procedure Iterate
+        (Container : List;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      procedure Reverse_Iterate
+        (Container : List;
+         Process : not null access procedure (Position : Cursor))
+        with Allows_Exit;
+      function Iterate (Container : List)
+        return List_Iterator_Interfaces.Parallel_Reversible_Iterator'Class;
+      function Iterate (Container : List; Start : Cursor)
+        return List_Iterator_Interfaces.Reversible_Iterator'Class;
+
+   private
+
+      type Owned_Access is access all Bounded_Doubly_Linked_Lists.List;
+
+      type List (Base : not null access Bounded_Doubly_Linked_Lists.List) is
+        new Ada.Finalization.Limited_Controlled with
+      record
+         Owned : Owned_Access;  --  Null for a view
+         Mark  : Tampering.Mark;
+      end record;
+      overriding procedure Initialize (Container : in out List);
+      overriding procedure Finalize (Container : in out List);
+
+      type Cursor is record
+         Outer : Bounded_Doubly_Linked_Lists.Cursor;
+      end record;
+
+      type Constant_Reference_Type
+        (Element : not null access constant Element_Type) is
+        limited null record;
+      type Reference_Type
+        (Element : not null access Element_Type) is
+        limited null record;
+
+   end Stable;
+
+   --  End of the text written by make_stable_containers.py
 
 private
 
