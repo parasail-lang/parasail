@@ -110,6 +110,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the subtype or type that the declaration of Sym names, for a
    --  subtype or a derived type that is not an extension, else null
 
+   function Hidden (Sym : Symbols.Sym_Ptr; Suffix : String)
+     return Symbols.Sym_Ptr;
+   --  Return the entity T@Suffix that the parser has declared together with
+   --  type T, which Sym is, or null
+
+   function Have_Same_Type (Left, Right : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for two subtypes of the same type
+
    function Declared_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  If Sym is a subtype of strict Ada, then return the symbol of its type,
    --  else return Sym
@@ -395,6 +403,11 @@ package PSC.Trees.Semantics.Strict_Ada is
      (Sym : Symbols.Sym_Ptr; Dimension : Positive) return Symbols.Sym_Ptr is
      (Find (Row_Type (Sym, Dimension), "Index_1"));
    --  Return the index subtype of the given dimension of array type Sym
+
+   function Have_Same_Index_Ranges
+     (Left, Right : Symbols.Sym_Ptr) return Boolean;
+   --  Return False if the static bounds of two constrained array subtypes
+   --  with the same number of dimensions differ
 
    function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree;
    --  Return a copy of the expression OT that can be visited again
@@ -1020,6 +1033,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the class-wide precondition or postcondition of Op, from the aspects Pre'Class or Post'Class of Op and of
    --  the operations it overrides.  See "Class-wide preconditions" in
    --  design/rm_6_1_1_class_wide_contracts_plan.md.
+
+   procedure Add_Late_Error (Place : Optional_Tree; Message : String);
+   --  Report the message for Place when Report_Late_Errors is called, so that
+   --  an error found in the first pass does not keep the second pass from
+   --  finding others
 
    procedure Report_Late_Errors;
    --  Report the errors found by Check_Inherited_Private

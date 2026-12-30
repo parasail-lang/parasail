@@ -23,6 +23,24 @@ with PSC.Trees.Lists;
 package PSC.Trees.Type_Decl is
    --  Representation for a declaration of a type
 
+   type Formal_Class is
+     (Not_Formal, Formal_Private, Formal_Derived, Formal_Discrete,
+      Formal_Signed, Formal_Modular, Formal_Float, Formal_Fixed,
+      Formal_Decimal, Formal_Array, Formal_Access, Formal_Interface,
+      Formal_Incomplete);
+
+   type Formal_Info is record
+      Class       : Formal_Class := Not_Formal;
+      Is_Limited  : Boolean := False;
+      Is_Tagged   : Boolean := False;
+      --  True for a private extension also
+      Has_Unknown : Boolean := False;
+      --  True if the declaration has "(<>)" for the discriminants
+      Ancestor    : Optional_Tree;
+      --  The ancestor subtype of a derived type
+   end record;
+   --  How a formal type of a generic unit of strict Ada is declared, RM 12.5
+
    type Tree is new Trees.Tree with record
       Name : Optional_Tree;   --  Name is optional on param
       Is_New_Type : Boolean := False;
@@ -40,6 +58,9 @@ package PSC.Trees.Type_Decl is
       Is_Incomplete : Boolean := False;
       --  True for a formal incomplete type of a generic unit of strict Ada,
       --  and in an instance for its actual parameter, which is not frozen
+      Info : Formal_Info;
+      --  For a formal type, and for the type that takes its place when the
+      --  generic unit itself is analyzed
    end record;
 
    function Make

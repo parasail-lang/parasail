@@ -451,13 +451,15 @@ package body PSC.Trees.Semantics.Interface_Rules is
    end Check_Views;
 
    procedure Check_Actual
-     (Formal : Module.Tree; T : Type_Decl.Tree; From : Region_Ptr) is
-   --  T gives the actual type for a formal type of a generic unit
+     (Formal : Module.Tree; T : Type_Decl.Tree; From : Region_Ptr;
+      Is_Ok : out Boolean) is
+   --  Is_Ok is False if there was something to report.  T gives the actual type for a formal type of a generic unit
       Actual : constant Sym_Ptr := Type_Named (T.Type_Definition, From);
       Kind : Kind_Of_Type;
       Category : Category_Enum;
       Actual_Interfaces : Sym_Vectors.Vector;
    begin
+      Is_Ok := True;
       Get_Category (Actual, Kind, Category);
       if Kind = Not_Known
         or else
@@ -469,6 +471,7 @@ package body PSC.Trees.Semantics.Interface_Rules is
       if Formal.Category in Interface_Category
         and then Category /= Formal.Category
       then
+         Is_Ok := False;
          Sem_Error
            (T.Type_Definition, Actual_Types.What (T)
             & " must be " & Image (Formal.Category));
@@ -476,6 +479,7 @@ package body PSC.Trees.Semantics.Interface_Rules is
       elsif Formal.Category = Synchronized_Private_Extension
         and then not Is_Synchronized_Tagged (Actual)
       then
+         Is_Ok := False;
          Sem_Error
            (T.Type_Definition, Actual_Types.What (T)
             & " must be a synchronized tagged type");
@@ -484,6 +488,7 @@ package body PSC.Trees.Semantics.Interface_Rules is
       Add_Interfaces (Actual, Actual_Interfaces);
       for Item of Interfaces_Of (Formal, From) loop
          if not Actual_Interfaces.Contains (Item) then
+            Is_Ok := False;
             Sem_Error
               (T.Type_Definition, Actual_Types.What (T)
                & " must be derived from interface " & Sym_Name (Item));
@@ -1530,14 +1535,26 @@ package body PSC.Trees.Semantics.Interface_Rules is
       end if;
    end Check_Operation;
 
-   procedure Check_Type (T : Type_Decl.Tree; From : Region_Ptr) is
+   function Are_Matching_Subtypes
+     (Left : Optional_Tree; Left_From : Region_Ptr;
+      Right : Optional_Tree; Right_From : Region_Ptr) return Boolean is
+     (Compare_Types
+        (Left, Left_From, Right, Right_From, null, null) in
+           Not_Known | Subtype_Conformant);
+
+   procedure Check_Type
+     (T : Type_Decl.Tree; From : Region_Ptr; Is_Limited : Boolean) is
       Unit : Optional_Tree := Formal_Module (T.Formal);
+      Is_Ok : Boolean;
       Sym  : Sym_Ptr;
    begin
       if Actual_Types.Is_Checked_Before (T) then
          return;
       end if;
-      Actual_Types.Check_Name (T, From);
+      Actual_Types.Check_Name (T, From, Is_Ok);
+      if not Is_Ok then
+         return;
+      end if;
       if Not_Null (T.Formal)
         and then
           (Is_Null (Unit)
@@ -1548,8 +1565,13 @@ package body PSC.Trees.Semantics.Interface_Rules is
            (T.Type_Definition, Actual_Types.What (T) & " cannot be abstract, since the formal "
             & "type is not");
       elsif Not_Null (Unit) then
-         Check_Actual (Module.Tree (Tree_Ptr_Of (Unit).all), T, From);
+         Check_Actual (Module.Tree (Tree_Ptr_Of (Unit).all), T, From, Is_Ok);
+         if Is_Ok then
+            Actual_Types.Check_Match (T, From, Is_Limited);
+         end if;
          return;
+      elsif Not_Null (T.Formal) then
+         Actual_Types.Check_Match (T, From, Is_Limited);
       elsif not T.Is_New_Type then
          if Is_Component_Of_Array (T.Name) then
             Check_Not_Abstract

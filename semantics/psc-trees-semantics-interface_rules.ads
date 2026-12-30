@@ -25,10 +25,18 @@ package PSC.Trees.Semantics.Interface_Rules is
    --  that are derived from them (RM 3.9.4, 7.3, 9.1, 9.4, 12.5.1, 12.5.5),
    --  and for uses of abstract types (RM 3.9.3 (8))
 
-   procedure Check_Type (T : Type_Decl.Tree; From : Symbols.Region_Ptr);
+   procedure Check_Type
+     (T : Type_Decl.Tree; From : Symbols.Region_Ptr; Is_Limited : Boolean);
    --  Check the declaration T in region From, once its names are known.  This
    --  includes the private type or extension that it completes, and in an
-   --  instance the formal type that it gives the actual type for.
+   --  instance the formal type that it gives the actual type for.  Is_Limited
+   --  is needed only then: it is True if the actual type is limited.
+
+   function Are_Matching_Subtypes
+     (Left : Optional_Tree; Left_From : Symbols.Region_Ptr;
+      Right : Optional_Tree; Right_From : Symbols.Region_Ptr) return Boolean;
+   --  Return True unless it is certain that the two subtypes, each named in
+   --  its region, do not match statically (RM 4.9.1)
 
    procedure Check_Object (Obj : Obj_Decl.Tree; From : Symbols.Region_Ptr);
    --  Check that the type of the object, component or formal object that is

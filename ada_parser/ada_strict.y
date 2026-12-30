@@ -81,6 +81,7 @@
 %with PSC.Source_Positions;
 %with PSC.Trees.Lists;
 %with PSC.Trees.Param_Decl;
+%with PSC.Trees.Type_Decl;
 %with PSC.Trees.Unary;
 %with PSC.Trees.Binary;
 %use PSC;
@@ -138,6 +139,7 @@
 	  Def_List : Lists.List;
 	  Def_Aspects : Lists.List;
 	  Def_Pos : Source_Positions.Source_Position;
+	  Def_Class : Type_Decl.Formal_Class := Type_Decl.Not_Formal;
 	when One_Token | One_Unary_Op | One_Binary_Op =>
 	  Source_Pos : Source_Positions.Source_Position;
 	  case Kind is
@@ -758,6 +760,7 @@ access_definition :
     }
   | ACCESS_kw ALL_kw subtype_indication {
         $$ := (One_Tree, Access_To ("Access_Values", Mark_Of ($3.Tree), $1));
+        Qualified_Name.Tree (Tree_Ptr_Of ($$.Tree).all).Is_Aliased := True;
     }
   | ACCESS_kw CONSTANT_kw subtype_indication {
         $$ := (One_Tree, Access_To
@@ -792,7 +795,8 @@ array_definition :
     ARRAY_kw '(' index_list ')' OF_kw opt_ALIASED_kw component_type {
         Check_Indexes ($3.List);
         $$ := (Type_Def, Array_Def, Def_List => $3.List,
-               Def_Tree => Component_Subtype ($6.Is_Present, $7.Tree),
+               Def_Tree => $7.Tree,
+               Def_Flags => (Is_Aliased => $6.Is_Present, others => False),
                Def_Pos => $1.Source_Pos, others => <>);
     }
   ;
@@ -1248,7 +1252,12 @@ formal_item :
                     and then $3.Kind = Optional
                     and then not $3.Is_Present,
                   Aspects => Unit_Aspects ($7.List, Global => False),
-                  Default => $6.Tree))));
+                  Default => $6.Tree,
+                  Info =>
+                    (Class => $5.Def_Class,
+                     Is_Limited => $5.Def_Flags.Is_Limited,
+                     Is_Tagged => $5.Def_Flags.Is_Tagged,
+                     Has_Unknown => Is_Box_Part ($3), Ancestor => <>)))));
         Declare_Formal_Condition
           ($2.Tree, $7.List, Is_Allowed => $5.Def_Kind = Record_Def,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
@@ -1263,7 +1272,14 @@ formal_item :
                       then (Type_Def, Extension_Def, others => <>)
                       else $6),
                      Is_Formal => $6.Def_Kind = Private_Ext_Def),
-                  Default => $6.Def_Tree))));
+                  Default => $6.Def_Tree,
+                  Info =>
+                    (Class => Type_Decl.Formal_Derived,
+                     Is_Limited => $5.Def_Flags.Is_Limited
+                       or else $5.Def_Flags.Is_Synchronized,
+                     Is_Tagged => $6.Def_Kind = Private_Ext_Def,
+                     Has_Unknown => Is_Box_Part ($3),
+                     Ancestor => Copy_Tree ($5.Def_Tree))))));
         Declare_Formal_Condition
           ($2.Tree, $6.Def_Aspects, Is_Allowed => True,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
@@ -1276,7 +1292,10 @@ formal_item :
                     (Copy_Tree ($2.Tree), Known ($3),
                      (Type_Def, Record_Def, others => <>),
                      Lists.Empty_List), Is_Incomplete => True,
-                  Default => $4.Tree))));
+                  Default => $4.Tree,
+                  Info =>
+                    (Class => Type_Decl.Formal_Incomplete,
+                     Has_Unknown => Is_Box_Part ($3), others => <>)))));
         Declare_Formal_Condition
           ($2.Tree, $5.List, Is_Allowed => False, Has_Unknown => False,
            To => Lists.Nth_Element ($$.List, 1));
@@ -1289,7 +1308,10 @@ formal_item :
                       Def_Flags => (Is_Tagged => True, others => False),
                       others => <>),
                      Lists.Empty_List), Is_Incomplete => True,
-                  Default => $6.Tree))));
+                  Default => $6.Tree,
+                  Info =>
+                    (Class => Type_Decl.Formal_Incomplete, Is_Tagged => True,
+                     Has_Unknown => Is_Box_Part ($3), others => <>)))));
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
         Check_Aspects ($4.List, A_Formal_Subprogram);
@@ -1350,46 +1372,60 @@ formal_default_name :
 --  An instance uses the actual type.  What is returned here is the definition
 --  of a type that takes its place when the generic unit itself is analyzed.
 --  See Sample_Of in PSC.Trees.Semantics.Instances.
---  TBD: The actual is not checked against the formal.
+--  Def_Class is what the actual type has to be; see Actual_Types.
 formal_type :
     '(' BOX ')' {
         $$ := (Type_Def, Enum_Def,
                Def_List => Lists.Make
                  ((Id_Tree ("@Low", $1.Source_Pos),
                    Id_Tree ("@High", $1.Source_Pos))),
+               Def_Class => Type_Decl.Formal_Discrete,
                Def_Pos => $1.Source_Pos, others => <>);
     }
   | RANGE_kw BOX {
         $$ := Direct (Numeric_Type
           ("Integers", "Integer", Sample_Range ("2_000_000_000", $1), $1));
+        $$.Def_Class := Type_Decl.Formal_Signed;
     }
   | MOD_kw BOX {
         $$ := Direct (Numeric_Type
           ("Modulars", "Modular",
            Id_Tree ("4_294_967_296", $1.Source_Pos), $1));
+        $$.Def_Class := Type_Decl.Formal_Modular;
     }
   | DIGITS_kw BOX {
         $$ := Direct (Numeric_Type
           ("Floats", "Float", Id_Tree ("6", $1.Source_Pos), $1));
+        $$.Def_Class := Type_Decl.Formal_Float;
     }
   | DELTA_kw BOX {
         $$ := Direct (Numeric_Type
           ("Fixeds", "Fixed", Id_Tree ("0.125", $1.Source_Pos), $1));
+        $$.Def_Class := Type_Decl.Formal_Fixed;
         $$.Def_List := As_List (Sample_Range ("1_000_000.0", $1));
     }
   | DELTA_kw BOX DIGITS_kw BOX {
         $$ := Direct (Decimal_Type
           (Id_Tree ("0.01", $1.Source_Pos), Id_Tree ("9", $1.Source_Pos),
            $1));
+        $$.Def_Class := Type_Decl.Formal_Decimal;
         $$.Def_List := As_List (Sample_Range ("1_000_000.0", $1));
     }
-  | array_definition { $$ := $1; }
-  | access_definition { $$ := Direct ($1.Tree); }
+  | array_definition {
+        $$ := $1;
+        $$.Def_Class := Type_Decl.Formal_Array;
+    }
+  | access_definition {
+        $$ := Direct ($1.Tree);
+        $$.Def_Class := Type_Decl.Formal_Access;
+    }
   | NOT_kw NULL_kw access_definition {
         $$ := Direct (Not_Null_Type ($3));
+        $$.Def_Class := Type_Decl.Formal_Access;
     }
   | record_qualifier PRIVATE_kw {
-        $$ := (Type_Def, Record_Def, Def_Flags => $1.Flag, others => <>);
+        $$ := (Type_Def, Record_Def, Def_Flags => $1.Flag,
+               Def_Class => Type_Decl.Formal_Private, others => <>);
     }
   | interface_qualifier INTERFACE_kw opt_interface_list {
         $$ := (Type_Def, Interface_Def, Def_List => $3.List,
@@ -1401,6 +1437,7 @@ formal_type :
                              Is_Limited_Interface => $1.Flag.Is_Limited
                                or else $1.Flag.Is_Synchronized,
                              others => False),
+               Def_Class => Type_Decl.Formal_Interface,
                others => <>);
     }
   ;
@@ -4380,13 +4417,6 @@ package body Ada_Strict_Parser is
       then Reference.Tree (Tree_Ptr_Of (Indication).all).Referent
       else Null_Optional_Tree);
 
-   function Component_Subtype
-     (Is_Aliased : Boolean; Indication : Optional_Tree)
-      return Optional_Tree is
-   --  Any variable can be the prefix of 'Access, so "aliased" is ignored.
-   --  TBD: Complain about 'Access if Is_Aliased is False
-     (Indication);
-
    function Suffixed (Name : String; N : Positive) return String is
       Img : constant String := Positive'Image (N);
    begin
@@ -4584,6 +4614,9 @@ package body Ada_Strict_Parser is
             Lists.Make ((Copy_Tree (Comp), Copy_Tree (Index_Name))),
             Def.Def_Pos),
          Id => Id_Tree ("Array_Type", Def.Def_Pos))));
+      Qualified_Name.Tree (Tree_Ptr_Of (Type_Decl.Tree (Tree_Ptr_Of
+        (Lists.Nth_Element (To, Lists.Length (To))).all).Type_Definition).all)
+          .Is_Aliased := Def.Def_Flags.Is_Aliased;
    end Declare_Array;
 
 
@@ -6584,7 +6617,7 @@ package body Ada_Strict_Parser is
                  (Tree_Of (Lists.Nth_Element (Names, I))),
                Is_Var => not Flags.Is_Constant,
                Is_Const => Flags.Is_Constant,
-               Is_Ref => False,  --  See Component_Subtype
+               Is_Ref => False,  --  Any variable can be aliased
                Is_Optional => False,
                Obj_Type => Copy_If_Not_First (Obj_Type, I),
                Obj_Value => Copy_If_Not_First (Value, I));
@@ -8084,6 +8117,11 @@ package body Ada_Strict_Parser is
       then (Optional, Is_Present => False)
       else Discriminants);
 
+   function Is_Box_Part (Discriminants : YYSType) return Boolean is
+     (Discriminants.Kind = One_List
+        and then Lists.Is_Empty (Discriminants.List));
+   --  Return True for "(<>)"
+
    function Sample_Range (Bound : String; Token : YYSType)
      return Optional_Tree is
    --  Return the range -Bound .. Bound
@@ -8097,7 +8135,8 @@ package body Ada_Strict_Parser is
      (Name : Optional_Tree; Sample : Lists.List; Is_Private : Boolean := False;
       Aspects : Lists.List := Lists.Empty_List;
       Is_Incomplete : Boolean := False;
-      Default : Optional_Tree := Null_Optional_Tree)
+      Default : Optional_Tree := Null_Optional_Tree;
+      Info : Type_Decl.Formal_Info := (others => <>))
      return Optional_Tree is
    --  Sample has the declarations of a type that takes the place of an actual
    --  type when the generic unit itself is analyzed.  They are kept in a
@@ -8110,6 +8149,15 @@ package body Ada_Strict_Parser is
    begin
       Append_List (Decls, Aspect_Entities (Name, Aspects));
       Take_Pending (Decls);
+      for I in 1 .. Lists.Length (Decls) loop
+         if Tree_Of (Lists.Nth_Element (Decls, I)) in Type_Decl.Tree
+           and then Id_Str (Type_Decl.Tree (Tree_Of
+             (Lists.Nth_Element (Decls, I))).Name) = Id_Str (Name)
+         then
+            Type_Decl.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all).Info := Info;
+         end if;
+      end loop;
       Result := Type_Decl.Make
         (Name => Name,
          Is_New_Type => False,
@@ -8123,6 +8171,7 @@ package body Ada_Strict_Parser is
       Type_Decl.Tree (Tree_Ptr_Of (Result).all).Is_Incomplete :=
         Is_Incomplete;
       Type_Decl.Tree (Tree_Ptr_Of (Result).all).Default := Default;
+      Type_Decl.Tree (Tree_Ptr_Of (Result).all).Info := Info;
       return Result;
    end Formal_Type;
 

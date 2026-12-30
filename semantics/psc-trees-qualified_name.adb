@@ -33,7 +33,8 @@ package body PSC.Trees.Qualified_Name is
    --  Build up a qualified name
    begin
       return Optional (Tree'(Trees.Tree with Prefix => Prefix, Id => Id,
-        Uses_Selection_Syntax => Uses_Selection_Syntax));
+        Uses_Selection_Syntax => Uses_Selection_Syntax,
+        Is_Aliased => False));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

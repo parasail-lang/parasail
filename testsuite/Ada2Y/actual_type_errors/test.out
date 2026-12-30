@@ -1,0 +1,117 @@
+*** derived_types.adb
+derived_types.adb:64:30: Error: the actual type for T must be derived from Shape:
+derived_types.adb:64:30: Info:   !Other
+derived_types.adb:65:30: Error: the actual type for T must be derived from Shape and tagged:
+derived_types.adb:65:30: Info:   !Integer
+derived_types.adb:68:30: Error: the actual type for T must be derived from Small:
+derived_types.adb:68:30: Info:   !Integer
+derived_types.adb:69:32: Error: the actual type for T must be derived from Small:
+derived_types.adb:69:32: Info:   !P.Priv
+derived_types.adb:72:35: Error: the actual type for T has values that are not in Digit:
+derived_types.adb:72:35: Info:   !Positive
+derived_types.adb:75:31: Error: the actual type for T cannot be constrained, since Vector is not:
+derived_types.adb:75:31: Info:   !Three
+derived_types.adb:76:31: Error: the actual type for T must be derived from Vector:
+derived_types.adb:76:31: Info:   !String
+derived_types.adb:78:30: Error: the actual type for T must be constrained, since Three is:
+derived_types.adb:78:30: Info:   !Vector
+derived_types.adb:79:30: Error: the actual type for T must have the bounds of Three:
+derived_types.adb:79:30: Info:   !Four
+derived_types.adb:82:29: Error: the actual type for T cannot be constrained, since Disc is not:
+derived_types.adb:82:29: Info:   !Disc_5
+ 10 semantic errors found
+---- All done ----
+
+Exit status 1
+*** private_types.adb
+private_types.adb:79:32: Error: the actual type for T must be definite, since T has no (<>):
+private_types.adb:79:32: Info:   !Disc
+private_types.adb:80:32: Error: the actual type for T must be definite, since T has no (<>):
+private_types.adb:80:32: Info:   !String
+private_types.adb:81:32: Error: the actual type for T must be definite, since T has no (<>):
+private_types.adb:81:32: Info:   !Tag+
+private_types.adb:82:34: Error: the actual type for T must be definite, since T has no (<>):
+private_types.adb:82:34: Info:   !P.Unknown
+private_types.adb:83:32: Error: the actual type for T cannot be limited, since T is not:
+private_types.adb:83:32: Info:   !Lim
+private_types.adb:84:32: Error: the actual type for T cannot be limited, since T is not:
+private_types.adb:84:32: Info:   !With_Task
+private_types.adb:85:33: Error: the actual type for T cannot be limited, since T is not:
+private_types.adb:85:33: Info:   !Row_Of_Tasks
+private_types.adb:86:35: Error: the actual type for T cannot be limited, since T is not:
+private_types.adb:86:35: Info:   !P.Lim_Priv
+private_types.adb:88:33: Error: the actual type for T cannot be abstract, since the formal type is not:
+private_types.adb:88:33: Info:   !Abs_Tag
+private_types.adb:92:32: Error: the actual type for T must be definite, since T has no (<>):
+private_types.adb:92:32: Info:   !Disc
+private_types.adb:96:35: Error: the actual type for T cannot be limited, since T is not:
+private_types.adb:96:35: Info:   !Lim
+private_types.adb:99:31: Error: the actual type for T must be tagged:
+private_types.adb:99:31: Info:   !Rec
+private_types.adb:100:33: Error: the actual type for T must be tagged:
+private_types.adb:100:33: Info:   !P.Priv
+private_types.adb:101:31: Error: the actual type for T cannot be abstract, since the formal type is not:
+private_types.adb:101:31: Info:   !Abs_Tag
+private_types.adb:104:33: Error: the actual type for T must be tagged:
+private_types.adb:104:33: Info:   !Worker
+private_types.adb:107:38: Error: the actual type for T must have 1 discriminant:
+private_types.adb:107:38: Info:   !Rec
+private_types.adb:108:38: Error: the actual type for T must have 1 discriminant:
+private_types.adb:108:38: Info:   !Two_Disc
+private_types.adb:109:38: Error: discriminant N of the actual type for T must be of subtype Natural:
+private_types.adb:109:38: Info:   !Small_Disc
+private_types.adb:110:38: Error: the actual type for T cannot be constrained:
+private_types.adb:110:38: Info:   !Disc_5
+private_types.adb:114:42: Error: the actual type for T cannot be abstract, since the formal type is not:
+private_types.adb:114:42: Info:   !Abs_Tag
+private_types.adb:116:42: Error: the actual type for T must be tagged:
+private_types.adb:116:42: Info:   !Rec
+private_types.adb:127:35: Error: the actual type for T cannot be limited, since T is not:
+private_types.adb:127:35: Info:   !Lim_T
+private_types.adb:128:35: Error: the actual type for T must be definite, since T has no (<>):
+private_types.adb:128:35: Info:   !Unk_T
+private_types.adb:130:34: Error: the actual type for T must be tagged:
+private_types.adb:130:34: Info:   !Priv_T
+private_types.adb:132:35: Error: the actual type for T cannot be an incomplete type:
+private_types.adb:132:35: Info:   !Inc_T
+ 25 semantic errors found
+---- All done ----
+
+Exit status 1
+*** scalar_types.adb
+scalar_types.adb:57:33: Error: the actual type for T must be a discrete type:
+scalar_types.adb:57:33: Info:   !Real
+scalar_types.adb:58:35: Error: the actual type for T must be a discrete type, but that is private:
+scalar_types.adb:58:35: Info:   !P.Hidden
+scalar_types.adb:59:33: Error: the actual type for T must be a discrete type:
+scalar_types.adb:59:33: Info:   !String
+scalar_types.adb:60:33: Error: the actual type for T must be a discrete type:
+scalar_types.adb:60:33: Info:   !Duration
+scalar_types.adb:64:31: Error: the actual type for T must be a signed integer type:
+scalar_types.adb:64:31: Info:   !Byte
+scalar_types.adb:65:31: Error: the actual type for T must be a signed integer type:
+scalar_types.adb:65:31: Info:   !Color
+scalar_types.adb:68:32: Error: the actual type for T must be a modular type:
+scalar_types.adb:68:32: Info:   !Integer
+scalar_types.adb:71:29: Error: the actual type for T must be a floating point type:
+scalar_types.adb:71:29: Info:   !Volt
+scalar_types.adb:72:31: Error: the actual type for T must be a floating point type, but that is private:
+scalar_types.adb:72:31: Info:   !P.Hidden_Real
+scalar_types.adb:73:29: Error: the actual type for T must be a floating point type:
+scalar_types.adb:73:29: Info:   !Integer
+scalar_types.adb:76:30: Error: the actual type for T must be an ordinary fixed point type:
+scalar_types.adb:76:30: Info:   !Money
+scalar_types.adb:77:30: Error: the actual type for T must be an ordinary fixed point type:
+scalar_types.adb:77:30: Info:   !Real
+scalar_types.adb:79:32: Error: the actual type for T must be a decimal fixed point type:
+scalar_types.adb:79:32: Info:   !Volt
+scalar_types.adb:88:36: Error: the actual type for T must be a discrete type, but that is private:
+scalar_types.adb:88:36: Info:   !Any
+scalar_types.adb:90:34: Error: the actual type for T must be a signed integer type:
+scalar_types.adb:90:34: Info:   !Discrete
+scalar_types.adb:91:33: Error: the actual type for T must be an ordinary fixed point type:
+scalar_types.adb:91:33: Info:   !Dec
+ 16 semantic errors found
+---- All done ----
+
+Exit status 1

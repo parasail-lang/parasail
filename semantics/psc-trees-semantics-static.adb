@@ -48,6 +48,7 @@ with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Globals;
+with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
 with PSC.Trees.Semantics.Strict_Ada;
@@ -28890,7 +28891,19 @@ package body PSC.Trees.Semantics.Static is
          Globals.Check_Type (T, Visitor.Decl_Region);
       end if;
       if Is_Strict (Visitor) then
-         Interface_Rules.Check_Type (T, Visitor.Decl_Region);
+         declare
+            Outer_View : constant Region_Ptr := View_Region;
+            Is_Limited : Boolean := False;
+         begin
+            if Not_Null (T.Formal)
+              and then T.Sem_Info.all in Type_Semantic_Info'Class
+            then
+               View_Region := Actual_Types.Place_Of (Visitor.Decl_Region);
+               Is_Limited := Is_Limited_Here (Type_Sem_Ptr (T.Sem_Info));
+               View_Region := Outer_View;
+            end if;
+            Interface_Rules.Check_Type (T, Visitor.Decl_Region, Is_Limited);
+         end;
       end if;
 
       if Is_Strict (Visitor) and then Visitor.Mode in Analyze_Exprs then

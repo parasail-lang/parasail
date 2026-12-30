@@ -42,9 +42,23 @@ package PSC.Trees.Semantics.Actual_Types is
    --  Return True if T gives the actual type for a formal type, but this is
    --  its default, which was checked with the generic unit
 
-   procedure Check_Name (T : Type_Decl.Tree; From : Symbols.Region_Ptr);
+   procedure Check_Name
+     (T : Type_Decl.Tree; From : Symbols.Region_Ptr; Is_Ok : out Boolean);
    --  Check that the name in T, declared in region From, is that of a type if
    --  T gives the actual type for a formal type; and if it is a default, that
-   --  the type is declared before the formal type
+   --  the type is declared before the formal type.  Is_Ok is False if there
+   --  was something to report.
+
+   procedure Check_Match
+     (T : Type_Decl.Tree; From : Symbols.Region_Ptr; Is_Limited : Boolean);
+   --  Check that the type named in T, declared in region From, matches the
+   --  formal type, if T gives the actual type for one.  Is_Limited is True if
+   --  it is limited there.  The rules for interfaces are not checked here,
+   --  see Interface_Rules.  Nothing is reported if a property of the type is
+   --  not known.
+
+   function Place_Of (From : Symbols.Region_Ptr) return Symbols.Region_Ptr;
+   --  Return the region where the instance is that declares the actual types
+   --  in region From, or From itself in the sample of a generic unit
 
 end PSC.Trees.Semantics.Actual_Types;

@@ -45,7 +45,8 @@ package body PSC.Trees.Type_Decl is
                       Type_Definition => Type_Definition,
                       Partial_View | Formal | Default =>
                         Null_Optional_Tree,
-                      Is_Incomplete => False));
+                      Is_Incomplete => False,
+                      Info => <>));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

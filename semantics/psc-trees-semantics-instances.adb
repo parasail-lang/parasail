@@ -47,6 +47,7 @@ with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
 with PSC.Trees.While_Stmt;
 with PSC.Trees.Semantics.Actual_Types;
+with PSC.Trees.Semantics.Strict_Ada;
 package body PSC.Trees.Semantics.Instances is
 
    use type Lists.List;
@@ -629,7 +630,8 @@ package body PSC.Trees.Semantics.Instances is
       and then Is_Null (Binary.Tree (Tree_Ptr_Of (OT).all).Left_Operand)
       and then Is_Null (Binary.Tree (Tree_Ptr_Of (OT).all).Right_Operand));
 
-   function Bind (Formal, Actual, Instance : Optional_Tree)
+   function Bind
+     (Formal, Actual, Instance : Optional_Tree; Is_Missing : out Boolean)
      return Optional_Tree is
    --  Return the declaration that gives the formal parameter its meaning.
    --  Actual is null if there is none.
@@ -642,6 +644,7 @@ package body PSC.Trees.Semantics.Instances is
       --  "+" is a string if the formal is an object
       Default : Optional_Tree;
    begin
+      Is_Missing := False;
       if T in Type_Decl.Tree then
          if Is_Null (Value) then
             --  Its names are those of the generic unit
@@ -737,9 +740,11 @@ package body PSC.Trees.Semantics.Instances is
          end;
       end if;
 
-      Sem_Error
+      --  Do not hide the errors that only the second pass finds
+      Strict_Ada.Add_Late_Error
         (Instance, "Missing actual for generic formal " &
          Subtree_Image (Name_Of_Formal (Formal)));
+      Is_Missing := True;
       return Null_Optional_Tree;
    end Bind;
 
@@ -968,6 +973,7 @@ package body PSC.Trees.Semantics.Instances is
               Lists.Nth_Element (Spec.Module_Formals, I);
             Actual : constant Optional_Tree := Actual_For (Formal, I);
             Binding : Optional_Tree;
+            Is_Missing : Boolean;
          begin
             if Tree_Ptr_Of (Formal).all in Type_Decl.Tree then
                Lists.Append (Conditions, Deep_Copy (Condition_Functions
@@ -1004,7 +1010,8 @@ package body PSC.Trees.Semantics.Instances is
                      --  Check the default, RM 12.5 (7.1/5), as if it were
                      --  the actual type.  Earlier formal types are samples.
                      Binding :=
-                       Bind (Formal, Null_Optional_Tree, Unit.Instance_Of);
+                       Bind (Formal, Null_Optional_Tree, Unit.Instance_Of,
+                             Is_Missing);
                      Type_Decl.Tree (Tree_Ptr_Of (Binding).all).Name := Id
                        (Subtree_Image (Name_Of_Formal (Formal))
                           & Actual_Types.Default_Suffix,
@@ -1014,8 +1021,18 @@ package body PSC.Trees.Semantics.Instances is
                   end if;
                end;
             else
-               Binding := Bind (Formal, Actual, Unit.Instance_Of);
-               if Not_Null (Binding) then
+               Binding :=
+                 Bind (Formal, Actual, Unit.Instance_Of, Is_Missing);
+               if Is_Missing then
+                  --  Go on as if it were there
+                  declare
+                     Sample : constant Lists.List := Sample_Of (Formal);
+                  begin
+                     for J in 1 .. Lists.Length (Sample) loop
+                        Lists.Append (Result, Lists.Nth_Element (Sample, J));
+                     end loop;
+                  end;
+               elsif Not_Null (Binding) then
                   Name_Subprogram_Type (Binding);
                   Lists.Append (Result, Binding);
                end if;

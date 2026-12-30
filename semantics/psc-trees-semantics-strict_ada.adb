@@ -10962,26 +10962,53 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Known := False;
    end Evaluate;
 
+   procedure Get_Bound
+     (Const : Sym_Ptr; Value : out Long_Long_Integer; Known : out Boolean) is
+   --  Get the value of the hidden constant Const for a bound, if it is static
+   begin
+      Value := 0;
+      Known := False;
+      if Const /= null and then Not_Null (Const.Definition)
+        and then Tree_Ptr_Of (Const.Definition).all in Obj_Decl.Tree
+      then
+         Evaluate
+           (Obj_Decl.Tree (Tree_Ptr_Of (Const.Definition).all).Obj_Value,
+            Const.Enclosing_Region, Value, Known);
+      end if;
+   end Get_Bound;
+
+   function Have_Same_Index_Ranges (Left, Right : Sym_Ptr) return Boolean is
+      Left_Row, Right_Row : Sym_Ptr;
+      Left_Value, Right_Value : Long_Long_Integer;
+      Left_Known, Right_Known : Boolean;
+   begin
+      for I in 1 .. Max_Chain loop
+         Left_Row := Row_Type (Left, I);
+         Right_Row := Row_Type (Right, I);
+         for Is_Low in Boolean loop
+            Get_Bound
+              (Find (Left_Row, (if Is_Low then "First_1" else "Last_1")),
+               Left_Value, Left_Known);
+            Get_Bound
+              (Find (Right_Row, (if Is_Low then "First_1" else "Last_1")),
+               Right_Value, Right_Known);
+            if Left_Known and then Right_Known
+              and then Left_Value /= Right_Value
+            then
+               return False;
+            end if;
+         end loop;
+         exit when Find (Left_Row, "Row") = null
+           or else Find (Right_Row, "Row") = null;
+      end loop;
+      return True;
+   end Have_Same_Index_Ranges;
+
    procedure Get_Static_Range
      (Sym : Sym_Ptr; Low, High : out Long_Long_Integer; Known : out Boolean) is
    --  Get the bounds of a discrete subtype of strict Ada, if they are static
       High_Known : Boolean := False;
       Next : Sym_Ptr := Sym;
-
-      procedure Get_Bound
-        (Const : Sym_Ptr; Value : out Long_Long_Integer;
-         Known : out Boolean) is
-      begin
-         Value := 0;
-         Known := False;
-         if Const /= null and then Not_Null (Const.Definition)
-           and then Tree_Ptr_Of (Const.Definition).all in Obj_Decl.Tree
-         then
-            Evaluate
-              (Obj_Decl.Tree (Tree_Ptr_Of (Const.Definition).all).Obj_Value,
-               Const.Enclosing_Region, Value, Known);
-         end if;
-      end Get_Bound;
    begin
       Low := 0;
       High := 0;
@@ -12532,6 +12559,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end loop;
       return Null_Optional_Tree;
    end Class_Wide_Operation;
+
+   procedure Add_Late_Error (Place : Optional_Tree; Message : String) is
+   begin
+      Late_Errors.Append
+        ((Place, Strings.String_Lookup (Message), Is_Place => False));
+   end Add_Late_Error;
 
    procedure Report_Late_Errors is
    begin
