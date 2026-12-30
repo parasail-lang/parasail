@@ -1,5 +1,6 @@
 --  Where objects are initialized by default.  GNAT does not check the
 --  allocator, and its message is another one.
+with Ada.Characters.Handling;
 with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Assertions; use Ada.Assertions;
 with Ada.Finalization;
@@ -134,7 +135,9 @@ begin
    begin
       declare X : Text (0); begin Put_Line ("wrong"); end;
    exception
-      when E : Assertion_Error => Put_Line (Exception_Message (E));
+      when E : Assertion_Error =>
+         --  The compiler might fold the case of names
+         Put_Line (Ada.Characters.Handling.To_Lower (Exception_Message (E)));
    end;
    Accept_All := False;
    begin

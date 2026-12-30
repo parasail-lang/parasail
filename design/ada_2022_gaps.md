@@ -202,15 +202,15 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2026-12-29 (c8dfbac; Ada2Y and ACATS_2Y 4690f87)
+## 6. Results on 2026-12-30 (3cb3250, and the commit after it for Ada2Y, ACATS_2Y and compiled code)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 85 tests pass, also with shared generics |
-| ACATS 4.2 | 2295 tests pass, 71 more than at 314fd29. Six of them ran out of time or memory in the full run on a busy computer, and passed when run again |
-| ACATS_2Y | 117 tests pass; most of the others need features of Ada 202Y that are not implemented |
+| Ada2Y | all 87 tests pass |
+| ACATS 4.2 | 2302 tests pass, 7 more than at c8dfbac (C93004F, C94002B, C94002E, C94002F, C94002G, CC3019B, CC3019C). All 2294 tests of the lists `expected_pass_42*.txt` pass; three of them only when run again with more time. C93005E failed; it fails now and then, also with older versions |
+| ACATS_2Y | 125 tests pass; most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
-| Compiled code | 307 programs give the same as with the interpreter, 100 are skipped, 2 differ, both as expected (`user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable); all files agree on the type descriptors |
+| Compiled code | 322 programs give the same as with the interpreter, 106 are skipped, 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as at 314fd29). All files agree on the type descriptors |
 
 Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
 counted here as not passed.

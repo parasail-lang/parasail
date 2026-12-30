@@ -42,7 +42,7 @@ Is_New 0;Is_New 0; boxes
 Is_New 0; allocator
  with a value
 Is_New 0; in Make; function
-Is_Blank 0;the default initial condition of Text is not satisfied
+Is_Blank 0;the default initial condition of text is not satisfied
 Is_New 0; Assertion_Error
 *** policies.adb
  Off

@@ -15856,6 +15856,21 @@ package body PSC.Trees.Semantics.Dynamic is
                          Type_Info => Run_Time_Type_Info
                                         (Type_Of_Null,
                                          Referring_Module => Enc_Module)));
+                  elsif Visitor.Target_Object.VM_Obj_Id /=
+                    Visitor.Target_VM_Info
+                  then
+                     --  The null is there already, but in another VM register,
+                     --  which matters in compiled code
+                     Emit
+                       (Visitor,
+                        (Copy_Word_Op,
+                         Source_Pos => Source_Pos,
+                         Destination => (Local_Area,
+                                         Visitor.Target_Local_Offset,
+                                         Visitor.Target_VM_Info),
+                         Dest_Name => Visitor.Dest_Name,
+                         Source => Visitor.Target_Object,
+                         Might_Be_Null => True));
                   end if;
                else
                   --  Store a (local, possibly large) null

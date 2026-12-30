@@ -141,8 +141,8 @@ Limits:
 * A condition of a formal type can hardly use the object, since formal subprograms are not primitive operations; see problem W4 in
   `RM_7_3_3_Problems.md` of the tests.
 
-Checks at 4690f87: Ada2Y, also with shared generics; 200 of 200 sampled ACATS tests; ACATS_2Y with 117 passed. Compiled
-code and the full ACATS wait for the end of the next major task, as section 3 says.
+Checks at 4690f87: Ada2Y, also with shared generics; 200 of 200 sampled ACATS tests; ACATS_2Y with 117 passed. The
+full ACATS and compiled code were checked with the packages `Stable`, see section 6 of `ada_2022_gaps.md`.
 
 GNAT differs from us in this: no test for some allocators, the text of the message, and the aspect for formal
 types, which it rejects.

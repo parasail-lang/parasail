@@ -94,8 +94,8 @@ interpreter as with GNAT 16.2.0. So nothing is missing in the front end for the 
 | 2 | Lists, maps, sets and trees; CXAI038 to CXAI040 | done |
 | 3 | Bounded and indefinite containers; CXAI041, BXAI009 | done |
 | 4 | `Iterator_View` in the front end; B551003, C552004 | done |
-| 5 | The aspect in the containers; speed of loops; topics of Ada2Y; notes | done, one commit for steps 1 to 5 |
-| 6 | Checks at the end: all suites, full ACATS, compiled code | |
+| 5 | The aspect in the containers; speed of loops; topics of Ada2Y; notes | done, one commit (3cb3250) for steps 1 to 5 |
+| 6 | Checks at the end: all suites, full ACATS, compiled code | done; results in section 6 of `ada_2022_gaps.md` |
 
 No question for the user is open: the plan has no choice that changes what programs do, except the
 one about cost, which is only taken if the measurement calls for it.
@@ -114,5 +114,9 @@ The packages needed more than the prototype showed. These were corrected; the te
 * `scalars/derived_bounds.adb`: `T'First` had the type of the parent, if T is derived from a constrained integer subtype.
 * `iterator_view_errors/uses.adb`: an object of a type with discriminants needs a constraint or an initial value (3.3.1).
 * `for E of P.Comp`, where P is an access value, was rejected.
+
+The check of compiled code found one more: `null` for a controlled component of an extension with discriminants was left in
+the wrong VM register, so that no program with a container could be compiled (`tagged/controlled_extension.adb`). The
+interpreter does not notice this. So a change of the containers is worth a check with compiled code of its own.
 
 Remaining gaps that were found on the way are in section 4 of `ada_2022_gaps.md`.
