@@ -82,7 +82,7 @@ One commit each. After each step: the tests of ACATS_2Y, Ada2Y, and a random sam
 
 | Step | Contents | State |
 |---|---|---|
-| 1 | Inherited nonblocking operations | |
+| 1 | Inherited nonblocking operations | done; an abstract or null operation that is inherited from a parent that allows blocking and from a nonblocking interface is still said to block |
 | 2 | Limited types: assignment, equality, initialization | |
 | 3 | `'Mod` of a conversion | |
 | 4 | The three packages; tests in Ada2Y, `streams`: the model, a stream of more than 65533 elements, an extension | |

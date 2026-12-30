@@ -1164,6 +1164,14 @@ package body PSC.Trees.Semantics.Globals is
                --  A predefined operator, or a part of the implementation
                return False;
             end if;
+            if Next.Originating_Operation /= null
+              and then Next.Originating_Operation /= Next
+              and then Next.Originating_Operation.Associated_Symbol /= null
+            then
+               --  Inherited from the parent type; RM 9.5 (29/5)
+               return Allows_Blocking
+                 (Next.Originating_Operation, Explicit_Only, Depth + 1);
+            end if;
             if Next.Associated_Symbol.Enclosing_Region /= null
               and then Next.Associated_Symbol.Enclosing_Region.Kind =
                 Module_Region_Kind

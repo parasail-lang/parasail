@@ -9,6 +9,12 @@ access_calls.adb:25:10: Error: A call through a value of type Action might block
 ---- All done ----
 
 Exit status 1
+*** inherited.adb
+inherited.adb:23:13: Error: This call of Wait might block, so it is not allowed in Try, which is nonblocking
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
 *** library.adb
 library.adb:20:19: Error: This call of Ada.Text_IO.Put might block, so it is not allowed in P, which is nonblocking
 library.adb:21:27: Error: This call of Ada.Integer_Text_IO.Put might block, so it is not allowed in P, which is nonblocking
