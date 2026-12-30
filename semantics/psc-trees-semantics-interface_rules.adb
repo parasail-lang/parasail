@@ -32,6 +32,7 @@ with PSC.Trees.Qualified_Name;
 with PSC.Trees.Qualifier;
 with PSC.Trees.Reference;
 with PSC.Trees.Selection;
+with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Strict_Ada;
@@ -469,14 +470,14 @@ package body PSC.Trees.Semantics.Interface_Rules is
         and then Category /= Formal.Category
       then
          Sem_Error
-           (T.Type_Definition, "the actual type for " & Name_Of (Formal)
+           (T.Type_Definition, Actual_Types.What (T)
             & " must be " & Image (Formal.Category));
          return;
       elsif Formal.Category = Synchronized_Private_Extension
         and then not Is_Synchronized_Tagged (Actual)
       then
          Sem_Error
-           (T.Type_Definition, "the actual type for " & Name_Of (Formal)
+           (T.Type_Definition, Actual_Types.What (T)
             & " must be a synchronized tagged type");
          return;
       end if;
@@ -484,7 +485,7 @@ package body PSC.Trees.Semantics.Interface_Rules is
       for Item of Interfaces_Of (Formal, From) loop
          if not Actual_Interfaces.Contains (Item) then
             Sem_Error
-              (T.Type_Definition, "the actual type for " & Name_Of (Formal)
+              (T.Type_Definition, Actual_Types.What (T)
                & " must be derived from interface " & Sym_Name (Item));
             return;
          end if;
@@ -1533,6 +1534,10 @@ package body PSC.Trees.Semantics.Interface_Rules is
       Unit : Optional_Tree := Formal_Module (T.Formal);
       Sym  : Sym_Ptr;
    begin
+      if Actual_Types.Is_Checked_Before (T) then
+         return;
+      end if;
+      Actual_Types.Check_Name (T, From);
       if Not_Null (T.Formal)
         and then
           (Is_Null (Unit)
@@ -1540,8 +1545,7 @@ package body PSC.Trees.Semantics.Interface_Rules is
         and then Is_Abstract (T.Type_Definition, From)
       then
          Sem_Error
-           (T.Type_Definition, "the actual type for "
-            & Subtree_Image (T.Name) & " cannot be abstract, since the formal "
+           (T.Type_Definition, Actual_Types.What (T) & " cannot be abstract, since the formal "
             & "type is not");
       elsif Not_Null (Unit) then
          Check_Actual (Module.Tree (Tree_Ptr_Of (Unit).all), T, From);

@@ -1,0 +1,34 @@
+*** kinds.adb
+kinds.adb:10:40: Error: the default for T1 cannot be abstract, since the formal type is not:
+kinds.adb:10:40: Info:   Hidden
+kinds.adb:12:35: Error: the default for T3 must be a nonlimited interface:
+kinds.adb:12:35: Info:   Item
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** missing.adb
+missing.adb:9:22: Error: Missing actual for generic formal T2:
+missing.adb:9:22: Info:   G
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** names.adb
+names.adb:39:26: Error: the actual parameter for Color must be a type:
+names.adb:39:26: Info:   !Pkg
+names.adb:12:33: Error: "Undefined" is not visible
+names.adb:13:37: Error: "Nothing" is not declared in Pkg
+names.adb:20:33: Error: the default for T3 must be a type:
+names.adb:20:33: Info:   Pkg
+names.adb:18:33: Error: "Later" is not visible, since it is declared later:
+names.adb:18:33: Info:   Later
+names.adb:28:33: Error: the default for Color cannot be this type itself:
+names.adb:28:33: Info:   Color
+names.adb:33:33: Error: Type Obj is not visible:
+names.adb:33:33: Info:   Obj
+names.adb:33:33: Error: Obj has no interpretation as a module or a type:
+ 8 semantic errors found; there may be more after correcting the names
+---- All done ----
+
+Exit status 1

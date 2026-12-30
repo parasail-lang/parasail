@@ -46,6 +46,7 @@ with PSC.Trees.Selection;
 with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
 with PSC.Trees.While_Stmt;
+with PSC.Trees.Semantics.Actual_Types;
 package body PSC.Trees.Semantics.Instances is
 
    use type Lists.List;
@@ -639,11 +640,13 @@ package body PSC.Trees.Semantics.Instances is
            or else Tree_Ptr_Of (Actual).all not in Identifier.Tree
            or else not Is_Operator (Id_Str (Actual)));
       --  "+" is a string if the formal is an object
+      Default : Optional_Tree;
    begin
       if T in Type_Decl.Tree then
          if Is_Null (Value) then
             --  Its names are those of the generic unit
-            Value := Deep_Copy (Type_Decl.Tree (T).Default);
+            Default := Type_Decl.Tree (T).Default;
+            Value := Deep_Copy (Default);
          end if;
          if Not_Null (Value) then
             if Tree_Ptr_Of (Value).all in Property.Tree
@@ -669,6 +672,7 @@ package body PSC.Trees.Semantics.Instances is
                --  This is the aspect Nonblocking; see Formal_Type
                Tree_Ptr_Of (Result).Post_Annotation := T.Post_Annotation;
                Type_Decl.Tree (Tree_Ptr_Of (Result).all).Formal := Formal;
+               Type_Decl.Tree (Tree_Ptr_Of (Result).all).Default := Default;
                Type_Decl.Tree (Tree_Ptr_Of (Result).all).Is_Incomplete :=
                  Type_Decl.Tree (T).Is_Incomplete;
             end return;
@@ -992,6 +996,22 @@ package body PSC.Trees.Semantics.Instances is
                      end if;
                      Lists.Append (Result, Lists.Nth_Element (Sample, J));
                   end loop;
+                  if Is_Whole_Sample
+                    and then Tree_Ptr_Of (Formal).all in Type_Decl.Tree
+                    and then Not_Null (Type_Decl.Tree
+                      (Tree_Ptr_Of (Formal).all).Default)
+                  then
+                     --  Check the default, RM 12.5 (7.1/5), as if it were
+                     --  the actual type.  Earlier formal types are samples.
+                     Binding :=
+                       Bind (Formal, Null_Optional_Tree, Unit.Instance_Of);
+                     Type_Decl.Tree (Tree_Ptr_Of (Binding).all).Name := Id
+                       (Subtree_Image (Name_Of_Formal (Formal))
+                          & Actual_Types.Default_Suffix,
+                        Find_Source_Pos (Type_Decl.Tree
+                          (Tree_Ptr_Of (Formal).all).Default));
+                     Lists.Append (Result, Binding);
+                  end if;
                end;
             else
                Binding := Bind (Formal, Actual, Unit.Instance_Of);

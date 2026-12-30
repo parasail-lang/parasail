@@ -104,7 +104,7 @@ and designated subtypes, and of discriminants.
 |---|---|---|
 | 1 | Syntax, and the default in instances; tests in `Ada2Y` | done; `Ada2Y/formal_type_defaults` |
 | 2 | Formal packages without an actual part | done; also defaults of other formal parameters, unless there is `(<>)` or `others => <>` |
-| 3 | The default is checked at the generic declaration: its name, and what is checked for actuals today | |
+| 3 | The default is checked at the generic declaration: its name, and what is checked for actuals today | done; the rules are in the new unit `PSC.Trees.Semantics.Actual_Types`; `T@Default` is a subtype in the sample of the unit, and nothing is reported again in an instance that uses the default |
 | 4 | Matching, for defaults and actuals: private, tagged, derived, incomplete and scalar types (12.5.1, 12.5.2) | |
 | 5 | Matching, for defaults and actuals: array and access types (12.5.3, 12.5.4) | |
 | 6 | Full ACATS, the six suites, compiled code; notes | |

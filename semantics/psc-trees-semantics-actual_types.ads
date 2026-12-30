@@ -1,0 +1,50 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2026, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public --
+-- License for  more details.  You should have  received  a copy of the GNU --
+-- General  Public  License  distributed  with  this  software;   see  file --
+-- COPYING3.  If not, go to http://www.gnu.org/licenses for a complete copy --
+-- of the license.                                                          --
+------------------------------------------------------------------------------
+
+with PSC.Symbols;
+with PSC.Trees.Type_Decl;
+package PSC.Trees.Semantics.Actual_Types is
+   --  Legality rules of strict Ada for the actual type that an instance of a
+   --  generic unit gives for a formal type, and for the default of a formal
+   --  type (RM 12.5)
+
+   Default_Suffix : constant String := "@Default";
+   --  When a generic unit itself is analyzed, "T@Default" is a subtype that
+   --  gives the default of the formal type T.  Nothing uses it.
+
+   function Is_Default (T : Type_Decl.Tree) return Boolean;
+   --  Return True if T declares the subtype T@Default
+
+   function Formal_Name (T : Type_Decl.Tree) return String;
+   --  Return the name of the formal type for which T, which can be such a
+   --  default, gives the actual type
+
+   function What (T : Type_Decl.Tree) return String is
+     ("the " & (if Is_Default (T) then "default" else "actual type") & " for "
+      & Formal_Name (T));
+   --  How to call it in a message
+
+   function Is_Checked_Before (T : Type_Decl.Tree) return Boolean;
+   --  Return True if T gives the actual type for a formal type, but this is
+   --  its default, which was checked with the generic unit
+
+   procedure Check_Name (T : Type_Decl.Tree; From : Symbols.Region_Ptr);
+   --  Check that the name in T, declared in region From, is that of a type if
+   --  T gives the actual type for a formal type; and if it is a default, that
+   --  the type is declared before the formal type
+
+end PSC.Trees.Semantics.Actual_Types;
