@@ -546,4 +546,78 @@ package body Ada.Containers.Bounded_Hashed_Maps is
       Buffer.Put ("]");
    end Put_Image;
 
+   -------------
+   -- Streams --
+   -------------
+
+   --  Instances of the bounded and unbounded container use the same format,
+   --  RM A.18.19 (12/3 .. 15/3)
+
+   procedure Add_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in out Map; Count : Count_Type)
+   is
+   begin
+      for I in 1 .. Count loop
+         declare
+            Key : constant Key_Type := Key_Type'Input (Stream);
+         begin
+            Insert (Item, Key, Element_Type'Input (Stream));
+         end;
+      end loop;
+   end Add_Items;
+
+   procedure Read_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Map)
+   is
+      Count : Count_Type;
+   begin
+      Clear (Item);
+      Count_Type'Read (Stream, Count);
+      Add_Items (Stream, Item, Count);
+   end Read_Items;
+
+   function Input_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+      return Map
+   is
+      Count : Count_Type;
+   begin
+      Count_Type'Read (Stream, Count);
+      return Result : Map (Count, Default_Modulus (Count)) do
+         Add_Items (Stream, Result, Count);
+      end return;
+   end Input_Items;
+
+   procedure Write_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Map)
+   is
+      Position : Cursor := First (Item);
+   begin
+      Count_Type'Write (Stream, Length (Item));
+      while Has_Element (Position) loop
+         Key_Type'Output (Stream, Key (Position));
+         Element_Type'Output (Stream, Element (Position));
+         Next (Position);
+      end loop;
+   end Write_Items;
+
+   procedure Read_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Cursor)
+   is
+   begin
+      raise Program_Error with "stream attribute of a cursor";
+   end Read_Cursor;
+
+   procedure Write_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Cursor)
+   is
+   begin
+      raise Program_Error with "stream attribute of a cursor";
+   end Write_Cursor;
+
 end Ada.Containers.Bounded_Hashed_Maps;

@@ -749,4 +749,73 @@ package body Ada.Containers.Bounded_Hashed_Sets is
       Buffer.Put ("]");
    end Put_Image;
 
+   -------------
+   -- Streams --
+   -------------
+
+   --  Instances of the bounded and unbounded container use the same format,
+   --  RM A.18.19 (12/3 .. 15/3)
+
+   procedure Add_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in out Set; Count : Count_Type)
+   is
+   begin
+      for I in 1 .. Count loop
+         Insert (Item, Element_Type'Input (Stream));
+      end loop;
+   end Add_Items;
+
+   procedure Read_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Set)
+   is
+      Count : Count_Type;
+   begin
+      Clear (Item);
+      Count_Type'Read (Stream, Count);
+      Add_Items (Stream, Item, Count);
+   end Read_Items;
+
+   function Input_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+      return Set
+   is
+      Count : Count_Type;
+   begin
+      Count_Type'Read (Stream, Count);
+      return Result : Set (Count, Default_Modulus (Count)) do
+         Add_Items (Stream, Result, Count);
+      end return;
+   end Input_Items;
+
+   procedure Write_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Set)
+   is
+      Position : Cursor := First (Item);
+   begin
+      Count_Type'Write (Stream, Length (Item));
+      while Has_Element (Position) loop
+         Element_Type'Output (Stream, Element (Position));
+         Next (Position);
+      end loop;
+   end Write_Items;
+
+   procedure Read_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Cursor)
+   is
+   begin
+      raise Program_Error with "stream attribute of a cursor";
+   end Read_Cursor;
+
+   procedure Write_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Cursor)
+   is
+   begin
+      raise Program_Error with "stream attribute of a cursor";
+   end Write_Cursor;
+
 end Ada.Containers.Bounded_Hashed_Sets;

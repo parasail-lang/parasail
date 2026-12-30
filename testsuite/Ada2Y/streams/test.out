@@ -5,6 +5,28 @@ wxyz
 TRUE
  42
 Exit status 0
+*** bounded_input.adb
+ 4 4
+ 4 8
+ 4TRUE
+Exit status 0
+*** container_streams.adb
+TRUE 3 5C
+Az
+TRUE
+vectors
+TRUE
+Capacity_Error
+TRUEthree 2 8
+Input and Output
+ 16TRUEc 4TRUE
+lists and maps
+ 3 3TRUE 2
+sets and trees
+ 1 11 111 12 2
+bounded tree
+Program_Error
+Exit status 0
 *** inputs.adb
 abcdTRUE 7 6
 Exit status 0

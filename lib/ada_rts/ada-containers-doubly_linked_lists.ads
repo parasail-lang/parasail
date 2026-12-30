@@ -10,6 +10,7 @@ with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
 with Ada.Containers.Tampering;
 with Ada.Iterator_Interfaces;
+with Ada.Streams;
 with Ada.Strings.Text_Buffers;
 
 generic
@@ -216,7 +217,13 @@ private
    type List is new Ada.Finalization.Controlled with record
       Data : Data_Access;  --  Can be null for an empty list
    end record
-     with Put_Image => Put_Image;
+     with Put_Image => Put_Image, Read => Read_Items, Write => Write_Items;
+   procedure Read_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out List);
+   procedure Write_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in List);
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
       Arg    : in List);
@@ -226,7 +233,15 @@ private
    type Cursor is record
       Data : Data_Access;
       Ptr  : Node_Access;
-   end record;
+   end record
+     with Read => Read_Cursor, Write => Write_Cursor;
+   procedure Read_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Cursor);
+   procedure Write_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Cursor);
+   --  These raise Program_Error
    No_Element : constant Cursor := (Data => null, Ptr => null);
 
    package Chunked is new Ada.Containers.Chunked_Iterators

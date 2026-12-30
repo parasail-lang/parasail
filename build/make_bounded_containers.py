@@ -60,7 +60,38 @@ is
      new Ada.Finalization.Controlled with
    record
 '''),
+        ('''\
+     with Put_Image => Put_Image, Read => Read_Items, Write => Write_Items;
+''', f'''\
+     with Put_Image => Put_Image, Read => Read_Items, Write => Write_Items,
+          Input => Input_Items, Output => Write_Items;
+   function Input_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+      return {kind};
+   --  The default would write and read the capacity too
+'''),
     ]
+
+
+def input_items(kind, constraint):
+    """Define the function for the attribute Input."""
+    return (f'''\
+   procedure Write_Items
+''', f'''\
+   function Input_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+      return {kind}
+   is
+      Count : Count_Type;
+   begin
+      Count_Type'Read (Stream, Count);
+      return Result : {kind} ({constraint}) do
+         Add_Items (Stream, Result, Count);
+      end return;
+   end Input_Items;
+
+   procedure Write_Items
+''')
 
 
 def before(text):
@@ -82,7 +113,8 @@ def in_body(kind, size='Count'):
 
     Check_Room is called before anything is added.
     """
-    return [before(f'   procedure Check_Room (Container : {kind}; {size} :')]
+    return [before(f'   procedure Check_Room (Container : {kind}; {size} :'),
+            input_items(kind, 'Count')]
 
 
 def table_spec(kind, hashed):
@@ -157,6 +189,8 @@ def table_body(kind, hashed):
     name = 'Key' if kind == 'Map' else 'Item'
     changes = [
         before('   procedure Add_Node\n'),
+        input_items(kind, 'Count, Default_Modulus (Count)' if hashed
+                    else 'Count'),
         (f'''\
       Implementation.Insert (Container.Data, {name}, Node, Inserted);
    end Add_Node;

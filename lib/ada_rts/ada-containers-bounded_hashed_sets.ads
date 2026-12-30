@@ -9,6 +9,7 @@ with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
 with Ada.Containers.Tampering;
 with Ada.Iterator_Interfaces;
+with Ada.Streams;
 with Ada.Strings.Text_Buffers;
 
 generic
@@ -218,7 +219,18 @@ private
    record
       Data : Implementation.Table_Access;
    end record
-     with Put_Image => Put_Image;
+     with Put_Image => Put_Image, Read => Read_Items, Write => Write_Items,
+          Input => Input_Items, Output => Write_Items;
+   function Input_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+      return Set;
+   --  The default would write and read the capacity too
+   procedure Read_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Set);
+   procedure Write_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Set);
    procedure Put_Image
      (Buffer : in out Ada.Strings.Text_Buffers.Root_Buffer_Type'Class;
       Arg    : in Set);
@@ -228,7 +240,15 @@ private
    type Cursor is record
       Data : Implementation.Table_Access;
       Node : Implementation.Node_Access;
-   end record;
+   end record
+     with Read => Read_Cursor, Write => Write_Cursor;
+   procedure Read_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Cursor);
+   procedure Write_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Cursor);
+   --  These raise Program_Error
    No_Element : constant Cursor := (Data => null, Node => null);
 
    package Chunked is new Ada.Containers.Chunked_Iterators

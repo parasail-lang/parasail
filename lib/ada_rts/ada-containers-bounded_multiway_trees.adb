@@ -1151,4 +1151,97 @@ package body Ada.Containers.Bounded_Multiway_Trees is
       Buffer.Put ("]");
    end Put_Image;
 
+   -------------
+   -- Streams --
+   -------------
+
+   --  Instances of the bounded and unbounded container use the same format,
+   --  RM A.18.19 (12/3 .. 15/3)
+
+   procedure Add_Children
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in out Tree; Parent : Cursor);
+   --  Read the number of children of Parent, and the subtree of each child
+
+   procedure Add_Children
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in out Tree; Parent : Cursor)
+   is
+      Num_Children : Count_Type;
+   begin
+      Count_Type'Read (Stream, Num_Children);
+      for I in 1 .. Num_Children loop
+         Append_Child (Item, Parent, Element_Type'Input (Stream));
+         Add_Children (Stream, Item, Last_Child (Parent));
+      end loop;
+   end Add_Children;
+
+   procedure Add_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in out Tree; Count : Count_Type)
+   is
+      pragma Unreferenced (Count);
+   begin
+      Add_Children (Stream, Item, Root (Item));
+   end Add_Items;
+
+   procedure Read_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Tree)
+   is
+      Count : Count_Type;
+   begin
+      Clear (Item);
+      Count_Type'Read (Stream, Count);
+      Add_Items (Stream, Item, Count);
+   end Read_Items;
+
+   function Input_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+      return Tree
+   is
+      Count : Count_Type;
+   begin
+      Count_Type'Read (Stream, Count);
+      return Result : Tree (Count) do
+         Add_Items (Stream, Result, Count);
+      end return;
+   end Input_Items;
+
+   procedure Write_Items
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Tree)
+   is
+
+      procedure Write_Children (Parent : Cursor) is
+         Child : Cursor := First_Child (Parent);
+      begin
+         Count_Type'Write (Stream, Child_Count (Parent));
+         while Has_Element (Child) loop
+            Element_Type'Output (Stream, Element (Child));
+            Write_Children (Child);
+            Child := Next_Sibling (Child);
+         end loop;
+      end Write_Children;
+   begin
+      Count_Type'Write (Stream, Node_Count (Item) - 1);
+      Write_Children (Root (Item));
+   end Write_Items;
+
+   procedure Read_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Cursor)
+   is
+   begin
+      raise Program_Error with "stream attribute of a cursor";
+   end Read_Cursor;
+
+   procedure Write_Cursor
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : in Cursor)
+   is
+   begin
+      raise Program_Error with "stream attribute of a cursor";
+   end Write_Cursor;
+
 end Ada.Containers.Bounded_Multiway_Trees;

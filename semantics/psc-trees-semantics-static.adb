@@ -35306,6 +35306,11 @@ package body PSC.Trees.Semantics.Static is
             use type Strings.U_String;
          begin
             while Region /= null loop
+               Sym := Lookup_In_Region (Region, Prefix_Str);
+               exit when Sym /= null
+                 and then Sym.Kind in Object_Sym_Kind | Param_Sym_Kind
+                   | Loop_Param_Sym_Kind;
+               --  An object hides the unit of the same name
                Sym := Region.Associated_Symbol;
                if Sym /= null
                  and then Sym.Kind in Operation_Sym_Kind | Statement_Sym_Kind
