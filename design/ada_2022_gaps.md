@@ -196,15 +196,15 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2026-12-29 (314fd29)
+## 6. Results on 2026-12-29 (c8dfbac; Ada2Y and ACATS_2Y 4690f87)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 78 tests pass |
-| ACATS 4.2 | 2224 tests pass: 501 B tests and 1723 others |
-| ACATS_2Y | 105 tests pass; most of the others need features of Ada 202Y that are not implemented |
+| Ada2Y | all 85 tests pass, also with shared generics |
+| ACATS 4.2 | 2295 tests pass, 71 more than at 314fd29. Six of them ran out of time or memory in the full run on a busy computer, and passed when run again |
+| ACATS_2Y | 117 tests pass; most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
-| Compiled code | 288 programs give the same as with the interpreter, 98 are skipped, 2 differ, both known (`tasks/overflow_with_task`, `user_defined_literal_errors/aspects`); all files agree on the type descriptors |
+| Compiled code (at 314fd29; the run at c8dfbac is not finished) | 288 programs give the same as with the interpreter, 98 are skipped, 2 differ, both known (`tasks/overflow_with_task`, `user_defined_literal_errors/aspects`); all files agree on the type descriptors |
 
 Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
 counted here as not passed.

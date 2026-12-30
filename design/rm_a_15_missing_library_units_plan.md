@@ -150,6 +150,7 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | 6 Bounded maps, sets and trees | 92aec94 | `bounded_containers`, `container_errors`, `containers/nested_elements.adb`, `packages/nested_use.adb` and `private_types/deferred_in_function.adb` in Ada2Y; 58 of the 70 ACATS tests of containers pass |
 | 7 Streams | e308a04 | `streams/container_streams.adb`, `streams/bounded_input.adb` and `packages/hiding_object.adb` in Ada2Y |
 | 8 Queues and holders | c8dfbac | `containers/queues.adb`, `containers/holders.adb` and `containers/deref_call.adb` in Ada2Y; CXAI009 and CXAI033 to CXAI036 pass. Of the 70 ACATS tests of containers, 64 pass |
+| 9 Checks | this one | Full ACATS at c8dfbac: 2295 pass, none lost and 71 gained since 314fd29; the lists `expected_pass_42*.txt` have 69 more. The six suites show only the known failures, and Ada2Y passes also with shared generics. The comparison of compiled code is still running |
 
 **Step 1.**
 
