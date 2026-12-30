@@ -32,6 +32,14 @@ package body Ada.Containers.Doubly_Linked_Lists is
       end if;
    end Check_Before;
 
+   procedure Check_Room (Container : List; Count : Count_Type) is
+   --  Raise an exception if Count elements cannot be added
+   begin
+      if Count > Count_Type'Last - Length (Container) then
+         raise Constraint_Error with "Too many elements";
+      end if;
+   end Check_Room;
+
    function Cursor_To (Data : Data_Access; Node : Node_Access)
      return Cursor is
      (if Node = null then No_Element else (Data, Node));
@@ -298,21 +306,27 @@ package body Ada.Containers.Doubly_Linked_Lists is
       Insert (Container, Before, New_Item, Position, Count);
    end Insert;
 
+   procedure Prepare_Insert
+     (Container : in out List; Before : Cursor; Count : Count_Type) is
+   --  Check whether Count elements can be inserted
+   begin
+      Check_Cursors (Container);
+      Check_Before (Container, Before);
+      if Count > 0 then
+         Check_Room (Container, Count);
+         if Container.Data = null then
+            Container.Data := new List_Data;
+         end if;
+      end if;
+   end Prepare_Insert;
+
    procedure Insert
      (Container : in out List; Before : Cursor; New_Item : Element_Type;
       Position : out Cursor; Count : Count_Type := 1)
    is
       Item, First : Node_Access;
    begin
-      Check_Cursors (Container);
-      Check_Before (Container, Before);
-      if Count = 0 then
-         Position := Before;
-         return;
-      end if;
-      if Container.Data = null then
-         Container.Data := new List_Data;
-      end if;
+      Prepare_Insert (Container, Before, Count);
       for I in 1 .. Count loop
          Item := new Node'(Item => new Element_Type'(New_Item),
                            others => <>);
@@ -321,7 +335,24 @@ package body Ada.Containers.Doubly_Linked_Lists is
             First := Item;
          end if;
       end loop;
-      Position := (Container.Data, First);
+      Position := (if First = null then Before else (Container.Data, First));
+   end Insert;
+
+   procedure Insert
+     (Container : in out List; Before : Cursor;
+      Position : out Cursor; Count : Count_Type := 1)
+   is
+      Item, First : Node_Access;
+   begin
+      Prepare_Insert (Container, Before, Count);
+      for I in 1 .. Count loop
+         Item := new Node'(Item => new Element_Type, others => <>);
+         Link (Container.Data, Before.Ptr, Item);
+         if First = null then
+            First := Item;
+         end if;
+      end loop;
+      Position := (if First = null then Before else (Container.Data, First));
    end Insert;
 
    procedure Prepend
@@ -459,6 +490,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
       if Source.Data = null or else Target.Data = Source.Data then
          return;
       end if;
+      Check_Room (Target, Length (Source));
       if Target.Data = null then
          Target.Data := new List_Data;
       end if;
@@ -481,6 +513,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
          Splice (Target, Before, Position);
          return;
       end if;
+      Check_Room (Target, 1);
       if Target.Data = null then
          Target.Data := new List_Data;
       end if;
@@ -697,6 +730,7 @@ package body Ada.Containers.Doubly_Linked_Lists is
          elsif Target.Data = Source.Data then
             raise Program_Error with "Target and Source are the same list";
          end if;
+         Check_Room (Target, Length (Source));
          if Target.Data = null then
             Target.Data := new List_Data;
          end if;

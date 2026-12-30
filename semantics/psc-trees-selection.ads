@@ -28,6 +28,9 @@ package PSC.Trees.Selection is
       Is_Unchecked : Boolean := False;
       --  Set in strict Ada if the prefix may lack the component, because it
       --  belongs to another variant.  Then the result is null.
+      Is_Implicit : Boolean := False;
+      --  True for X.Discr in X.Discr.all, if the source has only X, which is a
+      --  reference (RM 4.1.5)
    end record;
 
    function Make

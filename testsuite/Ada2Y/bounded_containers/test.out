@@ -1,0 +1,48 @@
+*** vectors_and_lists.adb
+aggregate (capacity 4) 1 2 3 4
+other capacity: Constraint_Error
+appended (capacity 5) 1 2 3 4 5
+full: Capacity_Error
+insert: Capacity_Error
+reserve: Capacity_Error
+length: Capacity_Error
+copy: Capacity_Error
+index range: Constraint_Error
+unchanged (capacity 5) 1 2 3 4 5
+ (capacity 4) 1 2 3 4
+copy (capacity 5) 1 2 3 4 5
+ (capacity 8) 1 2 3 4 5
+empty (capacity 3)
+ (capacity 0)
+& (capacity 9) 1 2 3 4 1 2 3 4 5
+ (capacity 5) 1 2 3 4 9
+ (capacity 5) 9 1 2 3 4
+ (capacity 2) 8 9
+To_Vector (capacity 3) 100 100 100
+ (capacity 2) 7 7
+FALSE
+default values (capacity 5) 100 100 1 4 5
+sorted (capacity 5) 100 50 5 4 1
+tampering: Program_Error
+moved (capacity 5) 1 2 3 4
+ (capacity 4)
+list (capacity 5) 4 3 2 1
+copy (capacity 4) 4 3 2 1
+ (capacity 9) 4 3 2 1
+copy: Capacity_Error
+assign: Capacity_Error
+splice: Capacity_Error
+splice one: Capacity_Error
+prepend: Capacity_Error
+tampering: Program_Error
+sorted (capacity 5) 0 1 2 3 4
+ (capacity 4) 1 2 3 4
+default value (capacity 5) 3 100 4
+merged (capacity 5) 3 4 100 4
+ (capacity 4)
+spliced (capacity 5) 4 3 4 100
+moved (capacity 5)
+ (capacity 4) 4 3 4 100
+TRUEFALSETRUE
+ 100 100 100 100 100 100
+Exit status 0

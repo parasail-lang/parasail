@@ -145,7 +145,8 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 | 1 The front end | c062869 | `tasks/bounded_buffer.adb`, `tagged/convert_result.adb` in Ada2Y |
 | 2 Calendar | c78d110 | `calendar/local_times.adb`, `calendar/differences.adb`; C961001 to C961004 pass |
 | 3 Command_Line | f470017 | `command_line` in Ada2Y; CXAF001 passes |
-| 4 Directories | this commit | `directories` in Ada2Y; CXAG001 to CXAG007 pass |
+| 4 Directories | d3470a0 | `directories` in Ada2Y; CXAG001 to CXAG007 pass |
+| 5 Script, bounded vectors and lists | this commit | `bounded_containers` and `subprograms/implicit_dereference.adb` in Ada2Y; CXAI001, 002, 010, 011, 017 to 021, 024 to 026, CXAIA02 and CXAIB02 pass |
 
 **Step 1.**
 
@@ -190,3 +191,17 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
   the missing dot in `Hierarchical_File_Names.Compose` (issue 3). Issue 1 does not concern us, since
   `Start_Search` ends the earlier search first.
 * `Set_Directory` is no problem for the interpreter: all sources have been read when the program starts.
+
+**Step 5.**
+
+* `build/make_bounded_containers.py` makes the bounded units. Each change is a text that must occur exactly once in
+  the unbounded unit, so a change of that unit cannot be missed silently. Run the script after each such change.
+* Two rules are not followed, since the elements are allocated one by one as in the unbounded containers: the
+  advice to avoid allocators (A.18.19 (16/3)), and that a bounded container needs finalization only if its
+  elements do (A.18.19 (6/3)).
+* `Assign` and `Move` of a bounded container cannot use an assignment of the whole object, since the
+  capacities, which are discriminants, can differ.
+* The ACATS tests of the containers use a reference as an element, `X := V.Reference (I);`. The implicit
+  dereference of a whole object or function result (4.1.5) was missing, and is now an interpretation
+  of the name beside the direct one, which is preferred. `case R is`, with no expected type, is not handled.
+* `Insert` with default elements was missing in the unbounded vectors and lists.

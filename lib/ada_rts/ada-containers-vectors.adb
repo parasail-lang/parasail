@@ -99,11 +99,23 @@ package body Ada.Containers.Vectors is
       return Container.Data;
    end Data_Of;
 
+   procedure Check_Room (Container : Vector; Size : Natural) is
+   --  Raise an exception if the vector cannot have Size elements
+   begin
+      if Size > 0
+        and then Integer (Index_Type'First)
+                   > Integer (Index_Type'Last) - (Size - 1)
+      then
+         raise Constraint_Error with "Too many elements for Index_Type";
+      end if;
+   end Check_Room;
+
    procedure Grow (Container : in out Vector; Size : Natural) is
    --  Make room for at least Size elements
       New_Size : Natural := Size;
       New_Items : Array_Access;
    begin
+      Check_Room (Container, Size);
       if Container.Data = null then
          Container.Data := new Vector_Data;
       end if;
@@ -269,7 +281,7 @@ package body Ada.Containers.Vectors is
 
    function To_Vector (Length : Count_Type) return Vector is
    begin
-      return Result : Vector do
+      return Result : Vector := Empty (Length) do
          Set_Length (Result, Length);
       end return;
    end To_Vector;
@@ -277,7 +289,7 @@ package body Ada.Containers.Vectors is
    function To_Vector
      (New_Item : Element_Type; Length : Count_Type) return Vector is
    begin
-      return Result : Vector do
+      return Result : Vector := Empty (Length) do
          Insert_At (Result, 1, New_Item, Length);
       end return;
    end To_Vector;
@@ -290,28 +302,31 @@ package body Ada.Containers.Vectors is
 
    function "&" (Left, Right : Vector) return Vector is
    begin
-      return Result : Vector := Left do
+      return Result : Vector := Empty (Length (Left) + Length (Right)) do
+         Append (Result, Left);
          Append (Result, Right);
       end return;
    end "&";
 
    function "&" (Left : Vector; Right : Element_Type) return Vector is
    begin
-      return Result : Vector := Left do
+      return Result : Vector := Empty (Length (Left) + 1) do
+         Append (Result, Left);
          Append (Result, Right);
       end return;
    end "&";
 
    function "&" (Left : Element_Type; Right : Vector) return Vector is
    begin
-      return Result : Vector := Right do
-         Prepend (Result, Left);
+      return Result : Vector := Empty (Length (Right) + 1) do
+         Append (Result, Left);
+         Append (Result, Right);
       end return;
    end "&";
 
    function "&" (Left, Right : Element_Type) return Vector is
    begin
-      return Result : Vector do
+      return Result : Vector := Empty (2) do
          Append (Result, Left);
          Append (Result, Right);
       end return;
@@ -332,8 +347,10 @@ package body Ada.Containers.Vectors is
          raise Capacity_Error with
            "Requested capacity is less than Source length";
       end if;
-      return Result : Vector := Source do
-         Reserve_Capacity (Result, Capacity);
+      return Result : Vector :=
+        Empty (Count_Type'Max (Capacity, Length (Source)))
+      do
+         Append (Result, Source);
       end return;
    end Copy;
 
@@ -590,6 +607,50 @@ package body Ada.Containers.Vectors is
       Insert_At (Container, N, New_Item, Count);
       Position := (Container.Data, N);
    end Insert;
+
+   procedure Insert_Space_At
+     (Container : in out Vector; N : Positive; Count : Count_Type) is
+   begin
+      if Count > 0 then
+         Open_Gap (Container, N, Natural (Count));
+         for I in N .. N + Natural (Count) - 1 loop
+            Container.Data.Items (I) := new Element_Type;
+         end loop;
+      end if;
+   end Insert_Space_At;
+
+   procedure Insert
+     (Container : in out Vector; Before : Extended_Index;
+      Count : Count_Type := 1) is
+   begin
+      Insert_Space (Container, Before, Count);
+   end Insert;
+
+   procedure Insert
+     (Container : in out Vector; Before : Cursor;
+      Position : out Cursor; Count : Count_Type := 1) is
+   begin
+      Insert_Space (Container, Before, Position, Count);
+   end Insert;
+
+   procedure Insert_Space
+     (Container : in out Vector; Before : Extended_Index;
+      Count : Count_Type := 1) is
+   begin
+      Check_Cursors (Container);
+      Insert_Space_At (Container, Position_Before (Container, Before), Count);
+   end Insert_Space;
+
+   procedure Insert_Space
+     (Container : in out Vector; Before : Cursor;
+      Position : out Cursor; Count : Count_Type := 1) is
+      N : Positive;
+   begin
+      Check_Cursors (Container);
+      N := Position_Before (Container, Before);
+      Insert_Space_At (Container, N, Count);
+      Position := (Container.Data, N);
+   end Insert_Space;
 
    procedure Prepend (Container : in out Vector; New_Item : Vector) is
    begin

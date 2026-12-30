@@ -3,6 +3,8 @@
 --  Element_Type can be indefinite, so that Indefinite_Vectors is the same
 --  package.  A vector refers to a separate object, which stays where it is
 --  while the vector is passed around, so that cursors can refer to it.
+--
+--  build/make_bounded_containers.py makes the bounded version from this one.
 
 with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
@@ -168,6 +170,21 @@ is
       New_Item : Element_Type; Count : Count_Type := 1);
    procedure Insert
      (Container : in out Vector; Before : Cursor; New_Item : Element_Type;
+      Position : out Cursor; Count : Count_Type := 1);
+   procedure Insert
+     (Container : in out Vector; Before : Extended_Index;
+      Count : Count_Type := 1);
+   procedure Insert
+     (Container : in out Vector; Before : Cursor;
+      Position : out Cursor; Count : Count_Type := 1);
+   --  These two add elements with the default value.  They are not in
+   --  Indefinite_Vectors.
+
+   procedure Insert_Space
+     (Container : in out Vector; Before : Extended_Index;
+      Count : Count_Type := 1);
+   procedure Insert_Space
+     (Container : in out Vector; Before : Cursor;
       Position : out Cursor; Count : Count_Type := 1);
 
    procedure Prepend (Container : in out Vector; New_Item : Vector);

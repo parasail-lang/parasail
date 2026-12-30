@@ -150,14 +150,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   5.5.2; found 2026-12-29).
 * `package Lists is new Vectors (Positive, Vector)`, where `Vector` is visible through a use clause for
   another instance of Vectors, is rejected; `Integers.Vector` works (8.4, 12.3; found 2026-12-29).
-* The discriminant of a protected type is not visible in its private part (9.4; found 2026-12-29).
-* A function result of a limited class-wide type that is converted to an ancestor class in a `return` is not
-  finalized (3.9, 7.6.1; found 2026-12-29).
+* In the private part of a protected type T, a discriminant cannot be named `T.Capacity` (9.4; `Capacity` works
+  since c062869).
+* An object from an allocator of a local access type to an interface class, `new Moved'Class'(F)`, that is initialized
+  with a class-wide function result is not finalized with its collection (7.6.1; found 2026-12-29).
 * After `'Write` and `'Read` of a container, the two containers share their data (13.13.2; found 2026-12-29).
-* The difference of two times ignores a change to daylight saving time, since `Time` is local (9.6; found
-  2026-12-29).
-* Implicit dereference of a whole object or function result, `X := Ref_Obj;` (4.1.5; found
-  2026-12-29). It works as a prefix, and for the indexing of containers.
+* Implicit dereference of a whole object without an expected type, `case Ref_Obj is` (4.1.5).
 * Objects allocated for a local access type to a library-level type are finalized only at the end
   of the program (7.6.1(11); C761002).
 * `T'(F)`, where F is a function, a declare expression or a conditional expression, as the
@@ -174,9 +172,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * For a formal type T, `T'Base'Last` is the same as `T'Last`.
 * Named numbers and static expressions of type universal_real are 64-bit floats, not
   exact: with `Tenth : constant := 0.1;`, `Tenth + 0.2 = 0.3` is False.
-* Missing units: the bounded containers, `Indefinite_Holders`, the queue containers,
-  `Ada.Command_Line`, `Ada.Directories`, `Ada.Wide_Text_IO`, `Ada.Text_IO.Editing`,
-  `Ada.Calendar.Arithmetic` and `.Formatting`, `Ada.Locales`, `Ada.Execution_Time`,
+* Missing units: the bounded maps, sets and trees, `Indefinite_Holders`, the queue containers,
+  `Ada.Wide_Text_IO`, `Ada.Text_IO.Editing`, `Ada.Locales`, `Ada.Execution_Time`,
   `Ada.Dispatching`, `Ada.Real_Time.Timing_Events`, `Ada.Synchronous_Barriers`,
   `Ada.Task_Termination`, `Ada.Numerics.Generic_Real_Arrays`, `System.Multiprocessors`,
   `System.Storage_Pools.Subpools`.

@@ -32,7 +32,7 @@ package body PSC.Trees.Selection is
       return Optional
                (Tree'(Trees.Tree with
                        Prefix => Prefix, Selector => Selector,
-                       Is_Unchecked => False));
+                       Is_Unchecked | Is_Implicit => False));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

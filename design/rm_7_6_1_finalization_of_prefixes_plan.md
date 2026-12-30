@@ -92,7 +92,7 @@ the enclosing type or at the parent type, but not at both).
 
 | Error | |
 |---|---|
-| Implicit dereference of a whole object or function result, `X := Ref_Obj;` or `X := G (O);` | Rejected. It works as a prefix, and for the indexing of containers |
+| Implicit dereference of a whole object or function result, `X := Ref_Obj;` or `X := G (O);` | Was rejected; corrected with step 5 of `rm_a_15_missing_library_units_plan.md` |
 | A use clause for a nested package that is named by means of another use clause, if both units are in the same file | Has no effect. The new ACATS tests avoid it |
 | Objects allocated for a local access type | Finalized at the end of the program if the designated type is declared at library level. By 11/6 this is due when the master of the access type is left (C761002) |
 

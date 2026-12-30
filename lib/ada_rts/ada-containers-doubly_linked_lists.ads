@@ -3,6 +3,8 @@
 --  Element_Type can be indefinite, so that Indefinite_Doubly_Linked_Lists is
 --  the same package.  As for vectors, a list refers to a separate object,
 --  which cursors refer to as well.
+--
+--  build/make_bounded_containers.py makes the bounded version from this one.
 
 with Ada.Finalization;
 with Ada.Containers.Chunked_Iterators;
@@ -99,6 +101,11 @@ is
    procedure Insert
      (Container : in out List; Before : Cursor; New_Item : Element_Type;
       Position : out Cursor; Count : Count_Type := 1);
+   procedure Insert
+     (Container : in out List; Before : Cursor;
+      Position : out Cursor; Count : Count_Type := 1);
+   --  Add elements with the default value.  This is not in
+   --  Indefinite_Doubly_Linked_Lists.
 
    procedure Prepend
      (Container : in out List; New_Item : Element_Type;

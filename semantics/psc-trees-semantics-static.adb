@@ -8304,6 +8304,26 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Add_Type_Region_For_Operation_Name;
 
+   procedure Add_Regions_Of_Interps
+     (Operation_Designator : Optional_Tree;
+      Interps : Interpretations.Interp_Tree) is
+   --  Add the regions of the types of all interpretations
+
+      procedure Add_One_Region
+        (Assoc_Type_Region : Type_Region_Ptr; Interp : Optional_Tree) is
+      begin
+         if Resolved_Type (Interp) /= null then
+            Add_Type_Region_For_Operation_Name
+              (Operation_Designator, Resolved_Type (Interp));
+         end if;
+      end Add_One_Region;
+
+      procedure Add_All_Regions is new Interpretations.Iterate_Interps
+        (Add_One_Region);
+   begin
+      Add_All_Regions (Interps);
+   end Add_Regions_Of_Interps;
+
    procedure Add_Component_Concat
      (Operator : Optional_Tree; Region : Region_Ptr) is
    --  Add the "&" of two components of each array type visible in Region
@@ -9002,6 +9022,17 @@ package body PSC.Trees.Semantics.Static is
    --  Predicates for checking bool type
 
    function Create_Ref_Call (Operand : Optional_Tree) return Optional_Tree;
+
+   function Is_Reference_Type (Type_Sem : Type_Sem_Ptr) return Boolean;
+   --  Return True for a type of strict Ada that has the aspect
+   --  Implicit_Dereference
+
+   function Dereference_Of (Ptr : Optional_Tree) return Optional_Tree;
+   --  Return Ptr.all
+
+   function Dereferenced_Value (Operand : Optional_Tree) return Optional_Tree;
+   --  Return Operand.Discr.all, where Operand, which is resolved, has a type
+   --  with the aspect Implicit_Dereference, RM 4.1.5
    --  Create call on "ref" from given Operand which
    --  is of a ref-obj type
 
@@ -12184,6 +12215,42 @@ package body PSC.Trees.Semantics.Static is
       function Count_Impl_Conversions is new Count_Conversions
         (Op_Predicate => Is_Impl_Conversion);
 
+      function Count_Dereferences (Interp : Optional_Tree) return Natural is
+      --  Return the number of operands of the call Interp that are
+      --  dereferenced implicitly (see Dereferenced_Value)
+         Result : Natural := 0;
+      begin
+         if Tree_Ptr_Of (Interp).all not in Invocation.Tree then
+            return 0;
+         end if;
+         for I in 1 .. Lists.Length
+           (Invocation.Tree (Tree_Ptr_Of (Interp).all).Operands)
+         loop
+            declare
+               Opnd : constant Optional_Tree := Lists.Nth_Element
+                 (Invocation.Tree (Tree_Ptr_Of (Interp).all).Operands, I);
+               Ptr : Optional_Tree;
+            begin
+               if Not_Null (Opnd)
+                 and then Tree_Ptr_Of (Opnd).all in Invocation.Tree
+                 and then Lists.Length
+                   (Invocation.Tree (Tree_Ptr_Of (Opnd).all).Operands) = 1
+               then
+                  Ptr := Lists.Nth_Element
+                    (Invocation.Tree (Tree_Ptr_Of (Opnd).all).Operands, 1);
+                  if Not_Null (Ptr)
+                    and then Tree_Ptr_Of (Ptr).all in Selection.Tree
+                    and then
+                      Selection.Tree (Tree_Ptr_Of (Ptr).all).Is_Implicit
+                  then
+                     Result := Result + 1;
+                  end if;
+               end if;
+            end;
+         end loop;
+         return Result;
+      end Count_Dereferences;
+
       function Is_Univ_Conversion (Opnd : Optional_Tree) return Boolean is
          Opnd_Sem : constant Sem_Ptr := Sem_Ptr (Sem_Info (Opnd));
       begin
@@ -12445,7 +12512,8 @@ package body PSC.Trees.Semantics.Static is
             Opnd_Univ_Conversion_Count :=
               Count_Univ_Conversions (Opnd_Call_Sem);
             Opnd_Impl_Conversion_Count :=
-              Count_Impl_Conversions (Opnd_Call_Sem);
+              Count_Impl_Conversions (Opnd_Call_Sem)
+                + Count_Dereferences (Opnd_Interp);
          end if;
 
          if Param_Type = null or else Param_Type.Is_Plastic then
@@ -12733,8 +12801,10 @@ package body PSC.Trees.Semantics.Static is
                   --  We will try inserting "from_univ" call, unless there
                   --  is some other interp already of given type.
                   Found_Univ_Interp := True;
-               elsif Opnd_Type.Associated_Module /= null
-                 and then Opnd_Type.Associated_Module.Contains_Ref_Component
+               elsif (Opnd_Type.Associated_Module /= null
+                      and then
+                        Opnd_Type.Associated_Module.Contains_Ref_Component)
+                 or else Is_Reference_Type (Opnd_Type)
                then
                   --  We will try inserting "ref" call
                   Found_Place_To_Call_Ref := True;
@@ -13088,7 +13158,9 @@ package body PSC.Trees.Semantics.Static is
          Opnd_Type : constant Type_Sem_Ptr := Resolved_Type (Opnd_Interp);
       begin
          if Opnd_Type = null or else Opnd_Type.Associated_Module = null
-           or else not Opnd_Type.Associated_Module.Contains_Ref_Component
+           or else
+             (not Opnd_Type.Associated_Module.Contains_Ref_Component
+              and then not Is_Reference_Type (Opnd_Type))
          then
             --  Ignore this one
             null;
@@ -18559,6 +18631,53 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Create_Conv_Call;
 
+   function Reference_Discriminant (Type_Sem : Type_Sem_Ptr) return String is
+   --  Return the value of the aspect Implicit_Dereference, or ""
+     (if Type_Sem = null or else Type_Sem.Associated_Module = null
+        or else Type_Sem.Associated_Symbol = null
+        or else not Is_Strict_Ada_Region
+          (Type_Sem.Associated_Symbol.Enclosing_Region)
+      then ""
+      else Strict_Ada.Aspect_Name
+        (Type_Sem.Associated_Symbol, "Implicit_Dereference"));
+
+   function Is_Reference_Type (Type_Sem : Type_Sem_Ptr) return Boolean is
+     (Reference_Discriminant (Type_Sem) /= "");
+
+   function Dereferenced_Value (Operand : Optional_Tree) return Optional_Tree is
+      Opnd_Type : constant Type_Sem_Ptr := Resolved_Type (Operand);
+      Discr : constant Strings.U_String :=
+        Strings.String_Lookup (Reference_Discriminant (Opnd_Type));
+      Sym : constant Sym_Ptr := Lookup_In_Region
+        (Opnd_Type.Associated_Module.Nested_Region, Discr);
+      Selected : Optional_Tree;
+      Selected_Sem : constant Selection_Sem_Ptr := new Selection_Semantic_Info;
+      Result : Optional_Tree;
+   begin
+      if Sym = null or else not Decl_Is_For_Component (Sym.Definition) then
+         return Null_Optional_Tree;
+      end if;
+      Selected := Selection.Make
+        (Make_Copy_Of_Operand (Operand),
+         Identifier.Make (Discr, Find_Source_Pos (Operand)));
+      Selection.Tree (Tree_Ptr_Of (Selected).all).Is_Implicit := True;
+      Selected_Sem.Definition := Selected;
+      Selected_Sem.Comp_Decl := Object_Sem_Ptr (Sym.Sem_Info);
+      Selected_Sem.Resolved_Type := Substitute_Actuals
+        (Selected_Sem.Comp_Decl.Resolved_Type, U_Base_Type_Region (Opnd_Type));
+      Set_Sem_Info (Selected, Root_Sem_Ptr (Selected_Sem));
+      Result := Dereference_Of (Selected);
+      Second_Pass
+        (Opnd_Type.Associated_Symbol.Enclosing_Region, Result,
+         Context => Operand_Context);
+      if Sem_Info (Result) = null
+        or else Sem_Info (Result).all not in Operand_Semantic_Info'Class
+      then
+         return Null_Optional_Tree;
+      end if;
+      return Result;
+   end Dereferenced_Value;
+
    function Create_Ref_Call (Operand : Optional_Tree) return Optional_Tree is
       --  Create call on "ref" from given Operand which
       --  is of a ref-obj type
@@ -18567,6 +18686,10 @@ package body PSC.Trees.Semantics.Static is
       Opnd_Type : constant Type_Sem_Ptr := Resolved_Type (Operand);
 
    begin  --  Create_Ref_Call
+
+      if Is_Reference_Type (Opnd_Type) then
+         return Dereferenced_Value (Operand);
+      end if;
 
       if Opnd_Type = null or else Opnd_Type.Associated_Module = null
         or else not Opnd_Type.Associated_Module.Contains_Ref_Component
@@ -18624,7 +18747,9 @@ package body PSC.Trees.Semantics.Static is
             procedure Try_One_Ref_Call
               (Associated_Type_Region : Type_Region_Ptr;
                Interp : Trees.Optional_Tree) is
-               Ref_Call : constant Optional_Tree := Create_Ref_Call (Interp);
+               Ref_Call : constant Optional_Tree :=
+                 (if Is_Reference_Type (Resolved_Type (Interp))
+                  then Null_Optional_Tree else Create_Ref_Call (Interp));
                Interp_Added : Boolean := False;
             begin
                if Not_Null (Ref_Call) then
@@ -29103,7 +29228,9 @@ package body PSC.Trees.Semantics.Static is
                     and then
                       (if Strict_Ada.Is_Array (Sym)
                        then Strict_Ada.Has_Composite_Components (Sym)
-                       else Strict_Ada.Is_Record (Sym))
+                       else Strict_Ada.Is_Record (Sym)
+                         and then Strict_Ada.Aspect_Name
+                           (Sym, "Implicit_Dereference") = "")
                   then
                      Sem_Error
                        (T, "There is no operator "
@@ -30333,7 +30460,49 @@ package body PSC.Trees.Semantics.Static is
                Visitor.Decl_Region, Pos),
             Lists.Make ((T.RHS, Copy_Tree (Original_LHS))), Pos);
       end Slide_For_Assignment;
+
+      function Dereferenced_Target return Optional_Tree is
+      --  If X := E means X.Discr.all := E, since E does not have the type
+      --  of X, then return X.Discr.all, else a null tree
+         Sym : constant Sym_Ptr :=
+           (if T.Assign_Operator = Assign_Op and then Is_Strict (Visitor)
+              and then Tree_Ptr_Of (T.LHS).all
+                in Identifier.Tree | Selection.Tree
+            then Strict_Ada.Subtype_Of (T.LHS, Visitor.Decl_Region)
+            else null);
+         Discr : constant String :=
+           (if Sym = null then ""
+            else Strict_Ada.Aspect_Name (Sym, "Implicit_Dereference"));
+         Value : Optional_Tree;
+         Its_Type : Type_Sem_Ptr;
+         Trial : Trial_State;
+         Succeeded : Boolean;
+      begin
+         if Discr = "" or else Sym.Sem_Info = null
+           or else Sym.Sem_Info.all not in Type_Semantic_Info'Class
+         then
+            return Null_Optional_Tree;
+         end if;
+         Its_Type := Type_Sem_Ptr (Sym.Sem_Info);
+         Value := Strict_Ada.Unresolved_Copy (T.RHS);
+         Begin_Trial (Trial);
+         Second_Pass (Visitor.Decl_Region, Value, Context => Operand_Context);
+         Resolve_Expression (Visitor, Value, Its_Type);
+         End_Trial (Trial, Succeeded);
+         return
+           (if Succeeded then Null_Optional_Tree
+            else Dereference_Of (Selection.Make
+              (T.LHS, Identifier.Make (Discr, Find_Source_Pos (T.LHS)))));
+      end Dereferenced_Target;
+
+      Dereferenced : constant Optional_Tree := Dereferenced_Target;
    begin
+      if Not_Null (Dereferenced) then
+         T.LHS := Dereferenced;
+         Assign_Stmt_Action (Visitor, T);
+         return;
+      end if;
+
       case T.Assign_Operator is
          when Plus_Assign_Op | Minus_Assign_Op | Times_Assign_Op
            | Divide_Assign_Op | Power_Assign_Op | Combine_Assign_Op
@@ -30979,7 +31148,6 @@ package body PSC.Trees.Semantics.Static is
         (Invocation.Tree (Tree_Ptr_Of (OT).all).Operands) = 1);
 
    function Dereference_Of (Ptr : Optional_Tree) return Optional_Tree is
-   --  Return Ptr.all
      (Invocation.Make
         (Kind => Invocation.Operation_Call,
          Prefix => Identifier.Make ("""deref""", Find_Source_Pos (Ptr)),
@@ -33041,6 +33209,22 @@ package body PSC.Trees.Semantics.Static is
                               Operation_Filter =>
                                 Make_Operand_Info
                                   (Operand, I, Is_Output_Operand => False));
+                        end if;
+                        if Is_Strict (Visitor)
+                          and then Is_Reference_Type (Interp_Type)
+                        then
+                           --  The operand can be dereferenced implicitly
+                           declare
+                              Value : constant Optional_Tree :=
+                                Dereferenced_Value (Interp);
+                           begin
+                              if Not_Null (Value) then
+                                 Add_Regions_Of_Interps
+                                   (T.Prefix,
+                                    Operand_Sem_Ptr
+                                      (Sem_Info (Value)).Interps);
+                              end if;
+                           end;
                         end if;
                      else
                         if Debug_Second_Pass then

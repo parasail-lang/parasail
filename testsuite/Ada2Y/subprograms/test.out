@@ -23,6 +23,25 @@ Exit status 0
  9
  9
 Exit status 0
+*** implicit_dereference.adb
+object 3
+right operand 6
+assigned 5
+increased 6
+doubled 12
+negated-12
+compared
+function 1 2
+parameter 1 2
+component 1
+target 7 2
+Constant_Reference 20
+prefixed 30
+sum 30
+ 20 42 30
+reference to 50
+copied 50
+Exit status 0
 *** local_package.adb
  8 16
 Exit status 0
