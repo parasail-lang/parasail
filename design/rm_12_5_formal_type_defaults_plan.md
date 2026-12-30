@@ -18,7 +18,7 @@ The feature was added in Ada 2022 (AI12-0205-1). Today `or` is a syntax error.
 | CC50004 (visibility, dependence on other formals, formal packages) | syntax error | fails: formal packages, see 2.2 |
 | BC50006 (legality), 32 errors | syntax errors | misses 30 |
 
-The tests and 27 objectives are in `Tests_RM_12_5` of ACATS_2Y. GNAT 16.2.0 cannot compile CC50003 and CC50004 as
+The tests and 25 objectives are in `Tests_RM_12_5` of ACATS_2Y. GNAT 16.2.0 cannot compile CC50003 and CC50004 as
 they are, but passes both if the three forms that it does not know are taken out. It misses 7 errors of BC50006. See
 `GNAT_Issues_Formal_Type_Defaults.md` there.
 
@@ -42,7 +42,11 @@ A prototype was made in a copy of the sources; it is not committed.
 
 `Type_Decl.Tree` gets a component `Default`, which the grammar sets. `Bind` in `psc-trees-semantics-instances.adb`
 takes it if there is no actual, without the mark `!`, so that its names are looked up at the generic declaration. This is
-all that is needed for instances: 24 kinds of defaults work. The grammar has as many conflicts as before.
+all that is needed for instances: 25 kinds of defaults work.
+
+In the grammar, `or use` must be optional without an empty rule in front of the aspects of a formal derived type. Otherwise
+`type T is new Integer with Nonblocking;` is taken for the start of `with private`. Done this way, there are as many
+conflicts as before (10). Step 1 needs a test for each kind of formal type with aspects.
 
 ### 2.2 Formal packages
 
