@@ -15,7 +15,6 @@ no_effect.adb:27:51: Warning: the aspect "Small" has no effect yet for a type
 no_effect.adb:29:14: Warning: a clause for the attribute "Small" has no effect yet
 no_effect.adb:31:24: Warning: the aspect "Priority" has no effect yet for a protected unit
 no_effect.adb:52:24: Warning: the aspect "No_Return" has no effect yet for a subprogram
-no_effect.adb:59:48: Warning: the aspect "Pre" has no effect yet for a formal subprogram
 no_effect.adb:67:36: Warning: the aspect "Alignment" has no effect yet for an object
  2
 Exit status 0

@@ -1,0 +1,33 @@
+*** kinds.adb
+GREEN
+GREEN
+RED
+GREEN
+ 10
+F is wrong
+Ren is wrong
+BLUE
+GREEN
+Put is wrong
+ 205
+F is wrong
+Ren is wrong
+BLUE
+Lit is wrong
+Upd is wrong-5
+F is wrong
+Ren is wrong
+RED
+Lit is wrong
+Upd is wrong 0
+*** nested.adb
+TRUE
+Eq is wrong
+Eq is wrong
+ Skip Plus Minus
+ Skip 2-1
+ skipped 4-2
+*** policies.adb
+Show 0
+Show 1
+Run_1 is wrong

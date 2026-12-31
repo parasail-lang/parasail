@@ -127,6 +127,9 @@ package PSC.Trees.Operation is
       Is_Generic_Formal : Boolean := False;
       --  True for a formal subprogram of a generic unit of strict Ada, also
       --  in the sample instance, where Is_Formal is False.
+      Has_Contract : Boolean := False;
+      --  True for a formal subprogram, or the profile of an
+      --  access-to-subprogram type, with the aspect Pre or Post in strict Ada
       --  True for the declaration, in an instance, of a formal subprogram,
       --  which is not visible outside the instance
       Op_Equiv : Optional_Tree;

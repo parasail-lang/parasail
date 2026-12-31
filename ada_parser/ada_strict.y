@@ -1318,9 +1318,14 @@ formal_item :
     }
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
         Check_Aspects ($4.List, A_Formal_Subprogram);
+        if Formal_Is_Abstract then
+           No_Specific_Contract ($4.List, "a formal abstract subprogram");
+           Formal_Is_Abstract := False;
+        end if;
         Append_List
           (Operation.Tree (Tree_Ptr_Of ($2.Tree).all).Aspects,
            Unit_Aspects ($4.List, Global => False));
+        Add_Contracts ($2.Tree, $4.List);
         $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
     }
   | WITH_kw PACKAGE_kw id IS_kw NEW_kw name opt_aspects ';' {
@@ -1361,8 +1366,14 @@ formal_tail : {
   ;
 
 formal_default : { $$ := (One_Tree, Null_Optional_Tree); }
-  | IS_kw ABSTRACT_kw { $$ := (One_Tree, Null_Optional_Tree); }
-  | IS_kw ABSTRACT_kw formal_default_name { $$ := $3; }
+  | IS_kw ABSTRACT_kw {
+        $$ := (One_Tree, Null_Optional_Tree);
+        Formal_Is_Abstract := True;
+    }
+  | IS_kw ABSTRACT_kw formal_default_name {
+        $$ := $3;
+        Formal_Is_Abstract := True;
+    }
   | IS_kw formal_default_name { $$ := $2; }
   ;
 
@@ -3069,6 +3080,8 @@ package body Ada_Strict_Parser is
 
    -------------- Lists and simple trees --------------
 
+   procedure Add_Contracts (Spec : Optional_Tree; Aspects : Lists.List);
+
    procedure Append_List (To : in out Lists.List; From : Lists.List) is
    begin
       for I in 1 .. Lists.Length (From) loop
@@ -3502,6 +3515,9 @@ package body Ada_Strict_Parser is
    Deltas : Delta_Maps.Map;
    --  The delta of each fixed point type.  If it is the same as T'Small, then
    --  there is nothing to report, as the engine uses it as the small.
+   Formal_Is_Abstract : Boolean := False;
+   --  True if the formal subprogram that is being parsed is abstract
+
    Last_Delta : Optional_Tree;
    --  That of the type definition that has just been seen, if any
 
@@ -7049,6 +7065,32 @@ package body Ada_Strict_Parser is
             Referent => Id_Tree ("#True", Find_Source_Pos (Unit.Name))));
       end if;
    end Set_Aspects;
+
+   procedure Add_Contracts (Spec : Optional_Tree; Aspects : Lists.List) is
+   --  Add the aspects Pre and Post to Spec, a formal subprogram, or the
+   --  profile of an access-to-subprogram type (RM 6.1.1 (1/5))
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Spec).all);
+      Contracts : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Key : Optional_Tree renames Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key;
+         begin
+            if Lower (Id_Str (Key)) in "pre" | "post"
+              and then not Is_Class_Mark (Key)
+            then
+               Lists.Append (Contracts, Lists.Nth_Element (Aspects, I));
+            end if;
+         end;
+      end loop;
+      if not Lists.Is_Empty (Contracts) then
+         Annotation.Add_Annotation (Spec, Assertions_Of (Contracts));
+         Op.Has_Contract := True;
+         Op.Post_Is_Ignored :=
+           Is_Ignored ("post", Find_Source_Pos (Spec));
+      end if;
+   end Add_Contracts;
 
    function Declare_Operation (Spec : YYSType; Aspects : Lists.List)
      return YYSType is

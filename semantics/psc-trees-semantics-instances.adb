@@ -735,7 +735,17 @@ package body PSC.Trees.Semantics.Instances is
                Op.Statements := Value;
                return Result;
             elsif Not_Null (Value) then
-               return Operator_Renaming (Result, Value);
+               Value := Operator_Renaming (Result, Value);
+               if Op.Has_Contract
+                 and then Not_Null (Operation.Tree
+                   (Tree_Ptr_Of (Value).all).Op_Equiv)
+               then
+                  --  The checks are made in addition to those of the actual
+                  --  subprogram, RM 6.1.1 (41/5)
+                  Operation.Tree (Tree_Ptr_Of (Value).all).Is_Def := True;
+                  Make_Body_Of_Renaming (Value);
+               end if;
+               return Value;
             end if;
          end;
       end if;
