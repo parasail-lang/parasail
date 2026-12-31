@@ -59,6 +59,7 @@ with PSC.Trees.Selection;
 with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
+with PSC.Trees.Semantics.Stable_Properties;
 package body PSC.Trees.Semantics.Strict_Ada is
 
    use PSC.Symbols;
@@ -12313,9 +12314,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
    function Class_Expression
      (Old : Sym_Ptr; Is_Post : Boolean) return Optional_Tree is
    --  Return the expression given for the aspect Pre'Class or Post'Class of
-   --  the operation Old, or a null tree
+   --  the operation Old, with what is added for stable properties, or a null
+   --  tree
       Aspects : constant Lists.List :=
         Operation.Tree (Tree_Ptr_Of (Old.Definition).all).Aspects;
+      Stable  : constant Optional_Tree :=
+        (if Is_Post and then Ada_Aspects.Has_Stable_Properties
+         then Stable_Properties.Class_Wide_Test (Old)
+         else Null_Optional_Tree);
    begin
       for I in 1 .. Lists.Length (Aspects) loop
          declare
@@ -12325,11 +12331,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
             if Subtree_Image (Aspect.Key) =
               (if Is_Post then "Post@Class" else "Pre@Class")
             then
-               return Aspect.Referent;
+               return
+                 (if Is_Null (Stable) then Aspect.Referent
+                  elsif Is_Null (Aspect.Referent) then Stable
+                  else Binary.Make
+                    (Operator => Binary.And_Then_Op,
+                     Left_Operand => Aspect.Referent,
+                     Right_Operand => Stable,
+                     Source_Pos => Find_Source_Pos (Aspect.Referent)));
             end if;
          end;
       end loop;
-      return Null_Optional_Tree;
+      return Stable;
    end Class_Expression;
 
    function For_Descendant
@@ -12359,6 +12372,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
            return Boolean is
            (for some I in 1 .. Lists.Length (List) =>
               Not_Null (Param_Type (Lists.Nth_Element (List, I)))
+              and then Is_Null (Class_Mark
+                (Param_Type (Lists.Nth_Element (List, I))))
               and then
                 (Type_Symbol
                    (Param_Type (Lists.Nth_Element (List, I)),
@@ -12696,6 +12711,155 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Has_True := Is_Trivial;
    end Find_Class_Contracts;
 
+   procedure Dispatch_To_Abstract
+     (Expr : Optional_Tree; Op : Operation.Tree; Op_Sym : Sym_Ptr) is
+   --  Expr is a copy of a class-wide precondition or postcondition for Op.
+   --  If it calls an abstract function of a type T with a parameter P of Op,
+   --  then change P to T'Class (P).  This happens for an operation of an
+   --  abstract type that is not abstract itself, which can only be called for
+   --  objects of descendants.
+      Has_Abstract : Boolean := False;
+
+      function Abstract_Type_Of (Name : Optional_Tree) return Sym_Ptr is
+      --  If Name is a parameter of an abstract type, then return the type
+         Sym : Sym_Ptr;
+         Mod_Tree : Optional_Tree;
+      begin
+         if Is_Null (Name) or else Tree_Ptr_Of (Name).all not in Identifier.Tree
+         then
+            return null;
+         end if;
+         for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+            declare
+               Param : constant Optional_Tree :=
+                 Lists.Nth_Element (Op.Operation_Inputs, I);
+            begin
+               if Tree_Ptr_Of (Param).all in Param_Decl.Tree
+                 and then Subtree_Image
+                   (Param_Decl.Tree (Tree_Ptr_Of (Param).all).Name) =
+                     Subtree_Image (Name)
+                 and then Is_Null (Class_Mark (Param_Type (Param)))
+               then
+                  Sym := Declared_Type
+                    (Type_Symbol (Param_Type (Param),
+                     Op_Sym.Enclosing_Region));
+                  if Sym /= null and then Is_Tagged (Sym) then
+                     Mod_Tree := Module_Of (Sym);
+                     if Not_Null (Mod_Tree)
+                       and then Module.Tree
+                         (Tree_Ptr_Of (Mod_Tree).all).Is_Abstract
+                     then
+                        return Sym;
+                     end if;
+                  end if;
+                  return null;
+               end if;
+            end;
+         end loop;
+         return null;
+      end Abstract_Type_Of;
+
+      function Function_Of
+        (Its_Type : Sym_Ptr; Call : Invocation.Tree; Depth : Natural := 0)
+         return Sym_Ptr is
+      --  Return the function of Its_Type or the nearest ancestor that is
+      --  called, preferring one that is not abstract
+         Result : Sym_Ptr;
+         Other  : Sym_Ptr;
+      begin
+         if Its_Type = null or else Its_Type.Enclosing_Region = null
+           or else Depth > 20
+         then
+            return null;
+         end if;
+         Result := Lookup_In_Region
+           (Its_Type.Enclosing_Region,
+            Identifier.Tree (Tree_Ptr_Of (Call.Prefix).all).Str);
+         while Result /= null loop
+            if Is_For (Result, Its_Type)
+              and then Num_Inputs (Result) >= Lists.Length (Call.Operands)
+            then
+               return Result;
+            end if;
+            Result := Next_Homonym_In_Region (Result);
+         end loop;
+         Result := Function_Of
+           (Declared_Type (Record_Parent (Its_Type)), Call, Depth + 1);
+         for I in 1 .. Num_Progenitors (Its_Type) loop
+            exit when Result /= null and then not Operation.Tree
+              (Tree_Ptr_Of (Result.Definition).all).Is_Abstract;
+            Other := Function_Of
+              (Declared_Type (Progenitor (Its_Type, I)), Call, Depth + 1);
+            if Other /= null then
+               Result := Other;
+            end if;
+         end loop;
+         return Result;
+      end Function_Of;
+
+      procedure Change (OT : Optional_Tree) is
+         Its_Type, Func : Sym_Ptr;
+      begin
+         if Is_Null (OT) then
+            return;
+         end if;
+         for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+            Change (Nth_Operand (Tree_Ptr_Of (OT).all, I));
+         end loop;
+         if Tree_Ptr_Of (OT).all not in Invocation.Tree then
+            return;
+         end if;
+         declare
+            T : Invocation.Tree renames
+              Invocation.Tree (Tree_Ptr_Of (OT).all);
+            Pos : constant Position := Find_Source_Pos (OT);
+            Old_Operands : constant Lists.List := T.Operands;
+            New_Operands : Lists.List;
+            Operand : Optional_Tree;
+         begin
+            if Is_Null (T.Prefix)
+              or else Tree_Ptr_Of (T.Prefix).all not in Identifier.Tree
+            then
+               return;
+            end if;
+            for I in 1 .. Lists.Length (Old_Operands) loop
+               Operand := Lists.Nth_Element (Old_Operands, I);
+               Its_Type := Abstract_Type_Of (Operand);
+               if Its_Type /= null then
+                  Func := Function_Of (Its_Type, T);
+                  if Func /= null and then Operation.Tree
+                    (Tree_Ptr_Of (Func.Definition).all).Is_Abstract
+                  then
+                     Operand := Call
+                       (Qualifier.Qualify
+                          (Qualifiers =>
+                             (Qualifier.Is_Polymorphic => True,
+                              others => False),
+                           Operand => Reference_To
+                             (Its_Type, Op_Sym.Enclosing_Region, Pos)),
+                        Lists.Make ((1 => Operand)), Pos);
+                  end if;
+               end if;
+               Lists.Append (New_Operands, Operand);
+            end loop;
+            T.Operands := New_Operands;
+         end;
+      end Change;
+   begin
+      for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (Op.Operation_Inputs, I)).all in
+           Param_Decl.Tree
+         then
+            Has_Abstract := Has_Abstract or else Abstract_Type_Of
+              (Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                 (Op.Operation_Inputs, I)).all).Name) /= null;
+         end if;
+      end loop;
+      if Has_Abstract then
+         Change (Expr);
+      end if;
+   end Dispatch_To_Abstract;
+
    function Class_Contract
      (Op : Operation.Tree; Op_Region : Region_Ptr; Is_Post : Boolean)
       return Optional_Tree
@@ -12756,6 +12920,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Result := Instances.Deep_Copy (Result);
       end if;
       Visit_Overridden (Op_Sym, Add_Inherited'Access);
+      Dispatch_To_Abstract (Result, Op, Op_Sym);
       return Result;
    end Class_Contract;
 

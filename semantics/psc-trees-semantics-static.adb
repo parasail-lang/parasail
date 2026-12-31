@@ -12868,7 +12868,13 @@ package body PSC.Trees.Semantics.Static is
                         if Type_Implements_Type
                             (Actual_Type => Opnd_Type,
                              Formal_Type => Param_Type,
-                             Check_Parameterless_Modules => True)
+                             Check_Parameterless_Modules => True,
+                             Allow_Abstract =>
+                               --  An object of the type can only be a
+                               --  parameter, and its tag is not abstract
+                               Opnd_Type.Associated_Module /= null
+                               and then Symbols.Is_Strict_Ada_Region
+                                 (Opnd_Type.Associated_Module.Nested_Region))
                         then
                            if Debug_Second_Pass then
                               Put_Line
@@ -26640,6 +26646,17 @@ package body PSC.Trees.Semantics.Static is
          T.Has_Stable_Properties := True;
          Stable_Properties.Check_Aspects
            (T, Op_Sem.Associated_Symbol, Visitor.Decl_Region);
+         if not T.Has_Exit_Mark and then Strict_Ada.Can_Have_Class_Contract (T)
+         then
+            declare
+               Test : constant Optional_Tree := Stable_Properties.Specific_Test
+                 (T, Op_Sem.Associated_Symbol, Op_Region);
+            begin
+               if Not_Null (Test) then
+                  Add_Test (Test, Op_Region, T.Postconditions);
+               end if;
+            end;
+         end if;
       end if;
 
       if PSC.Ada_Aspects.Has_Class_Contracts and then not T.Has_Exit_Mark

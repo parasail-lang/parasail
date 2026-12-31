@@ -397,6 +397,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Package_Tree (Region : Symbols.Region_Ptr) return Optional_Tree;
    --  Return the declaration of the package with the given region, or null
 
+   function Has_Module
+     (Sym : Symbols.Sym_Ptr; Must_Be_Tagged : Boolean) return Boolean;
+   --  Return True if Sym is a record or private type or an extension, or
+   --  derived from one, and tagged if Must_Be_Tagged
+
    function Is_Tagged (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym is known to be a tagged type, or a subtype of one
 

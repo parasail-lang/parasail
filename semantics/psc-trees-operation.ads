@@ -88,6 +88,9 @@ package PSC.Trees.Operation is
       Has_Class_Contracts : Boolean := False;
       --  True if the class-wide preconditions and postconditions that apply
       --  to the operation have been added
+      Post_Is_Ignored, Class_Post_Is_Ignored : Boolean := False;
+      --  True if the assertion policy for Post or Post'Class is Ignore at
+      --  the declaration, in strict Ada
       Has_Stable_Properties : Boolean := False;
       --  True if the aspect Stable_Properties has been checked, and the
       --  postconditions for it have been added

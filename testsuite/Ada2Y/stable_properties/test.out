@@ -1,0 +1,64 @@
+*** class_wide.adb
+No mistake
+  Turn: no check has failed
+  Scale: no check has failed
+  Scale, dispatching: no check has failed
+  Rename: no check has failed
+  Cut: no check has failed
+  Swap: no check has failed
+  Paint: no check has failed
+The number of sides changes
+  Turn: Assertion_Error
+  Scale: Assertion_Error
+  Scale, dispatching: Assertion_Error
+  Rename: Assertion_Error
+  Cut: no check has failed
+  Swap: no check has failed
+  Paint: Assertion_Error
+The name changes
+  Turn: Assertion_Error
+  Scale: Assertion_Error
+  Scale, dispatching: Assertion_Error
+  Rename: Assertion_Error
+  Cut: Assertion_Error
+  Swap: no check has failed
+  Paint: no check has failed
+The area changes
+  Turn: Assertion_Error
+  Scale: no check has failed
+  Scale, dispatching: no check has failed
+  Rename: no check has failed
+  Cut: no check has failed
+  Swap: no check has failed
+  Paint: no check has failed
+Assertion policies
+  no check at Change
+  nor at the overriding one, which inherits the postcondition
+  Change_2: Assertion_Error
+*** specific.adb
+Not mentioned in the postcondition
+another function, for strings: Assertion_Error
+another function, with two parameters: Assertion_Error
+a component: Assertion_Error
+a parameter: Assertion_Error
+Mentioned in the postcondition
+direct name: no check has failed
+prefixed name: no check has failed
+expanded name, not evaluated: no check has failed
+Parameters
+neither changed: no check has failed
+first parameter changed: Assertion_Error
+second parameter changed: Assertion_Error
+class-wide parameter: no check has failed
+function with mode in out: Assertion_Error
+access parameter: no check has failed
+Inherited functions
+inherited function: Assertion_Error
+class-wide function: Assertion_Error
+other component: no check has failed
+inherited function of an untagged type: Assertion_Error
+Generic package
+excluded property: no check has failed
+string: Assertion_Error
+same value: no check has failed
+other value: Assertion_Error

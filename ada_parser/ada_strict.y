@@ -6785,6 +6785,10 @@ package body Ada_Strict_Parser is
          return Null_Optional_Tree;
       end if;
       PSC.Ada_Aspects.Has_Stable_Properties := True;
+      if Is_Class_Mark (A.Key) then
+         --  They become part of the class-wide postconditions
+         PSC.Ada_Aspects.Has_Class_Contracts := True;
+      end if;
       return Reference.Make
         (Key => Id_Tree
            ((if Is_Class_Mark (A.Key) then "Stable_Properties@Class"
@@ -7051,8 +7055,15 @@ package body Ada_Strict_Parser is
    begin
       No_Predicate (Aspects);
       Annotation.Add_Annotation (Spec.Tree, Assertions_Of (Aspects));
-      Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Aspects :=
-        Semantic_Aspects (Aspects);
+      declare
+         Op : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Spec.Tree).all);
+         Pos : constant Src_Pos := Find_Source_Pos (Op.Name);
+      begin
+         Op.Aspects := Semantic_Aspects (Aspects);
+         Op.Post_Is_Ignored := Is_Ignored ("post", Pos);
+         Op.Class_Post_Is_Ignored := Is_Ignored ("post'class", Pos);
+      end;
       return (One_List, Lists.Make ((1 => Spec.Tree)));
    end Declare_Operation;
 

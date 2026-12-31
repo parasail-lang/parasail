@@ -1,3 +1,23 @@
+*** class_wide_functions.adb
+Height 1, has room: TRUE
+Grow
+Height 3, has room: TRUE
+Water
+Height 4, has room: TRUE
+Grow
+Assertion_Error
+Height 6, has room: FALSE
+Height 1, has room: TRUE
+Grow
+Height 3, has room: TRUE
+Water
+Height 4, has room: TRUE
+Grow
+Height 6, has room: TRUE
+Water
+Assertion_Error
+Height 7, has room: FALSE
+Exit status 0
 *** counters.adb
 Error: -run must be followed by the name of an operation, because counters.adb has no library-level procedure without parameters
 ---- All done ----

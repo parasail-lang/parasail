@@ -1075,6 +1075,12 @@ package body PSC.Trees.Semantics.Globals is
       return Result and then Known;
    end Aspect_Is_True;
 
+   function Is_Null (Op_Sem : Operation_Sem_Ptr) return Boolean is
+      Set : constant Global_Set := Set_For (Op_Sem);
+   begin
+      return Set.Is_Known and then Set.Items.Is_Empty;
+   end Is_Null;
+
    function Is_Blocking_Primitive (Sym : Sym_Ptr) return Boolean is
    --  Return True for the operations that statements of tasking are
    --  translated to

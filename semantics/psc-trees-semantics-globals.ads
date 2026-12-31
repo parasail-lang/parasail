@@ -59,6 +59,10 @@ package PSC.Trees.Semantics.Globals is
    --  aspect Nonblocking (RM 9.5 (54/5)) or Global (RM 6.1.2) does not allow
    --  that, else "".
 
+   function Is_Null (Op_Sem : Info.Operation_Sem_Ptr) return Boolean;
+   --  Return True if the aspect Global of the subprogram is null, also by
+   --  default
+
    procedure Check_Body (Op_Sem : Info.Operation_Sem_Ptr);
    --  Op_Sem is a subprogram, entry or task whose body has been resolved.
    --  Check that the variables it uses are identified by its Global aspect,
