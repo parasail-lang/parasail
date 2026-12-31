@@ -10,7 +10,9 @@ Exit status 1
 *** missing.adb
 missing.adb:9:22: Error: Missing actual for generic formal T2:
 missing.adb:9:22: Info:   G
- 1 semantic errors found
+missing.adb:20:22: Error: Missing actual for generic formal Element:
+missing.adb:20:22: Info:   H(Ptr => Int_Ptr, List => Ints)
+ 2 semantic errors found
 ---- All done ----
 
 Exit status 1

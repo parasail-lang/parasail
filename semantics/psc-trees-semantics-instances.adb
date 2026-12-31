@@ -965,6 +965,9 @@ package body PSC.Trees.Semantics.Instances is
 
       Conditions : Lists.List;
       --  The functions for Default_Initial_Condition of formal types
+
+      Type_Is_Missing : Boolean := False;
+      --  True if there is no actual type for some formal type
    begin
       Parent := Info.Spec_Region;
       for I in 1 .. Lists.Length (Spec.Module_Formals) loop
@@ -1025,6 +1028,9 @@ package body PSC.Trees.Semantics.Instances is
                  Bind (Formal, Actual, Unit.Instance_Of, Is_Missing);
                if Is_Missing then
                   --  Go on as if it were there
+                  if Tree_Ptr_Of (Formal).all in Type_Decl.Tree then
+                     Type_Is_Missing := True;
+                  end if;
                   declare
                      Sample : constant Lists.List := Sample_Of (Formal);
                   begin
@@ -1046,6 +1052,18 @@ package body PSC.Trees.Semantics.Instances is
                "There is no such generic formal parameter");
          end if;
       end loop;
+      if Type_Is_Missing then
+         --  The other types need not match what stands for the missing one
+         for I in 1 .. Lists.Length (Result) loop
+            if Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all in
+              Type_Decl.Tree
+            then
+               Type_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all).Formal :=
+                    Null_Optional_Tree;
+            end if;
+         end loop;
+      end if;
       Lists.Append (Result, Conditions);
       Lists.Append (Result, Deep_Copy (Spec.Module_Exports));
       Unit.Module_Exports := Result;
