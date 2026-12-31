@@ -95,14 +95,30 @@ a record with four components of type `Integer`, is too small here, and `Program
 
 ## 5. Steps, one commit each
 
-| Step | Contents |
-|---|---|
-| 1 | Sizes of records, and comparisons with the size of an array with `Component_Size`; the C tests that use `'Size` |
-| 2 | The size of class-wide objects; measure the cost |
-| 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass |
-| 4 | Full ACATS, the six suites, compiled code; notes |
+| Step | Contents | State |
+|---|---|---|
+| 1 | Sizes of records, and comparisons with the size of an array with `Component_Size`; the C tests that use `'Size` | done |
+| 2 | The size of class-wide objects; measure the cost | |
+| 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass | |
+| 4 | Conversions between unrelated types (question 2) | |
+| 5 | Full ACATS, the six suites, compiled code | |
+| 6 | Notes | |
+
+### Notes on step 1
+
+* `Representation_Attribute` adds up the components. For an object of a type with variants, `Presence_Test` says which components exist; for
+  a constrained subtype, its hidden constant `T@Constraint` gives the discriminants. An unconstrained type counts all variants. For a type,
+  an array whose bounds depend on a discriminant still counts as one word, so `T'Size` can be less than the size of an object.
+* A static size becomes a literal, so it is a universal integer, also with a `Component_Size` or `Size` clause.
+* The size of a function result, `P.all` or a conversion was always 64. Now the prefix is resolved first if its subtype is not declared. The prefix
+  is evaluated once, unless the size is static; then it is not evaluated.
+* Two older errors were found and corrected: the test for a variant component was not resolved for a derived type (also for `X'Image`),
+  and `(others => ...)` was not permitted as the default of a constrained component of a variant.
+* ACATS 4.2: C34005S and C87B26B pass now. CDB3A01 is compiled now, but fails, because storage pools are not used.
 
 ## 6. Questions for the user
+
+The user approved the plan on 2026-12-31 without changes, so the recommendations are followed.
 
 1. **The maximum** is compared with our own sizes, which are often larger than GNAT's (section 3). The alternative is to count
    sizes as if components were packed as by GNAT, but then `X'Size` would not be the size of X, contrary to 13.3 (40).

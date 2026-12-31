@@ -30035,6 +30035,26 @@ package body PSC.Trees.Semantics.Static is
         Strings.To_String
           (Identifier.Tree (Tree_Ptr_Of (T.Property_Id).all).Str);
       Prop_Sem : Operand_Sem_Ptr := Operand_Sem_Ptr (T.Sem_Info);
+
+      function Type_Of_Object (Operand : Optional_Tree) return Type_Sem_Ptr is
+      --  Return the type of an operand that has not been visited, or null.
+      --  Leave the operand as it is.
+         Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (Operand);
+         Result : Type_Sem_Ptr;
+      begin
+         Second_Pass (Visitor.Decl_Region, Copy, Context => Operand_Context);
+         Result := Resolved_Type (Copy);
+         if Result = null and then Sem_Info (Copy) /= null
+           and then Sem_Info (Copy).all in Operand_Semantic_Info'Class
+           and then Interpretations.Has_Interp
+             (Operand_Sem_Ptr (Sem_Info (Copy)).Interps)
+         then
+            Result := Resolved_Type (Interpretations.First_Interp
+              (Operand_Sem_Ptr (Sem_Info (Copy)).Interps));
+         end if;
+         return Result;
+      end Type_Of_Object;
+
    begin
       if Prop_Sem = null then
          --  First time through
@@ -30116,9 +30136,24 @@ package body PSC.Trees.Semantics.Static is
 
          if Is_Strict (Visitor) then
             declare
-               Equiv : Optional_Tree := Strict_Ada.Representation_Attribute
-                 (T.Operand, Id_Str, Visitor.Decl_Region, T.Source_Pos);
+               Object_Type : Type_Sem_Ptr;
+               Equiv : Optional_Tree;
             begin
+               if Ada.Characters.Handling.To_Lower (Id_Str) in
+                   "@size" | "@object_size" | "@alignment"
+                 and then Strict_Ada.Type_Symbol
+                   (T.Operand, Visitor.Decl_Region) = null
+                 and then Strict_Ada.Subtype_Of
+                   (T.Operand, Visitor.Decl_Region) = null
+               then
+                  Object_Type := Type_Of_Object (T.Operand);
+               end if;
+               Equiv := Strict_Ada.Representation_Attribute
+                 (T.Operand, Id_Str, Visitor.Decl_Region, T.Source_Pos,
+                  Object_Type =>
+                    (if Object_Type = null
+                       or else Is_Access_Type (Object_Type)
+                     then null else Object_Type.Associated_Symbol));
                if Not_Null (Equiv) then
                   Visitor.Context := Context;
                   Visit (Equiv, Visitor);

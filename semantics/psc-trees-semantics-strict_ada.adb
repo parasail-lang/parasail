@@ -987,14 +987,33 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
    end Constraint_Bound;
 
+   function Presence_Test
+     (Sym : Sym_Ptr; N : Positive; Object : Optional_Tree;
+      From : Region_Ptr; Pos : Position) return Optional_Tree;
+
+   function Image_Component (Object, Selector : Optional_Tree)
+     return Optional_Tree;
+
+   function Attribute_Of
+     (Object : Optional_Tree; Attribute : String; Dimension : Positive;
+      Pos : Position) return Optional_Tree;
+
+   function Is_Simple_Name (Name : Optional_Tree) return Boolean;
+
    function Representation_Attribute
      (Prefix : Optional_Tree; Attribute : String; From : Region_Ptr;
-      Pos : Position) return Optional_Tree is
+      Pos : Position; Object_Type : Sym_Ptr := null) return Optional_Tree is
       Name : constant String := Ada.Characters.Handling.To_Lower
         (Attribute (Attribute'First + 1 .. Attribute'Last));
       Type_Sym : Sym_Ptr := Type_Symbol (Prefix, From);
       Is_Object : constant Boolean := Type_Sym = null;
+      Is_Bound : constant Boolean :=
+        Is_Object and then not Is_Simple_Name (Prefix);
+      --  Whether to evaluate Prefix first, to do it only once
       Sym, Clause : Sym_Ptr;
+
+      function Object return Optional_Tree is
+        (if Is_Bound then Id ("@Sized_Object", Pos) else Prefix);
 
       function Literal (N : Natural) return Optional_Tree is
          Img : constant String := Natural'Image (N);
@@ -1046,6 +1065,175 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end loop;
          return 0;
       end Index_Of;
+      function Is_Static (OT : Optional_Tree; Value : out Long_Long_Integer)
+        return Boolean is
+      --  Return True if the value of OT is known and can be a Literal
+         Known : Boolean;
+      begin
+         Evaluate (OT, From, Value, Known);
+         return Known and then Value in 0 .. 2 ** 30;
+      end Is_Static;
+
+      function Folded (OT : Optional_Tree) return Optional_Tree is
+      --  Return a literal if the value is static, so that it is universal
+         Value : Long_Long_Integer;
+      begin
+         return
+           (if Is_Static (OT, Value) then Literal (Natural (Value)) else OT);
+      end Folded;
+
+      function Rounded_Up (OT : Optional_Tree; Unit : Positive)
+        return Optional_Tree is
+      --  Return the number of units that OT needs
+         Value : Long_Long_Integer;
+      begin
+         return
+           (if Is_Static (OT, Value)
+            then Literal
+              (Natural
+                 ((Value + Long_Long_Integer (Unit) - 1) /
+                    Long_Long_Integer (Unit)))
+            else Binary.Make
+              (Binary.Divide_Op,
+               Binary.Make
+                 (Binary.Plus_Op, OT, Literal (Unit - 1), Source_Pos => Pos),
+               Literal (Unit), Source_Pos => Pos));
+      end Rounded_Up;
+
+      function In_Unit_Of_Attribute (Size : Optional_Tree)
+        return Optional_Tree is
+        (if Name = "max_size_in_storage_elements" then Rounded_Up (Size, 8)
+         else Size);
+
+      function With_Object (Size : Optional_Tree) return Optional_Tree is
+      --  Return Size, preceded by the declaration of Object if necessary
+         Is_Named : constant Boolean :=
+           Is_Bound and then Subtype_Of (Prefix, From) /= null;
+      begin
+         if not Is_Bound then
+            return Size;
+         end if;
+         return For_Loop_Construct.Make_Declare
+           (Prologue => Lists.Make
+              ((1 => Obj_Decl.Make
+                  (Name => Identifier.Tree
+                     (Tree_Ptr_Of (Id ("@Sized_Object", Pos)).all),
+                   Is_Var => False,
+                   Is_Const => True,
+                   Is_Ref => Is_Named,
+                   Is_Optional => False,
+                   Obj_Type =>
+                     (if Is_Named then Null_Optional_Tree
+                      else Reference_To (Type_Sym, From, Pos)),
+                   Obj_Value => Unresolved_Copy (Prefix)))),
+            Value => Size,
+            Source_Pos => Pos);
+      end With_Object;
+
+      function Size_Of_Record return Optional_Tree is
+      --  Return the sum of the sizes of the components, where each needs a
+      --  number of words.  For an unconstrained type, count the components
+      --  of all variants.
+      --  TBD: For a type, but not for an object, an array whose bounds
+      --       depend on a discriminant counts as one word.
+         Num_Words : Natural := 0;
+         Rest : Optional_Tree;
+
+         procedure Add (Comp : Sym_Ptr; Index : Positive) is
+            Its_Type : constant Sym_Ptr := Symbol_Type (Comp);
+            Is_Present, Size : Optional_Tree;
+            Value : Long_Long_Integer;
+         begin
+            if Is_Object then
+               Is_Present := Presence_Test
+                 (Type_Sym, Index, Object, From, Pos);
+            elsif Find (Type_Sym, "Constraint") /= null then
+               --  This constant has the values of the discriminants
+               Is_Present := Presence_Test
+                 (Type_Sym, Index, Reference_To
+                    (Find (Type_Sym, "Constraint"), From, Pos), From, Pos);
+            end if;
+            if Its_Type = null or else Is_Scalar (Its_Type)
+              or else (for some C of Sym_Name (Comp) => C = '@')
+              or else not
+                (Is_Array (Its_Type)
+                 or else
+                   (Is_Record (Its_Type)
+                    and then Is_Strict_Ada_Region (Its_Type.Enclosing_Region)))
+            then
+               Size := Literal (1);
+            elsif Is_Object then
+               Size := Rounded_Up
+                 (Representation_Attribute
+                    (Image_Component (Object, Id (Sym_Name (Comp), Pos)),
+                     "@size", From, Pos, Object_Type => Its_Type), 64);
+            elsif Is_Array (Its_Type)
+              and then Is_Null (Bound (Its_Type, "First", 1, From, Pos))
+            then
+               Size := Literal (1);
+            else
+               Size := Rounded_Up
+                 (Representation_Attribute
+                    (Reference_To (Its_Type, From, Pos), "@size", From, Pos),
+                  64);
+            end if;
+            if Is_Null (Is_Present) and then Is_Static (Size, Value) then
+               Num_Words := Num_Words + Natural (Value);
+               return;
+            elsif Not_Null (Is_Present) then
+               Size := Conditional.Make
+                 (Source_Pos => Pos,
+                  Kind => Conditional.If_Expr,
+                  Cond => Is_Present,
+                  Then_Part => Size,
+                  Else_Part => Literal (0));
+            end if;
+            Rest :=
+              (if Is_Null (Rest) then Size
+               else Binary.Make
+                 (Binary.Plus_Op, Rest, Size, Source_Pos => Pos));
+         end Add;
+
+         Result : Optional_Tree;
+      begin
+         for I in 1 .. 1000 loop
+            exit when Nth_Component (Type_Sym, I) = null;
+            Add (Nth_Component (Type_Sym, I), I);
+         end loop;
+         if Is_Null (Rest) then
+            return Literal (64 * Num_Words);
+         end if;
+         Result := Binary.Make
+           (Binary.Times_Op,
+            Binary.Make
+              (Binary.Plus_Op, Rest, Literal (Num_Words), Source_Pos => Pos),
+            Literal (64), Source_Pos => Pos);
+         Tree_Ptr_Of (Result).Sees_Full_View := True;
+         return With_Object (Result);
+      end Size_Of_Record;
+
+      function Size_Of_Array (Comp_Size : Optional_Tree)
+        return Optional_Tree is
+      --  Return the number of components times their size
+         Is_Constrained : constant Boolean :=
+           Not_Null (Bound (Type_Sym, "First", 1, From, Pos));
+         Result : Optional_Tree := Comp_Size;
+      begin
+         if not Is_Constrained and then not Is_Object then
+            return Literal (64);
+         end if;
+         for I in 1 .. 100 loop
+            Result := Binary.Make
+              (Binary.Times_Op,
+               Attribute_Of
+                 ((if Is_Constrained then Reference_To (Type_Sym, From, Pos)
+                   else Object), "Length", I, Pos),
+               Result, Source_Pos => Pos);
+            exit when Find (Row_Type (Type_Sym, I), "Row") = null;
+         end loop;
+         return
+           (if Is_Constrained then Folded (Result) else With_Object (Result));
+      end Size_Of_Array;
    begin
       if Name in "position" | "first_bit" | "last_bit" then
          if Is_Null (Prefix)
@@ -1087,13 +1275,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
          if Sym /= null and then Sym.Enclosing_Region /= null then
             Clause := Hidden (Sym, Name);
          end if;
-         Type_Sym := Subtype_Of (Prefix, From);
+         Type_Sym :=
+           (if Object_Type /= null then Object_Type
+            else Subtype_Of (Prefix, From));
       end if;
       if Clause = null and then Type_Sym /= null then
          Clause := Find (Type_Sym, Name);
       end if;
       if Clause /= null then
-         return Reference_To (Clause, From, Pos);
+         return
+           (if Name = "storage_size" then Reference_To (Clause, From, Pos)
+            else Folded (Reference_To (Clause, From, Pos)));
       elsif Name = "storage_size" then
          return Literal (1_000_000);
       elsif Name = "alignment" then
@@ -1107,50 +1299,21 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Literal (64);
       elsif Is_Array (Type_Sym) then
          declare
-            Comp : constant Sym_Ptr := Find (Type_Sym, "Comp");
+            Comp : constant Sym_Ptr := Find (Row_Type (Type_Sym, 100), "Comp");
             Comp_Size : constant Optional_Tree :=
               (if Find (Type_Sym, "component_size") /= null
-               then Reference_To
-                 (Find (Type_Sym, "component_size"), From, Pos)
+               then Folded (Reference_To
+                 (Find (Type_Sym, "component_size"), From, Pos))
                elsif Comp = null then Literal (64)
                else Representation_Attribute
                  (Reference_To (Comp, From, Pos), "@object_size", From, Pos));
          begin
-            if Name = "component_size" then
-               return Comp_Size;
-            elsif Not_Null (Bound (Type_Sym, "First", 1, From, Pos)) then
-               return Binary.Make
-                 (Binary.Times_Op,
-                  Property.Make
-                    (Operand => Reference_To (Type_Sym, From, Pos),
-                     Property_Id => Id ("@Length", Pos),
-                     Source_Pos => Pos),
-                  Comp_Size, Source_Pos => Pos);
-            elsif Is_Object then
-               return Binary.Make
-                 (Binary.Times_Op,
-                  Property.Make
-                    (Operand => Copy_Tree (Prefix),
-                     Property_Id => Id ("@Length", Pos),
-                     Source_Pos => Pos),
-                  Comp_Size, Source_Pos => Pos);
-            else
-               return Literal (64);
-            end if;
+            return
+              (if Name = "component_size" then Comp_Size
+               else In_Unit_Of_Attribute (Size_Of_Array (Comp_Size)));
          end;
       elsif Is_Record (Type_Sym) then
-         declare
-            Count : Natural := 0;
-         begin
-            while Count < 1000
-              and then Nth_Component (Type_Sym, Count + 1) /= null
-            loop
-               Count := Count + 1;
-            end loop;
-            return Literal
-              ((if Name = "max_size_in_storage_elements" then 8 else 64) *
-                 Count);
-         end;
+         return In_Unit_Of_Attribute (Size_Of_Record);
       else
          return Literal
            (if Name = "max_size_in_storage_elements" then 8
@@ -4058,6 +4221,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
         (if Has_Discriminants (Sym) then Find (Sym, "Constrain") else null);
       Num_Discriminants : Natural := 0;
       Operands : Lists.List;
+      Owner : Sym_Ptr := Sym;
    begin
       if Tree_Ptr_Of (Comp.Definition).all not in Obj_Decl.Tree
         or else Is_Null (Obj_Decl.Tree
@@ -4082,7 +4246,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Ada.Strings.Fixed.Trim
               (Integer'Image (N - Num_Discriminants), Ada.Strings.Left),
             Pos));
-      Lists.Append (Operands, Unresolved_Copy (Object));
+      --  The function might be inherited by a derived type
+      while Hidden (Owner, "Present") = null loop
+         Owner := Parent (Owner);
+      end loop;
+      Lists.Append
+        (Operands,
+         Converted (Unresolved_Copy (Object), Sym, Owner, From, Pos));
       return Call
         (Reference_To (Find (Sym, "Present"), From, Pos), Operands, Pos);
    end Presence_Test;

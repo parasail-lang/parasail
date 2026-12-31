@@ -5122,8 +5122,33 @@ package body Ada_Strict_Parser is
       Result : constant Optional_Tree :=
         (if Not_Null (Comp.Obj_Value) then Copy_Tree (Comp.Obj_Value)
          else Default_Of (Qualifier.Unqualified_Tree (Comp.Obj_Type)));
+
+      function Is_Others (Item : Optional_Tree) return Boolean is
+        (Tree_Of (Item) in Reference.Tree
+         and then Not_Null (Reference.Tree (Tree_Of (Item)).Key)
+         and then Tree_Of (Reference.Tree (Tree_Of (Item)).Key) in Binary.Tree
+         and then Binary."="
+           (Binary.Tree (Tree_Of (Reference.Tree (Tree_Of (Item)).Key))
+              .Operator, Binary.Closed_Interval_Op)
+         and then Is_Null (Binary.Tree (Tree_Of
+           (Reference.Tree (Tree_Of (Item)).Key)).Left_Operand));
    begin
       if Variant_Conditions.Contains (Name) then
+         if Tree_Of (Result) in Invocation.Tree
+           and then Invocation."=" (Invocation.Tree (Tree_Of (Result)).Kind,
+                                    Invocation.Class_Aggregate)
+           and then Is_Null (Invocation.Tree (Tree_Of (Result)).Prefix)
+           and then not Lists.Is_Empty
+             (Invocation.Tree (Tree_Of (Result)).Operands)
+           and then Is_Others (Lists.Nth_Element
+             (Invocation.Tree (Tree_Of (Result)).Operands,
+              Lists.Length (Invocation.Tree (Tree_Of (Result)).Operands)))
+         then
+            --  The constraint of the component is not known within a
+            --  conditional expression, so qualify the aggregate
+            Invocation.Tree (Tree_Ptr_Of (Result).all).Prefix :=
+              Copy_Tree (Qualifier.Unqualified_Tree (Comp.Obj_Type));
+         end if;
          return Conditional.Make
            (Source_Pos => Comp.Name.Source_Pos,
             Kind => Conditional.If_Expr,

@@ -477,11 +477,14 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Representation_Attribute
      (Prefix : Optional_Tree; Attribute : String; From : Symbols.Region_Ptr;
-      Pos : Position) return Optional_Tree;
+      Pos : Position; Object_Type : Symbols.Sym_Ptr := null)
+      return Optional_Tree;
    --  Return the value of an attribute like X'Size, or a null tree if
    --  Attribute (which starts with an '@') is not one of these.  Unless there
    --  is a representation clause, this describes the words that the
-   --  interpreter uses.
+   --  interpreter uses.  Object_Type is the type of an object if the caller
+   --  knows it; otherwise it is only known for a name with a declared
+   --  subtype.
 
    function Constrained_By_Prefix
      (T : Invocation.Tree; From : Symbols.Region_Ptr) return Optional_Tree;
