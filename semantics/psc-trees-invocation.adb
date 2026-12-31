@@ -61,7 +61,7 @@ package body PSC.Trees.Invocation is
       --  Build up an Invocation tree.
       Result : constant Optional_Tree :=
         Optional (Tree'(Trees.Tree with Kind, Prefix, Operands, Extends,
-                       Is_Checked | Is_View => False));
+                       Is_Checked | Is_View | Is_Prefixed => False));
       use type Strings.U_String_Index;
    begin
       if Source_Pos.File /= Strings.Null_U_String_Index then

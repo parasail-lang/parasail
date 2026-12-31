@@ -1071,6 +1071,9 @@ package PSC.Trees.Semantics.Info is
       --  This is the original binary operator, when the Equiv_Invocation
       --  might be an invocation of some other operator (e.g. "=?").
 
+      Is_Prefixed : Boolean := False;
+      --  True for obj.operation(...)
+
       Generic_Param_Map : Param_Mapping_Ptr := null;
       --  This records extra mappings from "generic" types to
       --  actual types.

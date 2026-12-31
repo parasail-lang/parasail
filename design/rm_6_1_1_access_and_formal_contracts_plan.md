@@ -119,6 +119,12 @@ Formal access types (`type F is access procedure with Pre => ...` as a generic p
 * (e) was part of a serious error: a subprogram that is directly visible did not hide one with the same profile from a use clause, or from an outer
   declarative region. Such a call was silently a call of the wrong subprogram, or ambiguous. `Hides` and `View_Region` in `static.adb` follow RM 8.3 and 8.4 (11) now.
   Hiding of a *name* needs matching profiles too: without that, `for E of Get loop` lost the function `Get` because of `Ada.Text_IO.Get`.
+  The full ACATS at the end showed three more cases, which are in `testsuite/Ada2Y/access_to_subprogram`:
+  * The name of an actual subprogram, or that of the default `<>`, must be looked up at the place of the instance, though the declaration or
+    the body that is made for the formal subprogram is within the instance (`View_From` in `static.adb`; CC3607B).
+  * `Compare_Interps` preferred the operation found in the type of a parameter or result to one with the same profile in an inner scope, which
+    hides it (`Hides_Primitive`; not for `Obj.Op`, which denotes the operation of the type). This error was older: the wrong function was called without a message, also for operators.
+  * A membership test uses the primitive equality of a limited array type (4.5.2 (28.1/5); C452005, C452006). This was lost with 654626f.
 
 **Formal subprograms.** `Add_Contracts` in `ada_strict.y` keeps the contract in the declaration, and `Bind` in `instances.adb` gives the formal subprogram a body
 that calls the actual one. Shared instances (`A2XI_SHARE=all`) give the same results.
@@ -145,3 +151,6 @@ Other prefixes give the error "not supported yet".
 * `G (0)`, where G is a function without parameters whose result is an access-to-procedure value; `G.all (0)` works.
 * Elementary parameters are passed by reference, so a variable keeps its new value if the postcondition fails, or if any exception ends the call (C611053). This holds
   for all subprograms. See section 4 of `ada_2022_gaps.md`.
+
+**Higher-order profiles.** `type Fold is access function (F : Func; N : Integer) return Integer`, where `Func` is also an access-to-subprogram type, gave a stack
+overflow when it was called or when a subprogram had such a profile (C410001), since `Substitute_Actuals` copied the func type without need.

@@ -114,7 +114,13 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * The null exclusion of an access-to-subprogram subtype is checked only for parameters, not in assignments, conversions and
   qualified expressions (3.10; found 2026-12-31).
 * `'Access` of a formal subprogram, and a renaming-as-body of one, are not rejected (6.3.1 (17/3); found 2026-12-31).
-* C410001 of the ACATS gives an internal error (stack overflow) for `return Param (1);`; no small example is known yet (found 2026-12-31).
+* **Memory error:** a variable of a specific type T that is passed to an `in out` or `out` parameter of type `T'Class` is wrapped in a temporary
+  polymorphic object (`Create_Polymorphic_Obj_Op`), and is not updated after the call. If the called subprogram, or one that it dispatches to,
+  assigns the whole object (`B := A;`), then the variable keeps its old value, or a pointer to storage that has been released. This gives wrong
+  values, without an error. C393A03 fails for this reason since a local `Swap (A, B : in out T'Class)` is called there as it should be; before
+  that, the call wrongly went to the primitive operation. The error is older than that (6.4.1, 3.9.2; found 2026-12-31). A fix has to update the
+  variable also if the call ends with an exception, or make the assignment copy the components in place.
+* `(if B then P'Access else Q'Access)` for subprograms P and Q is rejected ("does not resolve", 4.5.7; found 2026-12-31).
 * C452A01 of the ACATS fails: equality of some types of the library, such as `Exception_Id`, does not compose.
 * CXC7004 (task attributes) is no longer rejected, but does not finish (found 2026-12-29).
 * `Overlaps_Storage` and `Has_Same_Storage` do not recognize an object and a part of it.

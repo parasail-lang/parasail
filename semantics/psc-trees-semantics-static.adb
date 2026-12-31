@@ -11764,6 +11764,45 @@ package body PSC.Trees.Semantics.Static is
           (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Enclosing_Region);
    end Calls_Strict;
 
+   function Hides_Primitive (Interp, Primitive : Optional_Tree)
+     return Boolean is
+   --  Return True if Primitive calls an operation that was found in a type,
+   --  and Interp calls one that hides it and is not the same operation as
+   --  declared in the package of the type.  For Obj.Op, the operations of the
+   --  type are preferred (RM 4.1.3 (9.2/3)).
+   begin
+      if Calls_Primitive (Interp) or else not Calls_Primitive (Primitive)
+        or else not Calls_Strict (Without_Selectors (Interp))
+        or else Call_Sem_Ptr (Underlying_Sem_Info
+          (Without_Selectors (Primitive))).Is_Prefixed
+      then
+         return False;
+      end if;
+      declare
+         Region : constant Region_Ptr := Call_Sem_Ptr
+           (Underlying_Sem_Info (Without_Selectors (Interp)))
+             .Op_Sem.Associated_Symbol.Enclosing_Region;
+         Type_Region : constant Region_Ptr := Call_Sem_Ptr
+           (Underlying_Sem_Info (Without_Selectors (Primitive)))
+             .Op_Sem.Associated_Symbol.Enclosing_Region;
+
+         function Is_Same_Package (Left, Right : Region_Ptr) return Boolean is
+         --  The declaration and the body of a package have different regions
+           (Left = Right
+            or else
+              (Left.Kind = Right.Kind
+               and then Left.Kind /= Symbols.Operation_Body_Region_Kind
+               and then Left.Associated_Symbol /= null
+               and then Right.Associated_Symbol /= null
+               and then Sym_Name (Left.Associated_Symbol) =
+                 Sym_Name (Right.Associated_Symbol)));
+      begin
+         return Region /= Type_Region
+           and then not Is_Same_Package (Region, Type_Region.Enclosing_Region)
+           and then Hides (Interp, Primitive);
+      end;
+   end Hides_Primitive;
+
    function Is_More_Derived (Left, Right : Optional_Tree) return Boolean is
    --  Return True if Left and Right are calls on operations declared in strict
    --  Ada with corresponding parameters, but where that of Right has a type,
@@ -12268,6 +12307,10 @@ package body PSC.Trees.Semantics.Static is
             end if;
             return Prefer_New;
          end if;
+      elsif Hides_Primitive (Prior_Interp, New_Interp) then
+         return Prefer_Prior;
+      elsif Hides_Primitive (New_Interp, Prior_Interp) then
+         return Prefer_New;
       elsif Calls_Primitive (Prior_Interp) /= Calls_Primitive (New_Interp)
       then
          --  One is the operation as declared in the package, and the other is
@@ -14522,6 +14565,16 @@ package body PSC.Trees.Semantics.Static is
 
       if Param_Type = null or else Param_Type.Associated_Module = null then
          --  Nothing to be substituted
+         return Param_Type;
+
+      elsif Param_Type.Func_Type_Op_Sem /= null
+        and then Assoc_Type_Region = null
+        and then Instantiation_Info = null
+        and then Extra_Subst = null
+      then
+         --  Nothing to be substituted.  A copy of the func type would be
+         --  entered in the table of base types, which compares it with
+         --  the types in the table, and that might get here again.
          return Param_Type;
 
       elsif Param_Type.Func_Type_Op_Sem /= null then
@@ -17283,6 +17336,7 @@ package body PSC.Trees.Semantics.Static is
          Call_Sem := new Call_Semantic_Info;
          Call_Sem.Definition := Call_Ot;
          Call_Sem.Equiv_Invocation := Call_Ot;
+         Call_Sem.Is_Prefixed := Call.Is_Prefixed;
          Set_Sem_Info (Call_Ot, Root_Sem_Ptr (Call_Sem));
       end if;
 
@@ -27395,8 +27449,22 @@ package body PSC.Trees.Semantics.Static is
             end if;
 
             --  Now resolve the Op_Equiv operation name
-            Resolve_Operation_Name
-              (T.Op_Equiv, Op_Sem, Chosen_Assoc_Type_Region);
+            declare
+               Outer_View : constant Region_Ptr := View_Region;
+               Name : constant String := Subtree_Image (T.Op_Equiv);
+            begin
+               if Is_Strict_Ada_Region (Visitor.Decl_Region)
+                 and then Name'Length > 1
+                 and then Name (Name'First) = '!'
+               then
+                  --  An actual subprogram, also that of the default "<>",
+                  --  is looked up at the place of the instance
+                  View_Region := Actual_Types.Place_Of (Visitor.Decl_Region);
+               end if;
+               Resolve_Operation_Name
+                 (T.Op_Equiv, Op_Sem, Chosen_Assoc_Type_Region);
+               View_Region := Outer_View;
+            end;
 
             declare
                Equiv_Op_Sem : constant Sem_Ptr :=
@@ -29445,7 +29513,7 @@ package body PSC.Trees.Semantics.Static is
 
    function Is_Equality_Of_Record (Call : Optional_Tree) return Boolean is
    --  Return False if Call is a call on the "=" that the user declared for a
-   --  type that is known not to be a record type or an extension
+   --  type that is known not to be limited, a record type or an extension
       Interp : constant Optional_Tree := Interpretations.First_Interp
         (Operand_Sem_Ptr (Sem_Info (Call)).Interps);
       Sem : constant Sem_Ptr := Sem_Ptr (Underlying_Sem_Info (Interp));
@@ -29470,7 +29538,8 @@ package body PSC.Trees.Semantics.Static is
          return Sym = null
            or else not
              (Strict_Ada.Is_Scalar (Sym) or else Strict_Ada.Is_Array (Sym)
-              or else Is_Access_Type (Param_Type));
+              or else Is_Access_Type (Param_Type))
+           or else Is_Limited_Here (Param_Type);
       end;
    end Is_Equality_Of_Record;
 
@@ -33839,6 +33908,8 @@ package body PSC.Trees.Semantics.Static is
                Annotation.Add_Annotations (Equiv_Invocation, From => T);
 
                --  Pass the buck to a visit of the equiv invocation
+               Invocation.Tree (Tree_Ptr_Of (Equiv_Invocation).all)
+                 .Is_Prefixed := True;
                Handle_Operation_Call
                  (Invocation.Tree (Tree_Ptr_Of (Equiv_Invocation).all),
                   Ignore_Indexing => True);
@@ -36667,6 +36738,33 @@ package body PSC.Trees.Semantics.Static is
       end loop;
    end First_Pass_List;
 
+   function View_From (R : Region_Ptr) return Region_Ptr is
+   --  Return the region from where the names are visible that are used in R.
+   --  This is R, except for the body that Instances.Bind makes for a formal
+   --  subprogram, if it has a contract or the actual is an operator.  This
+   --  calls the actual subprogram, whose name is looked up at the place of
+   --  the instance.
+   begin
+      if R = null or else R.Associated_Symbol = null
+        or else R.Associated_Symbol.Kind /= Operation_Sym_Kind
+        or else not Is_Strict_Ada_Region (R)
+        or else Is_Null (R.Associated_Symbol.Definition)
+        or else Tree_Ptr_Of (R.Associated_Symbol.Definition).all not in
+          Operation.Tree
+      then
+         return R;
+      end if;
+      declare
+         Op : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (R.Associated_Symbol.Definition).all);
+      begin
+         return
+           (if Op.Is_Generic_Formal
+            then Actual_Types.Place_Of (R.Associated_Symbol.Enclosing_Region)
+            else R);
+      end;
+   end View_From;
+
    procedure Second_Pass
      (R : Symbols.Region_Ptr; Decl : Optional_Tree;
       Context : Context_Enum := No_Context;
@@ -36706,7 +36804,7 @@ package body PSC.Trees.Semantics.Static is
             Second_Pass_Visitor.Mode := Mode;
             Second_Pass_Visitor.May_Override := May_Override;
             Second_Pass_Visitor.Decl_For_Annotations := Decl_For_Annotations;
-            View_Region := R;
+            View_Region := View_From (R);
             if Context in Statement_Contexts then
                --  Complain if Resolved_Type is not null.
                Visit_And_Resolve_Stmt (Decl_Copy, Second_Pass_Visitor);

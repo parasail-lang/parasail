@@ -42,6 +42,8 @@ package PSC.Trees.Invocation is
       Prefix : Optional_Tree;
       Operands : Lists.List;
       Extends : Optional_Tree;
+      Is_Prefixed : Boolean := False;
+      --  True for the call Op (Obj, ...) that stands for Obj.Op (...)
       Is_Checked : Boolean := False;
       --  True for a conversion or qualified expression that is the operand of
       --  a check of its subtype, so it does not need another one.  Copies of
