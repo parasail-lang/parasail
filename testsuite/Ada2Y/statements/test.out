@@ -16,3 +16,16 @@ BLUE GREEN
  2 3 5 7 11 13
 -29
 Exit status 0
+*** membership_equality.adb
+integer type: FALSE
+integer type, equal: TRUE
+operator: TRUE
+not in: TRUE
+enumeration type: FALSE
+array type: FALSE
+record type: TRUE
+record type, different: FALSE
+private type, record: TRUE
+private type, integer: FALSE
+tagged type: TRUE
+Exit status 0

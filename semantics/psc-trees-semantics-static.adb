@@ -29259,6 +29259,37 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Needs_Predefined_Equality;
 
+   function Is_Equality_Of_Record (Call : Optional_Tree) return Boolean is
+   --  Return False if Call is a call on the "=" that the user declared for a
+   --  type that is known not to be a record type or an extension
+      Interp : constant Optional_Tree := Interpretations.First_Interp
+        (Operand_Sem_Ptr (Sem_Info (Call)).Interps);
+      Sem : constant Sem_Ptr := Sem_Ptr (Underlying_Sem_Info (Interp));
+      Sym : Sym_Ptr;
+   begin
+      if Sem = null or else Sem.all not in Call_Semantic_Info'Class
+        or else Call_Sem_Ptr (Sem).Op_Sem = null
+      then
+         return True;
+      end if;
+      declare
+         Inputs : Lists.List renames Operation.Tree (Tree_Ptr_Of
+           (Call_Sem_Ptr (Sem).Op_Sem.Definition).all).Operation_Inputs;
+         Param_Type : constant Type_Sem_Ptr :=
+           (if Lists.Is_Empty (Inputs) then null
+            else Resolved_Type (Lists.Nth_Element (Inputs, 1)));
+      begin
+         if Param_Type = null then
+            return True;
+         end if;
+         Sym := Strict_Type_Symbol (Param_Type);
+         return Sym = null
+           or else not
+             (Strict_Ada.Is_Scalar (Sym) or else Strict_Ada.Is_Array (Sym)
+              or else Is_Access_Type (Param_Type));
+      end;
+   end Is_Equality_Of_Record;
+
    function Fixed_Product
      (Left, Right : Optional_Tree; Operator : Binary.Binary_Operator_Enum;
       From : Region_Ptr; Pos : Source_Positions.Source_Position;
@@ -29435,7 +29466,11 @@ package body PSC.Trees.Semantics.Static is
                      Visitor.Decl_Region, Context, Pos);
                begin
                   if T.Operator = Equal_Op
-                    and then Needs_Predefined_Equality (Call)
+                    and then
+                      (Needs_Predefined_Equality (Call)
+                       or else
+                         (T.Is_Membership and then Not_Null (Call)
+                          and then not Is_Equality_Of_Record (Call)))
                   then
                      Call := Null_Optional_Tree;
                   end if;

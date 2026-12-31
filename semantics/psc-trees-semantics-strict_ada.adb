@@ -2812,7 +2812,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Sym := Type_Symbol (Choices, From);
          if Sym = null then
             return Binary.Make
-              (Binary.Equal_Op, Value, Choices, Source_Pos => Pos);
+              (Binary.Equal_Op, Value, Choices, Source_Pos => Pos,
+               Is_Membership => True);
          elsif Has_Predicate (Sym) and then not Ignore_Predicates then
             return Binary.Make
               (Binary.And_Then_Op,

@@ -150,6 +150,10 @@ package PSC.Trees.Binary is
       Right_Operand : Optional_Tree;
       Is_Predefined : Boolean := False;
       --  True if the operator cannot be one declared by the user
+      Is_Membership : Boolean := False;
+      --  True for an Equal_Op that compares the tested value of a membership
+      --  test in strict Ada with a choice.  The user's "=" is then only used
+      --  for a record type, RM 4.5.2 (28.1/5).
    end record;
 
    function Make
@@ -158,7 +162,8 @@ package PSC.Trees.Binary is
       Right_Operand : Optional_Tree;
       Source_Pos : Source_Positions.Source_Position :=
         Source_Positions.Null_Source_Position;
-      Is_Predefined : Boolean := False)
+      Is_Predefined : Boolean := False;
+      Is_Membership : Boolean := False)
       return Optional_Tree;
    --  Build up a binary tree.
 
