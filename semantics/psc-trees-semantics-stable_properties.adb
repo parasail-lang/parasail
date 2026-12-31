@@ -29,9 +29,11 @@ with PSC.Trees.Property;
 with PSC.Trees.Qualified_Name;
 with PSC.Trees.Reference;
 with PSC.Trees.Selection;
+with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Info;
+with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Strict_Ada;
 package body PSC.Trees.Semantics.Stable_Properties is
@@ -39,6 +41,7 @@ package body PSC.Trees.Semantics.Stable_Properties is
    use Symbols;
    use Strict_Ada;
    use type Param_Decl.Param_Kind;
+   use type Source_Positions.Source_Position;
    use type Package_Part;
    use type Unary.Unary_Operator_Enum;
 
@@ -501,7 +504,8 @@ package body PSC.Trees.Semantics.Stable_Properties is
 
    function Is_Null_Procedure (Op : Operation.Tree) return Boolean is
    --  Return True if Op is a null procedure in a package specification
-     (Op.Is_Def and then Op.Place in Visible_Part | Private_Part
+     (Op.Is_Def and then not Op.Is_Inherited
+      and then Op.Place in Visible_Part | Private_Part
       and then not Op.Is_Expression_Function
       and then not Op.Is_Renaming_As_Body);
 
@@ -681,6 +685,307 @@ package body PSC.Trees.Semantics.Stable_Properties is
       return Tests (Op, Op_Sym, Op_Sym.Enclosing_Region, True, In_Post'Access);
    end Class_Wide_Test;
 
+   function Inherited_Operations
+     (Decls, Private_Decls : Lists.List; From : Region_Ptr;
+      Types : out Lists.List) return Lists.List
+   is
+      Result : Lists.List;
+
+      function Mark_Of (Output : Optional_Tree) return Optional_Tree is
+        (if Tree_Ptr_Of (Output).all in Param_Decl.Tree
+         then Param_Type (Output) else Output);
+
+      function Is_Mark_Of (Mark : Optional_Tree; Old, A : Sym_Ptr)
+        return Boolean is
+      --  Return True if Mark, in the declaration of Old, denotes type A
+        (Not_Null (Mark) and then Is_Null (Class_Mark (Mark))
+         and then Declared_Type
+           (Type_Symbol (Mark, Old.Enclosing_Region)) = A);
+
+      function Same_Profile (Left, Right, Left_Type, Right_Type : Sym_Ptr)
+        return Boolean is
+      --  Return True if Left, an operation of Left_Type, has the name and the
+      --  parameters of Right, for Right_Type.  Types that are not known are
+      --  assumed to be the same.
+         Left_Op  : Operation.Tree renames Operation.Tree (Op_Of (Left).all);
+         Right_Op : Operation.Tree renames Operation.Tree (Op_Of (Right).all);
+
+         function Same (L, R : Optional_Tree) return Boolean is
+            L_Type : constant Sym_Ptr :=
+              Declared_Type (Type_Symbol (L, Left.Enclosing_Region));
+            R_Type : constant Sym_Ptr :=
+              Declared_Type (Type_Symbol (R, Right.Enclosing_Region));
+         begin
+            return L_Type = null or else R_Type = null
+              or else L_Type = R_Type
+              or else (L_Type = Left_Type and then R_Type = Right_Type);
+         end Same;
+      begin
+         return Sym_Name (Left) = Sym_Name (Right)
+           and then Lists.Length (Left_Op.Operation_Inputs) =
+             Lists.Length (Right_Op.Operation_Inputs)
+           and then Lists.Length (Left_Op.Operation_Outputs) =
+             Lists.Length (Right_Op.Operation_Outputs)
+           and then
+             (for all I in 1 .. Lists.Length (Left_Op.Operation_Inputs) =>
+                Same
+                  (Param_Type
+                     (Lists.Nth_Element (Left_Op.Operation_Inputs, I)),
+                   Param_Type
+                     (Lists.Nth_Element (Right_Op.Operation_Inputs, I))))
+           and then
+             (for all I in 1 .. Lists.Length (Left_Op.Operation_Outputs) =>
+                Same
+                  (Mark_Of (Lists.Nth_Element (Left_Op.Operation_Outputs, I)),
+                   Mark_Of
+                     (Lists.Nth_Element (Right_Op.Operation_Outputs, I))));
+      end Same_Profile;
+
+      procedure Add_Operations (Decl : Optional_Tree; T : Sym_Ptr) is
+         Pos : constant Source_Positions.Source_Position :=
+           Find_Source_Pos (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name);
+         Marker : constant Sym_Ptr :=
+           (if Hidden (T, "Stable") /= null then Hidden (T, "Stable")
+            else Hidden (T, "Stable_Class"));
+         Mark_Op : Operation.Tree renames
+           Operation.Tree (Op_Of (Marker).all);
+         Seen, Seen_Types : Sym_Vectors.Vector;
+         --  The operations of the nearer ancestors, and their types
+
+         function Is_Overridden (Old, A : Sym_Ptr) return Boolean is
+            Next : Sym_Ptr := Lookup_In_Region (T.Enclosing_Region, Old.Str);
+         begin
+            while Next /= null loop
+               if Is_Operation (Next) and then Is_For (Next, T)
+                 and then Same_Profile (Old, Next, A, T)
+               then
+                  return True;
+               end if;
+               Next := Next_Homonym_In_Region (Next);
+            end loop;
+            for I in 1 .. Seen.Last_Index loop
+               if Same_Profile (Old, Seen (I), A, Seen_Types (I)) then
+                  return True;
+               end if;
+            end loop;
+            --  Those of the private part are not known yet
+            return
+              (for some I in 1 .. Lists.Length (Private_Decls) =>
+                 Not_Null (Lists.Nth_Element (Private_Decls, I))
+                 and then Tree_Ptr_Of
+                   (Lists.Nth_Element (Private_Decls, I)).all in Operation.Tree
+                 and then Subtree_Image (Operation.Tree (Tree_Ptr_Of
+                   (Lists.Nth_Element (Private_Decls, I)).all).Name) =
+                     Sym_Name (Old)
+                 and then Lists.Length (Operation.Tree (Tree_Ptr_Of
+                   (Lists.Nth_Element (Private_Decls, I)).all)
+                      .Operation_Inputs) =
+                   Lists.Length
+                     (Operation.Tree (Op_Of (Old).all).Operation_Inputs));
+         end Is_Overridden;
+
+         function Has_Checks (Old, A : Sym_Ptr) return Boolean is
+         --  Return True if a parameter of Old might have to be checked
+            Op : Operation.Tree renames Operation.Tree (Op_Of (Old).all);
+            Has_Null_Global : constant Boolean :=
+              Old.Sem_Info /= null
+              and then Old.Sem_Info.all in Info.Operation_Semantic_Info'Class
+              and then Globals.Is_Null (Info.Operation_Sem_Ptr (Old.Sem_Info));
+         begin
+            return
+              (for some I in 1 .. Lists.Length (Op.Operation_Inputs) =>
+                 Is_Mark_Of
+                   (Param_Type (Lists.Nth_Element (Op.Operation_Inputs, I)),
+                    Old, A)
+                 and then Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                   (Op.Operation_Inputs, I)).all).Kind not in
+                      Param_Decl.Out_Param | Param_Decl.Ref_Out_Param
+                 and then
+                   (not Has_Null_Global
+                    or else Param_Decl.Param_Is_Var
+                      (Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                         (Op.Operation_Inputs, I)).all).Kind)));
+         end Has_Checks;
+
+         procedure Add (Old, A : Sym_Ptr) is
+            Old_Op : Operation.Tree renames Operation.Tree (Op_Of (Old).all);
+            New_Op : Optional_Tree;
+            Actuals : Lists.List;
+            Its_Call : Optional_Tree;
+            Returns_A : Boolean := False;
+
+            function New_Name (Name : Strings.U_String)
+              return Strings.U_String is
+               Sym : constant Sym_Ptr := Name_Symbol
+                 (Identifier.Make (Name, Pos), Old.Enclosing_Region);
+            begin
+               return
+                 (if Sym = null then Name
+                  else Identifier.Tree (Tree_Ptr_Of
+                    (Reference_To (Sym, From, Pos)).all).Str);
+            end New_Name;
+
+            function New_Mark (Mark : Optional_Tree) return Optional_Tree is
+              (if Is_Mark_Of (Mark, Old, A) then Identifier.Make (T.Str, Pos)
+               else Instances.Renamed_Copy
+                 (Mark, New_Name'Unrestricted_Access));
+         begin
+            if Lists.Length (Old_Op.Operation_Outputs) = 1 then
+               Returns_A := Is_Mark_Of
+                 (Mark_Of (Lists.Nth_Element (Old_Op.Operation_Outputs, 1)),
+                  Old, A);
+            end if;
+            if Returns_A and then Is_Tagged (T) then
+               return;
+            end if;
+            New_Op := Instances.Copy_Unanalyzed (Old.Definition);
+            declare
+               Op : Operation.Tree renames
+                 Operation.Tree (Tree_Ptr_Of (New_Op).all);
+            begin
+               for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+                  declare
+                     Param : Param_Decl.Tree renames Param_Decl.Tree
+                       (Tree_Ptr_Of
+                          (Lists.Nth_Element (Op.Operation_Inputs, I)).all);
+                     Mark : constant Optional_Tree := Param.Param_Type;
+                     Name : Optional_Tree;
+                  begin
+                     if Declared_Type
+                       (Designated_By (Mark, Old.Enclosing_Region)) = A
+                     then
+                        --  An access parameter that controls dispatching
+                        return;
+                     end if;
+                     Param.Param_Type := New_Mark (Mark);
+                     Param.Param_Default := Instances.Renamed_Copy
+                       (Param.Param_Default, New_Name'Unrestricted_Access);
+                     Name := Identifier.Make
+                       (Identifier.Tree (Tree_Ptr_Of (Param.Name).all).Str,
+                        Pos);
+                     Lists.Append
+                       (Actuals,
+                        (if Is_Mark_Of (Mark, Old, A)
+                         then Call (Reference_To (A, From, Pos),
+                                    Lists.Make ((1 => Name)), Pos)
+                         else Name));
+                  end;
+               end loop;
+               if Lists.Length (Op.Operation_Outputs) = 1 then
+                  declare
+                     Output : constant Optional_Tree :=
+                       Lists.Nth_Element (Op.Operation_Outputs, 1);
+                  begin
+                     if Tree_Ptr_Of (Output).all in Param_Decl.Tree then
+                        Param_Decl.Tree (Tree_Ptr_Of (Output).all)
+                          .Param_Type := New_Mark (Mark_Of (Output));
+                     else
+                        Op.Operation_Outputs :=
+                          Lists.Make ((1 => New_Mark (Output)));
+                     end if;
+                  end;
+               end if;
+               Its_Call := Call (Reference_To (Old, From, Pos), Actuals, Pos);
+               if Returns_A then
+                  Its_Call := Call
+                    (Identifier.Make (T.Str, Pos),
+                     Lists.Make ((1 => Its_Call)), Pos);
+               end if;
+               Op.Name := Identifier.Make (Old.Str, Pos);
+               Op.Is_Def := True;
+               Op.Is_Inherited := True;
+               Op.Is_Import := False;
+               Op.Is_Renaming_As_Body := False;
+               Op.Op_Equiv := Null_Optional_Tree;
+               Op.Indicator := Operation.Unspecified;
+               Op.Aspects := Lists.Empty_List;
+               Op.Preconditions := Null_Optional_Tree;
+               Op.Postconditions := Null_Optional_Tree;
+               Op.Has_Class_Contracts := False;
+               Op.Has_Stable_Properties := False;
+               Op.Has_Invariant_Checks := False;
+               Op.Has_Exit_Mark := False;
+               Op.Post_Is_Ignored := Mark_Op.Post_Is_Ignored;
+               Op.Class_Post_Is_Ignored := Mark_Op.Class_Post_Is_Ignored;
+               Op.Place := Tree_Ptr_Of (Decl).Place;
+               Op.Is_Expression_Function :=
+                 not Lists.Is_Empty (Op.Operation_Outputs);
+               Op.Statements :=
+                 (if not Op.Is_Expression_Function then Its_Call
+                  else Invocation.Make
+                    (Kind => Invocation.Class_Aggregate,
+                     Prefix => Null_Optional_Tree,
+                     Operands => Lists.Make ((1 => Its_Call)),
+                     Source_Pos => Pos));
+            end;
+            Lists.Append (Result, New_Op);
+            Lists.Append (Types, Decl);
+         end Add;
+
+         A : Sym_Ptr := Declared_Type (Record_Parent (T));
+      begin
+         for Depth in 1 .. Max_Depth loop
+            exit when A = null or else A.Enclosing_Region = null;
+            for I in 1 .. Num_Symbols_In_Region (A.Enclosing_Region) loop
+               declare
+                  Old : constant Sym_Ptr :=
+                    Nth_Symbol_In_Region (A.Enclosing_Region, I);
+               begin
+                  if Is_Operation (Old) and then not Is_Hidden (Old)
+                    and then Sym_Name (Old) /= '"' & "=" & '"'
+                    and then
+                      (Op_Of (Old).Place = Visible_Part
+                       or else (Op_Of (Old).Place = Private_Part
+                                and then Same_Region (A, T)))
+                    and then Is_For (Old, A)
+                    and then not Is_Completion
+                      (Operation.Tree (Op_Of (Old).all))
+                    and then not Is_Overridden (Old, A)
+                  then
+                     Seen.Append (Old);
+                     Seen_Types.Append (A);
+                     if not Operation.Tree (Op_Of (Old).all).Is_Abstract
+                       and then not
+                         (for some P of Properties_Of (T, False) =>
+                            P.Func = Old)
+                       and then not
+                         (for some P of Properties_Of (T, True) =>
+                            P.Func = Old)
+                       and then Has_Checks (Old, A)
+                     then
+                        Add (Old, A);
+                     end if;
+                  end if;
+               end;
+            end loop;
+            A := Declared_Type (Record_Parent (A));
+         end loop;
+      end Add_Operations;
+   begin
+      Types := Lists.Empty_List;
+      for I in 1 .. Lists.Length (Decls) loop
+         declare
+            Decl : constant Optional_Tree := Lists.Nth_Element (Decls, I);
+            T    : Sym_Ptr;
+         begin
+            if Not_Null (Decl)
+              and then Tree_Ptr_Of (Decl).all in Type_Decl.Tree
+            then
+               T := Type_Symbol
+                 (Type_Decl.Tree (Tree_Ptr_Of (Decl).all).Name, From);
+               if T /= null and then T.Enclosing_Region /= null
+                 and then Declared_Type (T) = T
+                 and then (Hidden (T, "Stable") /= null
+                           or else Hidden (T, "Stable_Class") /= null)
+               then
+                  Add_Operations (Decl, T);
+               end if;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Inherited_Operations;
+
    function Is_In_Instance (Region : Region_Ptr) return Boolean is
    --  Return True within an instance, but not in the sample that is used to
    --  check a generic unit
@@ -788,11 +1093,176 @@ package body PSC.Trees.Semantics.Stable_Properties is
       end loop;
    end Check_Subprogram_Aspect;
 
+   function Region_Inside (Op_Sym : Sym_Ptr) return Region_Ptr is
+   --  Return the region where the parameters of Op_Sym are visible, if any
+     (if Op_Sym.Sem_Info /= null
+        and then Op_Sym.Sem_Info.all in Info.Operation_Semantic_Info'Class
+        and then Info.Operation_Sem_Ptr (Op_Sym.Sem_Info).Nested_Region
+          /= null
+      then Info.Operation_Sem_Ptr (Op_Sym.Sem_Info).Nested_Region
+      else Op_Sym.Enclosing_Region);
+
+   procedure Check_Recursion
+     (Op : Operation.Tree; Op_Sym : Sym_Ptr; From : Region_Ptr)
+   is
+      Is_Body : constant Boolean := Is_Completion (Op);
+      Mark    : Optional_Tree;
+      T       : Sym_Ptr;
+      Func    : Sym_Ptr;
+      Region  : Region_Ptr := From;
+
+      procedure Look_For_Func (Funcs : Property_Vectors.Vector) is
+      begin
+         for P of Funcs loop
+            if P.Func = Op_Sym
+              or else (Is_Body and then Sym_Name (P.Func) = Sym_Name (Op_Sym))
+            then
+               Func := P.Func;
+            end if;
+         end loop;
+      end Look_For_Func;
+
+      procedure Check (Callee : Sym_Ptr; Test : Optional_Tree) is
+         Name : constant String := Sym_Name (Func);
+      begin
+         if Not_Null (Test)
+           and then Occurs (Func, T, Test, Callee.Enclosing_Region)
+         then
+            Sem_Warning
+              ("The postcondition of " & Sym_Name (Callee) & " calls " & Name
+               & ", a stable property function, which calls "
+               & Sym_Name (Callee) & ": this recursion might not end.  "
+               & "Add the aspect "
+               & (if Lists.Is_Empty (Operation.Tree (Op_Of (Callee).all)
+                                       .Operation_Outputs)
+                  then "" else """Global => null"" or ")
+               & """Stable_Properties => (not " & Name & ")"" to "
+               & Sym_Name (Callee),
+               Src_Pos => Find_Source_Pos (Op.Name));
+         end if;
+      end Check;
+   begin
+      if Is_Null (Op.Statements) or else Op.Is_Inherited
+        or else Lists.Length (Op.Operation_Inputs) /= 1
+        or else Lists.Length (Op.Operation_Outputs) /= 1
+      then
+         return;
+      end if;
+      Mark := Param_Type (Lists.Nth_Element (Op.Operation_Inputs, 1));
+      if Not_Null (Class_Mark (Mark)) then
+         Mark := Class_Mark (Mark);
+      end if;
+      T := Declared_Type (Type_Symbol (Mark, From));
+      if T = null then
+         return;
+      end if;
+      Look_For_Func (Properties_Of (T, False));
+      Look_For_Func (Properties_Of (T, True));
+      if Func = null then
+         return;
+      end if;
+      if Op_Sym.Sem_Info /= null
+        and then Op_Sym.Sem_Info.all in Info.Operation_Semantic_Info'Class
+        and then Info.Operation_Sem_Ptr (Op_Sym.Sem_Info).Body_Region /= null
+      then
+         Region := Info.Operation_Sem_Ptr (Op_Sym.Sem_Info).Body_Region;
+      end if;
+      for I in 1 .. Num_Symbols_In_Region (T.Enclosing_Region) loop
+         declare
+            Callee : constant Sym_Ptr :=
+              Nth_Symbol_In_Region (T.Enclosing_Region, I);
+         begin
+            if Is_Operation (Callee) and then not Is_Hidden (Callee)
+              and then Callee /= Func
+              and then Primitive_Of
+                (Operation.Tree (Op_Of (Callee).all), Callee).Contains (T)
+              and then Occurs (Callee, T, Op.Statements, Region)
+            then
+               Check
+                 (Callee, Specific_Test
+                    (Operation.Tree (Op_Of (Callee).all), Callee,
+                     Region_Inside (Callee)));
+               Check (Callee, Class_Wide_Test (Callee));
+            end if;
+         end;
+      end loop;
+   end Check_Recursion;
+
+   procedure Check_Renaming
+     (Name : Optional_Tree; Op : Operation.Tree; Op_Sym, Renamed : Sym_Ptr)
+   is
+      function Declared (A : Sym_Ptr) return Sym_Ptr is
+      --  Return the symbol next to type A for the renamed subprogram, or null.
+      --  Renamed itself can be a copy, in another region.
+         Next : Sym_Ptr := Lookup_In_Region (A.Enclosing_Region, Renamed.Str);
+      begin
+         while Next /= null loop
+            exit when Is_Operation (Next)
+              and then Find_Source_Pos (Next.Definition) =
+                Find_Source_Pos (Renamed.Definition);
+            Next := Next_Homonym_In_Region (Next);
+         end loop;
+         return Next;
+      end Declared;
+
+      function Is_Primitive_Of (A : Sym_Ptr) return Boolean is
+        (Declared (A) /= null
+         and then Primitive_Of
+           (Operation.Tree (Op_Of (Renamed).all), Declared (A)).Contains (A));
+
+      function Same_Functions (T : Sym_Ptr; Is_Class : Boolean)
+        return Boolean is
+      --  Return True if both have the same stable property functions
+         Left  : constant Property_Vectors.Vector :=
+           Properties_Of (Op, Op_Sym, T, Is_Class);
+         Right : constant Property_Vectors.Vector := Properties_Of
+           (Operation.Tree (Op_Of (Renamed).all), Declared (T), T, Is_Class);
+      begin
+         return
+           (for all P of Left =>
+              (for some Q of Right => P.Func = Q.Func))
+           and then
+             (for all P of Right =>
+                (for some Q of Left => P.Func = Q.Func));
+      end Same_Functions;
+   begin
+      if Op_Sym = null or else Renamed = null
+        or else Op_Sym.Enclosing_Region = null
+        or else Is_In_Instance (Op_Sym.Enclosing_Region)
+        or else not Is_Operation (Renamed)
+      then
+         return;
+      end if;
+      for T of Primitive_Of (Op, Op_Sym) loop
+         if not Properties_Of (T, False).Is_Empty
+           or else not Properties_Of (T, True).Is_Empty
+         then
+            if not (for some A of Ancestors (T) => Is_Primitive_Of (A)) then
+               Sem_Error
+                 (Name, "The renamed subprogram must be a primitive "
+                  & "subprogram of " & Sym_Name (T) & ", as "
+                  & Sym_Name (Op_Sym) & " is one and the type has stable "
+                  & "properties");
+            elsif Is_Primitive_Of (T)
+              and then not
+                (Same_Functions (T, False) and then Same_Functions (T, True))
+            then
+               Sem_Error
+                 (Name, Sym_Name (Op_Sym) & " must have the same stable "
+                  & "property functions as the renamed subprogram");
+            end if;
+         end if;
+      end loop;
+   end Check_Renaming;
+
    procedure Check_Aspects
      (Op : Operation.Tree; Op_Sym : Sym_Ptr; From : Region_Ptr) is
    begin
-      if Op_Sym = null or else Lists.Is_Empty (Op.Aspects) then
+      if Op_Sym = null then
          return;
+      end if;
+      if not Is_In_Instance (From) then
+         Check_Recursion (Op, Op_Sym, From);
       end if;
       for I in 1 .. Lists.Length (Op.Aspects) loop
          declare

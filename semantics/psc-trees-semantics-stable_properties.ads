@@ -45,7 +45,17 @@ package PSC.Trees.Semantics.Stable_Properties is
      (Op : Operation.Tree; Op_Sym : Symbols.Sym_Ptr;
       From : Symbols.Region_Ptr);
    --  Report the errors in the aspects of Op, which is declared in region
-   --  From, or in those of the type that Op stands for
+   --  From, or in those of the type that Op stands for.  Warn if Op is the
+   --  body of a property function with a direct call of a subprogram whose
+   --  postcondition calls that function again, because of its properties.
+
+   procedure Check_Renaming
+     (Name : Optional_Tree; Op : Operation.Tree;
+      Op_Sym, Renamed : Symbols.Sym_Ptr);
+   --  Report an error at Name if Op, which is a renaming of Renamed, violates
+   --  RM 7.3.4 (17/5).  Only types with stable properties are considered:
+   --  otherwise the rule would forbid each primitive renaming of a subprogram
+   --  that isn't primitive.
 
    function Specific_Test
      (Op : Operation.Tree; Op_Sym : Symbols.Sym_Ptr;
@@ -58,5 +68,16 @@ package PSC.Trees.Semantics.Stable_Properties is
    --  postcondition of an operation, which can be abstract or a null
    --  procedure, or a null tree.  Its names are those of the declaration of
    --  the operation.
+
+   function Inherited_Operations
+     (Decls, Private_Decls : Lists.List; From : Symbols.Region_Ptr;
+      Types : out Lists.List) return Lists.List;
+   --  Decls are the declarations in region From after the first pass, and
+   --  Private_Decls those of the private part, maybe before it.  For each
+   --  derived type in Decls with stable properties of its own, return a
+   --  declaration for each subprogram that it inherits and does not override,
+   --  which has a parameter to be checked, RM 7.3.4 (29.c/5).  It calls the
+   --  inherited one.  The declaration of the type is the corresponding
+   --  element of Types; see Strict_Ada.Insert_After.
 
 end PSC.Trees.Semantics.Stable_Properties;

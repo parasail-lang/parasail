@@ -29,6 +29,22 @@ functions.adb:69:17: Info:   Stable_Properties
 ---- All done ----
 
 Exit status 1
+*** recursion_warnings.adb
+recursion_warnings.adb:19:16: Warning: The postcondition of Image calls Is_Zero, a stable property function, which calls Image: this recursion might not end.  Add the aspect "Global => null" or "Stable_Properties => (not Is_Zero)" to Image
+recursion_warnings.adb:25:16: Warning: The postcondition of Name calls Is_Named, a stable property function, which calls Name: this recursion might not end.  Add the aspect "Global => null" or "Stable_Properties => (not Is_Named)" to Name
+recursion_warnings.adb:12:16: Warning: The postcondition of Length calls Is_Empty, a stable property function, which calls Length: this recursion might not end.  Add the aspect "Global => null" or "Stable_Properties => (not Is_Empty)" to Length
+recursion_warnings.adb:45:16: Warning: The postcondition of Length calls Size, a stable property function, which calls Length: this recursion might not end.  Add the aspect "Global => null" or "Stable_Properties => (not Size)" to Length
+recursion_warnings.adb:45:16: Warning: The postcondition of Length_3 calls Size, a stable property function, which calls Length_3: this recursion might not end.  Add the aspect "Global => null" or "Stable_Properties => (not Size)" to Length_3
+Exit status 0
+*** renaming_errors.adb
+renaming_errors.adb:16:56: Error: Following must have the same stable property functions as the renamed subprogram:
+renaming_errors.adb:16:56: Info:   Next
+renaming_errors.adb:21:60: Error: The renamed subprogram must be a primitive subprogram of Journal, as Fold is one and the type has stable properties:
+renaming_errors.adb:21:60: Info:   Machines.Fold
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
 *** syntax.adb
 syntax.adb:8:36: Error: The name of a function is expected here
 syntax.adb:12:14: Error: The value of Stable_Properties must be a list of names of functions, such as (F, G)

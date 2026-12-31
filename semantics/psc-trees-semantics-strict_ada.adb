@@ -12504,7 +12504,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Ada.Strings.Fixed.Index
            (Subtree_Image (Op.Name), "@Checked") > 0;
       elsif Op.Place in Visible_Part | Private_Part or else not Op.Is_Def then
-         return True;
+         --  An expression function in the private part can complete a
+         --  declaration, whose contracts would be replaced
+         return not Op.Is_Def or else not Is_Completion (Op);
       end if;
       Op_Sym := Sem_Ptr (Op.Sem_Info).Associated_Symbol;
       if Op_Sym = null then
@@ -12760,9 +12762,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end Abstract_Type_Of;
 
       function Function_Of
-        (Its_Type : Sym_Ptr; Call : Invocation.Tree; Depth : Natural := 0)
-         return Sym_Ptr is
-      --  Return the function of Its_Type or the nearest ancestor that is
+        (Its_Type : Sym_Ptr; Name : Optional_Tree; Num_Args : Natural;
+         Depth : Natural := 0) return Sym_Ptr is
+      --  Return the function Name of Its_Type or the nearest ancestor that is
       --  called, preferring one that is not abstract
          Result : Sym_Ptr;
          Other  : Sym_Ptr;
@@ -12774,22 +12776,24 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
          Result := Lookup_In_Region
            (Its_Type.Enclosing_Region,
-            Identifier.Tree (Tree_Ptr_Of (Call.Prefix).all).Str);
+            Identifier.Tree (Tree_Ptr_Of (Name).all).Str);
          while Result /= null loop
             if Is_For (Result, Its_Type)
-              and then Num_Inputs (Result) >= Lists.Length (Call.Operands)
+              and then Num_Inputs (Result) >= Num_Args
             then
                return Result;
             end if;
             Result := Next_Homonym_In_Region (Result);
          end loop;
          Result := Function_Of
-           (Declared_Type (Record_Parent (Its_Type)), Call, Depth + 1);
+           (Declared_Type (Record_Parent (Its_Type)), Name, Num_Args,
+            Depth + 1);
          for I in 1 .. Num_Progenitors (Its_Type) loop
             exit when Result /= null and then not Operation.Tree
               (Tree_Ptr_Of (Result.Definition).all).Is_Abstract;
             Other := Function_Of
-              (Declared_Type (Progenitor (Its_Type, I)), Call, Depth + 1);
+              (Declared_Type (Progenitor (Its_Type, I)), Name, Num_Args,
+               Depth + 1);
             if Other /= null then
                Result := Other;
             end if;
@@ -12797,8 +12801,32 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Result;
       end Function_Of;
 
+      function Dispatching
+        (Operand, Name : Optional_Tree; Num_Args : Natural)
+         return Optional_Tree is
+      --  Return Operand, an argument in a call of Name, with a conversion if
+      --  the function is abstract
+         Its_Type : constant Sym_Ptr := Abstract_Type_Of (Operand);
+         Func : constant Sym_Ptr :=
+           (if Its_Type = null then null
+            else Function_Of (Its_Type, Name, Num_Args));
+         Pos : constant Position := Find_Source_Pos (Name);
+      begin
+         if Func = null or else not Operation.Tree
+           (Tree_Ptr_Of (Func.Definition).all).Is_Abstract
+         then
+            return Operand;
+         end if;
+         return Call
+           (Qualifier.Qualify
+              (Qualifiers =>
+                 (Qualifier.Is_Polymorphic => True, others => False),
+               Operand => Reference_To
+                 (Its_Type, Op_Sym.Enclosing_Region, Pos)),
+            Lists.Make ((1 => Operand)), Pos);
+      end Dispatching;
+
       procedure Change (OT : Optional_Tree) is
-         Its_Type, Func : Sym_Ptr;
       begin
          if Is_Null (OT) then
             return;
@@ -12806,41 +12834,36 @@ package body PSC.Trees.Semantics.Strict_Ada is
          for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
             Change (Nth_Operand (Tree_Ptr_Of (OT).all, I));
          end loop;
+         if Tree_Ptr_Of (OT).all in Selection.Tree then
+            --  P.F
+            declare
+               T : Selection.Tree renames
+                 Selection.Tree (Tree_Ptr_Of (OT).all);
+            begin
+               if Tree_Ptr_Of (T.Selector).all in Identifier.Tree then
+                  T.Prefix := Dispatching (T.Prefix, T.Selector, 1);
+               end if;
+            end;
+            return;
+         end if;
          if Tree_Ptr_Of (OT).all not in Invocation.Tree then
             return;
          end if;
          declare
             T : Invocation.Tree renames
               Invocation.Tree (Tree_Ptr_Of (OT).all);
-            Pos : constant Position := Find_Source_Pos (OT);
-            Old_Operands : constant Lists.List := T.Operands;
             New_Operands : Lists.List;
-            Operand : Optional_Tree;
          begin
             if Is_Null (T.Prefix)
               or else Tree_Ptr_Of (T.Prefix).all not in Identifier.Tree
             then
                return;
             end if;
-            for I in 1 .. Lists.Length (Old_Operands) loop
-               Operand := Lists.Nth_Element (Old_Operands, I);
-               Its_Type := Abstract_Type_Of (Operand);
-               if Its_Type /= null then
-                  Func := Function_Of (Its_Type, T);
-                  if Func /= null and then Operation.Tree
-                    (Tree_Ptr_Of (Func.Definition).all).Is_Abstract
-                  then
-                     Operand := Call
-                       (Qualifier.Qualify
-                          (Qualifiers =>
-                             (Qualifier.Is_Polymorphic => True,
-                              others => False),
-                           Operand => Reference_To
-                             (Its_Type, Op_Sym.Enclosing_Region, Pos)),
-                        Lists.Make ((1 => Operand)), Pos);
-                  end if;
-               end if;
-               Lists.Append (New_Operands, Operand);
+            for I in 1 .. Lists.Length (T.Operands) loop
+               Lists.Append
+                 (New_Operands, Dispatching
+                    (Lists.Nth_Element (T.Operands, I), T.Prefix,
+                     Lists.Length (T.Operands)));
             end loop;
             T.Operands := New_Operands;
          end;

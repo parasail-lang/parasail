@@ -91,6 +91,9 @@ package PSC.Trees.Operation is
       Post_Is_Ignored, Class_Post_Is_Ignored : Boolean := False;
       --  True if the assertion policy for Post or Post'Class is Ignore at
       --  the declaration, in strict Ada
+      Is_Inherited : Boolean := False;
+      --  True for an operation that only calls the one that is inherited from
+      --  the parent type, see Stable_Properties.Inherited_Operations
       Has_Stable_Properties : Boolean := False;
       --  True if the aspect Stable_Properties has been checked, and the
       --  postconditions for it have been added

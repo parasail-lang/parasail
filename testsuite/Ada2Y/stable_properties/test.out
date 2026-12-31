@@ -4,7 +4,7 @@ No mistake
   Scale: no check has failed
   Scale, dispatching: no check has failed
   Rename: no check has failed
-  Cut: no check has failed
+  Cut: Assertion_Error
   Swap: no check has failed
   Paint: no check has failed
 The number of sides changes
@@ -12,7 +12,7 @@ The number of sides changes
   Scale: Assertion_Error
   Scale, dispatching: Assertion_Error
   Rename: Assertion_Error
-  Cut: no check has failed
+  Cut: Assertion_Error
   Swap: no check has failed
   Paint: Assertion_Error
 The name changes
@@ -28,13 +28,47 @@ The area changes
   Scale: no check has failed
   Scale, dispatching: no check has failed
   Rename: no check has failed
-  Cut: no check has failed
+  Cut: Assertion_Error
   Swap: no check has failed
   Paint: no check has failed
 Assertion policies
   no check at Change
   nor at the overriding one, which inherits the postcondition
   Change_2: Assertion_Error
+Null procedure of an interface
+  no check has failed
+  overridden: Assertion_Error
+*** inherited.adb
+the parent type: no check has failed
+changes something else: no check has failed
+changes the property: Assertion_Error
+does not change it: no check has failed
+  launched
+function with mode in out: no check has failed
+the same with a change: Assertion_Error
+second parameter: Assertion_Error
+mode out: no check has failed
+overridden in the private part: no check has failed
+overridden with an aspect: no check has failed
+dispatching, parent type: no check has failed
+dispatching: Assertion_Error
+dispatching, inherited again: Assertion_Error
+  the kind is Ferry
+dispatching in the inherited subprogram: no check has failed
+inherited again: Assertion_Error
+inherited again, changes something else: no check has failed
+untagged, same value: no check has failed
+untagged, other value: Assertion_Error
+operator: no check has failed
+function that returns the type: Assertion_Error
+'Access: Assertion_Error
+*** renamings.adb
+Issue 2
+Pages 20
+Journal: Assertion_Error
+Issue 7
+Pages 20
+Weekly: Assertion_Error
 *** specific.adb
 Not mentioned in the postcondition
 another function, for strings: Assertion_Error

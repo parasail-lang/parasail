@@ -3613,6 +3613,7 @@ package body PSC.Trees.Semantics.Globals is
       if Is_Null (Op.Statements) or else Op_Sem.Associated_Symbol = null
         or else Op.Is_Implementation
         --  See Implementation_Error
+        or else Op.Is_Inherited
         or else Is_In_Library (Op_Sem)
         or else
           (Is_Part (Op, Op_Sem.Associated_Symbol)

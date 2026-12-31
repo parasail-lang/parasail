@@ -3654,6 +3654,18 @@ package body PSC.Trees.Semantics.Static is
                First_Pass_List (Pkg_Region, New_Decls);
                Strict_Ada.Insert_After (Types, New_Decls, T.Block_Body);
             end;
+            if PSC.Ada_Aspects.Has_Stable_Properties then
+               declare
+                  Types : Lists.List;
+                  New_Decls : constant Lists.List :=
+                    Stable_Properties.Inherited_Operations
+                      (Unit.Module_Exports, Unit.Module_Implements,
+                       Pkg_Region, Types);
+               begin
+                  First_Pass_List (Pkg_Region, New_Decls);
+                  Strict_Ada.Insert_After (Types, New_Decls, T.Block_Body);
+               end;
+            end if;
             declare
                New_Units : constant Lists.List :=
                  Strict_Ada.Invariant_Instances
@@ -3789,6 +3801,17 @@ package body PSC.Trees.Semantics.Static is
                First_Pass_List (Mod_Region, New_Decls);
                Strict_Ada.Insert_After (Types, New_Decls, Decls);
             end;
+            if PSC.Ada_Aspects.Has_Stable_Properties then
+               declare
+                  Types : Lists.List;
+                  New_Decls : constant Lists.List :=
+                    Stable_Properties.Inherited_Operations
+                      (Decls, T.Module_Implements, Mod_Region, Types);
+               begin
+                  First_Pass_List (Mod_Region, New_Decls);
+                  Strict_Ada.Insert_After (Types, New_Decls, Decls);
+               end;
+            end if;
             declare
                New_Units : constant Lists.List :=
                  Strict_Ada.Invariant_Instances (Decls, Mod_Region);
@@ -27279,6 +27302,13 @@ package body PSC.Trees.Semantics.Static is
                   Op_Sem.Equiv_To := Operation_Sem_Ptr (Equiv_Op_Sem);
                   if Globals.Is_Used and then Is_Strict_Ada_Region (Visitor.Decl_Region) then
                      Globals.Check_Actual (Op_Sem);
+                  end if;
+                  if PSC.Ada_Aspects.Has_Stable_Properties
+                    and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+                  then
+                     Stable_Properties.Check_Renaming
+                       (T.Op_Equiv, T, Op_Sem.Associated_Symbol,
+                        Op_Sem.Equiv_To.Associated_Symbol);
                   end if;
                   if Sem_Info (Resolved_Tree (T.Op_Equiv)).all in
                       Sym_Reference_Info

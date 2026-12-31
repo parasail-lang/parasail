@@ -117,6 +117,7 @@ package body PSC.Trees.Operation is
                       Has_Class_Contracts => False,
                       Post_Is_Ignored => False,
                       Class_Post_Is_Ignored => False,
+                      Is_Inherited => False,
                       Has_Stable_Properties => False,
                       Is_Renaming_As_Body => False,
                       Has_Exit_Mark => False,

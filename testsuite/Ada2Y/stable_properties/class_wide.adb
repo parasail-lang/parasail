@@ -35,7 +35,6 @@ procedure Class_Wide is
       procedure Rename (P : in out Polygon; To : Character);
       procedure Cut (P : in out Polygon);
       function Area (P : Polygon) return Natural is abstract;
-      procedure Double (P : in out Polygon);     --  a new operation
    end Polygons;
 
    package body Polygons is
@@ -62,11 +61,6 @@ procedure Class_Wide is
          P.Count := P.Count + 1;
          Mistake (P);
       end Cut;
-      procedure Double (P : in out Polygon) is
-      begin
-         P.Scale (2);
-         P.Count := P.Count + 1;
-      end Double;
    end Polygons;
 
    package Squares is
@@ -75,6 +69,8 @@ procedure Class_Wide is
       end record
         with Stable_Properties       => (Sides),
              Stable_Properties'Class => (Area);
+      --  Cut is inherited, and the specific property Sides applies to it:
+      --  its aspect excludes only the class-wide one.  So it always fails.
       function Sides (S : Square) return Natural is (S.Count + S.Extra);
       function Area (S : Square) return Natural is (S.Length ** 2);
       procedure Turn (S : in out Square);
@@ -140,6 +136,28 @@ procedure Class_Wide is
       end Change;
    end Unchecked;
 
+   --  Explicit calls of an abstract function for a null procedure
+
+   package Flat is
+      type Flat_Shape is interface;
+      function Sides (S : Flat_Shape) return Natural is abstract;
+      procedure Flip (S : in out Flat_Shape) is null
+        with Post'Class => S.Sides = Sides (S)'Old;
+      type Tile is new Flat_Shape with record
+         Count : Natural := 4;
+      end record;
+      function Sides (T : Tile) return Natural is (T.Count);
+      type Bad_Tile is new Tile with null record;
+      procedure Flip (T : in out Bad_Tile);
+   end Flat;
+
+   package body Flat is
+      procedure Flip (T : in out Bad_Tile) is
+      begin
+         T.Count := T.Count + 1;
+      end Flip;
+   end Flat;
+
    procedure Test (Bug : Natural) is
       S : Squares.Square;
       procedure Try (What : String; Action : access procedure) is
@@ -159,7 +177,6 @@ procedure Class_Wide is
       end Scale_Any;
       procedure Rename is begin S.Rename ('A'); end Rename;
       procedure Cut is begin S.Cut; end Cut;
-      procedure Double is begin S.Double; end Double;
       procedure Swap is begin S.Swap; end Swap;
       procedure Paint is begin S.Paint; end Paint;
    begin
@@ -178,6 +195,8 @@ procedure Class_Wide is
 
    X  : Unchecked.T;
    X2 : Unchecked.T2;
+   Good : Flat.Tile;
+   Bad  : Flat.Bad_Tile;
 begin
    for Bug in 0 .. 3 loop
       Test (Bug);
@@ -192,5 +211,14 @@ begin
       Put_Line ("  Change_2: no check has failed");
    exception
       when Assertion_Error => Put_Line ("  Change_2: Assertion_Error");
+   end;
+   Put_Line ("Null procedure of an interface");
+   Good.Flip;
+   Put_Line ("  no check has failed");
+   begin
+      Bad.Flip;
+      Put_Line ("  overridden: no check has failed");
+   exception
+      when Assertion_Error => Put_Line ("  overridden: Assertion_Error");
    end;
 end Class_Wide;

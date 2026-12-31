@@ -11750,6 +11750,9 @@ package body Ada_Strict_Parser is
             Op.Statements := As_Class_Aggregate
               ((One_Tree, Id_Tree ("#True", Pos)));
             Op.Aspects := Lists.Make ((1 => Value));
+            --  These are for the inherited subprograms
+            Op.Post_Is_Ignored := Is_Ignored ("post", Pos);
+            Op.Class_Post_Is_Ignored := Is_Ignored ("post'class", Pos);
          end;
          Lists.Append (To, Func);
       end Declare_Stable;
