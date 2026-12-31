@@ -3,7 +3,8 @@
 
 Ada.Containers.Bounded_Vectors and so on have the same contents as
 Ada.Containers.Vectors, except for what RM A.18.19 to A.18.25 say: mainly that
-the container type has a discriminant for the capacity.  Run this after
+the container type has a discriminant for the capacity.  In place of that,
+Bounded_Indefinite_Holders has a generic parameter.  Run this after
 changing one of the unbounded containers:
 
     build/make_bounded_containers.py
@@ -580,6 +581,33 @@ UNITS = {
 '''),
         ],
     },
+    #  Not bounded by a capacity, but by the size of the element
+    'indefinite_holders': {
+        'ads': [
+            ('with Ada.Strings.Text_Buffers;\n', '''\
+with Ada.Strings.Text_Buffers;
+with System.Storage_Elements; use System.Storage_Elements;
+'''),
+            ('''\
+   type Element_Type (<>) is private;
+''', '''\
+   type Element_Type (<>) is private;
+   Max_Element_Size_In_Storage_Elements : Storage_Count;
+'''),
+        ],
+        'adb': [
+            ('''\
+      Check_Element (Container);
+      Item := new Element_Type'(New_Item);
+''', '''\
+      Check_Element (Container);
+      if New_Item'Size > Max_Element_Size_In_Storage_Elements * 8 then
+         raise Program_Error with "The element is too large";
+      end if;
+      Item := new Element_Type'(New_Item);
+'''),
+        ],
+    },
 }
 
 
@@ -593,7 +621,8 @@ SECTIONS = {'vectors': ('A.18.2', 'A.18.19'),
             'ordered_maps': ('A.18.6', 'A.18.22'),
             'hashed_sets': ('A.18.8', 'A.18.23'),
             'ordered_sets': ('A.18.9', 'A.18.24'),
-            'multiway_trees': ('A.18.10', 'A.18.25')}
+            'multiway_trees': ('A.18.10', 'A.18.25'),
+            'indefinite_holders': ('A.18.18', 'A.18.32')}
 
 
 def main():
@@ -616,8 +645,9 @@ def main():
                                 f'Ada.Containers.Bounded_{name}')
             text = text.replace(f'(RM {old})', f'(RM {new})')
             texts.append(NOTE + text)
-        texts = make_stable_containers.with_stable(
-            unit, *texts, f'Bounded_{name}')
+        if unit in make_stable_containers.UNITS:
+            texts = make_stable_containers.with_stable(
+                unit, *texts, f'Bounded_{name}')
         for suffix, text in zip(('ads', 'adb'), texts):
             target = os.path.join(
                 DIR, f'ada-containers-bounded_{unit}.{suffix}')

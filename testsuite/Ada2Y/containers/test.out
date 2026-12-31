@@ -1,3 +1,27 @@
+*** bounded_holders.adb
+ 0
+123 3
+1234567890 10
+too large: 201 TRUE
+too large: 1000 TRUE
+options 4
+options too large
+A: circle 5
+the poster is too large
+A still: circle 5
+the poster is too large
+B: empty
+TRUE
+FALSE
+A: circle 6
+A: circle 5
+B: empty
+tampering
+list: circle 5
+list: empty
+list: circle 5
+in a file
+Exit status 0
 *** collections.adb
  99 7 1 8 5 2
  1 50 5 7 8 99

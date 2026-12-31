@@ -99,7 +99,7 @@ a record with four components of type `Integer`, is too small here, and `Program
 |---|---|---|
 | 1 | Sizes of records, and comparisons with the size of an array with `Component_Size`; the C tests that use `'Size` | done |
 | 2 | The size of class-wide objects; measure the cost | done |
-| 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass | |
+| 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass | done |
 | 4 | Conversions between unrelated types (question 2) | |
 | 5 | Full ACATS, the six suites, compiled code | |
 | 6 | Notes | |
@@ -125,6 +125,12 @@ a record with four components of type `Integer`, is too small here, and `Program
 * Two older gaps were found, and are only recorded in `ada_2022_gaps.md`: in a positional aggregate of an extension with new discriminants,
   the inherited components come first, though the discriminants should; and the dependent expressions of a conditional expression
   cannot be of different specific types where a class-wide type is expected.
+
+### Notes on step 3
+
+* CXAI043 found an older gap: a use clause within a unit counts for the whole unit. So in the second of two blocks,
+  with `use P;` and `use Q;`, the type name `T` denotes `P.T`. This is recorded in `ada_2022_gaps.md`; the test now uses expanded names.
+* With GNAT 16.2, `Reference` raises `Program_Error`, so `bounded_holders.adb` in `Ada2Y` ends early there. See issue 5 in ACATS_2Y.
 
 ## 6. Questions for the user
 
