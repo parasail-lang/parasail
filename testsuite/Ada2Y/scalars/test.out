@@ -6,6 +6,20 @@ ok
 ok
 ok
 Exit status 0
+*** class_sizes.adb
+a child is larger: yes
+a private extension: yes
+a discriminant: yes
+an interface: yes
+a generic unit: yes
+an access value: yes
+a constant: yes
+Make 1000
+a function result: yes
+Make 0
+another one: yes
+a universal integer: yes
+Exit status 0
 *** derived_bounds.adb
  0 1 20 3 9
  4 3

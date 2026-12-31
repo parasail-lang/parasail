@@ -834,6 +834,11 @@ package PSC.Trees.Semantics.Strict_Ada is
       From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
    --  Return the image, as a Univ_String, of Operand of type Sym'Class
 
+   function Class_Size
+     (Sym : Symbols.Sym_Ptr; Operand : Optional_Tree;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  Return the size, as a universal integer, of Operand of type Sym'Class
+
    function Class_Prefix (Name : Optional_Tree) return Optional_Tree;
    --  If Name is T'Class'Attribute, then return T, else null
 

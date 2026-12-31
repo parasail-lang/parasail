@@ -5269,24 +5269,22 @@ package body Ada_Strict_Parser is
 
    function As_Class_Aggregate (Item : YYSType) return Optional_Tree;
 
-   procedure Declare_Class_Image
-     (Name : Optional_Tree; Is_Body : Boolean; To : in out Lists.List) is
-   --  Declare a primitive operation of tagged type Name, which returns the
-   --  image of an object of this specific type.  The image of a class-wide
-   --  object is made by a dispatching call of it.  The declaration must be
-   --  next to the type, before any extension of it, and the body after the
-   --  aspects, which it can depend on.
+   procedure Declare_Class_Op
+     (Name : Optional_Tree; Op_Name, Attribute, Result_Module : String;
+      Is_Body : Boolean; To : in out Lists.List) is
+   --  Append the declaration or the body of the function Op_Name for the
+   --  tagged type Name, which returns the attribute of its argument
       Pos : constant PSC.Source_Positions.Source_Position :=
         Find_Source_Pos (Name);
       Result : constant Optional_Tree := Make_Operation
-        (Id_Tree ("@Class_Image", Pos), Operation.Function_Operation,
+        (Id_Tree (Op_Name, Pos), Operation.Function_Operation,
          Lists.Make
            ((1 => Make_Parameter
                (Id_Tree ("Arg", Pos), Param_Decl.Default_Param,
                 Copy_Tree (Name), Null_Optional_Tree))),
          Qualified_Name.Make
-           (Prefix => Core_Name ("Univ_String", Pos),
-            Id => Id_Tree ("Univ_String", Pos)));
+           (Prefix => Core_Name (Result_Module, Pos),
+            Id => Id_Tree (Result_Module, Pos)));
       Op : Operation.Tree renames
         Operation.Tree (Tree_Ptr_Of (Result).all);
    begin
@@ -5297,10 +5295,25 @@ package body Ada_Strict_Parser is
            (Kind => Invocation.Class_Aggregate,
             Prefix => Null_Optional_Tree,
             Operands => Lists.Make
-              ((1 => Make_Attribute (Id_Tree ("Arg", Pos), "Image_Text"))),
+              ((1 => Make_Attribute (Id_Tree ("Arg", Pos), Attribute))),
             Source_Pos => Pos);
       end if;
       Lists.Append (To, Result);
+   end Declare_Class_Op;
+
+   procedure Declare_Class_Image
+     (Name : Optional_Tree; Is_Body : Boolean; To : in out Lists.List) is
+   --  Declare a primitive operation of tagged type Name, which returns the
+   --  image of an object of this specific type.  The image of a class-wide
+   --  object is made by a dispatching call of it.  The declaration must be
+   --  next to the type, before any extension of it, and the body after the
+   --  aspects, which it can depend on.
+   begin
+      Declare_Class_Op
+        (Name, "@Class_Image", "Image_Text", "Univ_String", Is_Body, To);
+      --  The same for the size of a class-wide object
+      Declare_Class_Op
+        (Name, "@Class_Size", "Size", "Univ_Integer", Is_Body, To);
    end Declare_Class_Image;
 
    procedure Declare_Put_Image
@@ -5473,8 +5486,8 @@ package body Ada_Strict_Parser is
             or else
               (Operation.Tree (Tree_Ptr_Of (Item).all).Is_Def
                and then
-                 Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name) =
-                   "@Class_Image")));
+                 Id_Str (Operation.Tree (Tree_Ptr_Of (Item).all).Name) in
+                   "@Class_Image" | "@Class_Size")));
    begin
       for Want_Stream_Op in Boolean loop
          for I in 1 .. Lists.Length (Items) loop

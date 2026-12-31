@@ -24385,10 +24385,12 @@ package body PSC.Trees.Semantics.Static is
              (Op_Sem.Associated_Symbol.Enclosing_Region)
            and then not Is_Used_By_Streams
              (Sym_Name (Op_Sem.Associated_Symbol))
-           and then Sym_Name (Op_Sem.Associated_Symbol) /= "@Class_Image");
+           and then Sym_Name (Op_Sem.Associated_Symbol) not in
+             "@Class_Image" | "@Class_Size");
       --  Other operations of a type that is not declared in a package are
       --  primitive only if they override an inherited one.
-      --  "@Class_Image" is for the images of class-wide types.
+      --  "@Class_Image" and "@Class_Size" are for the images and the sizes of
+      --  class-wide objects.
 
       Is_Property_Def : constant Boolean :=
         Not_Null (Op_Tree.Name)
@@ -30137,23 +30139,41 @@ package body PSC.Trees.Semantics.Static is
          if Is_Strict (Visitor) then
             declare
                Object_Type : Type_Sem_Ptr;
+               Type_Sym : Sym_Ptr := null;
                Equiv : Optional_Tree;
             begin
                if Ada.Characters.Handling.To_Lower (Id_Str) in
                    "@size" | "@object_size" | "@alignment"
                  and then Strict_Ada.Type_Symbol
                    (T.Operand, Visitor.Decl_Region) = null
-                 and then Strict_Ada.Subtype_Of
-                   (T.Operand, Visitor.Decl_Region) = null
+                 and then
+                   (Strict_Ada.Subtype_Of
+                      (T.Operand, Visitor.Decl_Region) = null
+                    or else Strict_Ada.Is_Tagged (Strict_Ada.Subtype_Of
+                      (T.Operand, Visitor.Decl_Region)))
                then
                   Object_Type := Type_Of_Object (T.Operand);
+                  if Object_Type /= null
+                    and then not Is_Access_Type (Object_Type)
+                  then
+                     Type_Sym := Object_Type.Associated_Symbol;
+                     if Type_Sym = null and then Object_Type.Root_Type /= null
+                     then
+                        Type_Sym := Object_Type.Root_Type.Associated_Symbol;
+                     end if;
+                  end if;
                end if;
-               Equiv := Strict_Ada.Representation_Attribute
-                 (T.Operand, Id_Str, Visitor.Decl_Region, T.Source_Pos,
-                  Object_Type =>
-                    (if Object_Type = null
-                       or else Is_Access_Type (Object_Type)
-                     then null else Object_Type.Associated_Symbol));
+               if Type_Sym /= null and then Object_Type.Is_Polymorphic
+                 and then Ada.Characters.Handling.To_Lower (Id_Str) in
+                   "@size" | "@object_size"
+               then
+                  Equiv := Strict_Ada.Class_Size
+                    (Type_Sym, T.Operand, Visitor.Decl_Region, T.Source_Pos);
+               else
+                  Equiv := Strict_Ada.Representation_Attribute
+                    (T.Operand, Id_Str, Visitor.Decl_Region, T.Source_Pos,
+                     Object_Type => Type_Sym);
+               end if;
                if Not_Null (Equiv) then
                   Visitor.Context := Context;
                   Visit (Equiv, Visitor);

@@ -3839,35 +3839,53 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Pos));
    end Image_Call;
 
-   function Class_Image_Text
-     (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
-      Pos : Position) return Optional_Tree
-   is
-      Class : constant Optional_Tree := Qualifier.Qualify
-        (Qualifiers => (Qualifier.Is_Polymorphic => True, others => False),
-         Operand => Reference_To (Sym, From, Pos));
-
-      function Object return Optional_Tree is (Id ("@Class_Object", Pos));
-   begin
-      --  The object is needed twice, and might be of a specific type
-      return For_Loop_Construct.Make_Declare
+   function With_Class_Object
+     (Sym : Sym_Ptr; Operand, Value : Optional_Tree; From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+   --  Return Value, preceded by a declaration of @Class_Object : Sym'Class
+     (For_Loop_Construct.Make_Declare
         (Prologue => Lists.Make
            ((1 => Obj_Decl.Make
-               (Name => Identifier.Tree (Tree_Ptr_Of (Object).all),
+               (Name => Identifier.Tree
+                  (Tree_Ptr_Of (Id ("@Class_Object", Pos)).all),
                 Is_Var => False,
                 Is_Const => True,
                 Is_Ref => False,
                 Is_Optional => False,
-                Obj_Type => Class,
+                Obj_Type => Qualifier.Qualify
+                  (Qualifiers =>
+                     (Qualifier.Is_Polymorphic => True, others => False),
+                   Operand => Reference_To (Sym, From, Pos)),
                 Obj_Value => Unresolved_Copy (Operand)))),
-         Value => Core_Call
+         Value => Value,
+         Source_Pos => Pos));
+
+   function Class_Image_Text
+     (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
+      Pos : Position) return Optional_Tree
+   is
+      function Object return Optional_Tree is (Id ("@Class_Object", Pos));
+   begin
+      --  The object is needed twice, and might be of a specific type
+      return With_Class_Object
+        (Sym, Operand,
+         Core_Call
            ("Class_Image",
             Lists.Make
               ((Tag_Attribute (Sym, Object, From, Pos),
                 Call (Id ("@Class_Image", Pos),
                       Lists.Make ((1 => Object)), Pos))), Pos),
-         Source_Pos => Pos);
+         From, Pos);
    end Class_Image_Text;
+
+   function Class_Size
+     (Sym : Sym_Ptr; Operand : Optional_Tree; From : Region_Ptr;
+      Pos : Position) return Optional_Tree is
+     (With_Class_Object
+        (Sym, Operand,
+         Call (Member (Sym, "@Class_Size", From, Pos),
+               Lists.Make ((1 => Id ("@Class_Object", Pos))), Pos),
+         From, Pos));
 
    function Class_Prefix (Name : Optional_Tree) return Optional_Tree is
      (if Tree_Ptr_Of (Name).all in Property.Tree

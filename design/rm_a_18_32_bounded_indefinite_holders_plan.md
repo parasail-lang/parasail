@@ -98,7 +98,7 @@ a record with four components of type `Integer`, is too small here, and `Program
 | Step | Contents | State |
 |---|---|---|
 | 1 | Sizes of records, and comparisons with the size of an array with `Component_Size`; the C tests that use `'Size` | done |
-| 2 | The size of class-wide objects; measure the cost | |
+| 2 | The size of class-wide objects; measure the cost | done |
 | 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass | |
 | 4 | Conversions between unrelated types (question 2) | |
 | 5 | Full ACATS, the six suites, compiled code | |
@@ -115,6 +115,16 @@ a record with four components of type `Integer`, is too small here, and `Program
 * Two older errors were found and corrected: the test for a variant component was not resolved for a derived type (also for `X'Image`),
   and `(others => ...)` was not permitted as the default of a constrained component of a variant.
 * ACATS 4.2: C34005S and C87B26B pass now. CDB3A01 is compiled now, but fails, because storage pools are not used.
+
+### Notes on step 2
+
+* `Declare_Class_Image` in the parser now also makes `@Class_Size (Arg : T) return Univ_Integer` for each tagged type; `Class_Size` in the
+  semantic phase makes the dispatching call. It names the operation in the module of the type (`T::"@Class_Size"`), because for a type declared within a
+  subprogram the simple name denoted the function itself, which does not dispatch.
+* Both operations are made for each tagged type, whether they are used or not. A program that uses holders takes about 1% more time.
+* Two older gaps were found, and are only recorded in `ada_2022_gaps.md`: in a positional aggregate of an extension with new discriminants,
+  the inherited components come first, though the discriminants should; and the dependent expressions of a conditional expression
+  cannot be of different specific types where a class-wide type is expected.
 
 ## 6. Questions for the user
 
