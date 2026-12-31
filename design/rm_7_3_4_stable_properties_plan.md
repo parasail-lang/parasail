@@ -16,7 +16,7 @@ in the postcondition of the subprogram. A subprogram can have the aspect as well
 | New: C734001 (which checks are made), C734002 (class-wide, derived types) | Fail, but only where a check is missing: 11 and 10 messages |
 | New: B734001 (legality) | Missed 20 of 22, no extra errors |
 
-The new tests and 40 objectives are in `Tests_RM_7_3_4` of ACATS_2Y (03c3087). GNAT 15.1.2 and 16.2.0 have the aspect, but reject it
+The new tests and 40 objectives are in `Tests_RM_7_3_4` of ACATS_2Y (29b47e2). GNAT 15.1.2 and 16.2.0 have the aspect, but reject it
 for all private types, and get seven other rules wrong; see `GNAT_Issues_RM_7_3_4_Stable_Properties.md` there. So GNAT helps only in part
 to compare results.
 

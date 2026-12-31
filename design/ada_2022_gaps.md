@@ -71,7 +71,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
+| 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning; planned in `rm_7_3_4_stable_properties_plan.md` | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
 | 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
@@ -130,6 +130,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * The body of an entry is not checked for its aspect Global (6.1.2; found 2026-12-29).
 * The image of `array (1 .. 2) of T` is `[ 1 => ...,  2 => ...]`, whereas GNAT omits the indexes, since the lower
   bound is that of the index subtype (4.10; found 2026-12-29).
+* `X in Y` uses the user's `"="` also for a type that isn't a record type, such as an integer type (4.5.2 (28.1/5); found 2026-12-31).
 * Illegal programs that are accepted (found 2026-12-29 while looking for features of AIs):
   - `case X is` where X is a record or a string (5.4 (4)); for a record with `<>` in a choice the wrong alternative is
     chosen. AI22-0153-1 (generalized case statement) would allow this, but it is not implemented.
@@ -224,15 +225,14 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2026-12-30 (after item 11, defaults of formal types)
+## 6. Results on 2026-12-31 (after item 12, Bounded_Indefinite_Holders)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 92 tests pass |
-| ACATS 4.2 | 2375 tests pass, all of them on the lists `expected_pass_42*.txt`. They are 74 more than at 3cb3250: 66 B tests of chapter 12 about matching of actual types, six about limited types (B45207N, O, P, T, U, V), B52002C and B92001A. No losses, except that C980001 fails now and then, also with older versions; three tests of the numerics and streams annexes only pass when the computer is not busy |
-| ACATS_2Y | 132 tests pass; most of the others need features of Ada 202Y that are not implemented |
+| Ada2Y | all 93 topics pass |
+| ACATS 4.2 | 2385 tests on the lists `expected_pass_42*.txt` pass, 10 more than after item 11: B33201D, B44004E, B460004, B46003A, B46004A to B46004D (conversions), C34005S and C87B26B (sizes). No losses, but some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012 and CXG2014 fail now and then when the computer is busy, also with older versions |
+| ACATS_2Y | 135 tests pass; most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`core_clock`, `for_loop`) |
-| Compiled code | 331 programs give the same as with the interpreter, 117 are skipped (most have deliberate errors), 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as before). All files agree on the type descriptors |
+| Compiled code (after item 11; the run after item 12 is not finished yet) | 331 programs give the same as with the interpreter, 117 are skipped (most have deliberate errors), 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as before). All files agree on the type descriptors |
 
-The full ACATS ran at 0f32c43. After the last correction, c4b016d, which only concerns instances without some actual type,
-these were run again: Ada2Y, the six suites, compiled code, and the BC and CC tests with generics.
+The full ACATS ran with the code of 4e45558.
