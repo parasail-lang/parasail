@@ -42,6 +42,7 @@ the feature, and tests in a directory with the same subclause in the repository
 | Quantified expressions over containers | 4.5.8 | `rm_4_5_8_quantified_expressions_plan.md` | `Tests_RM_4_5_8` | also iterators, matrices, function results, types derived from Boolean, rules about parentheses; `Overlaps_Storage` and `Has_Same_Storage` (13.3) |
 | Tampering checks of containers | A.18 | `rm_a_18_2_tampering_and_iterators_plan.md` | `Ada2Y` | `Tampering_With_Cursors_Prohibited` and so on; a warning for `for C in F (X).Iterate` |
 | Uses of features that are not yet standard | | `ada_issue_status_plan.md` | `Ada2Y/issue_status` | levels Proto, ARG, Ada2Y, Ada22; flags `-allow-status`, `-require-status`, `-all-ai-uses` |
+| Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | `rm_12_5_formal_type_defaults_plan.md` | `Tests_RM_12_5` | and all actual types are compared with the formal types, 12.5.1 to 12.5.5 |
 
 Features that are older than Ada 2022, which the survey found missing:
 
@@ -62,14 +63,13 @@ one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 10 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 11. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 11 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 12. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 11 | Formal types with a default, `type T is private or use Integer` | 12.3, 12.5 | syntax error; `rm_12_5_formal_type_defaults_plan.md` | small, but matching of actual types is medium |
 | 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
@@ -189,6 +189,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   (8.4). Found with step 3 of `rm_3_9_4_synchronized_interfaces_plan.md`.
 * `testsuite/Ada2Y/tasks/overflow_with_task` fails about once in 40 runs under load, with "erroneous memory access"
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
+* `function F ... renames G (<>);`, which is illegal, gives an internal error, though the program is rejected (BC31004 of
+  ACATS_2Y; found 2026-12-30).
 * Functions with a controlling access result, `return access T`, do not dispatch (3.9.2 (4)).
 * A package with the same name as a type that it declares: `type W is new M.M with null record;` is rejected with "Type of
   object not defined", as is `new M.N` for another type of M. This does not depend on instances or aspects (found
@@ -211,20 +213,15 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2026-12-30 (3cb3250, and the commit after it for Ada2Y, ACATS_2Y and compiled code)
+## 6. Results on 2026-12-30 (after item 11, defaults of formal types)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 87 tests pass |
-| ACATS 4.2 | 2302 tests pass, 7 more than at c8dfbac (C93004F, C94002B, C94002E, C94002F, C94002G, CC3019B, CC3019C). All 2294 tests of the lists `expected_pass_42*.txt` pass; three of them only when run again with more time. C93005E failed; it fails now and then, also with older versions |
-| ACATS_2Y | 125 tests pass; most of the others need features of Ada 202Y that are not implemented |
-| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1, and some tests that depend on the order of output |
-| Compiled code | 322 programs give the same as with the interpreter, 106 are skipped, 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as at 314fd29). All files agree on the type descriptors |
+| Ada2Y | all 92 tests pass |
+| ACATS 4.2 | 2375 tests pass, all of them on the lists `expected_pass_42*.txt`. They are 74 more than at 3cb3250: 66 B tests of chapter 12 about matching of actual types, six about limited types (B45207N, O, P, T, U, V), B52002C and B92001A. No losses, except that C980001 fails now and then, also with older versions; three tests of the numerics and streams annexes only pass when the computer is not busy |
+| ACATS_2Y | 132 tests pass; most of the others need features of Ada 202Y that are not implemented |
+| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`core_clock`, `for_loop`) |
+| Compiled code | 331 programs give the same as with the interpreter, 117 are skipped (most have deliberate errors), 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as before). All files agree on the type descriptors |
 
-Since then, at 0795804 (`Ada.Streams.Storage` and the rules for limited types): Ada2Y, all 89 tests pass; ACATS_2Y, 129
-tests pass; ACATS 4.2, a random sample of 200 of the tests that passed, and the 458 tests that concern limited types, with
-no losses and six more that pass (B45207N, O, P, T, U and V); compiled code, 327 programs give the same, 109 are skipped,
-and the same 3 differ. The full ACATS and the suites of the other languages have not been run again.
-
-Some tests of the ACATS that depend on time, such as CXG2011, fail when the computer is busy; CXG2011 is
-counted here as not passed.
+The full ACATS ran at 0f32c43. After the last correction, c4b016d, which only concerns instances without some actual type,
+these were run again: Ada2Y, the six suites, compiled code, and the BC and CC tests with generics.
