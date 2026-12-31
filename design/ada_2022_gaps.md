@@ -72,7 +72,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
+| 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning; planned in `rm_6_1_1_access_and_formal_contracts_plan.md`, which also lists errors with access-to-subprogram values and instances | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
 | 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
 | 17 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
