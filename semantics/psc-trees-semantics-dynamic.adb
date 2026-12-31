@@ -10980,6 +10980,32 @@ package body PSC.Trees.Semantics.Dynamic is
       return Assoc_Type_Region;
    end Static_Link_Type_Region;
 
+   function Package_Of_Renamed (Op_Sem : Operation_Sem_Ptr)
+     return Type_Sem_Ptr is
+   --  If Op_Sem is a renaming of a subprogram of a strict Ada package that is
+   --  a library unit, or declared in one, then return the type that represents
+   --  the package, which the subprogram needs to find its variables.
+   --  Otherwise return null.
+      Renamed : constant Operation_Sem_Ptr := Follow_Op_Equiv (Op_Sem);
+      use type Symbols.Region_Ptr;
+      use type Symbols.Sym_Ptr;
+      use type Symbols.Sym_Kind_Enum;
+   begin
+      if Renamed = Op_Sem
+        or else Renamed.Associated_Symbol = null
+        or else not Symbols.Is_Strict_Ada_Region
+          (Renamed.Associated_Symbol.Enclosing_Region)
+        or else Renamed.Associated_Symbol.Enclosing_Region.Associated_Symbol
+                  = null
+        or else Renamed.Associated_Symbol.Enclosing_Region.Associated_Symbol
+                  .Kind /= Symbols.Module_Sym_Kind
+        or else Renamed.Originating_Module = null
+      then
+         return null;
+      end if;
+      return Renamed.Originating_Module.Cur_Inst_Sem;
+   end Package_Of_Renamed;
+
    function Static_Link_For_Call
      (Op_Sem : Operation_Sem_Ptr;
       Current_Level : Static_Level;
@@ -11015,6 +11041,11 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
 
          return (Local_Area, 0, No_VM_Obj_Id);
+      elsif Package_Of_Renamed (Op_Sem) /= null then
+         --  A renaming, or a formal subprogram, that is declared within a
+         --  subprogram, for a subprogram of a library package
+         return Run_Time_Type_Info
+           (Package_Of_Renamed (Op_Sem), Referring_Module => Referring_Module);
       else
          --  Compute static link based on level of nesting
          declare

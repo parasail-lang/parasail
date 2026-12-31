@@ -3781,6 +3781,45 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Id => Id (Op_Name, Pos)),
          Operands, Pos));
 
+   function Not_Null_Value
+     (Name : Optional_Tree; From : Region_Ptr) return Optional_Tree
+   is
+      Pos : constant Position := Find_Source_Pos (Name);
+
+      function Checked (Object : Optional_Tree) return Optional_Tree is
+        (Conditional.Make
+           (Source_Pos => Pos,
+            Kind => Conditional.If_Expr,
+            Cond => Core_Call
+              ("Access_Check",
+               Lists.Make ((1 => Unary.Make
+                 (Operator => Unary.Is_Null_Op,
+                  Operand => Unresolved_Copy (Object)))), Pos),
+            Then_Part => Unresolved_Copy (Object),
+            Else_Part => Unresolved_Copy (Object)));
+
+      Sym : constant Sym_Ptr :=
+        (if Tree_Ptr_Of (Name).all in Invocation.Tree | Selection.Tree
+         then Subtype_Of (Name, From) else null);
+      Object : constant Optional_Tree := Id ("@Access", Pos);
+   begin
+      if Sym = null then
+         return Checked (Name);
+      end if;
+      --  Evaluate the name only once
+      return For_Loop_Construct.Make_Declare
+        (Prologue => Lists.Make ((1 => Obj_Decl.Make
+           (Name => Identifier.Tree (Tree_Ptr_Of (Object).all),
+            Is_Var => False,
+            Is_Const => True,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Reference_To (Sym, From, Pos),
+            Obj_Value => Unresolved_Copy (Name)))),
+         Value => Checked (Object),
+         Source_Pos => Pos);
+   end Not_Null_Value;
+
    function Num_Components (Sym : Sym_Ptr) return Natural;
    --  Return the number of components of a record type, or 0 for null
 

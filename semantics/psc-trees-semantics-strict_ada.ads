@@ -133,6 +133,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the symbol of the declared subtype of the object denoted by
    --  Name, or null if there is none.  Name has been through the second pass.
 
+   function Not_Null_Value
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return an expression for the value of Name, which is of an
+   --  access-to-subprogram type, that raises Constraint_Error if it is null
+
    function Subtype_Of (Name : Optional_Tree; From : Symbols.Region_Ptr)
      return Symbols.Sym_Ptr;
    --  Return the symbol of the declared subtype of the object denoted by

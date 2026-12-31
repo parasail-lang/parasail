@@ -4488,6 +4488,12 @@ package body PSC.Interpreter is
             else
                Op_Desc := Op_Desc_Virt_Addr;
             end if;
+            if Is_Large_Null (Word_Type (Op_Desc)) then
+               --  RM 4.1 (13)
+               Raise_Predefined_Exception
+                 (Context, Constraint_Failure,
+                  "call through a null access value");
+            end if;
             Op_Desc_Phys := Virtual_To_Physical_Address (Op_Desc);
 
             --  Fetch contents of Operation_Descriptor Object
@@ -16548,6 +16554,18 @@ package body PSC.Interpreter is
    -- Call_Through_Operation_Desc_Exported --
    ------------------------------------------
 
+   function Null_Operation_Desc
+     (Context : in out Exec_Context) return Word_Ptr;
+
+   function Null_Operation_Desc
+     (Context : in out Exec_Context) return Word_Ptr is
+   --  Raise the exception for a call through a null access value
+   begin
+      Raise_Predefined_Exception
+        (Context, Constraint_Failure, "call through a null access value");
+      return null;
+   end Null_Operation_Desc;
+
    procedure Call_Through_Operation_Desc_Exported
      (Context        : in out Exec_Context;
       Operation_Desc : Word_Type;
@@ -16558,7 +16576,9 @@ package body PSC.Interpreter is
       Op_Desc : constant Object_Virtual_Address :=
          Object_Virtual_Address (Operation_Desc);
       Op_Desc_Phys : constant Word_Ptr :=
-         Virtual_To_Physical_Address (Op_Desc);
+        (if Is_Large_Null (Operation_Desc)
+         then Null_Operation_Desc (Context)
+         else Virtual_To_Physical_Address (Op_Desc));
 
       --  Fetch contents of Operation_Descriptor Object
       Routine_Addr : constant Routine_Code_Address :=

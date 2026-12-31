@@ -3014,6 +3014,10 @@ package body PSC.Trees.Semantics.Static is
    --  Generic units that are to be analyzed themselves; Unit is the spec of the
    --  sample instance.  See Check_Generic_Units.
 
+   Sample_Annotations : Pending_Body_Vectors.Vector;
+   --  The contracts of the sample instance that is being analyzed.  Those of
+   --  other units are analyzed before code is generated for them.
+
    Shared_Units : Pending_Body_Vectors.Vector;
    --  The specs and bodies of generic units that are shared by their instances
 
@@ -7797,7 +7801,11 @@ package body PSC.Trees.Semantics.Static is
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean;
    --  Return True if Name, which is the prefix of a call in strict Ada and has
    --  not been visited, is an object or value of an access-to-subprogram type,
-   --  other than a formal parameter
+   --  other than a formal parameter of mode in
+
+   function Is_Variable_Parameter (Sym : Sym_Ptr) return Boolean;
+   --  Return True if Sym is a formal parameter of strict Ada of mode in out
+   --  or out
 
    procedure Create_Call_Interps
      (Call_Ot : Optional_Tree;
@@ -11628,6 +11636,12 @@ package body PSC.Trees.Semantics.Static is
           (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Enclosing_Region);
    end Calls_Primitive;
 
+   function Hides
+     (Inner, Outer : Operation_Sem_Ptr; Same_Profile : Boolean)
+      return Boolean;
+   --  Return True if Inner and Outer are declared in strict Ada, and Inner
+   --  hides Outer.  Same_Profile says whether the results are of one type.
+
    function Hides (Inner, Outer : Optional_Tree) return Boolean is
    --  Return True if Inner and Outer are calls on operations declared in
    --  strict Ada, and that of Inner is declared in a scope nested within the
@@ -11637,25 +11651,51 @@ package body PSC.Trees.Semantics.Static is
       Outer_Sem : constant Sem_Ptr := Sem_Ptr (Underlying_Sem_Info
         (Without_Selectors (Outer)));
 
-      function Region_Of (Sem : Sem_Ptr) return Region_Ptr is
+      function Named (Sem : Sem_Ptr) return Boolean is
+        (Sem /= null and then Sem.all in Operation_Semantic_Info'Class);
+
+      function Called (Sem : Sem_Ptr) return Operation_Sem_Ptr is
         (if Sem = null or else Sem.all not in Call_Semantic_Info'Class
-           or else Call_Sem_Ptr (Sem).Op_Sem = null
-           or else Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol = null
-         then null
-         else Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Enclosing_Region);
+         then null else Call_Sem_Ptr (Sem).Op_Sem);
+   begin
+      if Named (Inner_Sem) and then Named (Outer_Sem) then
+         --  The names of two subprograms, for an access-to-subprogram type
+         return Signatures_And_Modes_Match
+             (Operation_Sem_Ptr (Inner_Sem), Operation_Sem_Ptr (Outer_Sem))
+           and then Hides
+             (Operation_Sem_Ptr (Inner_Sem), Operation_Sem_Ptr (Outer_Sem),
+              Same_Profile => True);
+      end if;
+      return Hides (Called (Inner_Sem), Called (Outer_Sem),
+        Same_Profile =>
+          (Resolved_Type (Inner) = null and then Resolved_Type (Outer) = null)
+          --  Two procedures
+          or else
+            (Resolved_Type (Inner) /= null
+             and then Resolved_Type (Outer) /= null
+             and then Resolved_Type (Inner).U_Base_Type =
+               Resolved_Type (Outer).U_Base_Type));
+   end Hides;
+
+   function Hides
+     (Inner, Outer : Operation_Sem_Ptr; Same_Profile : Boolean)
+      return Boolean is
+
+      function Region_Of (Op_Sem : Operation_Sem_Ptr) return Region_Ptr is
+        (if Op_Sem = null or else Op_Sem.Associated_Symbol = null then null
+         else Op_Sem.Associated_Symbol.Enclosing_Region);
 
       function Is_Package (Region : Region_Ptr) return Boolean is
         (Region.Kind = Symbols.Module_Region_Kind
          or else Is_Local_Package (Region));
 
-      function Is_Formal (Sem : Sem_Ptr) return Boolean is
-        (Tree_Ptr_Of (Call_Sem_Ptr (Sem).Op_Sem.Definition).all in
-           Operation.Tree
-         and then Operation.Tree (Tree_Ptr_Of
-           (Call_Sem_Ptr (Sem).Op_Sem.Definition).all).Is_Formal);
+      function Is_Formal (Op_Sem : Operation_Sem_Ptr) return Boolean is
+        (Tree_Ptr_Of (Op_Sem.Definition).all in Operation.Tree
+         and then Operation.Tree
+           (Tree_Ptr_Of (Op_Sem.Definition).all).Is_Formal);
 
-      Inner_Region : constant Region_Ptr := Region_Of (Inner_Sem);
-      Outer_Region : constant Region_Ptr := Region_Of (Outer_Sem);
+      Inner_Region : constant Region_Ptr := Region_Of (Inner);
+      Outer_Region : constant Region_Ptr := Region_Of (Outer);
       use type Symbols.Region_Ptr;
    begin
       if Inner_Region = null or else Outer_Region = null
@@ -11668,6 +11708,23 @@ package body PSC.Trees.Semantics.Static is
       if Region_Encloses_Region
         (Encloser => Outer_Region, Enclosed => Inner_Region)
       then
+         --  Outer is hidden, unless Inner is declared in a nested package and
+         --  is only visible because of a use clause.  Then it is the other
+         --  way around, RM 8.4 (11).
+         return View_Region = null
+           or else Region_Encloses_Region
+             (Encloser => Inner_Region, Enclosed => View_Region)
+           or else not Region_Encloses_Region
+             (Encloser => Outer_Region, Enclosed => View_Region)
+           or else not Same_Profile;
+      elsif View_Region /= null and then Same_Profile
+        and then Region_Encloses_Region
+          (Encloser => Inner_Region, Enclosed => Outer_Region)
+        and then Region_Encloses_Region
+          (Encloser => Inner_Region, Enclosed => View_Region)
+        and then not Region_Encloses_Region
+          (Encloser => Outer_Region, Enclosed => View_Region)
+      then
          return True;
       end if;
       --  An operation declared within a subprogram or block, or a formal
@@ -11677,13 +11734,10 @@ package body PSC.Trees.Semantics.Static is
       return
         ((not Is_Package (Inner_Region) and then Is_Package (Outer_Region))
          or else
-           (Is_Formal (Inner_Sem) and then not Is_Formal (Outer_Sem)))
+           (Is_Formal (Inner) and then not Is_Formal (Outer)))
         and then not Region_Encloses_Region
           (Encloser => Inner_Region, Enclosed => Outer_Region)
-        and then Resolved_Type (Inner) /= null
-        and then Resolved_Type (Outer) /= null
-        and then Resolved_Type (Inner).U_Base_Type =
-          Resolved_Type (Outer).U_Base_Type;
+        and then Same_Profile;
    end Hides;
 
    function Calls_Strict (Interp : Optional_Tree) return Boolean is
@@ -16180,6 +16234,19 @@ package body PSC.Trees.Semantics.Static is
                      Put_Line
                        (" Find_Interp_Of_Signature: interps equivalent");
                   end if;
+               elsif Hides
+                 (Operation_Sem_Ptr (Underlying_Op_Sem_Info (Chosen_Interp)),
+                  Operation_Sem_Ptr (Interp_Sem), Same_Profile => True)
+               then
+                  null;
+               elsif Hides
+                 (Operation_Sem_Ptr (Interp_Sem),
+                  Operation_Sem_Ptr (Underlying_Op_Sem_Info (Chosen_Interp)),
+                  Same_Profile => True)
+               then
+                  Chosen_Interp := Interp;
+                  Chosen_Assoc_Type_Region := Assoc_Type_Region;
+                  Ambiguity := Sem_Info (Interp).Ambiguity;
                else
                   --  Not first match, this is ambiguous.
                   if Debug_Second_Pass then
@@ -16790,6 +16857,7 @@ package body PSC.Trees.Semantics.Static is
               and then Prefix_Sem.Associated_Symbol /= null
               and then
                 (Prefix_Sem.Associated_Symbol.Kind = Object_Sym_Kind
+                 or else Is_Variable_Parameter (Prefix_Sem.Associated_Symbol)
                  or else
                    (Prefix_Sem.Associated_Symbol.Kind = Loop_Param_Sym_Kind
                     and then Symbols.Is_Strict_Ada_Region
@@ -25304,6 +25372,14 @@ package body PSC.Trees.Semantics.Static is
                  (Next.Decl_Region, Bodies, Context => Context);
                Finish_Second_Pass;
             end if;
+            if Sem_Error_Count = Prior_Count then
+               for Item of Sample_Annotations loop
+                  Analyze_Annotation
+                    (Annotation.Tree (Tree_Ptr_Of (Item.Unit).all));
+               end loop;
+               Finish_Second_Pass;
+            end if;
+            Sample_Annotations.Clear;
          end;
       end loop;
       Is_Checking_Samples := False;
@@ -26756,12 +26832,14 @@ package body PSC.Trees.Semantics.Static is
       elsif Mod_Sem /= null then
          --  Process an operation immediately declared within a module.
          if Visitor.Context = Interface_Item_Context
-           and then T.Is_Expression_Function
+           and then (T.Is_Expression_Function
+                     or else (T.Is_Def and then not T.Is_Import))
            and then not Mod_Sem.Treat_As_Type
            and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
          then
-            --  In Ada, an expression function in a package specification can
-            --  be the completion of a function declared earlier in it
+            --  In Ada, an expression function, a null procedure or a renaming
+            --  in a package specification can be the completion of a
+            --  subprogram declared earlier in it
             declare
                Earlier : constant Operation_Sem_Ptr :=
                  Find_Prior_Matching_Operation
@@ -28846,6 +28924,10 @@ package body PSC.Trees.Semantics.Static is
             if not T.Is_New_Type
               or else Type_Def_Has_New_Module (T.Type_Definition)
               or else Type_Sem.Is_Formal_Type
+              or else (Def_Sem.Func_Type_Op_Sem /= null
+                       and then Is_Strict (Visitor))
+              --  The operation types of the engine, which represent
+              --  access-to-subprogram types, differ only by their profiles
             then
                --  Everything comes from Def_Sem
                if Type_Sem.Is_Formal_Type /= Def_Sem.Is_Formal_Type then
@@ -29184,7 +29266,8 @@ package body PSC.Trees.Semantics.Static is
    --  of an instance (see Instances.Operator_Renaming).
      (if Name'Length > 1 and then Name (Name'First) = '!'
         and then Name in "!""**""" | "!""&""" | "!""and""" | "!""or"""
-          | "!""xor"""
+          | "!""xor""" | "!""+""" | "!""-""" | "!""*""" | "!""/"""
+          | "!""mod""" | "!""rem"""
       then Predefined_Operator
         (Name (Name'First + 1 .. Name'Last), Is_Selected => True)
       elsif not Is_Selected then Relational_Operator (Name)
@@ -29918,6 +30001,10 @@ package body PSC.Trees.Semantics.Static is
               (if T.Is_Check then Null_Optional_Tree
                else Visitor.Decl_For_Annotations);
             T.Sem_Info := Root_Sem_Ptr (Annotation_Sem);
+            if Is_Checking_Samples then
+               Sample_Annotations.Append
+                 ((Visitor.Decl_Region, Optional (T'Access)));
+            end if;
 
             --  Determine region for use when (later) visiting annotations
             if not Needs_Local_Region then
@@ -31624,6 +31711,40 @@ package body PSC.Trees.Semantics.Static is
       return Result;
    end Denotes_Subprogram_Value;
 
+   function Is_Local_Subprogram
+     (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
+   --  Return True if Name is P.Q, where P is a subprogram that encloses
+   --  Region, and Q is a subprogram declared immediately within P
+      Next : Region_Ptr := Region;
+      Sym  : Sym_Ptr;
+   begin
+      if Tree_Ptr_Of (Name).all not in Selection.Tree
+        or else Tree_Ptr_Of (Selection.Tree
+          (Tree_Ptr_Of (Name).all).Prefix).all not in Identifier.Tree
+        or else Tree_Ptr_Of (Selection.Tree
+          (Tree_Ptr_Of (Name).all).Selector).all not in Identifier.Tree
+      then
+         return False;
+      end if;
+      while Next /= null loop
+         if Next.Associated_Symbol /= null
+           and then Next.Associated_Symbol.Kind = Operation_Sym_Kind
+           and then Strings."=" (Next.Associated_Symbol.Str,
+             Identifier.Tree (Tree_Ptr_Of (Selection.Tree
+               (Tree_Ptr_Of (Name).all).Prefix).all).Str)
+         then
+            Sym := Lookup_In_Region
+              (Next, Identifier.Tree (Tree_Ptr_Of (Selection.Tree
+                 (Tree_Ptr_Of (Name).all).Selector).all).Str);
+            if Sym /= null and then Sym.Kind = Operation_Sym_Kind then
+               return True;
+            end if;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return False;
+   end Is_Local_Subprogram;
+
    function Called_If_Function
      (Name : Optional_Tree; Region : Region_Ptr) return Optional_Tree is
    --  Name is the prefix of Name.all.  If it is the name of a function, return
@@ -31640,6 +31761,13 @@ package body PSC.Trees.Semantics.Static is
          else Name);
    end Called_If_Function;
 
+   function Is_Variable_Parameter (Sym : Sym_Ptr) return Boolean is
+     (Sym.Kind = Param_Sym_Kind
+      and then Symbols.Is_Strict_Ada_Region (Sym.Enclosing_Region)
+      and then Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree
+      and then Param_Decl.Param_Is_Var
+        (Param_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Kind));
+
    function Is_Subprogram_Value
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
       Sym : Sym_Ptr;
@@ -31653,6 +31781,7 @@ package body PSC.Trees.Semantics.Static is
       Sym := Strict_Ada.Name_Symbol (Name, Region);
       if Sym /= null
         and then Sym.Kind not in Object_Sym_Kind | Loop_Param_Sym_Kind
+        and then not Is_Variable_Parameter (Sym)
       then
          return False;
       elsif Sym = null and then Tree_Ptr_Of (Name).all in Identifier.Tree then
@@ -32924,7 +33053,7 @@ package body PSC.Trees.Semantics.Static is
                    or else
                      (Is_Unary
                       and then
-                        (Name = "!""not"""
+                        (Name in "!""not""" | "!""+""" | "!""-""" | "!""abs"""
                          or else
                            (Is_Selected and then Name in
                               """+""" | """-""" | """abs""" | """not"""))))
@@ -33176,7 +33305,30 @@ package body PSC.Trees.Semantics.Static is
                   Sym : constant Sym_Ptr :=
                     Strict_Ada.Name_Symbol (Name, Visitor.Decl_Region);
                begin
-                  if Sym /= null and then Sym.Kind = Operation_Sym_Kind then
+                  if Is_Internal_Call (Name, "deref")
+                    and then Denotes_Subprogram_Value
+                      (Called_If_Function
+                         (Lists.Nth_Element (Invocation.Tree
+                            (Tree_Ptr_Of (Name).all).Operands, 1),
+                          Visitor.Decl_Region),
+                       Visitor.Decl_Region)
+                  then
+                     --  P.all'Access is the value of P, which is not null
+                     Name := Strict_Ada.Not_Null_Value
+                       (Called_If_Function
+                          (Lists.Nth_Element (Invocation.Tree
+                             (Tree_Ptr_Of (Name).all).Operands, 1),
+                           Visitor.Decl_Region),
+                        Visitor.Decl_Region);
+                     Visitor.Context := Call_Operand_Context;
+                     Visit (Name, Visitor);
+                     T.Sem_Info := Sem_Info (Name);
+                     Visitor.Context := Call_Context;
+                     return;  ----  all done  ----
+                  end if;
+                  if (Sym /= null and then Sym.Kind = Operation_Sym_Kind)
+                    or else Is_Local_Subprogram (Name, Visitor.Decl_Region)
+                  then
                      --  The name of a subprogram is its access value
                      Visitor.Context := Call_Operand_Context;
                      Visit (Name, Visitor);

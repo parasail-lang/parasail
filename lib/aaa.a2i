@@ -5091,6 +5091,8 @@ package A2X.Core.Attributes is
       -- Return "[First .. Last => Component]"
     function Subprogram_Image(Is_Null : Boolean) return Univ_String
       -- Return the image of a value of an access-to-subprogram type
+    function Access_Check(Is_Null : Boolean) return Boolean
+      -- Raise Constraint_Error if Is_Null, and otherwise return True
     function Limited_To(Str : Univ_String; Last : Univ_Integer)
       return Univ_String
       -- Return Str with '?' in place of characters above position Last
@@ -5256,6 +5258,13 @@ package body A2X.Core.Attributes is
     function Subprogram_Image(Is_Null : Boolean) return Univ_String is
         return (if Is_Null then "NULL" else "(ACCESS SUBPROGRAM)")
     end Subprogram_Image
+
+    function Access_Check(Is_Null : Boolean) return Boolean is
+        if Is_Null then
+            "check_failed"("dereference of a null access value")
+        end if
+        return #True
+    end Access_Check
 
     function Limited_To(Str : Univ_String; Last : Univ_Integer)
       return Univ_String is

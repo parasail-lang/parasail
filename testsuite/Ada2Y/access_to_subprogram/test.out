@@ -1,0 +1,64 @@
+*** access_of_all.adb
+Hello
+ 1
+ 2
+ 3
+ 11
+ 11
+ 4
+CE
+*** derived_types.adb
+ 1 2 3
+Hello
+ 6 7 8
+ 2 3
+TRUETRUE
+ 9 10
+CE
+*** hiding.adb
+local 1
+visible 2
+local 3
+visible 4
+inner 1
+outer 2
+inner 3
+outer 4
+formal 5
+ 50
+formal 6
+two 9 8
+ 7
+*** library_subprograms.adb
+ 1
+ 3
+ 6
+ 10
+ 20
+ 30
+ 130
+ 5 60 114
+*** null_values.adb
+CE 1
+CE 2
+CE 3
+CE 4
+CE anon
+ 1
+-1 1
+CE out
+ 1
+TRUE
+Show 7
+-1 1
+CE out
+ 1
+*** use_visible.adb
+visible 0
+visible F
+local 1
+local F
+local 2
+local F
+visible 3
+visible F
