@@ -1,0 +1,47 @@
+*** functions.adb
+functions.adb:20:12: Error: Nothing is not a function with a single parameter of the type Room:
+functions.adb:20:12: Info:   Nothing
+functions.adb:21:12: Error: Lamps is not a function with a single parameter of the type Room:
+functions.adb:21:12: Info:   Lamps
+functions.adb:22:12: Error: Paint is not a function with a single parameter of the type Room:
+functions.adb:22:12: Info:   Paint
+functions.adb:23:12: Error: Size denotes more than one function with a single parameter of the type Room:
+functions.adb:23:12: Info:   Size
+functions.adb:24:12: Error: Number is not a function with a single parameter of the type Room:
+functions.adb:24:12: Info:   Number
+functions.adb:25:12: Error: The stable property function Door must not have a limited result type:
+functions.adb:25:12: Info:   Door
+functions.adb:26:12: Error: The parameter of the stable property function Turn must have mode in:
+functions.adb:26:12: Info:   Turn
+functions.adb:42:30: Error: The stable property function Bases.Inner.Label must be declared in the same place as the type Wrong or an ancestor of it:
+functions.adb:42:30: Info:   Bases.Inner.Label
+functions.adb:66:14: Error: The aspect Stable_Properties'Class can only be specified for a type or a primitive subprogram of a tagged type:
+functions.adb:66:14: Info:   Stable_Properties@Class
+functions.adb:60:40: Error: Price cannot be excluded, since it is not a stable property function of the type Table:
+functions.adb:60:40: Info:   Price
+functions.adb:62:36: Error: Weight is not a function with a single parameter of the type Table:
+functions.adb:62:36: Info:   Weight
+functions.adb:64:14: Error: The aspect Stable_Properties can only be specified for a type or a primitive subprogram:
+functions.adb:64:14: Info:   Stable_Properties
+functions.adb:69:17: Error: The aspect Stable_Properties can only be specified for a type or a primitive subprogram:
+functions.adb:69:17: Info:   Stable_Properties
+ 13 semantic errors found
+---- All done ----
+
+Exit status 1
+*** syntax.adb
+syntax.adb:8:36: Error: The name of a function is expected here
+syntax.adb:12:14: Error: The value of Stable_Properties must be a list of names of functions, such as (F, G)
+syntax.adb:16:40: Error: "not" is only allowed in the aspect Stable_Properties of a subprogram
+syntax.adb:20:14: Error: Stable_Properties'Class cannot be specified for an untagged type
+syntax.adb:31:14: Error: Either all or none of the stable properties must have "not"
+syntax.adb:33:14: Error: The value of Stable_Properties must be a list of names of functions, such as (F, G)
+syntax.adb:36:14: Error: the aspect "Stable_Properties" is given twice
+syntax.adb:39:14: Error: the aspect "Stable_Properties" cannot be specified for a subtype
+syntax.adb:41:14: Error: the aspect "Stable_Properties" cannot be specified for an object
+syntax.adb:45:17: Error: the aspect "Stable_Properties" cannot be specified for a formal type
+syntax.adb:55:14: Error: Stable_Properties must be specified for the partial view of the type, not for its completion
+ 11 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -64,6 +64,9 @@ package PSC.Ada_Aspects is
    Has_Class_Contracts : Boolean := False;
    --  True if Pre'Class or Post'Class has been specified
 
+   Has_Stable_Properties : Boolean := False;
+   --  True if Stable_Properties or Stable_Properties'Class has been specified
+
    Has_Invariants : Boolean := False;
    --  Whether some type has the aspect Type_Invariant
 

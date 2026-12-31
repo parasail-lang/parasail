@@ -115,6 +115,7 @@ package body PSC.Trees.Operation is
                       Is_Def => Is_Def,
                       Has_Invariant_Checks => False,
                       Has_Class_Contracts => False,
+                      Has_Stable_Properties => False,
                       Is_Renaming_As_Body => False,
                       Has_Exit_Mark => False,
                       Is_Expression_Function => Is_Expression_Function

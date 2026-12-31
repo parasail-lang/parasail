@@ -233,6 +233,6 @@ parameters; `Discrete_Random.Random` with bounds.
 | ACATS 4.2 | 2385 tests on the lists `expected_pass_42*.txt` pass, 10 more than after item 11: B33201D, B44004E, B460004, B46003A, B46004A to B46004D (conversions), C34005S and C87B26B (sizes). No losses, but some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012 and CXG2014 fail now and then when the computer is busy, also with older versions |
 | ACATS_2Y | 135 tests pass; most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`core_clock`, `for_loop`) |
-| Compiled code (after item 11; the run after item 12 is not finished yet) | 331 programs give the same as with the interpreter, 117 are skipped (most have deliberate errors), 3 differ: `user_defined_literal_errors/aspects` and `command_line/show_arguments` as expected, since `Command_Name` is the executable, and `tasks/overflow_with_task`, which does not end with `-O2` (as before). All files agree on the type descriptors |
+| Compiled code (after item 12) | 335 programs give the same as with the interpreter, 120 are skipped (most have deliberate errors), 2 differ as expected: `user_defined_literal_errors/aspects`, and `command_line/show_arguments`, since `Command_Name` is the executable. All files agree on the type descriptors |
 
 The full ACATS ran with the code of 4e45558.

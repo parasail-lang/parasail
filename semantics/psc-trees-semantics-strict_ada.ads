@@ -388,6 +388,15 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Object.Selector is a call with Object as the first parameter.  Report
    --  the use of AI22-0091-1 if the type of Object is not tagged.
 
+   function Designated_By
+     (Access_Def : Optional_Tree; From : Symbols.Region_Ptr)
+      return Symbols.Sym_Ptr;
+   --  Return the type that the anonymous access-to-object type Access_Def
+   --  designates, or null
+
+   function Package_Tree (Region : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return the declaration of the package with the given region, or null
+
    function Is_Tagged (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym is known to be a tagged type, or a subtype of one
 

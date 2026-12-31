@@ -88,6 +88,9 @@ package PSC.Trees.Operation is
       Has_Class_Contracts : Boolean := False;
       --  True if the class-wide preconditions and postconditions that apply
       --  to the operation have been added
+      Has_Stable_Properties : Boolean := False;
+      --  True if the aspect Stable_Properties has been checked, and the
+      --  postconditions for it have been added
       Is_Renaming_As_Body : Boolean := False;
       --  True if this is a renaming that has been changed to a body that
       --  calls the other subprogram

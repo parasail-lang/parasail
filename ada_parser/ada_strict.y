@@ -6725,6 +6725,73 @@ package body Ada_Strict_Parser is
         and then Is_Class_Mark (Key);
    end Is_Class_Contract;
 
+   function Is_Stable_Aspect (Aspect : Optional_Tree) return Boolean is
+     (Lower (Id_Str (Reference.Tree (Tree_Ptr_Of (Aspect).all).Key)) =
+        "stable_properties");
+
+   function Stable_Aspect (Aspect : Optional_Tree; For_Type : Boolean)
+     return Optional_Tree is
+   --  Aspect is Stable_Properties or Stable_Properties'Class.  Check its
+   --  syntax, RM 7.3.4 (3/5, 5/5, 7/5, 15/5), and return it as it is needed
+   --  by PSC.Trees.Semantics.Stable_Properties, or a null tree.
+      use type Unary.Unary_Operator_Enum;
+      A : Reference.Tree renames Reference.Tree (Tree_Ptr_Of (Aspect).all);
+      Num_Not : Natural := 0;
+      Items : Lists.List;
+   begin
+      if Is_Null (A.Referent) then
+         return Null_Optional_Tree;  --  This has been reported
+      elsif Tree_Ptr_Of (A.Referent).all not in Invocation.Tree
+        or else Invocation.Tree (Tree_Ptr_Of (A.Referent).all).Kind not in
+          Invocation.Class_Aggregate | Invocation.Container_Aggregate
+        or else Lists.Is_Empty
+          (Invocation.Tree (Tree_Ptr_Of (A.Referent).all).Operands)
+      then
+         Complain ("The value of Stable_Properties must be a list of names "
+                   & "of functions, such as (F, G)",
+                   Find_Source_Pos (A.Key));
+         return Null_Optional_Tree;
+      end if;
+      Items := Invocation.Tree (Tree_Ptr_Of (A.Referent).all).Operands;
+      for I in 1 .. Lists.Length (Items) loop
+         declare
+            Item : Optional_Tree := Lists.Nth_Element (Items, I);
+            Pos : constant Src_Pos := Find_Source_Pos (Item);
+         begin
+            if Tree_Ptr_Of (Item).all in Unary.Tree
+              and then Unary.Tree (Tree_Ptr_Of (Item).all).Operator =
+                Unary.Not_Op
+            then
+               if For_Type then
+                  Complain ("""not"" is only allowed in the aspect "
+                            & "Stable_Properties of a subprogram", Pos);
+                  return Null_Optional_Tree;
+               end if;
+               Num_Not := Num_Not + 1;
+               Item := Unary.Tree (Tree_Ptr_Of (Item).all).Operand;
+            end if;
+            if Tree_Ptr_Of (Item).all not in Identifier.Tree
+              and then Tree_Ptr_Of (Item).all not in Selection.Tree
+              and then Tree_Ptr_Of (Item).all not in Qualified_Name.Tree
+            then
+               Complain ("The name of a function is expected here", Pos);
+               return Null_Optional_Tree;
+            end if;
+         end;
+      end loop;
+      if Num_Not not in 0 | Lists.Length (Items) then
+         Complain ("Either all or none of the stable properties must have "
+                   & """not""", Find_Source_Pos (A.Key));
+         return Null_Optional_Tree;
+      end if;
+      PSC.Ada_Aspects.Has_Stable_Properties := True;
+      return Reference.Make
+        (Key => Id_Tree
+           ((if Is_Class_Mark (A.Key) then "Stable_Properties@Class"
+             else "Stable_Properties"), Find_Source_Pos (A.Key)),
+         Referent => A.Referent);
+   end Stable_Aspect;
+
    function Semantic_Aspects (Aspects : Lists.List) return Lists.List is
    --  Return the aspects that are checked by the semantic phase
       Result : Lists.List;
@@ -6742,6 +6809,15 @@ package body Ada_Strict_Parser is
                       then "Pre@Class" else "Post@Class"),
                      Find_Source_Pos (Aspect.Key)),
                   Referent => Aspect.Referent));
+            end;
+         elsif Is_Stable_Aspect (Lists.Nth_Element (Aspects, I)) then
+            declare
+               Aspect : constant Optional_Tree := Stable_Aspect
+                 (Lists.Nth_Element (Aspects, I), For_Type => False);
+            begin
+               if Not_Null (Aspect) then
+                  Lists.Append (Result, Aspect);
+               end if;
             end;
          elsif Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
@@ -6822,7 +6898,9 @@ package body Ada_Strict_Parser is
                       else Mark), Aspect.Referent);
                end if;
             end;
-            if not Is_Class_Contract (Lists.Nth_Element (Aspects, I)) then
+            if not Is_Class_Contract (Lists.Nth_Element (Aspects, I))
+              and then not Is_Stable_Aspect (Lists.Nth_Element (Aspects, I))
+            then
                Lists.Append (Result, Lists.Nth_Element (Aspects, I));
             end if;
          end if;
@@ -7585,7 +7663,7 @@ package body Ada_Strict_Parser is
                               C /= '@')
                           and then Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
                             (Lists.Nth_Element (Op.Aspects, J)).all).Key))
-                              not in "pre" | "post"
+                              not in "pre" | "post" | "stable_properties"
                         then
                            Lists.Append
                              (Kept, Lists.Nth_Element (Op.Aspects, J));
@@ -11545,6 +11623,9 @@ package body Ada_Strict_Parser is
    --    T@Default_Condition, T@Default_Condition_Unchecked
    --    T@Default_Condition_Place    a constant for a private extension; its
    --                                 value has the position of the aspect
+   --  For Stable_Properties and Stable_Properties'Class, declare
+   --    T@Stable, T@Stable_Class     a function that has the aspect and is
+   --                                 not called
    --  The formal type NT of the generic package is derived from T, so that
    --  each descendant of T gets a copy of the expression that is bound to
    --  its own operations, RM 7.3.2 (5/6, 22.1/4), 7.3.3 (4/5, 9/5).
@@ -11619,6 +11700,48 @@ package body Ada_Strict_Parser is
                Its_Boolean, Id_Tree ("#True", Pos), To);
          end if;
       end Declare_Default_Condition;
+
+      procedure Declare_Stable (Aspect : Optional_Tree) is
+         Key : Optional_Tree renames
+           Reference.Tree (Tree_Ptr_Of (Aspect).all).Key;
+         Value : constant Optional_Tree :=
+           Stable_Aspect (Aspect, For_Type => True);
+         Func : Optional_Tree;
+      begin
+         if Is_Null (Value) then
+            return;
+         elsif Is_Class_Mark (Key) and then not Is_Tagged
+           and then View /= Interface_View
+         then
+            Complain
+              ("Stable_Properties'Class cannot be specified for an untagged "
+               & "type", Find_Source_Pos (Key));
+            return;
+         elsif View = Full_View
+           and then (for some M of Marks => M.Kind = Partial_Mark
+             and then PSC.Strings.To_String (M.Name) = Type_Name)
+         then
+            Complain
+              ("Stable_Properties must be specified for the partial view of "
+               & "the type, not for its completion", Find_Source_Pos (Key));
+            return;
+         end if;
+         Func := Make_Operation
+           (Hidden (Name, (if Is_Class_Mark (Key) then "Stable_Class"
+                           else "Stable")),
+            Operation.Function_Operation, Lists.Empty_List, Its_Boolean);
+         declare
+            Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Func).all);
+         begin
+            Op.Is_Def := True;
+            Op.Is_Expression_Function := True;
+            Op.Statements := As_Class_Aggregate
+              ((One_Tree, Id_Tree ("#True", Pos)));
+            Op.Aspects := Lists.Make ((1 => Value));
+         end;
+         Lists.Append (To, Func);
+      end Declare_Stable;
 
       procedure Declare_One (Key, Value : Optional_Tree) is
          Is_Class : constant Boolean := Is_Class_Mark (Key);
@@ -11714,6 +11837,8 @@ package body Ada_Strict_Parser is
             elsif Lower (Id_Str (Aspect.Key)) = "default_initial_condition"
             then
                Declare_Default_Condition (Aspect.Key, Aspect.Referent);
+            elsif Is_Stable_Aspect (Lists.Nth_Element (Aspects, I)) then
+               Declare_Stable (Lists.Nth_Element (Aspects, I));
             end if;
          end;
       end loop;

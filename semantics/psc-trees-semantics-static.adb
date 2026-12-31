@@ -51,6 +51,7 @@ with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
+with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
 
@@ -26620,7 +26621,8 @@ package body PSC.Trees.Semantics.Static is
                  (Lists.Nth_Element (T.Aspects, I)).all).Key;
             begin
                if Ada.Characters.Handling.To_Lower (Subtree_Image (Key)) in
-                   "pre" | "post"
+                   "pre" | "post" | "stable_properties"
+                     | "stable_properties@class"
                  and then Strict_Ada.Is_Completion (T)
                then
                   Sem_Error
@@ -26629,6 +26631,15 @@ package body PSC.Trees.Semantics.Static is
                end if;
             end;
          end loop;
+      end if;
+
+      if PSC.Ada_Aspects.Has_Stable_Properties
+        and then not T.Has_Stable_Properties
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+      then
+         T.Has_Stable_Properties := True;
+         Stable_Properties.Check_Aspects
+           (T, Op_Sem.Associated_Symbol, Visitor.Decl_Region);
       end if;
 
       if PSC.Ada_Aspects.Has_Class_Contracts and then not T.Has_Exit_Mark

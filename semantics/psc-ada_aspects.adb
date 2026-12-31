@@ -196,7 +196,7 @@ package body PSC.Ada_Aspects is
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Small"), U ("Tc"), U (""),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
-      (U ("Stable_Properties"), U ("TUMc"), U (""),
+      (U ("Stable_Properties"), U ("TUXR"), U ("TU"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Static"), U ("Uc"), U ("U"),
        Is_Boolean => True, Is_Harmless => False, Is_Needed => False),
