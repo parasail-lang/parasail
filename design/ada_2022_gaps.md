@@ -70,7 +70,7 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6) | medium |
+| 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6); planned in `rm_a_18_32_bounded_indefinite_holders_plan.md` | small, but `X'Size` of records and class-wide objects is medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
@@ -191,6 +191,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
 * `function F ... renames G (<>);`, which is illegal, gives an internal error, though the program is rejected (BC31004 of
   ACATS_2Y; found 2026-12-30).
+* A conversion between unrelated record or tagged types, or from a scalar type to a record type, is accepted (4.6; found
+  2026-12-31, BXAI010 of ACATS_2Y).
+* The rules for preelaborated units are not checked (10.2.1 (5 to 10); found 2026-12-31).
+* The default `is <>` for `"="` is found for a type of another package without a use clause (12.6 (10); found 2026-12-31).
+* `X'Size` counts 64 bits for each component of a record, also for an array, and only the components of the root for a
+  class-wide object (found 2026-12-31; see the plan of item 12).
 * Functions with a controlling access result, `return access T`, do not dispatch (3.9.2 (4)).
 * A package with the same name as a type that it declares: `type W is new M.M with null record;` is rejected with "Type of
   object not defined", as is `new M.N` for another type of M. This does not depend on instances or aspects (found

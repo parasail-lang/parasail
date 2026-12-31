@@ -1,0 +1,112 @@
+# Ada.Containers.Bounded_Indefinite_Holders in strict Ada (RM A.18.32)
+
+Item 12 of `ada_2022_gaps.md`. Plan of 2026-12-31, for review.
+
+    package Shapes is new Ada.Containers.Bounded_Indefinite_Holders
+      (Shape'Class, Max_Element_Size_In_Storage_Elements => 100);
+
+The package was added in Ada 2022 (AI12-0254-1). It is `Indefinite_Holders` with one more parameter, and To_Holder and
+Replace_Element raise `Program_Error` if `New_Item'Size` is larger than the maximum. We have `Indefinite_Holders` with all
+operations of Ada 2022, but not this unit.
+
+The 16 objectives and five tests are in `Tests_RM_A_18_32` of ACATS_2Y. The prototype is a copy of `Indefinite_Holders` with
+the parameter and the check, eight lines.
+
+| Test | Prototype | GNAT 16.2.0 |
+|---|---|---|
+| CXAI042 (operations) | passes | not compiled: three operations of Ada 2022 are missing |
+| CXAI043 (size) | not compiled, see 2.2 | fails: an element of exactly the maximum is rejected |
+| CXAI044 (finalization) | passes | passes |
+| CXAI045 (streams, also with `Indefinite_Holders`) | passes | fails |
+| BXAI010 (legality), 10 errors | misses 2, see 2.3 | reports all, but rejects two correct instances |
+
+## 1. The package
+
+`build/make_bounded_containers.py` makes it from `Indefinite_Holders`, as the other bounded containers. Differences from those:
+there is no capacity, so no discriminant, no `Input` and `Output` of its own and no `Capacity_Error`; and it is not `Pure`, for
+A.18.32 (2/5) changes nothing there. There are no preconditions in our containers; the check is in the body
+of `Replace_Element`, which `To_Holder` calls, after the check for tampering.
+
+The elements are allocated, as in the other bounded containers. The advice not to do so (15/5) cannot be followed: an
+object of the virtual machine has no room for a value whose size is only known at run time. Move and Swap exchange pointers.
+
+## 2. What the front end lacks
+
+### 2.1 The size of records and of class-wide objects
+
+| | Now | GNAT |
+|---|---|---|
+| record with 3 Integer | 192 | 96 |
+| record with that record, `String (1 .. 80)`, and 5 of those records | 192 | 1216 |
+| record with a discriminant N = 50 and `String (1 .. N)` | 128 | 448 |
+| object of `Root'Class` that contains a `String (1 .. 200)` | 64 | 1728 |
+
+`Representation_Attribute` in `Strict_Ada` counts 64 bits for each component, whatever it is, and only those of the root for a
+class-wide type. So the check would accept nearly everything. The rules wanted:
+
+* The size of a record is the sum of the sizes of its components, each at least 64 bits: a scalar, an access value or a value of a type of the
+  dialect takes a word, an array its length times the component size, rounded up to words, a record its own size.
+* For an object X with discriminants, `X.C'Size` is used for each component C, and only for components that exist, as
+  `Components_Text` does for images.
+* For a type with discriminants and no object, as now for the components that depend on one: 64 bits. All variants are counted.
+* `T'Max_Size_In_Storage_Elements` follows from the same sum.
+* For a class-wide object, only the object knows its size. The parser gives each tagged type a hidden operation, as `@Image_Text`
+  for `X'Image`; it is only copied into the module of the type if the program needs the size of a class-wide object. The
+  tag itself is not counted.
+
+A run-time function that reads the type descriptor would be the alternative for class-wide objects. It has no way to tell a `String` from an
+array of `Integer`, whose component sizes differ (8 and 64 bits), nor does it know `Component_Size`. So the hidden operation is better.
+
+### 2.2 The size of an array with `Component_Size`
+
+    Y'Size > Max * 8   --  Max : Storage_Count; Y : Bytes, with Component_Size => 8
+
+is not resolved, though it is without `Component_Size`. The size is then `Y'Length` times the hidden constant for the aspect.
+This stops CXAI043.
+
+### 2.3 Legality
+
+BXAI010 misses two errors. Both are general, and neither concerns this package:
+
+* A conversion between unrelated composite types, `A (V)`, is accepted, also for tagged types (4.6 (24.13 to 24.20)); so is a conversion from
+  a scalar type to a record type.
+* None of the rules for preelaborated units is checked (10.2.1 (5 to 10)), so neither is `Preelaborable_Initialization`.
+
+The aspect `Preelaborable_Initialization => Element_Type'Preelaborable_Initialization` is accepted without effect; the
+attribute itself is item 20.
+
+Also found with GNAT's help: the default `is <>` for `"="` is found for a private type of another package without a use
+clause (12.6 (10), 8.4).
+
+## 3. Consequences for users
+
+`Integer` has 64 bits here, and each component of a record takes a word. So a maximum that was computed for GNAT, for example 16 for
+a record with four components of type `Integer`, is too small here, and `Program_Error` is raised. Programs that use
+`T'Max_Size_In_Storage_Elements` or `T'Size / System.Storage_Unit` work.
+
+`T'Size` changes for records that have arrays or records as components. It can only grow.
+
+## 4. Risks
+
+* A record size that was a literal becomes an expression if a component is an array with bounds that are not static. `T'Size` is then not static,
+  as before for the array itself. Static expressions and representation clauses that use `T'Size` must still work.
+* About 150 C tests of ACATS 4.2 use `'Size`. They are run after step 1.
+* The hidden operation costs time in programs with many tagged types. It is only made if needed; to be measured, as for images.
+
+## 5. Steps, one commit each
+
+| Step | Contents |
+|---|---|
+| 1 | Sizes of records, and comparisons with the size of an array with `Component_Size`; the C tests that use `'Size` |
+| 2 | The size of class-wide objects; measure the cost |
+| 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass |
+| 4 | Full ACATS, the six suites, compiled code; notes |
+
+## 6. Questions for the user
+
+1. **The maximum** is compared with our own sizes, which are often larger than GNAT's (section 3). The alternative is to count
+   sizes as if components were packed as by GNAT, but then `X'Size` would not be the size of X, contrary to 13.3 (40).
+   *Recommended:* our own sizes.
+2. **Conversions between unrelated composite types**: the check is not part of this feature, but it is missing for all programs. It could
+   be a step of its own here (before 4), or a new item in `ada_2022_gaps.md`. *Recommended:* a step here; the rules for tagged types and records are few.
+3. **Preelaborated units**: *recommended:* not here, but a new item, since it is a whole set of rules.
