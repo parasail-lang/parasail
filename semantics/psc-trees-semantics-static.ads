@@ -146,6 +146,10 @@ private package PSC.Trees.Semantics.Static is
      (Action : not null access procedure
         (Region : Symbols.Region_Ptr; Unit : Lists.List));
 
+   procedure Analyze_Contracts (After_Errors : Boolean := False);
+   --  Analyze the contracts of subprograms of strict Ada, at the end of the
+   --  second pass, or forget them if this has found errors
+
    procedure Check_Generic_Units;
    --  Analyze each generic unit in strict Ada, to report the errors in it even
    --  if there is no instance.  Do this after code generation, or when no

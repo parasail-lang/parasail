@@ -1,7 +1,7 @@
 # Pre and Post of access-to-subprogram types and formal subprograms in strict Ada (RM 6.1.1)
 
-Item 14 of `ada_2022_gaps.md`. Plan of 2026-12-31, for review; section 6 has two questions. Today the aspects give the warning that they have no
-effect, and nothing is checked.
+Item 14 of `ada_2022_gaps.md`. **Done on 2026-12-31**, with both recommendations of section 6; section 7 says what differs from the plan and what is
+left. The text before it is the plan as it was written, so "today" there means before the implementation.
 
     type Updater is access procedure (Value : in out Integer; By : Integer := 2)
       with Pre => By > 0, Post => Value >= Value'Old;
@@ -108,3 +108,40 @@ New topics in Ada2Y: `access_type_contracts`, `formal_contracts`, and `access_ty
    is to leave it in the list of gaps.
 
 Formal access types (`type F is access procedure with Pre => ...` as a generic parameter) stay as they are: the RM is not clear about them (W2).
+
+## 7. As implemented
+
+**Answers to the questions:** a derived access type does not inherit the aspects, and a warning says so; `'Access` of a protected subprogram was included.
+
+**Errors a to g.** Two were wider than the plan says:
+
+* (a) concerned every local renaming of a subprogram of a library package, not only actual subprograms (`Package_Of_Renamed` in `dynamic.adb`).
+* (e) was part of a serious error: a subprogram that is directly visible did not hide one with the same profile from a use clause, or from an outer
+  declarative region. Such a call was silently a call of the wrong subprogram, or ambiguous. `Hides` and `View_Region` in `static.adb` follow RM 8.3 and 8.4 (11) now.
+  Hiding of a *name* needs matching profiles too: without that, `for E of Get loop` lost the function `Get` because of `Ada.Text_IO.Get`.
+
+**Formal subprograms.** `Add_Contracts` in `ada_strict.y` keeps the contract in the declaration, and `Bind` in `instances.adb` gives the formal subprogram a body
+that calls the actual one. Shared instances (`A2XI_SHARE=all`) give the same results.
+
+**Access types.** `Declare_Checked_Call` in `ada_strict.y` declares `T@Call`. In the semantic phase, `Strict_Ada.Checked_Call` makes the call of it. The type of
+the prefix comes from `Strict_Ada.Value_Subtype`, which follows components, dereferences, conversions and results of functions. If overloaded functions
+make that ambiguous, the call of the function is resolved first (`Subprogram_Value_Type` in `static.adb`). `testsuite/Ada2Y/access_type_contracts/names.adb` has 24 kinds
+of names. `T@Call` has the aspects `Global` and `Nonblocking` of the type.
+
+**Legality.** `Check_Contracts` in the parser reports `'Old` and `'Result` where they are not allowed, also for ordinary subprograms and entries: `'Result` in a
+precondition was only a warning, and `Post => F'Result > 0` was accepted for a procedure or for another function. The other errors in contracts are found at the end
+of the second pass (`Analyze_Contracts`), and for a generic unit when the unit itself is checked. Before, they were found only if there were no other errors, and in
+generic units only if there was an instance.
+
+**`'Access` of protected subprograms.** `Strict_Ada.Protected_Access` makes a lambda expression that calls the operation. It is evaluated in the frame where
+`'Access` is, and names the object again. So the prefix must be an object at library level or in the same subprogram, a component of one, or designated by a constant.
+Other prefixes give the error "not supported yet".
+
+### Not done
+
+* `'Access` of a protected subprogram of an object of an enclosing subprogram, or designated by a variable (C3A0027, C3A0029), and as the default of a parameter in
+  the package of the protected object (C3A0018).
+* `type D is new T with Pre => ...` for an access-to-subprogram type T is rejected, since the parser does not know what T is.
+* `G (0)`, where G is a function without parameters whose result is an access-to-procedure value; `G.all (0)` works.
+* Elementary parameters are passed by reference, so a variable keeps its new value if the postcondition fails, or if any exception ends the call (C611053). This holds
+  for all subprograms. See section 4 of `ada_2022_gaps.md`.

@@ -133,6 +133,31 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the symbol of the declared subtype of the object denoted by
    --  Name, or null if there is none.  Name has been through the second pass.
 
+   function Checked_Call
+     (Prefix : Optional_Tree; Operands : Lists.List; Its_Type : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  For a call through Prefix, which has access-to-subprogram type Its_Type,
+   --  return a call of the subprogram that has the contracts of this type, or
+   --  null if it has none.  See Declare_Checked_Call in ada_strict.y.
+
+   function Value_Subtype (Name : Optional_Tree; From : Symbols.Region_Ptr)
+     return Symbols.Sym_Ptr;
+   --  Like Subtype_Of, but Name can also be a conversion or a call of a
+   --  function, or start with one.  Return null if it is not known, or if
+   --  overloaded functions make it ambiguous.
+
+   function Protected_Access
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  If Name denotes a subprogram of a protected object, then return a
+   --  lambda expression that calls it, for the attribute Access, else null.
+   --  Report an error if that is not possible.
+
+   function Result_Subtype (Func : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the subtype of the result of function Func, or null
+
+   function Has_Checked_Call (Its_Type : Symbols.Sym_Ptr) return Boolean;
+   --  Whether Its_Type is an access-to-subprogram type with Pre or Post
+
    function Not_Null_Value
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Optional_Tree;
    --  Return an expression for the value of Name, which is of an

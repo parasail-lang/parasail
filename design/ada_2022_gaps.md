@@ -58,6 +58,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | Stable views of containers, `Iterator_View` | A.18, 5.5.1, 5.5.2 | `rm_a_18_stable_containers_plan.md` | `Tests_RM_A_18`, `Tests_RM_5_5_2` | the indefinite containers have some operations in `Stable` that the RM omits |
 | Holders with a bound, `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | `rm_a_18_32_bounded_indefinite_holders_plan.md` | `Tests_RM_A_18_32` | with correct sizes of records and class-wide objects (13.3), and a check of all type conversions (4.6) |
 | Stable properties, `Stable_Properties`, `Stable_Properties'Class` | 7.3.4 | `rm_7_3_4_stable_properties_plan.md` | `Tests_RM_7_3_4` | also of inherited subprograms and in renamings; a warning for endless recursion; left out in the run-time library |
+| Contracts of access-to-subprogram types and formal subprograms: `Pre`, `Post` | 6.1.1 | `rm_6_1_1_access_and_formal_contracts_plan.md` | `Tests_RM_6_1_1` | with `'Access` of protected subprograms; a warning for derived types, which do not inherit them |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
@@ -72,7 +73,6 @@ of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning; planned in `rm_6_1_1_access_and_formal_contracts_plan.md`, which also lists errors with access-to-subprogram values and instances | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
 | 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
 | 17 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
@@ -104,7 +104,17 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `C + 1` is accepted for a value C of an enumeration type.
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
-* `'Access` of a protected subprogram.
+* `'Access` of a protected subprogram works only for an object at library level or in the same subprogram, a component of one, or
+  one that is designated by a constant (3.10.2 (32); C3A0018, C3A0027, C3A0029; 2026-12-31).
+* Elementary parameters of mode `in out` and `out` are passed by reference, though they should be passed by copy (6.2 (3)). So if an exception ends
+  the call, or a postcondition fails, the variable has the new value, and a change is visible during the call (C611053; found 2026-12-31).
+* Access-to-subprogram types with the same profile are not told apart: a value of one is accepted where another is expected, overloading on them is a
+  conflict, and the name of an unprotected subprogram is accepted for an access-to-protected type (3.10.2 (32); found 2026-12-31).
+* `=` and `/=` of two access-to-subprogram values are not supported, only a comparison with `null` (4.5.2; found 2026-12-31).
+* The null exclusion of an access-to-subprogram subtype is checked only for parameters, not in assignments, conversions and
+  qualified expressions (3.10; found 2026-12-31).
+* `'Access` of a formal subprogram, and a renaming-as-body of one, are not rejected (6.3.1 (17/3); found 2026-12-31).
+* C410001 of the ACATS gives an internal error (stack overflow) for `return Param (1);`; no small example is known yet (found 2026-12-31).
 * C452A01 of the ACATS fails: equality of some types of the library, such as `Exception_Id`, does not compose.
 * CXC7004 (task attributes) is no longer rejected, but does not finish (found 2026-12-29).
 * `Overlaps_Storage` and `Has_Same_Storage` do not recognize an object and a part of it.

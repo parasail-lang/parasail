@@ -1319,12 +1319,17 @@ formal_item :
   | WITH_kw subprogram_spec formal_default opt_aspects ';' {
         Check_Aspects ($4.List, A_Formal_Subprogram);
         if Formal_Is_Abstract then
-           No_Specific_Contract ($4.List, "a formal abstract subprogram");
+           No_Specific_Contract
+             ($4.List, "a formal abstract subprogram", Hint => False);
            Formal_Is_Abstract := False;
         end if;
         Append_List
           (Operation.Tree (Tree_Ptr_Of ($2.Tree).all).Aspects,
            Unit_Aspects ($4.List, Global => False));
+        Check_Contracts
+          ($4.List, Operation.Tree (Tree_Ptr_Of ($2.Tree).all).Name,
+           Is_Function => not Lists.Is_Empty
+             (Operation.Tree (Tree_Ptr_Of ($2.Tree).all).Operation_Outputs));
         Add_Contracts ($2.Tree, $4.List);
         $$ := (One_List, Lists.Make ((1 => Make_Formal_Operation ($2.Tree, $3.Tree))));
     }
@@ -3082,6 +3087,10 @@ package body Ada_Strict_Parser is
 
    procedure Add_Contracts (Spec : Optional_Tree; Aspects : Lists.List);
 
+   procedure Declare_Checked_Call
+     (Name, Profile : Optional_Tree; Aspects : Lists.List;
+      To : in out Lists.List);
+
    procedure Append_List (To : in out Lists.List; From : Lists.List) is
    begin
       for I in 1 .. Lists.Length (From) loop
@@ -3657,7 +3666,11 @@ package body Ada_Strict_Parser is
       end loop;
    end Check_Aspects;
 
-   procedure No_Specific_Contract (Aspects : Lists.List; Where : String) is
+   procedure Check_Contracts
+     (Aspects : Lists.List; Name : Optional_Tree; Is_Function : Boolean);
+
+   procedure No_Specific_Contract
+     (Aspects : Lists.List; Where : String; Hint : Boolean := True) is
    --  Report the aspects Pre and Post, RM 6.1.1 (9/3)
    begin
       for I in 1 .. Lists.Length (Aspects) loop
@@ -3671,8 +3684,9 @@ package body Ada_Strict_Parser is
                 (Find_Source_Pos (Key))
             then
                Complain ("the aspect """ & Id_Str (Key) & """ cannot be "
-                         & "specified for " & Where & ", only """
-                         & Id_Str (Key) & "'Class""", Find_Source_Pos (Key));
+                         & "specified for " & Where
+                         & (if Hint then ", only """ & Id_Str (Key)
+                            & "'Class""" else ""), Find_Source_Pos (Key));
             end if;
          end;
       end loop;
@@ -6537,6 +6551,9 @@ package body Ada_Strict_Parser is
                  Semantic_Aspects (Aspects);
             end if;
             Result := Lists.Make ((1 => New_Type (Name, Def.Def_Tree)));
+            if Is_Operation (Def.Def_Tree) then
+               Declare_Checked_Call (Name, Def.Def_Tree, Aspects, Result);
+            end if;
             if Lists.Length (Def.Def_List) = 1 then
                --  The range of a real type
                Declare_Bounds
@@ -6559,7 +6576,9 @@ package body Ada_Strict_Parser is
         (Lists.Nth_Element
            (Result,
             (if Def.Def_Kind = Array_Def then Lists.Length (Result) else 1)),
-         Assertions_Of (Aspects));
+         (if Def.Def_Kind = Direct_Def and then Is_Operation (Def.Def_Tree)
+          then Lists.Empty_List
+          else Assertions_Of (Aspects)));
       if Def.Def_Kind = Interface_Def then
          for I in 1 .. Lists.Length (Aspects) loop
             declare
@@ -7066,6 +7085,163 @@ package body Ada_Strict_Parser is
       end if;
    end Set_Aspects;
 
+   procedure Check_Contracts
+     (Aspects : Lists.List; Name : Optional_Tree; Is_Function : Boolean) is
+   --  Report the attributes Old and Result where they aren't allowed in the
+   --  contracts of Name, a subprogram, entry or access-to-subprogram type:
+   --  RM 6.1.1 (27/5, 30/3)
+
+      function Simple_Name (OT : Optional_Tree) return String is
+      --  Return the last part of a name, without the mark of an operator
+        (if Not_Null (OT) and then Tree_Ptr_Of (OT).all in Selection.Tree
+         then Simple_Name (Selection.Tree (Tree_Ptr_Of (OT).all).Selector)
+         elsif Is_Id (OT) and then Id_Str (OT)'Length > 1
+           and then Id_Str (OT) (Id_Str (OT)'First) = '!'
+         then Ada.Strings.Fixed.Tail
+           (Lower (Id_Str (OT)), Id_Str (OT)'Length - 1)
+         elsif Is_Id (OT) then Lower (Id_Str (OT))
+         elsif Not_Null (OT)
+           and then Tree_Ptr_Of (OT).all in Invocation.Tree
+           and then Lists.Is_Empty
+             (Invocation.Tree (Tree_Ptr_Of (OT).all).Operands)
+         then Simple_Name (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix)
+         else "");
+
+      procedure Check (OT : Optional_Tree; In_Post : Boolean) is
+      begin
+         if Is_Null (OT) then
+            return;
+         end if;
+         declare
+            T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+         begin
+            if T in Property.Tree then
+               declare
+                  Attribute : constant String :=
+                    Lower (Id_Str (Property.Tree (T).Property_Id));
+                  Prefix : constant Optional_Tree := Property.Tree (T).Operand;
+               begin
+                  if Attribute = "@old" and then not In_Post then
+                     Complain ("'Old is only allowed in a postcondition",
+                               Find_Source_Pos (OT));
+                  elsif Attribute = "@result" then
+                     if not In_Post then
+                        Complain ("'Result is only allowed in a "
+                                  & "postcondition", Find_Source_Pos (OT));
+                     elsif not Is_Function then
+                        Complain ("'Result is only allowed in the "
+                                  & "postcondition of a function",
+                                  Find_Source_Pos (OT));
+                     elsif Simple_Name (Prefix) /= Simple_Name (Name) then
+                        Complain ("the prefix of 'Result must be "
+                                  & Id_Str (Name), Find_Source_Pos (OT));
+                     end if;
+                  end if;
+               end;
+            end if;
+            for I in 1 .. Num_Operands (T) loop
+               Check (Nth_Operand (T, I), In_Post);
+            end loop;
+         end;
+      end Check;
+
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+            Mark : constant String := Lower (Id_Str (Aspect.Key));
+         begin
+            if Mark in "pre" | "post"
+              and then not Semantics.Globals.Is_In_Library
+                (Find_Source_Pos (Aspect.Key))
+            then
+               Check (Aspect.Referent, In_Post => Mark = "post");
+            end if;
+         end;
+      end loop;
+   end Check_Contracts;
+
+   procedure Declare_Checked_Call
+     (Name, Profile : Optional_Tree; Aspects : Lists.List;
+      To : in out Lists.List) is
+   --  If access-to-subprogram type Name has the aspects Pre or Post, then
+   --  declare the "notional wrapper subprogram" of RM 6.1.1 (40.a/5):
+   --     procedure Name@Call (@Target : Name; <Profile>) with Pre, Post is
+   --     begin
+   --        @Target (<parameters>);
+   --     end;
+   --  The calls through values of the type become calls of it, except those
+   --  in its own body.  See Strict_Ada.Checked_Call.
+      Pos : constant Src_Pos := Find_Source_Pos (Name);
+      Type_Op : Operation.Tree renames Operation.Tree
+        (Tree_Ptr_Of (Qualifier.Unqualified_Tree (Profile)).all);
+      Is_Function : constant Boolean :=
+        not Lists.Is_Empty (Type_Op.Operation_Outputs);
+      Inputs, Args : Lists.List;
+      Result, Call : Optional_Tree;
+   begin
+      if (for all I in 1 .. Lists.Length (Aspects) =>
+            Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key)) not in
+                "pre" | "post"
+            or else Is_Class_Mark (Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key))
+      then
+         return;
+      end if;
+      Check_Contracts (Aspects, Name, Is_Function);
+      Lists.Append
+        (Inputs, Make_Parameter
+           (Id_Tree ("@Target", Pos), Param_Decl.Default_Param,
+            Copy_Tree (Name), Null_Optional_Tree));
+      for I in 1 .. Lists.Length (Type_Op.Operation_Inputs) loop
+         declare
+            Input : constant Optional_Tree :=
+              Lists.Nth_Element (Type_Op.Operation_Inputs, I);
+         begin
+            Lists.Append (Inputs, Copy_Tree (Input));
+            Lists.Append
+              (Args, Id_Tree
+                 (Id_Str (Param_Decl.Tree (Tree_Ptr_Of (Input).all).Name),
+                  Pos));
+         end;
+      end loop;
+      Result := Make_Operation
+        (Hidden (Name, "Call"),
+         (if Is_Function then Operation.Function_Operation
+          else Operation.Procedure_Operation),
+         Inputs, Null_Optional_Tree);
+      Call := Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Id_Tree ("@Target", Pos),
+         Operands => Args,
+         Source_Pos => Pos);
+      declare
+         Op : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Result).all);
+      begin
+         if Is_Function then
+            Op.Operation_Outputs := Lists.Make
+              ((1 => Copy_Tree
+                  (Lists.Nth_Element (Type_Op.Operation_Outputs, 1))));
+            Op.Is_Expression_Function := True;
+            Op.Statements := Invocation.Make
+              (Kind => Invocation.Class_Aggregate,
+               Prefix => Null_Optional_Tree,
+               Operands => Lists.Make ((1 => Call)),
+               Source_Pos => Pos);
+         else
+            Op.Statements := Call;
+         end if;
+         Op.Is_Def := True;
+         Op.Aspects := Unit_Aspects (Aspects);
+      end;
+      Add_Contracts (Result, Aspects);
+      Lists.Append (To, Result);
+      PSC.Ada_Aspects.Has_Access_Contracts := True;
+   end Declare_Checked_Call;
+
    procedure Add_Contracts (Spec : Optional_Tree; Aspects : Lists.List) is
    --  Add the aspects Pre and Post to Spec, a formal subprogram, or the
    --  profile of an access-to-subprogram type (RM 6.1.1 (1/5))
@@ -7096,6 +7272,10 @@ package body Ada_Strict_Parser is
      return YYSType is
    begin
       No_Predicate (Aspects);
+      Check_Contracts
+        (Aspects, Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Name,
+         Is_Function => not Lists.Is_Empty
+           (Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Operation_Outputs));
       Annotation.Add_Annotation (Spec.Tree, Assertions_Of (Aspects));
       declare
          Op : Operation.Tree renames
@@ -10107,6 +10287,7 @@ package body Ada_Strict_Parser is
       Params : Lists.List;
       Result : Optional_Tree;
    begin
+      Check_Contracts (Aspects, Heading.Def_Tree, Is_Function => False);
       if not Lists.Is_Empty (Heading.Def_Aspects) then
          Lists.Append (Params, Make_Parameter
            (Id_Tree ("Family@", Pos), Param_Decl.Default_Param,

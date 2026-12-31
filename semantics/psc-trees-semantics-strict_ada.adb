@@ -3820,6 +3820,181 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Source_Pos => Pos);
    end Not_Null_Value;
 
+   function Result_Of (Op : Operation.Tree; Region : Region_Ptr)
+     return Sym_Ptr is
+   --  Return the subtype of the result
+     (if Lists.Length (Op.Operation_Outputs) /= 1 then null
+      else Type_Symbol
+        (Param_Type (Lists.Nth_Element (Op.Operation_Outputs, 1)), Region));
+
+   function Result_Subtype (Func : Sym_Ptr) return Sym_Ptr is
+     (if Is_Null (Func.Definition)
+        or else Tree_Ptr_Of (Func.Definition).all not in Operation.Tree
+      then null
+      else Result_Of (Operation.Tree (Tree_Ptr_Of (Func.Definition).all),
+                      Func.Enclosing_Region));
+
+   function Value_Subtype (Name : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+
+      function Result_Of_Function (Func : Sym_Ptr; Num_Args : Natural)
+        return Sym_Ptr is
+      --  Return the subtype of the result of Func, or of an overloaded one in
+      --  the same region.  Return null if there are several possibilities.
+         Next : Sym_Ptr := Func;
+         Result, Its_Result : Sym_Ptr;
+      begin
+         while Next /= null loop
+            if Next.Kind = Operation_Sym_Kind
+              and then Not_Null (Next.Definition)
+              and then Tree_Ptr_Of (Next.Definition).all in Operation.Tree
+              and then Lists.Length (Operation.Tree
+                (Tree_Ptr_Of (Next.Definition).all).Operation_Inputs) >=
+                  Num_Args
+            then
+               Its_Result := Result_Of
+                 (Operation.Tree (Tree_Ptr_Of (Next.Definition).all),
+                  Next.Enclosing_Region);
+               if Result /= null and then Its_Result /= null
+                 and then not Have_Same_Type (Result, Its_Result)
+               then
+                  return null;
+               elsif Its_Result /= null then
+                  Result := Its_Result;
+               end if;
+            end if;
+            Next := Next_Homonym_In_Region (Next);
+         end loop;
+         return Result;
+      end Result_Of_Function;
+
+      function Called (Prefix : Optional_Tree; Num_Args : Natural)
+        return Sym_Ptr is
+      --  Return the subtype of a call, a conversion or an indexed component
+         Sym : Sym_Ptr := Name_Symbol (Prefix, From);
+      begin
+         if Sym /= null and then Sym.Kind = Operation_Sym_Kind then
+            return Result_Of_Function (Sym, Num_Args);
+         elsif Type_Symbol (Prefix, From) /= null then
+            return Type_Symbol (Prefix, From);
+         end if;
+         Sym := Value_Subtype (Prefix, From);
+         if Sym = null then
+            return null;
+         elsif Designated_Type (Sym) /= null then
+            Sym := Designated_Type (Sym);
+         end if;
+         if Is_Array (Sym) then
+            for I in 1 .. Num_Args loop
+               Sym := (if Find (Sym, "Row") /= null then Find (Sym, "Row")
+                       else Find (Sym, "Comp"));
+               exit when Sym = null;
+            end loop;
+            return Sym;
+         end if;
+         Sym := Declared_Type (Sym);
+         if Sym = null or else Is_Null (Sym.Definition)
+           or else Tree_Ptr_Of (Sym.Definition).all not in Type_Decl.Tree
+         then
+            return null;
+         end if;
+         declare
+            Def : constant Optional_Tree := Qualifier.Unqualified_Tree
+              (Type_Decl.Tree
+                 (Tree_Ptr_Of (Sym.Definition).all).Type_Definition);
+         begin
+            --  A call through an access-to-function value
+            return (if Not_Null (Def)
+                      and then Tree_Ptr_Of (Def).all in Operation.Tree
+                    then Result_Of
+                      (Operation.Tree (Tree_Ptr_Of (Def).all),
+                       Sym.Enclosing_Region)
+                    else null);
+         end;
+      end Called;
+
+      Result : constant Sym_Ptr := Subtype_Of (Name, From);
+   begin
+      if Result /= null or else Is_Null (Name) then
+         return Result;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+         Prefix_Type, Selected : Sym_Ptr;
+      begin
+         if T in Selection.Tree then
+            Prefix_Type := Value_Subtype (Selection.Tree (T).Prefix, From);
+            if Prefix_Type = null then
+               --  Might be the name of a function without parameters
+               Prefix_Type := Called (Selection.Tree (T).Prefix, 0);
+            end if;
+            if Prefix_Type /= null
+              and then Designated_Type (Prefix_Type) /= null
+            then
+               Prefix_Type := Designated_Type (Prefix_Type);
+            end if;
+            Selected :=
+              (if Prefix_Type = null then null
+               else Component (Prefix_Type, Selection.Tree (T).Selector));
+            return Symbol_Type (Selected);
+         elsif T in Invocation.Tree
+           and then Not_Null (Invocation.Tree (T).Prefix)
+         then
+            if Tree_Ptr_Of (Invocation.Tree (T).Prefix).all in Identifier.Tree
+              and then Strings.To_String (Identifier.Tree
+                (Tree_Ptr_Of (Invocation.Tree (T).Prefix).all).Str) =
+                  """deref"""
+            then
+               declare
+                  Ptr : constant Optional_Tree :=
+                    Lists.Nth_Element (Invocation.Tree (T).Operands, 1);
+               begin
+                  Prefix_Type := Value_Subtype (Ptr, From);
+                  if Prefix_Type = null then
+                     Prefix_Type := Called (Ptr, 0);
+                  end if;
+                  return
+                    (if Prefix_Type = null then null
+                     elsif Designated_Type (Prefix_Type) /= null
+                     then Designated_Type (Prefix_Type)
+                     else Called (Ptr, 0));
+               end;
+            end if;
+            return Called (Invocation.Tree (T).Prefix,
+                           Lists.Length (Invocation.Tree (T).Operands));
+         else
+            return null;
+         end if;
+      end;
+   end Value_Subtype;
+
+   function Checked_Subprogram (Its_Type : Sym_Ptr) return Sym_Ptr is
+   --  Return the subprogram that has the contracts of Its_Type, or null
+      Base : constant Sym_Ptr :=
+        (if Its_Type = null then null else Declared_Type (Its_Type));
+   begin
+      return (if Base = null then null else Hidden (Base, "Call"));
+   end Checked_Subprogram;
+
+   function Has_Checked_Call (Its_Type : Sym_Ptr) return Boolean is
+     (Checked_Subprogram (Its_Type) /= null);
+
+   function Checked_Call
+     (Prefix : Optional_Tree; Operands : Lists.List; Its_Type : Sym_Ptr;
+      From : Region_Ptr; Pos : Position) return Optional_Tree is
+      Checked : constant Sym_Ptr := Checked_Subprogram (Its_Type);
+      Args : Lists.List;
+   begin
+      if Checked = null then
+         return Null_Optional_Tree;
+      end if;
+      Args := Lists.Make ((1 => Not_Null_Value (Prefix, From)));
+      for I in 1 .. Lists.Length (Operands) loop
+         Lists.Append (Args, Lists.Nth_Element (Operands, I));
+      end loop;
+      return Call (Reference_To (Checked, From, Pos), Args, Pos);
+   end Checked_Call;
+
    function Num_Components (Sym : Sym_Ptr) return Natural;
    --  Return the number of components of a record type, or 0 for null
 
@@ -5497,6 +5672,154 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Add (Operands);
       return Call (Reference_To_All (Op), Actuals, Pos);
    end Concurrent_Call;
+
+   function Protected_Access
+     (Name : Optional_Tree; From : Region_Ptr) return Optional_Tree is
+      Pos : constant Position := Find_Source_Pos (Name);
+
+      function Frame_Of (Region : Region_Ptr) return Region_Ptr is
+      --  Return the region of the innermost subprogram around Region, or null
+      --  at library level
+         Next : Region_Ptr := Region;
+      begin
+         while Next /= null
+           and then (Next.Associated_Symbol = null
+                     or else Next.Associated_Symbol.Kind /=
+                       Operation_Sym_Kind)
+         loop
+            Next := Next.Enclosing_Region;
+         end loop;
+         return Next;
+      end Frame_Of;
+
+      function Is_Fixed (Object : Optional_Tree) return Boolean is
+      --  Return True if Object denotes the same object whenever it is
+      --  evaluated, and is not in the frame of another subprogram.  The
+      --  lambda expression evaluates it, and can live as long as the object.
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Object).all;
+         Sym : constant Sym_Ptr :=
+           (if T in Identifier.Tree | Selection.Tree | Qualified_Name.Tree
+            then Name_Symbol (Object, From) else null);
+      begin
+         if Sym /= null then
+            return Sym.Kind in Object_Sym_Kind | Param_Sym_Kind
+              and then
+                (Designated_Type (Symbol_Type (Sym)) = null
+                 or else
+                   (Not_Null (Sym.Definition)
+                    and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+                    and then Obj_Decl.Tree
+                      (Tree_Ptr_Of (Sym.Definition).all).Is_Const))
+              and then
+                (Frame_Of (Sym.Enclosing_Region) = null
+                 or else Frame_Of (Sym.Enclosing_Region) = Frame_Of (From));
+         elsif T in Selection.Tree then
+            declare
+               Prefix : Optional_Tree renames Selection.Tree (T).Prefix;
+               Its_Type : constant Sym_Ptr := Subtype_Of (Prefix, From);
+            begin
+               return Its_Type /= null
+                 and then Designated_Type (Its_Type) = null
+                 and then Is_Fixed (Prefix);
+            end;
+         elsif T in Invocation.Tree
+           and then Not_Null (Invocation.Tree (T).Prefix)
+         then
+            declare
+               Prefix : Optional_Tree renames Invocation.Tree (T).Prefix;
+               Its_Type : constant Sym_Ptr := Subtype_Of (Prefix, From);
+            begin
+               --  An indexed component with literals
+               return Its_Type /= null and then Is_Array (Its_Type)
+                 and then Is_Fixed (Prefix)
+                 and then
+                   (for all I in 1 .. Lists.Length (Invocation.Tree
+                      (T).Operands) =>
+                        Tree_Ptr_Of (Lists.Nth_Element
+                          (Invocation.Tree (T).Operands, I)).all in
+                            Identifier.Tree
+                        and then Strings.To_String (Identifier.Tree
+                          (Tree_Ptr_Of (Lists.Nth_Element
+                             (Invocation.Tree (T).Operands, I)).all).Str) (1)
+                               in '0' .. '9' | '#');
+            end;
+         else
+            return False;
+         end if;
+      end Is_Fixed;
+
+      Call_Of_It : constant Optional_Tree :=
+        (if Tree_Ptr_Of (Name).all in Selection.Tree
+         then Concurrent_Call
+           (Unresolved_Copy (Name), Lists.Empty_List, From, Pos)
+         else Null_Optional_Tree);
+      Op, Entry_Op : Sym_Ptr;
+      Inputs, Args : Lists.List;
+   begin
+      if Is_Null (Call_Of_It) then
+         return Null_Optional_Tree;
+      end if;
+      Op := Name_Symbol
+        (Invocation.Tree (Tree_Ptr_Of (Call_Of_It).all).Prefix, From);
+      if Op = null or else Is_Null (Op.Definition)
+        or else Tree_Ptr_Of (Op.Definition).all not in Operation.Tree
+      then
+         return Null_Optional_Tree;
+      end if;
+      Entry_Op := Lookup_In_Region
+        (Op.Enclosing_Region, Strings.String_Lookup
+           (Strings.To_String (Op.Str) & "@Select"));
+      if Entry_Op /= null then
+         Sem_Error (Name, "An entry does not have the attribute Access");
+         return Null_Optional_Tree;
+      elsif not Is_Fixed (Selection.Tree (Tree_Ptr_Of (Name).all).Prefix)
+      then
+         Sem_Error
+           (Name, "'Access of a protected subprogram is not supported yet, "
+            & "unless the prefix is a protected object declared at library "
+            & "level or in the same subprogram, or a component of one");
+         return Null_Optional_Tree;
+      end if;
+      declare
+         Op_Tree : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
+      begin
+         for I in 2 .. Lists.Length (Op_Tree.Operation_Inputs) loop
+            declare
+               Input : Param_Decl.Tree renames Param_Decl.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (Op_Tree.Operation_Inputs, I)).all);
+               Param : constant String := "@Param" & Ada.Strings.Fixed.Trim
+                 (I'Image, Ada.Strings.Left);
+            begin
+               Lists.Append (Inputs, Param_Decl.Make
+                 (Name => Id (Param, Pos),
+                  Kind => Input.Kind,
+                  Locking => Param_Decl.Not_Locked,
+                  Is_Optional => False,
+                  Param_Type => Null_Optional_Tree,
+                  Param_Default => Null_Optional_Tree));
+               Lists.Append (Args, Id (Param, Pos));
+            end;
+         end loop;
+      end;
+      return Result : constant Optional_Tree := Operation.Make
+        (Name => Null_Optional_Tree,
+         Operation_Kind => Operation.Lambda_Operation,
+         Operation_Inputs => Inputs,
+         Operation_Outputs => Lists.Empty_List,
+         Global_Read_List => Lists.Empty_List,
+         Global_Update_List => Lists.Empty_List,
+         Preconditions => Null_Optional_Tree,
+         Postconditions => Null_Optional_Tree,
+         Is_Abstract => False,
+         Is_Optional => False,
+         Is_Def => True,
+         Statements => Concurrent_Call
+           (Unresolved_Copy (Name), Args, From, Pos))
+      do
+         Operation.Tree (Tree_Ptr_Of (Result).all).Is_Protected_Access := True;
+      end return;
+   end Protected_Access;
 
    function Is_Direct_Entry_Call
      (Name : Optional_Tree; From : Region_Ptr) return Boolean is

@@ -3014,9 +3014,11 @@ package body PSC.Trees.Semantics.Static is
    --  Generic units that are to be analyzed themselves; Unit is the spec of the
    --  sample instance.  See Check_Generic_Units.
 
-   Sample_Annotations : Pending_Body_Vectors.Vector;
-   --  The contracts of the sample instance that is being analyzed.  Those of
-   --  other units are analyzed before code is generated for them.
+   Pending_Contracts : Pending_Body_Vectors.Vector;
+   --  The contracts of subprograms of strict Ada, which are analyzed at the
+   --  end of the second pass.  Other annotations are analyzed before code is
+   --  generated for them.  All those of a sample instance are included, as no
+   --  code is generated for it.
 
    Shared_Units : Pending_Body_Vectors.Vector;
    --  The specs and bodies of generic units that are shared by their instances
@@ -3125,6 +3127,10 @@ package body PSC.Trees.Semantics.Static is
 
    package Symbol_Vectors is new Ada.Containers.Vectors
      (Positive, Symbols.Sym_Ptr, Symbols."=");
+
+   Without_Contracts : Symbol_Vectors.Vector;
+   --  The derived access-to-subprogram types that were reported because they
+   --  do not inherit Pre and Post
 
    Declared_Arrays : Symbol_Vectors.Vector;
    --  The one-dimensional array types declared in strict Ada
@@ -10201,6 +10207,13 @@ package body PSC.Trees.Semantics.Static is
                "Mismatch in param count");
          end if;
          return;  --  Not a match  --
+      end if;
+
+      if Lambda_Tree.Is_Protected_Access
+        and then Target_Func_Tree.Operation_Kind not in
+          Operation.Protected_Proc_Type | Operation.Protected_Func_Type
+      then
+         return;  --  RM 3.10.2 (32)
       end if;
 
       --  Create a copy of the original lambda expression
@@ -25335,6 +25348,25 @@ package body PSC.Trees.Semantics.Static is
       end loop;
    end For_Each_Shared_Unit;
 
+   procedure Analyze_Contracts (After_Errors : Boolean := False) is
+      Next : Positive := 1;
+   begin
+      if After_Errors then
+         --  Some of these contracts might be based on wrong declarations
+         Pending_Contracts.Clear;
+         return;
+      end if;
+      while Next <= Natural (Pending_Contracts.Length) loop
+         --  An instance that a contract needs can add others
+         Analyze_Annotation
+           (Annotation.Tree
+              (Tree_Ptr_Of (Pending_Contracts (Next).Unit).all));
+         Next := Next + 1;
+      end loop;
+      Pending_Contracts.Clear;
+      Finish_Second_Pass;
+   end Analyze_Contracts;
+
    procedure Check_Generic_Units is
       Prior_Count : Natural;
    begin
@@ -25373,13 +25405,9 @@ package body PSC.Trees.Semantics.Static is
                Finish_Second_Pass;
             end if;
             if Sem_Error_Count = Prior_Count then
-               for Item of Sample_Annotations loop
-                  Analyze_Annotation
-                    (Annotation.Tree (Tree_Ptr_Of (Item.Unit).all));
-               end loop;
-               Finish_Second_Pass;
+               Analyze_Contracts;
             end if;
-            Sample_Annotations.Clear;
+            Pending_Contracts.Clear;
          end;
       end loop;
       Is_Checking_Samples := False;
@@ -29001,6 +29029,21 @@ package body PSC.Trees.Semantics.Static is
          Declared_Arrays.Append (Type_Sem.Associated_Symbol);
       end if;
 
+      if T.Is_New_Type and then PSC.Ada_Aspects.Has_Access_Contracts
+        and then not PSC.Ada_Aspects.Warnings_Off
+        and then Is_Strict (Visitor)
+        and then not Without_Contracts.Contains (New_Type)
+        and then not Strict_Ada.Has_Checked_Call (New_Type)
+        and then Strict_Ada.Find (New_Type, "Call") /= null
+        and then not Globals.Is_In_Library (T.Source_Pos)
+      then
+         --  RM 13.1 (15.1/5)
+         Without_Contracts.Append (New_Type);
+         Sem_Warning
+           ("the aspects Pre and Post of the parent type are not inherited by "
+            & Sym_Name (New_Type), New_Type.Source_Pos);
+      end if;
+
       --  Restore visitor info
       Visitor.Context := Orig_Context;
       Visitor.Formal_Prefix := Orig_Prefix;
@@ -30001,8 +30044,16 @@ package body PSC.Trees.Semantics.Static is
               (if T.Is_Check then Null_Optional_Tree
                else Visitor.Decl_For_Annotations);
             T.Sem_Info := Root_Sem_Ptr (Annotation_Sem);
-            if Is_Checking_Samples then
-               Sample_Annotations.Append
+            if Is_Checking_Samples
+              or else
+                (Is_Strict (Visitor)
+                 and then not T.Is_Check
+                 and then Not_Null (Enclosing_Decl)
+                 and then Tree_Ptr_Of (Enclosing_Decl).all in Operation.Tree
+                 and then not Globals.Is_In_Library
+                   (Annotation.Find_Source_Pos (T)))
+            then
+               Pending_Contracts.Append
                  ((Visitor.Decl_Region, Optional (T'Access)));
             end if;
 
@@ -31674,15 +31725,52 @@ package body PSC.Trees.Semantics.Static is
       return Result;
    end Denotes_Access_Object;
 
+   function Value_Type
+     (Name : Optional_Tree; Region : Region_Ptr; Func : out Sym_Ptr)
+      return Type_Sem_Ptr;
+   --  If Name, which has not been visited, denotes an object of an
+   --  access-to-subprogram type, then return the type, else null.  These
+   --  types are represented by the operation types of the engine.  If it is
+   --  a call, then set Func to the function, else to null.
+
+   function Subprogram_Value_Type
+     (Name : Optional_Tree; Region : Region_Ptr) return Sym_Ptr is
+   --  Return the symbol of the type of Name, for which Is_Subprogram_Value is
+   --  true, or null if it is an anonymous type
+      Sym : Sym_Ptr := Strict_Ada.Value_Subtype (Name, Region);
+   begin
+      if Sym = null then
+         declare
+            Func : Sym_Ptr;
+            Type_Sem : constant Type_Sem_Ptr :=
+              Value_Type (Name, Region, Func);
+         begin
+            if Func /= null then
+               Sym := Strict_Ada.Result_Subtype (Func);
+            elsif Type_Sem /= null then
+               Sym := Type_Sem.Associated_Symbol;
+            end if;
+         end;
+      end if;
+      return Sym;
+   end Subprogram_Value_Type;
+
    function Denotes_Subprogram_Value
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
    --  Return True if Name, which has not been visited, denotes an object of
-   --  an access-to-subprogram type.  These are represented by the operation
-   --  types of the engine.
+   --  an access-to-subprogram type
+      Ignored : Sym_Ptr;
+   begin
+      return Value_Type (Name, Region, Ignored) /= null;
+   end Denotes_Subprogram_Value;
+
+   function Value_Type
+     (Name : Optional_Tree; Region : Region_Ptr; Func : out Sym_Ptr)
+      return Type_Sem_Ptr is
       Name_Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (Name);
       Trial : Trial_State;
       Ignored : Boolean;
-      Result : Boolean := False;
+      Result : Type_Sem_Ptr;
 
       procedure Check_One_Interp
         (Assoc_Type_Region : Type_Region_Ptr; Interp : Optional_Tree) is
@@ -31693,13 +31781,19 @@ package body PSC.Trees.Semantics.Static is
            and then Resolved_Type (Interp) /= null
            and then Resolved_Type (Interp).Func_Type_Op_Sem /= null
          then
-            Result := True;
+            Result := Resolved_Type (Interp);
+            Func :=
+              (if Interp_Sem.all in Call_Semantic_Info'Class
+                 and then Call_Sem_Ptr (Interp_Sem).Op_Sem /= null
+               then Call_Sem_Ptr (Interp_Sem).Op_Sem.Associated_Symbol
+               else null);
          end if;
       end Check_One_Interp;
 
       procedure Check_All_Interps is new Interpretations.Iterate_Interps
         (Check_One_Interp);
    begin
+      Func := null;
       Begin_Trial (Trial);
       Second_Pass (Region, Name_Copy, Context => Selector_Prefix_Context);
       End_Trial (Trial, Ignored);
@@ -31709,7 +31803,7 @@ package body PSC.Trees.Semantics.Static is
          Check_All_Interps (Operand_Sem_Ptr (Sem_Info (Name_Copy)).Interps);
       end if;
       return Result;
-   end Denotes_Subprogram_Value;
+   end Value_Type;
 
    function Is_Local_Subprogram
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
@@ -31767,6 +31861,21 @@ package body PSC.Trees.Semantics.Static is
       and then Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree
       and then Param_Decl.Param_Is_Var
         (Param_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Kind));
+
+   function Is_Parameter
+     (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
+   --  Return True if Name denotes a formal parameter
+      Sym : constant Sym_Ptr := Strict_Ada.Name_Symbol (Name, Region);
+   begin
+      return Sym /= null and then Sym.Kind = Param_Sym_Kind;
+   end Is_Parameter;
+
+   function Is_Checked_Target (Name : Optional_Tree) return Boolean is
+   --  Return True for the parameter of the subprogram that has the contracts
+   --  of an access-to-subprogram type.  See Strict_Ada.Checked_Call.
+     (Tree_Ptr_Of (Name).all in Identifier.Tree
+      and then Sym_Name (Identifier.Tree (Tree_Ptr_Of (Name).all)) =
+        "@Target");
 
    function Is_Subprogram_Value
      (Name : Optional_Tree; Region : Region_Ptr) return Boolean is
@@ -33336,10 +33445,46 @@ package body PSC.Trees.Semantics.Static is
                      Visitor.Context := Call_Context;
                      return;  ----  all done  ----
                   end if;
+                  Name := Strict_Ada.Protected_Access
+                    (Name, Visitor.Decl_Region);
+                  if Not_Null (Name) then
+                     Visitor.Context := Call_Operand_Context;
+                     First_Pass (Visitor.Decl_Region, Name);
+                     Visit (Name, Visitor);
+                     T.Sem_Info := Sem_Info (Name);
+                     Visitor.Context := Call_Context;
+                     return;  ----  all done  ----
+                  end if;
                end;
             end if;
-            if Is_Subprogram_Value (T.Prefix, Visitor.Decl_Region) then
+            if Is_Subprogram_Value (T.Prefix, Visitor.Decl_Region)
+              or else
+                (PSC.Ada_Aspects.Has_Access_Contracts
+                 and then Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
+                 and then not Is_Checked_Target (T.Prefix)
+                 and then Is_Parameter (T.Prefix, Visitor.Decl_Region)
+                 and then Strict_Ada.Has_Checked_Call
+                   (Strict_Ada.Subtype_Of (T.Prefix, Visitor.Decl_Region)))
+            then
                --  A call through a value of an access-to-subprogram type
+               if PSC.Ada_Aspects.Has_Access_Contracts
+                 and then not Is_Checked_Target (T.Prefix)
+               then
+                  declare
+                     Equiv : Optional_Tree := Strict_Ada.Checked_Call
+                       (T.Prefix, T.Operands,
+                        Subprogram_Value_Type (T.Prefix, Visitor.Decl_Region),
+                        Visitor.Decl_Region, T.Source_Pos);
+                  begin
+                     if Not_Null (Equiv) then
+                        Visitor.Context := Call_Context;
+                        Visit (Equiv, Visitor);
+                        T.Sem_Info := Sem_Info (Equiv);
+                        Visitor.Context := Call_Context;
+                        return;  ----  all done  ----
+                     end if;
+                  end;
+               end if;
                T.Kind := Operation_Call;
                Visitor.Context := Operand_Context;
                Visit (T.Prefix, Visitor);

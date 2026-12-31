@@ -67,6 +67,9 @@ package PSC.Ada_Aspects is
    Has_Stable_Properties : Boolean := False;
    --  True if Stable_Properties or Stable_Properties'Class has been specified
 
+   Has_Access_Contracts : Boolean := False;
+   --  Whether there is an access-to-subprogram type with Pre or Post
+
    Has_Invariants : Boolean := False;
    --  Whether some type has the aspect Type_Invariant
 

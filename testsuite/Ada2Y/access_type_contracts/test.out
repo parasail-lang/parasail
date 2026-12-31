@@ -1,0 +1,35 @@
+*** derived.adb
+derived.adb:6:9: Warning: the aspects Pre and Post of the parent type are not inherited by Child
+Show 0
+Show-1
+Show 1
+Same
+*** names.adb
+ 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+not checked 0
+not checked 0
+not checked 0
+*** profiles.adb
+null
+ 6 2
+Pre 2
+Post 3
+Post of Add 4
+ 14
+Mapper'Result
+ 2
+Source'Result
+Action 3
+abc
+*** use_packages.adb
+Show 2
+Hidden
+a 2
+TRUE 2
+b 2
+TRUE 3
+Handler 3
+TRUE 4
+Handler 4
+Handler 5
+FALSE 1

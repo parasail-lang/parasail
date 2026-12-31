@@ -1138,6 +1138,7 @@ package body PSC.Trees.Semantics is
 
       use type Interpreter.Type_Descriptor_Ptr;
       Read_Write : Object_Access.Read_Write_Mapping;
+      Num_Parser_Errors : Natural := 0;
 
       Quit_Now : Boolean := False;
 
@@ -1193,6 +1194,7 @@ package body PSC.Trees.Semantics is
 
       --  The errors found by the parser do not prevent the second pass
       Sem_Error_Count := Num_Legality_Errors;
+      Num_Parser_Errors := Num_Legality_Errors;
       Num_Legality_Errors := 0;
       Num_Late_Errors := 0;
 
@@ -1223,6 +1225,9 @@ package body PSC.Trees.Semantics is
         Context => Standalone_Item_Context);
       Static.Finish_Second_Pass;
       Static.Second_Pass_Of_Shared_Units (Is_Interface => False);
+
+      Static.Analyze_Contracts
+        (After_Errors => Sem_Error_Count > Num_Parser_Errors);
 
       --  Now concatenate on the non-interface items
       Lists.Append (Library, Library_Bodies);

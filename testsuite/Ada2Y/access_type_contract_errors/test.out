@@ -1,0 +1,64 @@
+*** access_types.adb
+access_types.adb:9:19: Error: 'Old is only allowed in a postcondition
+access_types.adb:11:31: Error: 'Result is only allowed in a postcondition
+access_types.adb:13:23: Error: the prefix of 'Result must be Other_Result
+access_types.adb:15:30: Error: 'Result is only allowed in the postcondition of a function
+access_types.adb:16:54: Error: the aspect "Pre'Class" cannot be specified for an access-to-subprogram type
+access_types.adb:17:43: Error: the aspect "Pre" cannot be specified for a type
+access_types.adb:19:57: Error: 'Result is only allowed in a postcondition
+access_types.adb:21:51: Error: the prefix of 'Result must be G
+access_types.adb:22:50: Error: 'Old is only allowed in a postcondition
+access_types.adb:24:29: Error: the aspect "Post" cannot be specified for a null procedure, only "Post'Class"
+access_types.adb:25:30: Error: 'Result is only allowed in the postcondition of a function
+access_types.adb:6:60: Error: not resolved:
+access_types.adb:6:60: Info:   N
+access_types.adb:6:60: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+access_types.adb:6:60: Info: operand N is of type *not* convertible to (Boolean<>.)Boolean<>
+access_types.adb:7:66: Error: use of op ">" not resolved:
+access_types.adb:7:66: Info:   N > True
+access_types.adb:15:30: Error: Result defined only on functions:
+access_types.adb:15:30: Info:   No_Function'Result
+access_types.adb:15:30: Error: does not resolve to (Boolean<>.)Boolean<>:
+access_types.adb:15:30: Info: no interpretations for: No_Function'Result
+access_types.adb:25:30: Error: Result defined only on functions:
+access_types.adb:25:30: Info:   Q'Result
+access_types.adb:25:30: Error: does not resolve to (Boolean<>.)Boolean<>:
+access_types.adb:25:30: Info: no interpretations for: Q'Result
+ 17 semantic errors found
+---- All done ----
+
+Exit status 1
+*** effects.adb
+effects.adb:20:7: Error: This call of Loud might update all variables, which the Global aspect of Try does not allow
+effects.adb:26:12: Error: Set must be nonblocking, since type Quiet is
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1
+*** formals.adb
+formals.adb:9:67: Error: 'Old is only allowed in a postcondition
+formals.adb:11:34: Error: 'Result is only allowed in a postcondition
+formals.adb:12:47: Error: the aspect "Pre'Class" cannot be specified for a formal subprogram
+formals.adb:23:53: Error: the aspect "Pre" cannot be specified for a formal abstract subprogram
+formals.adb:24:52: Error: the aspect "Post'Class" cannot be specified for a formal subprogram
+formals.adb:8:47: Error: not resolved:
+formals.adb:8:47: Info:   X
+formals.adb:8:47: Info: operand's type (Shop<>.)T is record ... does not match param type (Boolean<>.)Boolean<>
+formals.adb:8:47: Info: operand X is of type *not* convertible to (Boolean<>.)Boolean<>
+formals.adb:14:48: Error: not resolved:
+formals.adb:14:48: Info:   N
+formals.adb:14:48: Info: operand's type ((Core<>.)Integers<>.)Integer<> does not match param type (Boolean<>.)Boolean<>
+formals.adb:14:48: Info: operand N is of type *not* convertible to (Boolean<>.)Boolean<>
+ 7 semantic errors found
+---- All done ----
+
+Exit status 1
+*** names.adb
+names.adb:3:59: Error: "M" is not visible
+names.adb:15:46: Error: "I" is not visible
+names.adb:6:53: Error: "K" is not visible
+names.adb:8:48: Error: "J" is not visible
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
