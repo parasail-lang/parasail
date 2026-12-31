@@ -57,6 +57,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | Synchronized, task and protected interfaces | 3.9.4, 9.1, 9.4 | `rm_3_9_4_synchronized_interfaces_plan.md` | `Tests_RM_3_9_4` | with select, requeue and controlling access parameters |
 | Stable views of containers, `Iterator_View` | A.18, 5.5.1, 5.5.2 | `rm_a_18_stable_containers_plan.md` | `Tests_RM_A_18`, `Tests_RM_5_5_2` | the indefinite containers have some operations in `Stable` that the RM omits |
 | Holders with a bound, `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | `rm_a_18_32_bounded_indefinite_holders_plan.md` | `Tests_RM_A_18_32` | with correct sizes of records and class-wide objects (13.3), and a check of all type conversions (4.6) |
+| Stable properties, `Stable_Properties`, `Stable_Properties'Class` | 7.3.4 | `rm_7_3_4_stable_properties_plan.md` | `Tests_RM_7_3_4` | also of inherited subprograms and in renamings; a warning for endless recursion; left out in the run-time library |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
@@ -64,14 +65,13 @@ one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 12 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 13. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 14. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning; planned in `rm_7_3_4_stable_properties_plan.md` | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
 | 16 | `Small` that differs from the delta | 3.5.10 | wrong values, with a warning | medium |
@@ -130,7 +130,14 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * The body of an entry is not checked for its aspect Global (6.1.2; found 2026-12-29).
 * The image of `array (1 .. 2) of T` is `[ 1 => ...,  2 => ...]`, whereas GNAT omits the indexes, since the lower
   bound is that of the index subtype (4.10; found 2026-12-29).
-* `X in Y` uses the user's `"="` also for a type that isn't a record type, such as an integer type (4.5.2 (28.1/5); found 2026-12-31).
+* The predefined operators of a numeric type of another package, `X.C + 5`, are accepted without a use clause (8.4 (11); found 2026-12-31).
+* If several use clauses make the same name visible, so that they hide each other, no error is reported for a stable property function
+  (8.4 (11), 7.3.4; found 2026-12-31).
+* `Stable_Properties` of a type that is derived directly in the declarative part of a subprogram or block, not in a package, is not checked
+  for the inherited subprograms (7.3.4 (29.c/5); found 2026-12-31).
+* `Stable_Properties` of a task type or protected type only gives a warning (7.3.4; found 2026-12-31).
+* A nondispatching call of an operation of an abstract type, which is not abstract, is not rejected if its `Pre'Class` or `Post'Class` calls an
+  abstract function; the call dispatches (6.1.1 (18.2/5); found 2026-12-31).
 * Illegal programs that are accepted (found 2026-12-29 while looking for features of AIs):
   - `case X is` where X is a record or a string (5.4 (4)); for a record with `<>` in a choice the wrong alternative is
     chosen. AI22-0153-1 (generalized case statement) would allow this, but it is not implemented.
