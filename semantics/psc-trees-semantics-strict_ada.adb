@@ -463,6 +463,51 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Row_Type;
 
+   function Enumeration_Root (Sym : Sym_Ptr) return Sym_Ptr is
+      Result : Sym_Ptr := Sym;
+      Next   : Sym_Ptr := Sym;
+      Is_Enumeration : constant Boolean := Sym /= null
+        and then not Lists.Is_Empty (Literals_Of (Sym));
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         if not Is_Strict_Ada_Region (Next.Enclosing_Region) then
+            if Sym_Name (Next) in "Boolean" | "Character"
+              | "Wide_Character" | "Wide_Wide_Character"
+            then
+               return Next;
+            end if;
+            exit;
+         end if;
+         Result := Next;
+         Next := Parent (Next);
+      end loop;
+      return (if Is_Enumeration then Result else null);
+   end Enumeration_Root;
+
+   function Are_Convertible_Arrays (Left, Right : Sym_Ptr) return Boolean is
+      Left_Row, Right_Row, Left_Comp, Right_Comp : Sym_Ptr;
+   begin
+      for I in 1 .. 100 loop
+         Left_Row := Row_Type (Left, I);
+         Right_Row := Row_Type (Right, I);
+         if Enumeration_Root (Find (Left_Row, "Index_1")) /=
+           Enumeration_Root (Find (Right_Row, "Index_1"))
+         then
+            return False;
+         elsif (Find (Left_Row, "Row") = null) /=
+           (Find (Right_Row, "Row") = null)
+         then
+            return False;
+         end if;
+         exit when Find (Left_Row, "Row") = null;
+      end loop;
+      Left_Comp := Find (Left_Row, "Comp");
+      Right_Comp := Find (Right_Row, "Comp");
+      return Left_Comp = null or else Right_Comp = null
+        or else Declared_Type (Left_Comp) = Declared_Type (Right_Comp);
+   end Are_Convertible_Arrays;
+
    function Reference_To
      (Sym : Sym_Ptr; From : Region_Ptr; Pos : Position)
       return Optional_Tree is

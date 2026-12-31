@@ -395,6 +395,17 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return True if the components of the array type Sym are arrays, records
    --  or controlled, so a string literal can't be a value of the type
 
+   function Enumeration_Root (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
+   --  Return the enumeration type that Sym is, or from which it is derived,
+   --  directly or indirectly, or null if it is not an enumeration type
+
+   function Are_Convertible_Arrays (Left, Right : Symbols.Sym_Ptr)
+     return Boolean;
+   --  Return False if a conversion from array type Left to Right is not
+   --  legal, RM 4.6 (24.2 to 24.5): the number of dimensions or the
+   --  component types differ, or an index type of one is an enumeration type
+   --  that the other does not have.
+
    function Row_Type
      (Sym : Symbols.Sym_Ptr; Dimension : Positive) return Symbols.Sym_Ptr;
    --  Return the array type whose index is that of the given dimension

@@ -101,12 +101,8 @@ operations.adb:35:12: Info:   Vi = 1
 operations.adb:35:12: Error: Cannot resolve type:
 operations.adb:36:18: Error: Illegal conversion of a private type, from (Pk<>.)I is new # 4 Integer<> to ((Core<>.)Integers<>.)Integer<>:
 operations.adb:36:18: Info:   Vi
-operations.adb:36:9: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
-operations.adb:36:9: Info:   Integer(Vi)
 operations.adb:37:16: Error: Illegal conversion of a private type, from ((Core<>.)Integers<>.)Integer<> to (Pk<>.)I is new # 4 Integer<>:
 operations.adb:37:16: Info:   N
-operations.adb:37:13: Error: does not resolve to (Pk<>.)I is new # 4 Integer<>:
-operations.adb:37:13: Info:   Pk.I(N)
 operations.adb:40:16: Error: not resolved:
 operations.adb:40:16: Info:   1
 operations.adb:40:16: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Pk<>.)I is new # 4 Integer<>
@@ -153,8 +149,6 @@ operations.adb:53:12: Info:   Vf > Vf
 operations.adb:53:12: Error: Cannot resolve type:
 operations.adb:54:18: Error: Illegal conversion of a private type, from (Pk<>.)F is new # 3 Float to ((Core<>.)Integers<>.)Integer<>:
 operations.adb:54:18: Info:   Vf
-operations.adb:54:9: Error: does not resolve to ((Core<>.)Integers<>.)Integer<>:
-operations.adb:54:9: Info:   Integer(Vf)
 operations.adb:55:13: Error: red is declared in the private part of Pk:
 operations.adb:55:13: Info:   red
 operations.adb:56:12: Error: use of op "<" not resolved:
@@ -258,7 +252,7 @@ operations.adb:94:12: Error: The prefix of 'Machine_Radix is a private type:
 operations.adb:94:12: Info:   Pk.F
 operations.adb:95:12: Error: The prefix of 'Width is a private type:
 operations.adb:95:12: Info:   Pk.I
- 112 semantic errors found
+ 109 semantic errors found
 ---- All done ----
 
 Exit status 1

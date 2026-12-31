@@ -100,7 +100,7 @@ a record with four components of type `Integer`, is too small here, and `Program
 | 1 | Sizes of records, and comparisons with the size of an array with `Component_Size`; the C tests that use `'Size` | done |
 | 2 | The size of class-wide objects; measure the cost | done |
 | 3 | The package, made by the script; tests in `Ada2Y`; CXAI042 to CXAI045 pass | done |
-| 4 | Conversions between unrelated types (question 2) | |
+| 4 | Conversions between unrelated types (question 2) | done |
 | 5 | Full ACATS, the six suites, compiled code | |
 | 6 | Notes | |
 
@@ -131,6 +131,18 @@ a record with four components of type `Integer`, is too small here, and `Program
 * CXAI043 found an older gap: a use clause within a unit counts for the whole unit. So in the second of two blocks,
   with `use P;` and `use Q;`, the type name `T` denotes `P.T`. This is recorded in `ada_2022_gaps.md`; the test now uses expanded names.
 * With GNAT 16.2, `Reference` raises `Program_Error`, so `bounded_holders.adb` in `Ada2Y` ends early there. See issue 5 in ACATS_2Y.
+
+### Notes on step 4
+
+* None of the rules of 4.6 was checked, except for private and access types: `Integer (Red)`, `Color (F)`, or `Rec1 (R2)` for two
+  record types were accepted. `Is_Convertible` in the static semantics has the rules now: numeric types; arrays (number of dimensions,
+  component type, enumeration index types); tagged types (upward, or downward from a class-wide operand, or
+  between classes if one is of an interface); all other types need a common ancestor.
+* Enumeration types with the same literals are instances with the same parameters in the engine, so
+  they look related; `Enumeration_Root` compares their declarations.
+* The front end's own conversions use direct names or `Sees_Full_View`, and are not checked.
+* New topic `conversion_errors` in `Ada2Y`; the reported lines are the same as with GNAT 16.2. ACATS 4.2 gains B33201D, B44004E, B460004,
+  B46003A and B46004A to B46004D.
 
 ## 6. Questions for the user
 

@@ -1,0 +1,82 @@
+*** conversions
+conversions.adb:30:19: Error: Illegal conversion from Root is record ...+ to Other is record ...:
+conversions.adb:30:19: Info:   X
+conversions.adb:34:30: Error: Illegal conversion from Other is record ...+ to Root is record ...+:
+conversions.adb:34:30: Info:   Z
+conversions.adb:35:18: Error: Illegal conversion from Intf is abstract record ...+ to Root is record ...:
+conversions.adb:35:18: Info:   Y
+conversions.adb:38:18: Error: Illegal conversion from Color is new # 7 Enum<> to ((Core<>.)Integers<>.)Integer<>:
+conversions.adb:38:18: Info:   C
+conversions.adb:39:16: Error: Illegal conversion from ((Core<>.)Integers<>.)Integer<> to Color is new # 7 Enum<>:
+conversions.adb:39:16: Info:   I
+conversions.adb:40:16: Error: Illegal conversion from Color2 is new # 8 Enum<> to Color is new # 7 Enum<>:
+conversions.adb:40:16: Info:   C2
+conversions.adb:43:18: Error: Illegal conversion from Rec is record ... to ((Core<>.)Integers<>.)Integer<>:
+conversions.adb:43:18: Info:   R
+conversions.adb:44:14: Error: Illegal conversion from ((Core<>.)Integers<>.)Integer<> to Rec is record ...:
+conversions.adb:44:14: Info:   I
+conversions.adb:45:14: Error: Illegal conversion from Rec2 is record ... to Rec is record ...:
+conversions.adb:45:14: Info:   R2
+conversions.adb:49:14: Error: Illegal conversion from Arr3 is new # 10 Array_Type<> to Arr is new # 8 Array_Type<>:
+conversions.adb:49:14: Info:   A3
+conversions.adb:50:14: Error: Illegal conversion from Mat is new # 12 Array_Type<> to Arr is new # 8 Array_Type<>:
+conversions.adb:50:14: Info:   M
+conversions.adb:51:14: Error: Illegal conversion from ArrB is new # 13 Array_Type<> to Arr is new # 8 Array_Type<>:
+conversions.adb:51:14: Info:   AB
+conversions.adb:52:14: Error: Illegal conversion from ((Core<>.)Integers<>.)Integer<> to Arr is new # 8 Array_Type<>:
+conversions.adb:52:14: Info:   I
+conversions.adb:53:14: Error: Illegal conversion from Rec is record ... to Arr is new # 8 Array_Type<>:
+conversions.adb:53:14: Info:   R
+conversions.adb:54:14: Error: Illegal conversion from Arr is new # 8 Array_Type<> to Rec is record ...:
+conversions.adb:54:14: Info:   A
+conversions.adb:55:18: Error: Illegal conversion from Ptr is new # 1 Access_Type<> to ((Core<>.)Integers<>.)Integer<>:
+conversions.adb:55:18: Info:   P
+conversions.adb:56:14: Error: Illegal conversion from ((Core<>.)Integers<>.)Integer<> to Ptr is new # 1 Access_Type<>:
+conversions.adb:56:14: Info:   I
+conversions.adb:57:14: Error: Illegal conversion from Rec is record ... to Ptr is new # 1 Access_Type<>:
+conversions.adb:57:14: Info:   R
+conversions.adb:59:17: Error: Illegal conversion from Root is record ... to Child is new Root with record ...:
+conversions.adb:59:17: Info:   T
+conversions.adb:60:17: Error: Illegal conversion from Sib is new Root with record ... to Child is new Root with record ...:
+conversions.adb:60:17: Info:   Sb
+conversions.adb:61:15: Error: Illegal conversion from Other is record ... to Root is record ...:
+conversions.adb:61:15: Info:   O
+conversions.adb:62:15: Error: Illegal conversion from Rec is record ... to Root is record ...:
+conversions.adb:62:15: Info:   R
+conversions.adb:63:14: Error: Illegal conversion from Root is record ... to Rec is record ...:
+conversions.adb:63:14: Info:   T
+conversions.adb:64:18: Error: Illegal conversion from Root is record ... to ((Core<>.)Integers<>.)Integer<>:
+conversions.adb:64:18: Info:   T
+conversions.adb:65:15: Error: Illegal conversion from ((Core<>.)Integers<>.)Integer<> to Root is record ...:
+conversions.adb:65:15: Info:   I
+conversions.adb:66:16: Error: Illegal conversion from Color is new # 7 Enum<> to (Standard<>.)Float is new # 1 Float<>:
+conversions.adb:66:16: Info:   C
+conversions.adb:68:16: Error: Illegal conversion from (Standard<>.)Float is new # 1 Float<> to Color is new # 7 Enum<>:
+conversions.adb:68:16: Info:   F
+ 27 semantic errors found
+---- All done ----
+
+Exit status 1
+*** private_types
+private_types.adb:16:49: Error: Illegal conversion from Local is record ... to R is record ...:
+private_types.adb:16:49: Info:   X
+private_types.adb:44:16: Error: Illegal conversion of a private type, from PB is record ... to PA is record ...:
+private_types.adb:44:16: Info:   PV
+private_types.adb:47:15: Error: Illegal conversion of a private type, from PA is record ... to Ext is new P.PA with record ...:
+private_types.adb:47:15: Info:   PU
+private_types.adb:48:15: Error: Illegal conversion of a private type, from S is new # 1 R<> to R is record ...:
+private_types.adb:48:15: Info:   SS
+private_types.adb:49:15: Error: Illegal conversion of a private type, from PA is record ... to R is record ...:
+private_types.adb:49:15: Info:   PU
+private_types.adb:50:18: Error: Illegal conversion of a private type, from R is record ... to ((Core<>.)Integers<>.)Integer<>:
+private_types.adb:50:18: Info:   RR
+private_types.adb:51:15: Error: Illegal conversion of a private type, from ((Core<>.)Integers<>.)Integer<> to R is record ...:
+private_types.adb:51:15: Info:   I
+private_types.adb:32:19: Error: Illegal conversion from Root is record ... to (G<>.)T is new Root with record ...:
+private_types.adb:32:19: Info:   A
+private_types.adb:34:20: Error: Illegal conversion from (G<>.)E is new # 7 Enum<> to (G<>.)I is new # 4 Integer<>:
+private_types.adb:34:20: Info:   E'First
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -31019,6 +31019,75 @@ package body PSC.Trees.Semantics.Static is
       and then T.Associated_Module.Associated_Symbol /= null
       and then Sym_Name (T.Associated_Module.Associated_Symbol) = "Modular");
 
+   function Descends_From
+     (Descendant : Type_Sem_Ptr; Ancestor : Module_Sem_Ptr) return Boolean;
+
+   function Is_Convertible (Source, Target : Type_Sem_Ptr) return Boolean is
+   --  Return False if a conversion from type Source to Target is not legal,
+   --  RM 4.6 (5 to 24.16).  Access types have their own rules, see
+   --  Convert_Access.
+      Source_Sym : constant Sym_Ptr := Strict_Type_Symbol (Source);
+      Target_Sym : constant Sym_Ptr := Strict_Type_Symbol (Target);
+
+      function Is_Interface (T : Type_Sem_Ptr) return Boolean is
+        (Module.Tree (Tree_Ptr_Of (T.Associated_Module.Definition).all)
+           .Category in Module.Interface_Category);
+   begin
+      if Strict_Ada.Enumeration_Root (Source_Sym) /= null
+        and then Strict_Ada.Enumeration_Root (Target_Sym) /= null
+        and then not Is_Private_Here (Source)
+        and then not Is_Private_Here (Target)
+      then
+         return Strict_Ada.Enumeration_Root (Source_Sym) =
+           Strict_Ada.Enumeration_Root (Target_Sym);
+      elsif Source.U_Base_Type = Target.U_Base_Type
+        or else Are_Related (Source, Target)
+      then
+         --  A downward conversion needs a class-wide operand
+         return Source.Is_Polymorphic or else Target.Is_Polymorphic
+           or else not Is_Tagged_Type (Source)
+           or else not Is_Tagged_Type (Target)
+           or else Source.Associated_Module = null
+           or else Target.Associated_Module = null
+           or else Descends_From (Source, Target.Associated_Module);
+      elsif Is_Private_Here (Source) or else Is_Private_Here (Target) then
+         if not Is_Tagged_Type (Source) or else not Is_Tagged_Type (Target)
+         then
+            return False;
+         end if;
+      elsif Numeric_Class_Of (Source) /= Other
+        or else Numeric_Class_Of (Target) /= Other
+      then
+         return Numeric_Class_Of (Source) /= Other
+           and then Numeric_Class_Of (Target) /= Other;
+      elsif Is_Access_Type (Source) or else Is_Access_Type (Target) then
+         return False;
+      end if;
+
+      if Source_Sym = null or else Target_Sym = null
+        or else Source.Associated_Module = null
+        or else Target.Associated_Module = null
+      then
+         return True;
+      elsif Strict_Ada.Is_Array (Source_Sym)
+        and then Strict_Ada.Is_Array (Target_Sym)
+      then
+         return Strict_Ada.Are_Convertible_Arrays (Source_Sym, Target_Sym);
+      elsif Is_Tagged_Type (Source) and then Is_Tagged_Type (Target) then
+         return Descends_From (Source, Target.Associated_Module)
+           or else
+             (Source.Is_Polymorphic
+              and then
+                (Descends_From (Target, Source.Associated_Module)
+                 or else
+                   (Target.Is_Polymorphic
+                    and then
+                      (Is_Interface (Source)
+                       or else Is_Interface (Target)))));
+      end if;
+      return False;
+   end Is_Convertible;
+
    function Type_Conversion
      (Visitor : in out Sem_Second_Pass_Visitor; Type_Name : Optional_Tree;
       Opnd : Optional_Tree; Pos : Source_Positions.Source_Position;
@@ -31031,6 +31100,7 @@ package body PSC.Trees.Semantics.Static is
       Original : constant Optional_Tree := Copy_Tree (Opnd);
       Source : Type_Sem_Ptr := null;
       Value : Optional_Tree := Opnd;
+      Is_Illegal : Boolean := False;
    begin
       if Target = null then
          return Null_Optional_Tree;
@@ -31082,29 +31152,21 @@ package body PSC.Trees.Semantics.Static is
          end;
       end if;
 
-      if (Is_Private_Here (Source) or else Is_Private_Here (Target))
-        and then not Call.Sees_Full_View
+      if not Call.Sees_Full_View and then not In_Full_View
         and then not Is_Direct_Name (Type_Name)
-        and then not Is_Tagged_Type (Source)
-        and then not Is_Tagged_Type (Target)
-        and then not Are_Related (Source, Target)
+        and then not Is_Convertible (Source, Target)
       then
          Sem_Error
-           (Opnd, "Illegal conversion of a private type, from "
+           (Opnd,
+            (if Is_Private_Here (Source) or else Is_Private_Here (Target)
+             then "Illegal conversion of a private type, from "
+             else "Illegal conversion from ")
             & Type_Image (Source) & " to " & Type_Image (Target));
-         declare
-            --  Continue as if the conversion were legal
-            New_Sem_Info : constant Operand_Sem_Ptr :=
-              new Computation_Semantic_Info;
-         begin
-            New_Sem_Info.Definition := Optional (Call);
-            New_Sem_Info.Resolved_Type := Target;
-            Call.Sem_Info := Root_Sem_Ptr (New_Sem_Info);
-         end;
-         return Null_Optional_Tree;
+         Is_Illegal := True;
       end if;
 
-      if Numeric_Class_Of (Target) = Other
+      if Is_Illegal  --  Continue as if the conversion were legal
+        or else Numeric_Class_Of (Target) = Other
         or else Numeric_Class_Of (Source) = Other
         or else Source.U_Base_Type = Target.U_Base_Type
         or else Is_Private_Here (Source)
@@ -31112,7 +31174,6 @@ package body PSC.Trees.Semantics.Static is
       then
          --  Related private types have the same representation, and no
          --  conversion from or to a universal type.
-         --  TBD: Check that the types are related, if they are not private
          declare
             Resolved : constant Optional_Tree := Invocation.Make
               (Kind => Invocation.Type_Conversion,
@@ -31125,7 +31186,9 @@ package body PSC.Trees.Semantics.Static is
               new Operand_Semantic_Info;
             Interp_Added : Boolean;
          begin
-            if Target.Is_Polymorphic and then not Source.Is_Polymorphic then
+            if Target.Is_Polymorphic and then not Source.Is_Polymorphic
+              and then not Is_Illegal
+            then
                --  Attach the tag of the operand
                Resolve_Expression
                  (Visitor, Value, Source, Allow_Ancestor_Poly => True);

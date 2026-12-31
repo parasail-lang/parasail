@@ -567,6 +567,7 @@ task packages; `Ada.Tags`; `Interfaces`, `.C`, `.C.Strings` and `.Fortran`; and
 `Tags.Generic_Dispatching_Constructor` (1 each).
 Added since then, 2026-12-29: `Directories`, `Command_Line`, `Calendar.Formatting`, the queues and
 `Indefinite_Holders` (see `rm_a_15_missing_library_units_plan.md`).
+Added 2026-12-31: `Bounded_Indefinite_Holders`.
 
 ## Streams
 
@@ -595,7 +596,9 @@ attributes `'Read`, `'Write`, `'Input`, `'Output`, their `'Class` forms and
   it has a discriminant or a tag. Copying them always made a race in
   programs whose tasks call one subprogram at the same time:
   the operations of such a type use a single recorded frame for each routine.
-* **Sizes.** `'Size` of a static discrete subtype is now the smallest number of
+* **Sizes.** The size of a record is the sum of those of its components, each at least one word; that of a class-wide object
+  comes from a hidden dispatching operation, `@Class_Size` (see `rm_a_18_32_bounded_indefinite_holders_plan.md`).
+  `'Size` of a static discrete subtype is now the smallest number of
   bits, `'Object_Size` is rounded up to 8, 16, 32 or 64, and scalars are
   streamed in `'Stream_Size` bits. `Integer` takes 8 bytes, so files are not
   the same as those of a compiler with a 32-bit `Integer`.

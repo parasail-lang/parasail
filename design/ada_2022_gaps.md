@@ -56,6 +56,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | Default initial conditions | 7.3.3 | `rm_7_3_3_default_initial_conditions_plan.md` | `Tests_RM_7_3_3` | also of formal types; left out in the run-time library, where they can never be False |
 | Synchronized, task and protected interfaces | 3.9.4, 9.1, 9.4 | `rm_3_9_4_synchronized_interfaces_plan.md` | `Tests_RM_3_9_4` | with select, requeue and controlling access parameters |
 | Stable views of containers, `Iterator_View` | A.18, 5.5.1, 5.5.2 | `rm_a_18_stable_containers_plan.md` | `Tests_RM_A_18`, `Tests_RM_5_5_2` | the indefinite containers have some operations in `Stable` that the RM omits |
+| Holders with a bound, `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | `rm_a_18_32_bounded_indefinite_holders_plan.md` | `Tests_RM_A_18_32` | with correct sizes of records and class-wide objects (13.3), and a check of all type conversions (4.6) |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
@@ -63,14 +64,13 @@ one subclause.
 
 ## 2. Remaining, in order
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 11 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 12. The others follow in the order that was proposed. An aspect that has
+The order of 1 to 13 is the user's (2026-12-28). Items 1 to 12 are done and have moved to section 1;
+the others keep their numbers, since other notes refer to them. Next is 13. The others follow in the order that was proposed. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 12 | `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | missing (`Hierarchical_File_Names` was done with 6); planned in `rm_a_18_32_bounded_indefinite_holders_plan.md` | small, but `X'Size` of records and class-wide objects is medium |
 | 13 | `Stable_Properties` | 7.3.4 | not checked, with a warning | medium |
 | 14 | `Pre` and `Post` of access-to-subprogram types, `Pre` of formal subprograms (those of entries and protected subprograms are done) | 6.1.1 | not checked, with a warning | medium |
 | 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
@@ -80,6 +80,8 @@ of them.
 | 19 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
 | 20 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
 | 21 | `C_Variadic_n` | B.3 | convention not known | small |
+| 22 | The rules for preelaborated and pure units, with `Preelaborable_Initialization` | 10.2.1 | not checked | medium |
+| 23 | The scope of a use clause within a unit: it counts for the whole unit | 8.4 | wrong declaration found, or an error; see section 4 | medium |
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
 (`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0
@@ -98,8 +100,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 ## 4. Found on the way, older than Ada 2022
 
 * For a private type or a record type, no error is reported for the value of a number
-  declaration, nor for a conversion to or from an integer. (A range constraint and a membership
-  test with a range are errors now.)
+  declaration. (A range constraint, a membership test with a range and a conversion are errors now.)
 * `C + 1` is accepted for a value C of an enumeration type.
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
@@ -191,12 +192,16 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
 * `function F ... renames G (<>);`, which is illegal, gives an internal error, though the program is rejected (BC31004 of
   ACATS_2Y; found 2026-12-30).
-* A conversion between unrelated record or tagged types, or from a scalar type to a record type, is accepted (4.6; found
-  2026-12-31, BXAI010 of ACATS_2Y).
-* The rules for preelaborated units are not checked (10.2.1 (5 to 10); found 2026-12-31).
+* A use clause within a unit counts for the whole unit (8.4). So with `use P;` in one block and `use Q;` in the next, a type name
+  `T` denotes `P.T` in both, and the second block is rejected (`Q.T` works; found 2026-12-31). The parser would have to
+  record where the scope of each clause ends (`Note_Local_Use`, `Lookup_In_Used_Packages`).
+* In a positional aggregate of an extension with new discriminants, the inherited components come first, though the discriminants
+  should: for `type Text (N : Natural) is new Root with ...`, `(1, 2, 3)` gives N the value 2 without an error (3.9.1, 4.3.1; found 2026-12-31).
+* Conversions between array types: a difference in constraints of the component subtypes, or in aliased components, is not
+  reported (4.6 (24.5, 24.6)).
 * The default `is <>` for `"="` is found for a type of another package without a use clause (12.6 (10); found 2026-12-31).
-* `X'Size` counts 64 bits for each component of a record, also for an array, and only the components of the root for a
-  class-wide object (found 2026-12-31; see the plan of item 12).
+* `T'Size` counts one word for a component of the type T whose bounds depend on a discriminant, so it can be less than the size of an
+  object (13.3).
 * Functions with a controlling access result, `return access T`, do not dispatch (3.9.2 (4)).
 * A package with the same name as a type that it declares: `type W is new M.M with null record;` is rejected with "Type of
   object not defined", as is `new M.N` for another type of M. This does not depend on instances or aspects (found
