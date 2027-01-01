@@ -31584,7 +31584,11 @@ package body PSC.Trees.Semantics.Static is
                      Sem_Error (T, "Result defined only on functions");
                   end if;
                end;
-            elsif Opnd_Sem /= null and then Is_Strict (Visitor)
+            elsif Is_Strict (Visitor)
+              and then
+                (Opnd_Sem /= null
+                 or else Tree_Ptr_Of (T.Operand).all in Selection.Tree)
+              --  P.T has no semantic info if P is an enclosing subprogram
               and then Id_Str in "@First" | "@Last" | "@Length" | "@Default"
                 | "@Default_Object"
                 | "@Width" | "@Fore" | "@Base_First" | "@Base_Last"

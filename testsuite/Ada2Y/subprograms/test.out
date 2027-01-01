@@ -23,6 +23,13 @@ Exit status 0
  9
  9
 Exit status 0
+*** enclosing_prefix.adb
+ 7
+ 7
+CE
+ 3
+ 9
+Exit status 0
 *** implicit_dereference.adb
 object 3
 right operand 6

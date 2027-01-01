@@ -190,11 +190,50 @@ package body PSC.Trees.Semantics.Strict_Ada is
             else Sym);
       end Prefer_Type;
 
+      function Select_From_Enclosing
+        (Prefix, Selector : Strings.U_String) return Sym_Ptr is
+      --  If Prefix is the name of an enclosing subprogram, block or loop, then
+      --  return what Selector denotes there, else null.
+      --  See Selection_Action in psc-trees-semantics-static.adb.
+         Region : Region_Ptr := From;
+         Sym : Sym_Ptr;
+      begin
+         while Region /= null loop
+            Sym := Lookup_In_Region (Region, Prefix);
+            exit when Sym /= null
+              and then Sym.Kind in Object_Sym_Kind | Param_Sym_Kind
+                | Loop_Param_Sym_Kind;
+            --  An object hides the unit of the same name
+            Sym := Region.Associated_Symbol;
+            if Sym /= null
+              and then Sym.Kind in Operation_Sym_Kind | Statement_Sym_Kind
+              and then Strings."=" (Sym.Str, Prefix)
+            then
+               Sym := Lookup_In_Region (Region, Selector);
+               if Sym /= null then
+                  return Sym;
+               end if;
+            end if;
+            Region := Region.Enclosing_Region;
+         end loop;
+         return null;
+      end Select_From_Enclosing;
+
       function Select_From (Prefix, Selector : Optional_Tree)
         return Sym_Ptr is
       begin
          if Tree_Ptr_Of (Selector).all not in Identifier.Tree then
             return null;
+         end if;
+         if Tree_Ptr_Of (Prefix).all in Identifier.Tree
+           and then Is_Strict_Ada_Region (From)
+         then
+            Result := Select_From_Enclosing
+              (Identifier.Tree (Tree_Ptr_Of (Prefix).all).Str,
+               Identifier.Tree (Tree_Ptr_Of (Selector).all).Str);
+            if Result /= null then
+               return Prefer_Type (Result);
+            end if;
          end if;
          Prefix_Sym := Name_Symbol (Prefix, From);
          if Prefix_Sym = null and then Is_Expanded_Name (Prefix) then
