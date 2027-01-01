@@ -226,14 +226,15 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2027-01-01 (after items 15 to 22)
+## 6. Results on 2027-01-01 (after the work on access-to-subprogram types)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 119 topics pass |
-| ACATS 4.2 | 2446 tests pass, and all on the lists `expected_pass_42*.txt`, which have 28 more than before, among them BA21002, BA21005, BA21A02, BA21A03 and BXE2A01 to BXE2A03 (item 22). Six tests that depend on timing only passed when run again: C95009A, CXC6003, CXG2008, CXG2012, CXG2014, CXG2015 |
-| ACATS_2Y | 167 tests pass, and most of the others need features of Ada 202Y that are not implemented |
-| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and `core_clock` and `for_loop`, which depend on timing |
-| Compiled code | 392 programs give the same as with the interpreter, 142 are skipped (most have deliberate errors), 2 differ as expected: `user_defined_literal_errors/aspects`, and `command_line/show_arguments`, since `Command_Name` is the executable. All 320 type descriptors agree between files |
+| Ada2Y | all 121 topics pass |
+| ACATS 4.2 | 2455 tests pass, and all on the lists `expected_pass_42*.txt`, which have 9 more than before: B3A2006, B3A2009, C3A0005, C3A0007, C3A0010, C3A0030, C460013, C851002 and CXF2A02. Five tests that depend on timing only passed when run again: CXC6003, CXG2008, CXG2012, CXG2014, CXG2015 |
+| ACATS_2Y | 171 tests pass, among them the five new ones of `Tests_RM_3_10`, and CXA5021 when run alone, since it reaches the time limit on a busy machine. Most of the others need features of Ada 202Y that are not implemented |
+| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and `core_clock`, `for_loop` and `simp_loop`, which depend on timing |
+| Compiled code | being repeated; the last complete run, with 0ceba03, gave 392 the same, 142 skipped and 2 that differ as expected |
 
-All of them ran with the code of 0ceba03.
+The full ACATS and the other languages ran with the code of a3eed92, and the rest with that of 2c82ff0, which differs only for
+`'Unrestricted_Access`; the topic `language` of Ada202x, which needs it, was run again.
