@@ -1119,8 +1119,14 @@ plain_subprogram_item :
   | subprogram_spec opt_aspects RENAMES_kw name opt_aspects ';' {
         No_Aspects_Here ($2.List);
         Check_Aspects ($5.List, A_Renaming);
-        $$ := (One_List, Lists.Make ((1 => Semantics.Instances.Operator_Renaming
-          ($1.Tree, As_Operator ($4).Tree))));
+        if Semantics.Instances.Is_Dereference ($4.Tree) then
+           $$ := (One_List, Semantics.Instances.Renaming_Of_Dereference
+             ($1.Tree, $4.Tree));
+        else
+           $$ := (One_List, Lists.Make
+             ((1 => Semantics.Instances.Operator_Renaming
+                 ($1.Tree, As_Operator ($4).Tree))));
+        end if;
     }
   | subprogram_spec opt_aspects IS_kw decl_part body_part
       opt_designator ';' {
@@ -4943,6 +4949,9 @@ package body Ada_Strict_Parser is
       if Is_Subprogram_Type (Indication) then
          Declare_Alias
            (Name, Qualifier.Unqualified_Tree (Indication), Pending);
+         if Qualifier.Qualifiers (Indication) (Qualifier.Is_Not_Null) then
+            return Not_Null_Type ((One_Tree, Copy_Tree (Name)));
+         end if;
       else
          Declare_Subtype (Name, Indication, Pending);
       end if;
@@ -5026,6 +5035,9 @@ package body Ada_Strict_Parser is
          Mark := Hidden (Name, "Type");
          Declare_Alias
            (Mark, Qualifier.Unqualified_Tree (Obj_Type.Tree), Result);
+         if Qualifier.Qualifiers (Obj_Type.Tree) (Qualifier.Is_Not_Null) then
+            Mark := Not_Null_Type ((One_Tree, Mark));
+         end if;
       else
          Mark := Obj_Type.Tree;
       end if;
@@ -5507,7 +5519,25 @@ package body Ada_Strict_Parser is
       Name : constant String := Lower (PSC.Strings.To_String (Comp.Name.Str));
       Result : constant Optional_Tree :=
         (if Not_Null (Comp.Obj_Value) then Copy_Tree (Comp.Obj_Value)
+         elsif Qualifier.Qualifiers (Comp.Obj_Type) (Qualifier.Is_Not_Null)
+           and then Tree_Of (Qualifier.Unqualified_Tree (Comp.Obj_Type)) in
+             Identifier.Tree | Selection.Tree
+         then Make_Attribute (Copy_Tree (Comp.Obj_Type), "Default")
          else Default_Of (Qualifier.Unqualified_Tree (Comp.Obj_Type)));
+
+      function No_Value return Optional_Tree is
+      --  The value of a component that does not exist.  It needs no check.
+      begin
+         return Value : constant Optional_Tree := Invocation.Make
+           (Kind => Invocation.Class_Aggregate,
+            Prefix => Copy_Tree (Qualifier.Unqualified_Tree (Comp.Obj_Type)),
+            Operands => Lists.Make
+              ((1 => Id_Tree ("null", Comp.Name.Source_Pos))),
+            Source_Pos => Comp.Name.Source_Pos)
+         do
+            Invocation.Tree (Tree_Ptr_Of (Value).all).Is_Checked := True;
+         end return;
+      end No_Value;
 
       function Is_Others (Item : Optional_Tree) return Boolean is
         (Tree_Of (Item) in Reference.Tree
@@ -5541,13 +5571,7 @@ package body Ada_Strict_Parser is
             Cond => Condition (Copy_Tree (Variant_Conditions (Name))),
             Then_Part => Result,
             --  An untyped null does not go with a string literal
-            Else_Part => Invocation.Make
-              (Kind => Invocation.Class_Aggregate,
-               Prefix => Copy_Tree
-                 (Qualifier.Unqualified_Tree (Comp.Obj_Type)),
-               Operands => Lists.Make
-                 ((1 => Id_Tree ("null", Comp.Name.Source_Pos))),
-               Source_Pos => Comp.Name.Source_Pos));
+            Else_Part => No_Value);
       end if;
       return Result;
    end Initial_Value;
@@ -9372,8 +9396,9 @@ package body Ada_Strict_Parser is
 
       function Has_No_Constraint (Mark : Optional_Tree) return Boolean is
         (Is_Null (Mark)
-         or else Tree_Ptr_Of (Mark).all not in Identifier.Tree
-           | Selection.Tree
+         or else
+           (Tree_Ptr_Of (Mark).all not in Identifier.Tree | Selection.Tree
+            and then not Qualifier.Qualifiers (Mark) (Qualifier.Is_Not_Null))
          or else (Tree_Ptr_Of (Mark).all in Identifier.Tree
            and then Lower (Id_Str (Mark)) in "integer" | "boolean" | "float"
              | "character" | "string"));

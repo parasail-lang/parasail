@@ -92,3 +92,20 @@ Each with a commit, all Ada2Y and ACATS_2Y tests, and a sample of the ACATS.
 * (b) was less general than the plan says: a conditional expression failed only if its first branch is `X'Access` and no other branch has a type. It now takes the expected type.
 * Left for step 4: a user-defined `"="` is not made visible by `use type`; `=` of a limited private type is accepted if the full type is an access-to-subprogram type.
 * Not specific to these types: `X = P.A` is accepted without a use clause for `P`, the package that declares the type.
+
+**Step 2, null exclusions**, done 2027-01-01. C3A0041 passes. The checks are for all access types, since access-to-object types had none of them either.
+
+* A value is checked where it is assigned, converted, qualified, returned, passed, or given to an object, a component or a formal object, and in membership tests (`Checked_For_Mark` and
+  `Checked_For_Object` in `Strict_Ada`, and `Exclusion_Check` in `aaa.a2i`). There is no check for `X'Access`, an allocator, and other values that cannot be null.
+* The subtype `not null T` without a name has a hidden symbol, which is made once for each `T` (`With_Null_Exclusion`), so that the code for constraints can be used for it.
+* An `out` or `in out` parameter of such a subtype is checked when it is copied back. Absent components of variants, and the default values that stand for `<>`, are not checked.
+* Two older errors are corrected: a stack overflow for `P : access Integer := N`, where `N` is of a named type; and an internal error for a positional `One'Access` in an aggregate with discriminants.
+* *Known limit:* an object or a component of an anonymous type `not null access ...` without an initial value is not checked.
+* Three errors of GNAT are described in `GNAT_Issues_RM_3_10_Null_Exclusions.md` and `GNAT_Issues_Discriminant_Image_Bug_Box.md` in `ACATS_2Y/Tests_RM_3_10`.
+
+**Step 3, dereferences**, done 2027-01-01. `F.all` can be renamed as a subprogram, also to complete a declaration, and can be the actual for a formal subprogram.
+
+* `Instances.Renaming_Of_Dereference` makes three declarations: an access type with the profile of the new subprogram, a constant of this type, excluding null, with the value of `F`, and the subprogram, which calls
+  the constant. So `F` is evaluated once (8.5.4 (8.1)) and null raises Constraint_Error there.
+* The new type is a named one with the same profile as that of `F`: step 4 must go on allowing this.
+* GNAT stops with a bug box if `F` is a function call (`renames Get.all`), see `GNAT_Issues_Renamed_Dereference_Of_Call.md`.

@@ -4241,13 +4241,22 @@ procedure A2X.Test.Test_Access is
 end A2X.Test.Test_Access;
 
 generic
-   type Op_Type is new Any;
+   type Op_Type is new Assignable;
 package A2X.Core.Operation_Values is
-   --  Access-to-subprogram types of strict Ada units
+   --  Access types of strict Ada units
+   function "not_null"(Value : Op_Type) return Op_Type;
+   --  Return Value, or raise Constraint_Error if it is null
    function "compare"(Left, Right : Op_Type) return Ordering
      with Import, External_Name => #structural_compare;
    --  Two values are equal if they designate the same subprogram, declared
    --  in the same activation of the subprogram that encloses it
+end A2X.Core.Operation_Values;
+
+package body A2X.Core.Operation_Values is
+   function "not_null"(Value : Op_Type) return Op_Type is
+      return (if A2X.Core.Attributes.Exclusion_Check (Value is null)
+              then Value else Value);
+   end "not_null";
 end A2X.Core.Operation_Values;
 
 generic
@@ -5177,6 +5186,9 @@ package A2X.Core.Attributes is
       -- Return "[First .. Last => Component]"
     function Subprogram_Image(Is_Null : Boolean) return Univ_String
       -- Return the image of a value of an access-to-subprogram type
+    function Exclusion_Check(Is_Null : Boolean) return Boolean
+      -- Return True, or raise Constraint_Error: a null value of a subtype
+      -- that excludes null
     function Access_Check(Is_Null : Boolean) return Boolean
       -- Raise Constraint_Error if Is_Null, and otherwise return True
     function Limited_To(Str : Univ_String; Last : Univ_Integer)
@@ -5344,6 +5356,13 @@ package body A2X.Core.Attributes is
     function Subprogram_Image(Is_Null : Boolean) return Univ_String is
         return (if Is_Null then "NULL" else "(ACCESS SUBPROGRAM)")
     end Subprogram_Image
+
+    function Exclusion_Check(Is_Null : Boolean) return Boolean is
+        if Is_Null then
+            "check_failed"("null value of a subtype that excludes null")
+        end if
+        return #True
+    end Exclusion_Check
 
     function Access_Check(Is_Null : Boolean) return Boolean is
         if Is_Null then

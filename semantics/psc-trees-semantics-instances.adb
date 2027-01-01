@@ -490,6 +490,68 @@ package body PSC.Trees.Semantics.Instances is
       end if;
    end Name_Of_Formal;
 
+   function Is_Dereference (Name : Optional_Tree) return Boolean is
+     (Not_Null (Name)
+      and then Tree_Ptr_Of (Name).all in Invocation.Tree
+      and then Id_Str (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix) in
+        """deref""" | "!""deref"""
+      and then Lists.Length
+        (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands) = 1);
+
+   function Renaming_Of_Dereference (Decl, Renamed : Optional_Tree)
+     return Lists.List is
+      Op : Operation.Tree renames Operation.Tree (Tree_Ptr_Of (Decl).all);
+      Pos : constant Position := Find_Source_Pos (Renamed);
+      Name : constant String := Id_Str (Op.Name);
+
+      function Number (N : Integer) return String is
+        (Ada.Strings.Fixed.Trim (Integer'Image (N), Ada.Strings.Both));
+
+      Value_Name : constant String :=
+        (if Is_Operator (Name) then Name (Name'First + 1 .. Name'Last - 1)
+         else Name) & "@Value" & Number (Integer (Pos.Line)) & "_"
+        & Number (Integer (Pos.Col));
+      --  A subprogram of this name can be overloaded
+      Profile : constant Optional_Tree := Deep_Copy (Decl);
+      Inputs : Lists.List;
+   begin
+      Inputs := Operation.Tree (Tree_Ptr_Of (Profile).all).Operation_Inputs;
+      for I in 1 .. Lists.Length (Inputs) loop
+         Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element (Inputs, I)).all)
+           .Param_Default := Null_Optional_Tree;
+      end loop;
+      Op.Op_Equiv := Id (Value_Name, Pos);
+      Op.Is_Def := True;
+      Make_Body_Of_Renaming (Decl);
+      return Lists.Make
+        ((Type_Decl.Make
+            (Name => Id (Value_Name & "@Type", Pos),
+             Is_New_Type => False,
+             Type_Definition => Operation.Make
+               (Name => Null_Optional_Tree,
+                Operation_Kind =>
+                  (if Lists.Is_Empty (Op.Operation_Outputs)
+                   then Operation.Proc_Type_Specifier
+                   else Operation.Func_Type_Specifier),
+                Operation_Inputs => Inputs,
+                Operation_Outputs => Operation.Tree
+                  (Tree_Ptr_Of (Profile).all).Operation_Outputs,
+                Preconditions => Null_Optional_Tree,
+                Postconditions => Null_Optional_Tree)),
+          Obj_Decl.Make
+            (Name => Identifier.Tree (Tree_Ptr_Of (Id (Value_Name, Pos)).all),
+             Is_Var => False,
+             Is_Const => True,
+             Is_Ref => False,
+             Is_Optional => False,
+             Obj_Type => Qualifier.Qualify
+               (Qualifiers => (Qualifier.Is_Not_Null => True, others => False),
+                Operand => Id (Value_Name & "@Type", Pos)),
+             Obj_Value => Lists.Nth_Element
+               (Invocation.Tree (Tree_Ptr_Of (Renamed).all).Operands, 1)),
+          Decl));
+   end Renaming_Of_Dereference;
+
    function Operator_Renaming (Decl, Renamed : Optional_Tree)
      return Optional_Tree is
       Simple : constant String :=
@@ -635,10 +697,11 @@ package body PSC.Trees.Semantics.Instances is
       and then Is_Null (Binary.Tree (Tree_Ptr_Of (OT).all).Right_Operand));
 
    function Bind
-     (Formal, Actual, Instance : Optional_Tree; Is_Missing : out Boolean)
-     return Optional_Tree is
+     (Formal, Actual, Instance : Optional_Tree; Is_Missing : out Boolean;
+      Before : in out Lists.List) return Optional_Tree is
    --  Return the declaration that gives the formal parameter its meaning.
-   --  Actual is null if there is none.
+   --  Actual is null if there is none.  Append what has to be declared in
+   --  front of it to Before.
       T : Tree'Class renames Tree_Ptr_Of (Formal).all;
       Value : Optional_Tree := Deep_Copy
         (Actual, Mark => Is_Null (Actual)
@@ -737,6 +800,16 @@ package body PSC.Trees.Semantics.Instances is
                --  The default is "null"
                Op.Is_Def := True;
                Op.Statements := Value;
+               return Result;
+            elsif Is_Dereference (Value) then
+               declare
+                  Decls : constant Lists.List :=
+                    Renaming_Of_Dereference (Result, Value);
+               begin
+                  for I in 1 .. Lists.Length (Decls) - 1 loop
+                     Lists.Append (Before, Lists.Nth_Element (Decls, I));
+                  end loop;
+               end;
                return Result;
             elsif Not_Null (Value) then
                Value := Operator_Renaming (Result, Value);
@@ -945,10 +1018,13 @@ package body PSC.Trees.Semantics.Instances is
       --  declare the type
          T : Tree'Class renames Tree_Ptr_Of (Decl).all;
          Mark : Optional_Tree;
+         Excludes_Null : Boolean;
       begin
          if T in Obj_Decl.Tree
            and then Not_Null (Obj_Decl.Tree (T).Obj_Type)
          then
+            Excludes_Null := Qualifier.Qualifiers
+              (Obj_Decl.Tree (T).Obj_Type) (Qualifier.Is_Not_Null);
             Mark := Qualifier.Unqualified_Tree (Obj_Decl.Tree (T).Obj_Type);
             if Tree_Ptr_Of (Mark).all in Operation.Tree then
                Obj_Decl.Tree (T).Obj_Type := Id
@@ -958,6 +1034,12 @@ package body PSC.Trees.Semantics.Instances is
                  (Name => Deep_Copy (Obj_Decl.Tree (T).Obj_Type),
                   Is_New_Type => False,
                   Type_Definition => Mark));
+               if Excludes_Null then
+                  Obj_Decl.Tree (T).Obj_Type := Qualifier.Qualify
+                    (Qualifiers =>
+                       (Qualifier.Is_Not_Null => True, others => False),
+                     Operand => Obj_Decl.Tree (T).Obj_Type);
+               end if;
             end if;
          end if;
       end Name_Subprogram_Type;
@@ -1042,7 +1124,7 @@ package body PSC.Trees.Semantics.Instances is
                      --  the actual type.  Earlier formal types are samples.
                      Binding :=
                        Bind (Formal, Null_Optional_Tree, Unit.Instance_Of,
-                             Is_Missing);
+                             Is_Missing, Before => Result);
                      Type_Decl.Tree (Tree_Ptr_Of (Binding).all).Name := Id
                        (Subtree_Image (Name_Of_Formal (Formal))
                           & Actual_Types.Default_Suffix,
@@ -1053,7 +1135,8 @@ package body PSC.Trees.Semantics.Instances is
                end;
             else
                Binding :=
-                 Bind (Formal, Actual, Unit.Instance_Of, Is_Missing);
+                 Bind (Formal, Actual, Unit.Instance_Of, Is_Missing,
+                       Before => Result);
                if Is_Missing then
                   --  Go on as if it were there
                   if Tree_Ptr_Of (Formal).all in Type_Decl.Tree then

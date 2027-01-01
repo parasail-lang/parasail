@@ -152,6 +152,16 @@ package PSC.Trees.Semantics.Instances is
    --  Return the declarations or statements separated by ";".  Any packages
    --  among them are put into block statements.
 
+   function Is_Dereference (Name : Optional_Tree) return Boolean;
+   --  Return True for F.all
+
+   function Renaming_Of_Dereference (Decl, Renamed : Optional_Tree)
+     return Lists.List;
+   --  Decl is the declaration of a subprogram that renames F.all, which is
+   --  given by Renamed.  Return the declarations of an access type, of a
+   --  constant with the value of F, which is evaluated just once,
+   --  RM 8.5.4 (8.1), and, as the last one, of a subprogram that calls it.
+
    function Operator_Renaming (Decl, Renamed : Optional_Tree)
      return Optional_Tree;
    --  Return the declaration Decl of a function as a renaming of Renamed.

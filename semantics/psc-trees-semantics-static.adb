@@ -13670,7 +13670,11 @@ package body PSC.Trees.Semantics.Static is
              Same_Object | To_Class
          then
             Resolved := Convert_Access
-              (Opnd_Interp, Opnd_Type, Param_Type,
+              ((if Opnd_Interp = Opnd then Copy_Resolved_Tree (Opnd)
+                else Opnd_Interp),
+               --  The conversion becomes the interpretation of Opnd, which
+               --  must not be a part of it
+               Opnd_Type, Param_Type,
                Param_Type.Associated_Module.Associated_Symbol
                  .Enclosing_Region, Converted);
             if Not_Null (Converted) then
@@ -20295,6 +20299,12 @@ package body PSC.Trees.Semantics.Static is
                   Is_Optional => False,
                   Obj_Type =>
                     (if Is_Slice then Null_Optional_Tree
+                     elsif Strict_Ada.Excludes_Null (Strict_Ada.Type_Symbol
+                       (Value_Tree.Prefix, Region))
+                     then Strict_Ada.Reference_To
+                       (Strict_Ada.Declared_Type (Strict_Ada.Type_Symbol
+                          (Value_Tree.Prefix, Region)), Region, Pos)
+                     --  The copy can be null, RM 6.4.1 (13)
                      else Copy_Tree (Value_Tree.Prefix)),
                   Obj_Value =>
                     (if not Is_Slice
@@ -20303,10 +20313,14 @@ package body PSC.Trees.Semantics.Static is
                            Param_Decl.Out_Param | Param_Decl.Ref_Out_Param
                        and then not Strict_Ada.Is_Array
                          (Strict_Ada.Type_Symbol (Value_Tree.Prefix, Region))
-                     then Property.Make
-                       (Operand => Copy_Tree (Value_Tree.Prefix),
-                        Property_Id => Identifier.Make
-                          ("@Default", Source_Pos => Pos))
+                     then
+                       (if Strict_Ada.Excludes_Null (Strict_Ada.Type_Symbol
+                          (Value_Tree.Prefix, Region))
+                        then Identifier.Make ("null", Source_Pos => Pos)
+                        else Property.Make
+                          (Operand => Copy_Tree (Value_Tree.Prefix),
+                           Property_Id => Identifier.Make
+                             ("@Default", Source_Pos => Pos)))
                      else Strict_Ada.Unresolved_Copy (Value))),
                To => Decls);
             if Tree_Ptr_Of (Actual).all in Reference.Tree then
@@ -28475,8 +28489,10 @@ package body PSC.Trees.Semantics.Static is
                              (if Is_Default
                               then Strict_Ada.Default_Object
                                 (T.Obj_Value, Sym, Visitor.Decl_Region)
-                              else Strict_Ada.Checked
-                                (T.Obj_Value, Sym, Visitor.Decl_Region));
+                              else Strict_Ada.Checked_For_Mark
+                                (Strict_Ada.Checked
+                                   (T.Obj_Value, Sym, Visitor.Decl_Region),
+                                 T.Obj_Type, Visitor.Decl_Region));
                         end;
                      elsif not T.Is_Const then
                         if Strict_Ada.Has_Discriminants (Sym)
@@ -31558,6 +31574,8 @@ package body PSC.Trees.Semantics.Static is
                            Strict_Ada.Subtype_Of
                              (Original_LHS, Visitor.Decl_Region),
                            Visitor.Decl_Region);
+                        T.RHS := Strict_Ada.Checked_For_Object
+                          (T.RHS, Original_LHS, Visitor.Decl_Region);
                         T.RHS := Strict_Ada.Checked_Against
                           (Copy_Tree (Original_LHS), T.RHS,
                            Strict_Ada.Subtype_Of
@@ -32473,7 +32491,10 @@ package body PSC.Trees.Semantics.Static is
            or else Lists.Length (T.Operands) /= 1
            or else T.Is_Checked
            or else Is_Null (Lists.Nth_Element (T.Operands, 1))
-           or else Is_Null_Literal (Lists.Nth_Element (T.Operands, 1))
+           or else
+             (Is_Null_Literal (Lists.Nth_Element (T.Operands, 1))
+              and then not Strict_Ada.Excludes_Null
+                (Strict_Ada.Type_Symbol (T.Prefix, Visitor.Decl_Region)))
            or else Is_Hidden_Call (Lists.Nth_Element (T.Operands, 1))
            or else Tree_Ptr_Of (Lists.Nth_Element (T.Operands, 1)).all in
              Reference.Tree
@@ -35037,7 +35058,9 @@ package body PSC.Trees.Semantics.Static is
       then
          --  The result of an unchecked conversion can have an invalid
          --  value, RM 13.9 (10)
-         Value := Strict_Ada.Checked (Value, Sym, Visitor.Decl_Region);
+         Value := Strict_Ada.Checked_For_Mark
+           (Strict_Ada.Checked (Value, Sym, Visitor.Decl_Region),
+            Result_Type, Visitor.Decl_Region);
       end if;
    end Check_Result;
 
@@ -36587,7 +36610,13 @@ package body PSC.Trees.Semantics.Static is
          Formal_Region);
       Sym := Strict_Ada.Subtype_Of (Value, Region);
       if Sym = null or else Formal_Subtype = null or else Sym = Formal_Subtype
-        or else not Strict_Ada.Is_Scalar (Sym)
+      then
+         return;
+      elsif Strict_Ada.Excludes_Null (Sym) then
+         if Strict_Ada.Excludes_Null (Formal_Subtype) then
+            return;
+         end if;
+      elsif not Strict_Ada.Is_Scalar (Sym)
         or else
           (not Strict_Ada.Has_Predicate (Sym, For_Check => True)
            and then Strict_Ada.Have_Same_Bounds (Sym, Formal_Subtype, Region))

@@ -242,8 +242,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end;
    end Name_Symbol;
 
-   function Type_Symbol (Name : Optional_Tree; From : Region_Ptr)
+   function Is_Not_Null (Def : Optional_Tree) return Boolean is
+   --  Return True for "not null T"
+     (Not_Null (Def) and then Tree_Ptr_Of (Def).all in Qualifier.Tree
+      and then Qualifier.Tree (Tree_Ptr_Of (Def).all).Qualifiers
+        (Qualifier.Is_Not_Null));
+
+   function Unqualified_Type (Name : Optional_Tree; From : Region_Ptr)
      return Sym_Ptr is
+   --  Like Type_Symbol, but ignore a null exclusion
       Result : constant Sym_Ptr :=
         (if Is_Null (Name) then null
          else Name_Symbol (Qualifier.Unqualified_Tree (Name), From));
@@ -251,6 +258,46 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return
         (if Result /= null and then Result.Kind = Type_Sym_Kind then Result
          else null);
+   end Unqualified_Type;
+
+   type Null_Exclusion is record
+      Of_Type, Subtype_Sym : Sym_Ptr;
+   end record;
+   package Null_Exclusions is new Ada.Containers.Vectors
+     (Positive, Null_Exclusion);
+   Exclusions : Null_Exclusions.Vector;
+
+   function With_Null_Exclusion (Sym : Sym_Ptr) return Sym_Ptr is
+   --  Return the symbol of the anonymous subtype "not null Sym".  It is the
+   --  same each time.  It has the name of Sym and is not in any region.
+      Result : Sym_Ptr;
+   begin
+      for E of Exclusions loop
+         if E.Of_Type = Sym then
+            return E.Subtype_Sym;
+         end if;
+      end loop;
+      Result := new Symbols.Symbol'(Sym.all);
+      Result.Definition := Type_Decl.Make
+        (Name => Identifier.Make (Sym.Str, Sym.Source_Pos),
+         Is_New_Type => False,
+         Type_Definition => Qualifier.Qualify
+           (Qualifiers => (Qualifier.Is_Not_Null => True, others => False),
+            Operand => Identifier.Make
+              (Sym.Str, Source_Positions.Null_Source_Position)));
+      Exclusions.Append ((Sym, Result));
+      return Result;
+   end With_Null_Exclusion;
+
+   function Type_Symbol (Name : Optional_Tree; From : Region_Ptr)
+     return Sym_Ptr is
+      Result : constant Sym_Ptr := Unqualified_Type (Name, From);
+   begin
+      return
+        (if Result /= null and then Is_Not_Null (Name)
+           and then Is_Strict_Ada_Region (Result.Enclosing_Region)
+         then With_Null_Exclusion (Result)
+         else Result);
    end Type_Symbol;
 
    function Object_Type_Symbol (Name : Optional_Tree) return Sym_Ptr is
@@ -298,7 +345,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
         and then Tree_Ptr_Of (Sym.Definition).all in Type_Decl.Tree
       then
          declare
-            Result : constant Sym_Ptr := Type_Symbol
+            Result : constant Sym_Ptr := Unqualified_Type
               (Type_Decl.Tree
                  (Tree_Ptr_Of (Sym.Definition).all).Type_Definition,
                Sym.Enclosing_Region);
@@ -308,6 +355,22 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end if;
       return null;
    end Parent;
+
+   function Excludes_Null (Sym : Sym_Ptr) return Boolean is
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. Max_Chain loop
+         exit when Next = null or else Is_Null (Next.Definition)
+           or else Tree_Ptr_Of (Next.Definition).all not in Type_Decl.Tree;
+         if Is_Not_Null (Type_Decl.Tree
+           (Tree_Ptr_Of (Next.Definition).all).Type_Definition)
+         then
+            return True;
+         end if;
+         Next := Parent (Next);
+      end loop;
+      return False;
+   end Excludes_Null;
 
    function Declared_Type (Sym : Sym_Ptr) return Sym_Ptr is
       Result : Sym_Ptr := Sym;
@@ -1607,6 +1670,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Convert_Operands => True, Convert_Result => True);
    end Checked_Against;
 
+   function With_Null_Check
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree;
+   --  If access subtype Sym excludes null, then return Value with a check
+
    function Default_Value
      (Sym : Sym_Ptr; From : Region_Ptr; Pos : Position;
       Bounds_Sym : Sym_Ptr := null; Dimension : Positive := 1;
@@ -1622,6 +1690,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
    begin
       if Sym = null then
          return Null_Optional_Tree;
+      elsif Excludes_Null (Sym) then
+         --  The default value null fails the check, RM 3.3.1 (18)
+         return With_Null_Check (Id ("null", Pos), Sym, From);
       elsif Is_Array (Sym) then
          declare
             Low : Optional_Tree := Index_Bound ("First");
@@ -2824,6 +2895,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (Value, Choices, From, Pos, Ignore_Predicates => True),
                Satisfies_Predicates (Value, Sym, From, Pos),
                Source_Pos => Pos);
+         elsif Excludes_Null (Sym) then
+            Low := Unary.Make
+              (Operator => Unary.Not_Null_Op, Operand => Copy_Tree (Value));
+            return
+              (if Designated_Type (Sym) = null then Low
+               else Binary.Make
+                 (Binary.And_Then_Op, Low,
+                  Access_Fits (Sym, Value, From, Pos), Source_Pos => Pos));
          end if;
          Get_Bounds (Sym, From, Pos, Low, High);
          if Is_Null (Low) and then Is_Null (High) then
@@ -3006,6 +3085,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end;
    end Symbol_Type;
+
+   function Mark_Of_Object (Sym : Sym_Ptr) return Optional_Tree is
+   --  Return the subtype in the declaration of the object, component or
+   --  parameter Sym, or a null tree
+     (if Sym = null or else Is_Null (Sym.Definition) then Null_Optional_Tree
+      elsif Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+      then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Type
+      elsif Tree_Ptr_Of (Sym.Definition).all in Param_Decl.Tree
+      then Param_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Param_Type
+      else Null_Optional_Tree);
+
+   function Checked_Component
+     (Value : Optional_Tree; Comp : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+     (Checked_For_Mark
+        (Checked (Value, Symbol_Type (Comp), From), Mark_Of_Object (Comp),
+         From));
 
    function Component (Rec : Sym_Ptr; Name : Optional_Tree)
      return Sym_Ptr is
@@ -3192,6 +3288,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
            or else Tree_Ptr_Of (Next.Definition).all not in Type_Decl.Tree;
          Def := Type_Decl.Tree
            (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+         if Is_Not_Null (Def) then
+            Def := Qualifier.Unqualified_Tree (Def);
+         end if;
          if Not_Null (Def)
            and then Tree_Ptr_Of (Def).all in Qualified_Name.Tree
            and then Tree_Ptr_Of (Qualified_Name.Tree
@@ -8177,7 +8276,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                      Comp := Component (Sym, Ref.Key);
                      if Comp /= null then
                         Ref.Referent :=
-                          Checked (Ref.Referent, Symbol_Type (Comp), From);
+                          Checked_Component (Ref.Referent, Comp, From);
                      end if;
                   end if;
                end;
@@ -8187,7 +8286,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Lists.Append
                  (Operands,
                   (if Comp = null then Opnd
-                   else Checked (Opnd, Symbol_Type (Comp), From)));
+                   else Checked_Component (Opnd, Comp, From)));
             end if;
          end;
       end loop;
@@ -9549,22 +9648,106 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Source_Pos => Pos);
    end With_Object_Bounds;
 
+   function Access_Value_Function
+     (Name : String; Type_Name : Optional_Tree; Pos : Position)
+      return Optional_Tree is
+   --  Return A2X.Core.Operation_Values (Type_Name).Name
+     (Qualified_Name.Make
+        (Prefix => Invocation.Make
+           (Kind => Invocation.Module_Instantiation,
+            Prefix => Qualified_Name.Make
+              (Prefix => Qualified_Name.Make
+                 (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+               Id => Id ("Operation_Values", Pos)),
+            Operands => Lists.Make ((1 => Type_Name)),
+            Source_Pos => Pos),
+         Id => Id ('"' & Name & '"', Pos)));
+
    function Compare_Operations
      (Left, Right, Type_Name : Optional_Tree; Pos : Position)
       return Optional_Tree is
      (Call
-        (Qualified_Name.Make
-           (Prefix => Invocation.Make
-              (Kind => Invocation.Module_Instantiation,
-               Prefix => Qualified_Name.Make
-                 (Prefix => Qualified_Name.Make
-                    (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
-                  Id => Id ("Operation_Values", Pos)),
-               Operands => Lists.Make ((1 => Type_Name)),
-               Source_Pos => Pos),
-            Id => Id ("""compare""", Pos)),
+        (Access_Value_Function ("compare", Type_Name, Pos),
          Lists.Make ((Unresolved_Copy (Left), Unresolved_Copy (Right))),
          Pos));
+
+   Not_Null_Name : constant String := """not_null""";
+
+   function Is_Known_Not_Null (Value : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+   --  Return True if Value, of an access type, cannot be null: X'Access, an
+   --  allocator, a value that has been checked, or a variable whose subtype
+   --  excludes null
+   begin
+      if Tree_Ptr_Of (Value).all in Invocation.Tree
+        and then Invocation."="
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Kind,
+           Invocation.Class_Aggregate)
+        and then Is_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+        and then Lists.Length
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands) = 1
+      then
+         --  The value of an expression function
+         return Is_Known_Not_Null
+           (Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands, 1), From);
+      elsif Tree_Ptr_Of (Value).all in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+      then
+         declare
+            Func : constant Optional_Tree :=
+              Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix;
+         begin
+            if Tree_Ptr_Of (Func).all in Identifier.Tree
+              and then Subtree_Image (Func) in
+                """access_to""" | """new_object"""
+            then
+               return True;
+            elsif Tree_Ptr_Of (Func).all in Qualified_Name.Tree
+              and then Subtree_Image (Qualified_Name.Tree
+                (Tree_Ptr_Of (Func).all).Id) = Not_Null_Name
+            then
+               return True;
+            end if;
+         end;
+      end if;
+      return Excludes_Null (Subtype_Of (Value, From));
+   end Is_Known_Not_Null;
+
+   function Is_Absent_Component (Value : Optional_Tree; From : Region_Ptr)
+     return Boolean is
+   --  Return True for a box, and for the value of a component that might not
+   --  exist, in T@Init and T@Constrain; see Initial_Value and
+   --  Discriminant_Functions in ada_strict.y
+     (if Is_Box (Value) then True
+      elsif Is_Null_Literal (Value)
+      then From.Associated_Symbol /= null
+        and then Ends_With (From.Associated_Symbol, "@Constrain")
+      elsif Tree_Ptr_Of (Value).all in Conditional.Tree
+      then Not_Null (Conditional.Tree (Tree_Ptr_Of (Value).all).Else_Part)
+        and then Is_Absent_Component
+          (Conditional.Tree (Tree_Ptr_Of (Value).all).Else_Part, From)
+      else Tree_Ptr_Of (Value).all in Invocation.Tree
+        and then Invocation."="
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Kind,
+           Invocation.Class_Aggregate)
+        and then Invocation.Tree (Tree_Ptr_Of (Value).all).Is_Checked
+        and then Lists.Length
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands) = 1
+        and then Is_Null_Literal (Lists.Nth_Element
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands, 1)));
+
+   function With_Null_Check
+     (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree is
+     (if not Excludes_Null (Sym) or else Is_Absent_Component (Value, From)
+        or else Is_Known_Not_Null (Value, From)
+      then Value
+      else Call
+        (Access_Value_Function
+           ("not_null", Reference_To (Sym, From, Find_Source_Pos (Value)),
+            Find_Source_Pos (Value)),
+         Lists.Make ((1 => Value)), Find_Source_Pos (Value)));
 
    function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree is
    --  Return a copy of the expression OT that can be visited again.
@@ -9724,10 +9907,70 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    Checked_Name : constant String := "@Default_Value";
 
-   function With_Test (Value, Test : Optional_Tree; Pos : Position)
-     return Optional_Tree;
+   function With_Test
+     (Value, Test : Optional_Tree; Pos : Position;
+      Mark : Optional_Tree := Null_Optional_Tree) return Optional_Tree;
    --  Return an expression that declares the constant Checked_Name with this
-   --  value, and yields it after Test
+   --  value, of type Mark if it is not null, and yields it after Test
+
+   function Exclusion_Test (Value : Optional_Tree; Pos : Position)
+     return Optional_Tree is
+   --  Return a test that raises Constraint_Error if Value is null
+     (Core_Call
+        ("Exclusion_Check",
+         Lists.Make ((1 => Unary.Make
+           (Operator => Unary.Is_Null_Op, Operand => Value))), Pos));
+
+   function Is_Anonymous_Exclusion (Mark : Optional_Tree) return Boolean is
+   --  Return True for "not null access T"
+     (Is_Not_Null (Mark)
+      and then Tree_Ptr_Of (Qualifier.Unqualified_Tree (Mark)).all not in
+        Identifier.Tree | Selection.Tree);
+
+   function Checked_For_Mark
+     (Value, Mark : Optional_Tree; From : Region_Ptr) return Optional_Tree is
+     (if Is_Null (Value) or else not Is_Anonymous_Exclusion (Mark)
+        or else Is_Absent_Component (Value, From)
+        or else Is_Known_Not_Null (Value, From)
+      then Value
+      elsif Is_Null_Literal (Value)
+      then With_Test
+        (Value, Exclusion_Test (Value, Find_Source_Pos (Value)),
+         Find_Source_Pos (Value))
+      else With_Test
+        (Value,
+         Exclusion_Test
+           (Id (Checked_Name, Find_Source_Pos (Value)),
+            Find_Source_Pos (Value)),
+         Find_Source_Pos (Value),
+         Mark =>
+           (if Tree_Ptr_Of (Qualifier.Unqualified_Tree (Mark)).all in
+              Operation.Tree
+            then Null_Optional_Tree
+            else Unresolved_Copy (Qualifier.Unqualified_Tree (Mark)))));
+
+   function Checked_For_Object
+     (Value, Object : Optional_Tree; From : Region_Ptr) return Optional_Tree
+   is
+      Prefix_Type : Sym_Ptr;
+   begin
+      if Tree_Ptr_Of (Object).all in Identifier.Tree then
+         return Checked_For_Mark
+           (Value, Mark_Of_Object (Name_Symbol (Object, From)), From);
+      elsif Tree_Ptr_Of (Object).all in Selection.Tree then
+         Prefix_Type := Subtype_Of
+           (Selection.Tree (Tree_Ptr_Of (Object).all).Prefix, From);
+         return Checked_For_Mark
+           (Value,
+            Mark_Of_Object
+              (if Prefix_Type = null then Name_Symbol (Object, From)
+               else Component
+                 (Prefix_Type,
+                  Selection.Tree (Tree_Ptr_Of (Object).all).Selector)),
+            From);
+      end if;
+      return Value;
+   end Checked_For_Object;
 
    function Satisfies_Predicates
      (Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
@@ -10036,7 +10279,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Find_Source_Pos (Value),
                Convert_Operands => True, Convert_Result => True));
       end if;
-      return Checked_Object (Value);
+      return With_Null_Check (Checked_Object (Value), Sym, From);
    end Constraint_Checked;
 
    function Checked
@@ -10110,6 +10353,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Enforced (Result, Sym, From);
    end Checked;
 
+   function Param_Excludes_Null
+     (Name : Optional_Tree; From : Region_Ptr) return Boolean is
+   --  Return True if the parameter Name is of an anonymous access type that
+   --  excludes null
+     (Is_Anonymous_Exclusion (Mark_Of_Object (Name_Symbol (Name, From))));
+
    function Constraint_Param_Check
      (Name : Optional_Tree; From : Region_Ptr; Pos : Position)
       return Optional_Tree is
@@ -10117,8 +10366,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Sym : constant Sym_Ptr := Subtype_Of (Name, From);
       Low, High : Optional_Tree;
    begin
-      if Sym /= null and then Designated_Type (Sym) /= null then
+      if Sym /= null and then Designated_Type (Sym) /= null
+        and then not Excludes_Null (Sym)
+      then
          return Require (Access_Fits (Sym, Name, From, Pos), From, Pos);
+      elsif Excludes_Null (Sym) or else Param_Excludes_Null (Name, From) then
+         Low := Exclusion_Test (Copy_Tree (Name), Pos);
+         return
+           (if Sym = null or else Designated_Type (Sym) = null then Low
+            else Binary.Make
+              (Binary.And_Then_Op, Low,
+               Require (Access_Fits (Sym, Name, From, Pos), From, Pos),
+               Source_Pos => Pos));
       elsif Sym /= null and then Is_Array (Sym) then
          Low := Bound (Sym, "First", 1, From, Pos);
          High := Bound (Sym, "Last", 1, From, Pos);
@@ -10838,8 +11097,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Pos : Position) return Optional_Tree is
      (Invariant_Test (Object, Sym, From, Pos, Default_Only => True));
 
-   function With_Test (Value, Test : Optional_Tree; Pos : Position)
-     return Optional_Tree is
+   function With_Test
+     (Value, Test : Optional_Tree; Pos : Position;
+      Mark : Optional_Tree := Null_Optional_Tree) return Optional_Tree is
      (if Is_Null (Test) then Value
       else For_Loop_Construct.Make_Declare
         (Prologue => Lists.Make
@@ -10850,7 +11110,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                 Is_Const => True,
                 Is_Ref => False,
                 Is_Optional => False,
-                Obj_Type => Null_Optional_Tree,
+                Obj_Type => Mark,
                 Obj_Value => Value),
              Annotation.Make (Lists.Make ((1 => Test))))),
          Value => Id (Checked_Name, Pos),

@@ -530,6 +530,21 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return False if the static bounds of two constrained array subtypes
    --  with the same number of dimensions differ
 
+   function Excludes_Null (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Sym is an access subtype that excludes null (RM 3.10)
+
+   function Checked_For_Mark
+     (Value, Mark : Optional_Tree; From : Symbols.Region_Ptr)
+      return Optional_Tree;
+   --  Return Value with a check if Mark is an anonymous access type that
+   --  excludes null, and otherwise just Value
+
+   function Checked_For_Object
+     (Value, Object : Optional_Tree; From : Symbols.Region_Ptr)
+      return Optional_Tree;
+   --  Do the same for the type of the variable Object, to which Value is
+   --  assigned
+
    function Compare_Operations
      (Left, Right, Type_Name : Optional_Tree; Pos : Position)
       return Optional_Tree;

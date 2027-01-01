@@ -12828,7 +12828,10 @@ package body PSC.Trees.Semantics.Dynamic is
                       and then Static.Sym_Is_By_Ref
                                   (Comp_Sem.Associated_Symbol);
                      Actual_Might_Be_Null : constant Boolean :=
-                       Resolved_Type (Actual_Operand).Value_Is_Optional;
+                       Resolved_Type (Actual_Operand) /= null
+                       --  It is null for the name of an operation
+                       and then
+                         Resolved_Type (Actual_Operand).Value_Is_Optional;
                   begin
                      if Debug_Code_Gen then
                         Put_Line

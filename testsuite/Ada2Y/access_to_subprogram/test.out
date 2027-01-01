@@ -45,6 +45,18 @@ Pick (4): TRUE
  11
 Up (False): TRUE
  9
+*** dereferences.adb
+ 10 15 15 21
+ 3
+Hello
+ 15 3
+ 11 13 42
+ 5
+ 10
+ 12 13
+ 8 9
+Constraint_Error for a renaming
+Constraint_Error for an actual
 *** derived_types.adb
  1 2 3
 Hello
@@ -113,6 +125,34 @@ ferry
 *** membership.adb
 TRUEFALSE
 FALSETRUE
+*** null_exclusions.adb
+assignment: Constraint_Error
+assignment of a pointer: Constraint_Error
+conversion: Constraint_Error
+qualified expression: Constraint_Error
+conversion to another type: Constraint_Error
+object: Constraint_Error
+object without a value: Constraint_Error
+object of an anonymous type: Constraint_Error
+SF is still 2
+parameter: Constraint_Error
+parameter with not null: Constraint_Error
+parameter of an anonymous type: Constraint_Error
+in out parameter: Constraint_Error
+out parameter: Constraint_Error
+unchanged 2
+result: Constraint_Error
+result with not null: Constraint_Error
+component: Constraint_Error
+aggregate: Constraint_Error
+array aggregate: Constraint_Error
+array component: Constraint_Error
+default of a variant: Constraint_Error
+ 3
+FALSETRUETRUE
+container: Constraint_Error
+ 2 1
+generic: Constraint_Error
 *** null_values.adb
 CE 1
 CE 2
