@@ -1,6 +1,6 @@
 # Elementary parameters by copy (RM 6.2 (3), 6.4.1)
 
-Status: plan, 2026-12-31. Not implemented. The user proposed a temporary at the call site; section 3 compares that with a copy in the called subprogram.
+Status: plan, 2026-12-31. Not implemented. The copy is made at the call site, as the user proposed.
 
 ## 1. What is wrong
 
@@ -26,40 +26,35 @@ Composite objects are not concerned: we pass them by reference, which 6.2 allows
 representation, or a scalar variable with narrower bounds or a predicate of its own (`Copy_Scalar`). It evaluates indices once (`Fix_Indices`), but it
 handles only names and array components, so neither `F (X).C` nor `Q.all.C` with a changing `Q`, and only calls that are statements.
 
-## 3. Where to copy
+## 3. The copy at the call site
 
-**(a) At the call site**, as the user proposed: a temporary, initialized from the actual for `in out` (and for `out` if the type is an access type or has a default
-value), else null; its address is passed, and its value is assigned to the actual after the call.
+The caller makes a temporary, and initializes it from the actual for `in out`, and for `out` if the type is an access type or has a default value; otherwise
+it is null. It passes the address of the temporary, and assigns the temporary to the actual after the call. If an exception ends the call, the assignment is not reached.
 
-* Most of it exists (section 2).
-* To do: evaluate every kind of name once, by taking its address first; calls of functions within expressions, where a block with statements is not
-  possible; calls of entries and of protected operations; the hidden calls that the front end makes.
-* The code of each call grows, which matters for the limit of 32,000 instructions for a subprogram.
+This is done where the code for a call is made (`Emit_Call` and `Emit_Call_Operands` in `dynamic.adb`), not by more blocks like those of `With_Copy_Back`:
 
-**(b) In the called subprogram:** it gets the address as now. When it starts, it copies the value to a local variable, which the body uses in place of the parameter. Directly
-before a return, it stores the local variable at the address. If an exception ends the call, then nothing is stored.
+* The address of the actual is computed once, before the call, and kept. So every kind of name works, also if the body changes `I` in `A (I)`.
+* All calls written by the user go through this place: statements, functions within expressions, dispatching calls, and those through access values.
+* The postcondition is checked in the called subprogram (or in `T@Call` for an access type), so before the assignment (6.1.1 (35)).
+* The called subprograms do not change, nor do imported ones or those of the dialect.
 
-* One place, for all calls: statements, functions, dispatching, through access values, of formal subprograms, and from compiled code.
-* The address is computed once, by the caller, before the call. So the right component is changed even if the body changes `I` or `Q`.
-* The postcondition is evaluated before the value is stored, as 6.1.1 (35) says, and sees the local variable.
-* `With_Copy_Back` stays as it is for the actuals that need a check or a conversion.
-* Only `Return_Op` is emitted at the end of a subprogram, in two places of `dynamic.adb`.
+`With_Copy_Back` stays for the actuals that need a range check, a predicate check or a conversion afterwards.
 
-*Recommended:* (b). The effect for the program is that of (a).
+*Alternative, not chosen:* a copy in the called subprogram. It makes less code if there are many calls, but accept statements and entry bodies would need it separately,
+and the check against the subtype of the actual still has to be at the call.
 
-## 4. Steps for (b)
+## 4. Steps
 
 1. Objectives and tests in `ACATS_2Y/Tests_RM_6_2`, for the cases of section 1, also with entries, protected operations, generic units, renamings, nested subprograms that
    use the parameter, recursion, and a parameter passed on as an `in out` parameter.
-2. `dynamic.adb`: for a by-reference parameter of an elementary type of a subprogram in strict Ada, a local variable with the value, and the location of the parameter is that variable. An
-   `out` parameter is copied in as well; that is required for access types and types with a default value, and does no harm for the others.
-3. Store the values before each return, after the postcondition.
-4. Accept statements and entry bodies, which are not compiled as ordinary subprograms.
-5. Measure the time of the sharing benchmarks and of the library. If needed, do not copy in units of the library.
-6. Ada2Y, a sample of the ACATS, compiled code; then the full checks, and the notes.
+2. `dynamic.adb`: the temporary, the saved address, and the assignment after the call, for calls of subprograms.
+3. Calls of entries and of protected operations, which the front end turns into other calls.
+4. Measure the time of programs with many such calls, and the length of the code (a subprogram is limited to 32,000 instructions). No temporary is
+   needed if the actual is itself a temporary, as in the blocks of `With_Copy_Back`.
+5. Ada2Y, a sample of the ACATS, compiled code; then the full checks, and the notes.
 
 ## 5. Risks
 
-* A formal private type of a shared generic unit, or a private type whose full type is elementary, must be recognized where the code is made.
-* Parameters of imported operations, and of the units written in the dialect, must stay as they are.
+* A private type whose full type is elementary, or a formal type of a shared generic unit, must be recognized where the code is made.
 * Code of the library that relies on the variable being changed during the call.
+* Hidden calls made by the front end, whose parameters must perhaps stay by reference.
