@@ -37,18 +37,20 @@ arrays, `T@Matches` for discriminants, `Note_Tag` and `Check_Tag` for tags. So a
 without that check, and without the sliding.
 
 What is missing is to know, where the assignment is compiled, whether the object is constrained. For a variable or a
-component this is known from the declaration, and for a dereference from the access type. For a parameter it is not.
+component this is known from the declaration, and for most dereferences from the access type. For a parameter it is not, nor for
+a dereference of a general access type whose designated type has discriminants with defaults.
 
 ## 3. Design
 
 ### 3.1 The view of an object
 
-`Strict_Ada.Constrained_Aspect (Name) return Aspect_Value`, with the values `Is_True`, `Is_False` and `Of_Actual`, gives
+`Strict_Ada.Constrained_Aspect (Name) return Aspect_Value`, with the values `Is_True`, `Is_False`, `Of_Actual` and `Of_Object`, gives
 the aspect of any name:
 
 * a variable: its own aspect, else that of its subtype, else the defaults of 3.3 (paragraphs C and D);
 * a component: its own, else that of its subtype, else False if the component subtype is unconstrained;
-* `P.all`: that of the access type, else the three rules of paragraph E. Its value is known at compile time;
+* `P.all`: that of the access type, else the three rules of paragraph E. Its value is known at compile time, except for a general access
+  type that says nothing and whose designated type is nonlimited and has discriminants with defaults: `Of_Object` (P12);
 * a formal parameter or a generic `in out` formal object: its own, else `Of_Actual`;
 * a renaming: that of the renamed object; a view conversion: that of its operand;
 * anything with a constrained nominal subtype: True, also if the object itself is not constrained.
@@ -90,8 +92,20 @@ the parameter as a whole, uses `'Constrained`, or passes it on.
 
 *If the formal has the aspect or a constraint*, its body does not look at the word.
 
-*A dereference* needs nothing at run time: the aspect belongs to the access type (paragraph E). This makes `P.all` constrained for
-a general access type that designates an unconstrained variable. GNAT does the same; see P12 of the problems.
+*A dereference* mostly needs nothing at run time, since the aspect belongs to the access type (paragraph E). The exception is `Of_Object`:
+by P12 of the problems, a general access type to a type like `Msg (Len : Small := 0)` can designate both an unconstrained variable and a
+constrained object (one that is allocated, or declared with a constraint), and only the object tells which. GNAT takes all of them to be
+constrained, which is an error (`GNAT_Issues_RM_3_10_2_General_Access_Unconstrained.md`).
+
+So for these types alone, the object has a mark "constrained":
+
+* Only nonlimited types with defaults for their discriminants have it. Others pay nothing.
+* It is set by an allocator, and for an aliased variable or component with a constraint.
+* An assignment replaces the object, and must keep the mark of the target, not copy that of the value.
+* The check of an assignment to `P.all`, `P.all'Constrained`, and the hidden parameter for the actual `P.all` read it.
+
+Where to put the mark is to be measured in step 2: a bit of the header (from the lock index), or a hidden component of the record. This mark doesn't replace
+the hidden parameter: it describes the object, while the parameter describes the caller's view.
 
 ### 3.3 The implicit initial value of an array
 
@@ -104,7 +118,7 @@ The check is made for an assignment to the component itself. An assignment to an
 check (P4). This is what happens now if nothing is added: the check belongs to the assignment of the component, not to the type. Aggregates
 and default values make no check either.
 
-Such a component of a variable is not *known to be constrained* (P11), so neither a part of it can be renamed nor its
+Such a component of a nonlimited variable is not *known to be constrained* (P11, a correction of 3.3 (23.3/3), on which 8.5.1 (5/5) relies), so neither a part of it can be renamed nor its
 `'Access` be taken. I plan to enforce this, as the interpreter would use a reference into an object that is gone.
 
 ### 3.5 Arrays of an indefinite component subtype
@@ -114,8 +128,7 @@ indefinite and has no implicit initial value; unknown discriminants; discriminan
 arrays of arrays. Users: the initial value of a variable (3.3.1 (5/2)), an uninitialized allocator (4.8), a component without
 a default (3.6 (10)), `<>` in an aggregate, and the actual type for a definite formal type (`psc-trees-semantics-actual_types.adb`).
 
-The wording "and has no implicit initial value" is mine: without it an array of String would be
-indefinite, while a record with a String component is not. See question 7.
+So an array of String is definite, like a record with a String component (confirmed by the user).
 
 Storage: a component of an array is a word, or a pointer to a large object in the same region, so elements of different sizes, or with
 different tags, need nothing new. Assignment to an element of a class-wide subtype needs the code of step 6 for tags.
@@ -173,7 +186,8 @@ Each step ends with the tests that it makes pass, notes and a commit.
    constrained if 3.3 D says so. Tests: C331001 (without D, F, G), C360003, B360002, B331001 (3.3.1-2).
 2. **Hidden parameters, as in Ada 2022.** Section 3.2. This corrects the two rows marked wrong in section 2, and
    `'Constrained`, independently of the AI. First a search for tests of the ACATS that fail for this reason; new ones for what they leave out,
-   among them 6.4.1-8: a constrained formal that is passed on. Entries and protected operations included.
+   among them 6.4.1-8: a constrained formal that is passed on. The mark for `Of_Object`, with
+   general access types to a variable, to a variable with a constraint, and to an allocated object. Entries and protected operations included.
 3. **The aspect** for variables, subtypes, types and components, static only: `Constrained_Aspect`,
    `T@Is_Constrained`, and the rules where it can be given. Components with True: 3.3-D3. Tests: B330002, C330003, B331001, C331001,
    C372001 (1 to 3).
@@ -211,12 +225,16 @@ Answered by the user on 2027-01-01:
 5. "Component subtype" in 3.3.1 (13/5) (P1). Arrays can have components of any subtype, and are then indefinite (P10, section 3.5). So the
    accessibility check in array aggregates can fail, and is made (P2).
 6. Limited objects and AI22-0164-4 (P9): wait until the ARG has discussed the problems.
+7. An array of String is definite: an array subtype is indefinite only if its component subtype has no implicit initial value (P10).
+8. `P.all` for a general access type: as in Ada 2022 (P12, section 3.2).
 
 Open:
 
-7. **Is an array of String definite?** I recommend yes: only a component subtype *without an implicit initial value*
-   makes the array subtype indefinite. Then `array (Language) of String` needs no initial value, like a record with a String
-   component. Taken literally, answer 5 makes it indefinite, as String is.
-8. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
-9. **P11 and P13**, which are new: reject the renaming of a part of a component with `Constrained => True`, and profiles that differ in
-   `Constrained => False`? I recommend both, before the ARG has decided, as the alternative is a dangling reference.
+9. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
+10. **P11 and P13**, after the explanations now in the problems file:
+    * P11: reject the renaming of `X.Name (3)` and `X.Name'Access` if Name is a component with `Constrained => True` and X a
+      nonlimited variable;
+    * P13: take the aspect of a parameter as part of its nominal subtype, so that static matching compares it, and check
+      generic formal subprograms at the instantiation.
+
+    I recommend both, before the ARG has decided, as the alternative is a dangling reference.
