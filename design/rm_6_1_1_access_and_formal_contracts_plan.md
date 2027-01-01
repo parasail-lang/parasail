@@ -1,6 +1,6 @@
 # Pre and Post of access-to-subprogram types and formal subprograms in strict Ada (RM 6.1.1)
 
-Item 14 of `ada_2022_gaps.md`. **Done on 2026-12-31**, with both recommendations of section 6; section 7 says what differs from the plan and what is
+See `ada_2022_gaps.md`. **Done on 2026-12-31**, with both recommendations of section 6; section 7 says what differs from the plan and what is
 left. The text before it is the plan as it was written, so "today" there means before the implementation.
 
     type Updater is access procedure (Value : in out Integer; By : Integer := 2)
@@ -88,7 +88,7 @@ The expressions are checked in the generic unit itself, not only in instances, a
 6. The table of aspects (no more warnings), notes, and the round of checks.
 
 New topics in Ada2Y: `access_type_contracts`, `formal_contracts`, and `access_type_contract_errors`. After each step: all of Ada2Y and ACATS_2Y, and a random sample of ACATS 4.2.
-**After step 6, the full ACATS, the six language suites and compiled code**: they have not run since item 12, and steps 1 and 2 change calls and instances in general.
+**After step 6, the full ACATS, the six language suites and compiled code**: they have not run since `Bounded_Indefinite_Holders`, and steps 1 and 2 change calls and instances in general.
 
 ## 5. Risks
 

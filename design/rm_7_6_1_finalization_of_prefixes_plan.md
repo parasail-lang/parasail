@@ -1,6 +1,6 @@
 # Finalization of the result in `F (X).C` (RM 7.6.1)
 
-Plan of 2026-12-28, for item (B) of `ada_2022_gaps.md`. Steps 1 to 5 were
+Plan of 2026-12-28, see `ada_2022_gaps.md`. Steps 1 to 5 were
 done on the same day (section 8); 6 and 7 are open and await the user's decision. Question 3 has its own plan now,
 `rm_a_18_2_tampering_and_iterators_plan.md`.
 How finalization works in general is in `ada_exceptions_and_finalization.md`.

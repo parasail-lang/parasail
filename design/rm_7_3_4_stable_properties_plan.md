@@ -1,6 +1,6 @@
 # Stable properties in strict Ada (RM 7.3.4)
 
-Item 13 of `ada_2022_gaps.md`. **Implemented on 2026-12-31**, with both recommendations of section 6; section 7 has the results. Sections 1 to 6
+See `ada_2022_gaps.md`. **Implemented on 2026-12-31**, with both recommendations of section 6; section 7 has the results. Sections 1 to 6
 are the plan as it was approved. Before this work the aspect only gave the warning that it has no effect.
 
     type Tank is private
@@ -116,7 +116,7 @@ The code is in `semantics/psc-trees-semantics-stable_properties.ad[sb]`.
 
 C734001, C734002 and B734001 pass, 138 tests of ACATS_2Y in all, and the 95 topics of Ada2Y. Random samples of ACATS 4.2 (200 tests each, seeds 72 and 73)
 lost none: CXAG002 ran out of time under load, and passed when repeated. The full ACATS, the six language suites and compiled code have
-not been run since item 12; they are due at the end of the next major task.
+not been run since `Bounded_Indefinite_Holders`; they are due at the end of the next major task.
 
 **Class-wide contracts**, three corrections that don't depend on the aspect (`class_wide_contracts/class_wide_functions.adb`):
 

@@ -1,6 +1,6 @@
 # The scope of use clauses (RM 8.4)
 
-Status: implemented 2026-12-31, except section 5; see section 6. Item 23 of `ada_2022_gaps.md`, which the user moved to the front.
+Status: implemented 2026-12-31, except section 5; see section 6. See `ada_2022_gaps.md`, which the user moved to the front.
 
 ## 1. What is wrong
 

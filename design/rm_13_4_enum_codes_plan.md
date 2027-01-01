@@ -27,4 +27,4 @@ Status: done 2027-01-01. The objectives and tests are in `ACATS_2Y/Tests_RM_13_4
 
 * `Unchecked_Conversion` and streams use the position number, not the code.
 * `X'Enum_Rep`, where X is an object, is an extension of GNAT and not supported.
-* `'Preelaborable_Initialization` is part of item 22.
+* `'Preelaborable_Initialization` is part of `rm_10_2_1_preelaboration_plan.md`.

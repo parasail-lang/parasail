@@ -1,6 +1,6 @@
 # Plan: the packages Stable in containers, and Iterator_View (RM A.18, 5.5.1, 5.5.2)
 
-Item 8 of `ada_2022_gaps.md`. Ada 2022 (AI12-0111-1) gives each container a nested package
+See `ada_2022_gaps.md`. Ada 2022 (AI12-0111-1) gives each container a nested package
 `Stable` with a container type that cannot be tampered with. An object is either a view of an
 ordinary container, given by the discriminant `Base`, or a container of its own, made by
 `Copy` or a similar function. While a view exists, tampering with the elements of the ordinary

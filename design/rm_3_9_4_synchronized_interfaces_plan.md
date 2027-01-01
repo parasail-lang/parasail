@@ -1,6 +1,6 @@
 # Synchronized, task and protected interfaces (RM 3.9.4)
 
-Item (D) of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
+See `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day, with hidden primitives
 for select and requeue (3.2), step 3 as part of the work, and the order of the steps as proposed.
 **Done: steps 1 to 9.**
 

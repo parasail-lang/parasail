@@ -1,6 +1,6 @@
 # Defaults of formal types in strict Ada (RM 12.5)
 
-Item 11 of `ada_2022_gaps.md`. Plan of 2026-12-30, approved by the user the same day. All steps are done.
+See `ada_2022_gaps.md`. Plan of 2026-12-30, approved by the user the same day. All steps are done.
 
     generic
        type Count is range <> or use Natural;

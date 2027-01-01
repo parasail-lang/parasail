@@ -1,6 +1,6 @@
 # Ada.Containers.Bounded_Indefinite_Holders in strict Ada (RM A.18.32)
 
-Item 12 of `ada_2022_gaps.md`. Plan of 2026-12-31, for review.
+See `ada_2022_gaps.md`. Plan of 2026-12-31, for review.
 
     package Shapes is new Ada.Containers.Bounded_Indefinite_Holders
       (Shape'Class, Max_Element_Size_In_Storage_Elements => 100);
@@ -73,7 +73,7 @@ BXAI010 misses two errors. Both are general, and neither concerns this package:
 * None of the rules for preelaborated units is checked (10.2.1 (5 to 10)), so neither is `Preelaborable_Initialization`.
 
 The aspect `Preelaborable_Initialization => Element_Type'Preelaborable_Initialization` is accepted without effect; the
-attribute itself is item 20.
+attribute itself came with `rm_10_2_1_preelaboration_plan.md`.
 
 Also found with GNAT's help: the default `is <>` for `"="` is found for a private type of another package without a use
 clause (12.6 (10), 8.4).

@@ -1,6 +1,6 @@
 # Missing units of the library: Command_Line, Directories, Calendar, bounded containers
 
-Item (E) of `ada_2022_gaps.md` (6 in its table). Plan of 2026-12-29, approved by the user the same day;
+See `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day;
 section 8 has the decisions.
 RM: 9.6.1 (`Calendar.Time_Zones`, `.Arithmetic`, `.Formatting`), A.15 (`Command_Line`), A.16
 (`Directories`), A.18.19 to A.18.25 (bounded containers).
@@ -106,7 +106,7 @@ and so on) also use the host.
 `Set_Directory` changes the directory of the whole interpreter. All sources should have been read by then, which
 step 4 has to check.
 
-`Ada.Directories.Hierarchical_File_Names` (item 12 of the order) is mostly computation on names, and CXAG002 needs
+`Ada.Directories.Hierarchical_File_Names` is mostly computation on names, and CXAG002 needs
 it. **Recommended:** include it here. `Ada.Directories.Information` is optional and not planned.
 
 ## 7. Steps, with a commit after each
@@ -134,7 +134,7 @@ ACATS_2Y, and a random sample of the ACATS. 28 more C tests of the ACATS can pas
 3. **Arguments**: no `--`. The flags of the compiler go before `-run` or `-command`, those of the program after it; see
    section 5.
 4. **Extra units**: the queues, `Indefinite_Holders` and `Hierarchical_File_Names` are included.
-   `Bounded_Indefinite_Holders` stays with item 12.
+   `Bounded_Indefinite_Holders` has a plan of its own, `rm_a_18_32_bounded_indefinite_holders_plan.md`.
 5. **Streams of containers** are corrected (step 7).
 
 ## 9. Progress and findings

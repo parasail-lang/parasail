@@ -2,8 +2,8 @@
 
 Plan of 2026-12-28, for the question that was left open in
 `rm_7_6_1_finalization_of_prefixes_plan.md` (section 7). The user chose A with E on 2026-12-29.
-All six steps were done on that day; section 8 says what was learned. This was item 9 of
-`ada_2022_gaps.md`. The nested packages `Stable` (item 8) came later, see `rm_a_18_stable_containers_plan.md`.
+All six steps were done on that day; section 8 says what was learned. See also
+`ada_2022_gaps.md`. The nested packages `Stable` came later, see `rm_a_18_stable_containers_plan.md`.
 
 ## 1. The problem
 
@@ -120,7 +120,7 @@ returns a specific type `new Limited_Controlled and Forward_Iterator`, with the 
 
 ## 5. Recommendation
 
-**A, with E.** A is what the RM says and it is needed in any case for items 8 and 9. E tells the
+**A, with E.** A is what the RM says and it is needed in any case for the checks of this plan and for `Stable`. E tells the
 author what to write instead, before the program runs. C is possible on top of A at any time, if programs
 written for GNAT should run unchanged; it is left out because it gives up the `Program_Error` that the
 RM asks for. B is not recommended.
@@ -142,7 +142,7 @@ Each step is a commit, with tests.
    each `V (I) := ...`, and should be measured first.
 6. *The warning.*
 
-`Stable` (item 8) with `Iterator_View` has its own plan, `rm_a_18_stable_containers_plan.md`.
+`Stable` with `Iterator_View` has its own plan, `rm_a_18_stable_containers_plan.md`.
 
 Points to watch:
 

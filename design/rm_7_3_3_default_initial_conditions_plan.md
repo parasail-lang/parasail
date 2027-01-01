@@ -1,6 +1,6 @@
 # Default initial conditions in strict Ada (RM 7.3.3)
 
-Item 7 of `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day with
+See `ada_2022_gaps.md`. Plan of 2026-12-29, approved by the user the same day with
 both recommendations of section 6. At the start the aspect gave the warning that it has no effect, and nothing was checked.
 
     type Stack is private
@@ -98,7 +98,7 @@ task; this one is small, so they can wait for the next one.
 
 * *Extensions* of 11/5. GNAT accepts the aspect without a value, and `=> null` as in SPARK. Both stay errors.
 * *Rules of Ada 202Y elsewhere*: internal calls in the condition of a protected type (9.5 (7.5/6)) and preelaborable
-  initialization (10.2.1 (11.19/6)). `Preelaborable_Initialization` is item 20 of the gaps.
+  initialization (10.2.1 (11.19/6)). `Preelaborable_Initialization` has a plan of its own, `rm_10_2_1_preelaboration_plan.md`.
 
 ## 5. Risks
 

@@ -75,16 +75,21 @@ Features that are older than Ada 2022, which the survey found missing:
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
 one subclause.
 
-## 2. Remaining, in order
+## 2. What comes next
 
-The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Items 14 to 23 are done as well. The order since 2026-12-31: the
-range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (done 2027-01-01), 16 (done), the small
-items 15, 17, 19, 20 and 21 (done), 18 and 22 (done). An aspect that has
-no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
-of them.
+All features of Ada 2022 that were on the list of remaining work are in the table of section 1. (Until 2027-01-01 that list
+had numbers, from 1 to 23; they are not used any more.)
 
-Nothing on this list is left.
+The user chose these gaps of section 4 to be closed next (2027-01-01):
+
+* `C + 1` for a value C of an enumeration type is to be rejected.
+* A call that fits two use-visible subprograms is to be reported as ambiguous.
+* `X'Access` and `X'Unchecked_Access` are to require that X is aliased.
+* The components of a private type are not to be visible before its full declaration.
+* Static expressions of type universal_real, and named numbers, are to be exact.
+
+The other gaps of section 4 have no order yet. An aspect that has no effect gives a warning since 2026-12-28; the table in
+`semantics/psc-ada_aspects.adb` shows all of them.
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
 (`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0

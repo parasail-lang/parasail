@@ -1,6 +1,6 @@
 # Plan: Ada.Streams.Storage (RM 13.13.1)
 
-Item 10 of `ada_2022_gaps.md`. Ada 2022 (AI12-0293-1) has streams in memory: the abstract type
+See `ada_2022_gaps.md`. Ada 2022 (AI12-0293-1) has streams in memory: the abstract type
 `Ada.Streams.Storage.Storage_Stream_Type` with `Element_Count` and `Clear`, and two implementations,
 `Storage.Unbounded.Stream_Type` and `Storage.Bounded.Stream_Type (Max_Elements)`.
 

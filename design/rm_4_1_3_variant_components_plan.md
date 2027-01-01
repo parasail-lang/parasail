@@ -1,6 +1,6 @@
 # Components of variants that do not exist (RM 4.1.3)
 
-Item (C) of `ada_2022_gaps.md`, 2026-12-29. RM 4.1.3(15): if the object or value denoted by the
+See `ada_2022_gaps.md`, 2026-12-29. RM 4.1.3(15): if the object or value denoted by the
 prefix does not have the component, `Constraint_Error` is raised.
 
 The gap was wider than an assignment. Reading an elementary component, using one as a parameter of any
