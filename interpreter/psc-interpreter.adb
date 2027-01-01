@@ -2523,9 +2523,10 @@ package body PSC.Interpreter is
    function Assigned_In_Place
      (Old_Value, New_Value : Word_Type) return Boolean;
    --  Return True if an assignment in strict Ada must replace the components
-   --  of Old_Value, and keep the object itself.  This is so for a tagged
-   --  object, since class-wide objects made for parameters can refer to it,
-   --  and for such a class-wide object.
+   --  of Old_Value, and keep the object itself, since a renaming, a
+   --  parameter, or a class-wide object made for a parameter can refer to it
+   --  or to one of its components.  This is so for records, and for arrays if
+   --  the length does not change.
 
    function Assigned_In_Place
      (Old_Value, New_Value : Word_Type) return Boolean
@@ -2548,7 +2549,22 @@ package body PSC.Interpreter is
            Skip_Over_Op_Map (Large_Obj_Type_Desc (New_Value));
       begin
          if Old_Type = New_Type then
-            return Old_Type.Is_Polymorphic or else Old_Type.Is_Tagged;
+            if Old_Type.Type_Kind = Basic_Array_Kind then
+               return Content_Of_Virtual_Address
+                 (Old_Value + Large_Obj_Header_Size) =
+                   Content_Of_Virtual_Address
+                     (New_Value + Large_Obj_Header_Size);
+            end if;
+            return Old_Type.Is_Polymorphic or else Old_Type.Is_Tagged
+              or else Old_Type.Is_Strict_Ada
+              or else
+                (Old_Type.Num_Components = 2
+                 and then Old_Type.Type_Kind = Normal_Kind
+                 and then Skip_Over_Op_Map
+                   (Old_Type.Components (2).Type_Desc).Type_Kind =
+                     Basic_Array_Kind);
+            --  The last case is that of Array_Types.Array_Type.  If the
+            --  length is another one, then only its parts are replaced.
          else
             --  The destination can be a view conversion of an object of a
             --  derived type.  Only the components of the ancestor change.
@@ -2575,6 +2591,36 @@ package body PSC.Interpreter is
             Check_Is_Large (New_Value);
 
             if Assigned_In_Place (Old_Value, New_Value) then
+               if Skip_Over_Op_Map (Large_Obj_Type_Desc (New_Value)).Type_Kind
+                 = Basic_Array_Kind
+               then
+                  declare
+                     Comp_Type : constant Type_Descriptor_Ptr :=
+                       Basic_Array_Comp_Type (Large_Obj_Type_Desc (New_Value));
+                     Are_Small : constant Boolean := Is_Small (Comp_Type);
+                  begin
+                     for I in 1 .. Offset_Within_Area
+                       (Content_Of_Virtual_Address
+                          (New_Value + Large_Obj_Header_Size))
+                     loop
+                        declare
+                           Offset : constant Offset_Within_Area :=
+                             Large_Obj_Header_Size + I;
+                           Old_Part : constant Word_Ptr :=
+                             Virtual_To_Physical_Address (Old_Value + Offset);
+                           New_Part : constant Word_Ptr :=
+                             Virtual_To_Physical_Address (New_Value + Offset);
+                        begin
+                           if Are_Small then
+                              Old_Part.all := New_Part.all;
+                           else
+                              Assign_Word
+                                (Context, Comp_Type, Old_Part, New_Part.all);
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end if;
                for I in 1 .. Skip_Over_Op_Map
                  (Large_Obj_Type_Desc (New_Value)).Num_Components
                loop

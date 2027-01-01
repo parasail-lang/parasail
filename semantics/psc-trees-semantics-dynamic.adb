@@ -6158,6 +6158,10 @@ package body PSC.Trees.Semantics.Dynamic is
       Type_Desc.Is_Abstract := Assoc_Module.Is_Abstract;
       Type_Desc.Is_Tagged :=
         Static.Interface_Part (Assoc_Module).Is_Tagged;
+      Type_Desc.Is_Strict_Ada := Assoc_Module.Associated_Symbol /= null
+        and then Assoc_Module.Associated_Symbol.Enclosing_Region /= null
+        and then Symbols.Is_Strict_Ada_Region
+          (Assoc_Module.Associated_Symbol.Enclosing_Region);
       Type_Desc.Is_Partially_Abstract := Assoc_Module.Is_Partially_Abstract;
       Type_Desc.Is_Concurrent := Assoc_Module.Is_Concurrent;
 
@@ -7830,6 +7834,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Num_Interface_Op_Maps => 0,
                Interface_Op_Maps => null,
                Is_Tagged => False,
+               Is_Strict_Ada => False,
                Equality_Op => 0,
                Controlled_Ops => (others => 0),
                Interface_Views => null,

@@ -2716,6 +2716,9 @@ package PSC.Interpreter is
 
             Is_Tagged              : Boolean := False;
             --  True for a tagged type of strict Ada
+            Is_Strict_Ada          : Boolean := False;
+            --  True for a record or private type declared in strict Ada,
+            --  whose objects stay where they are when they are assigned to
             Equality_Op            : Operation_Index := 0;
             --  In strict Ada, the "=" that the user declared for a tagged
             --  type, not counting one that is inherited
