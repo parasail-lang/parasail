@@ -1,17 +1,19 @@
 # Plan: unconstrained objects (AI22-0148-3)
 
-Status: plan, for review. Nothing is implemented. Written 2027-01-01 from AI22-0148-3/04 (2026-12-07, ARG Approved).
+Status: plan, revised after the answers of the user on 2027-01-01 (section 7). Nothing is implemented. Written from AI22-0148-3/04
+(2026-12-07, ARG Approved), with the corrections in the problems file.
 
 Material in `ACATS_2Y/Tests_AI22-0148-3`: the objectives (`Unconstrained_Objects_Objectives.txt`), 18 tests, and the
-open problems P1 to P9 of the AI (`AI22-0148-3_Problems.md`). Numbers such as 3.3-B4 are those of the objectives.
+problems P1 to P15 of the AI, with suggested wording (`AI22-0148-3_Problems.md`). Numbers such as 3.3-B4 are those of the objectives.
 
 ## 1. What the AI adds
 
 * An aspect `Constrained` for variables, components, subtypes, types, access types, `in out` and `out` parameters, and
   formal `in out` objects. If it is False, the bounds, discriminants or tag of the object can change by assignment.
 * `S : String;` is allowed. S starts as an empty array, and is not constrained.
-* Components can be of an indefinite subtype: an unconstrained array without more ado, other indefinite subtypes with a
-  default expression. Such components are not constrained.
+* Components can be of an indefinite subtype. A record component needs a default expression unless it has an implicit initial
+  value, as an unconstrained array has. An array can have any component subtype; if that is indefinite, so is the array
+  subtype (P10). Such components are not constrained.
 * Checks that go with this: accessibility of tags and access discriminants, `'Access`, renaming, static matching.
 
 ## 2. What there is
@@ -35,7 +37,7 @@ arrays, `T@Matches` for discriminants, `Note_Tag` and `Check_Tag` for tags. So a
 without that check, and without the sliding.
 
 What is missing is to know, where the assignment is compiled, whether the object is constrained. For a variable or a
-component this is known from the declaration. For a parameter or a dereference it is not.
+component this is known from the declaration, and for a dereference from the access type. For a parameter it is not.
 
 ## 3. Design
 
@@ -46,9 +48,12 @@ the aspect of any name:
 
 * a variable: its own aspect, else that of its subtype, else the defaults of 3.3 (paragraphs C and D);
 * a component: its own, else that of its subtype, else False if the component subtype is unconstrained;
-* `P.all`: that of the access type, else the three rules of paragraph E;
+* `P.all`: that of the access type, else the three rules of paragraph E. Its value is known at compile time;
 * a formal parameter or a generic `in out` formal object: its own, else `Of_Actual`;
-* a renaming: that of the renamed object; a view conversion: that of its operand.
+* a renaming: that of the renamed object; a view conversion: that of its operand;
+* anything with a constrained nominal subtype: True, also if the object itself is not constrained.
+
+The value of the aspect has to be a static expression (P3); anything else is an error.
 
 The hidden constant `T@Is_Constrained` records the aspect of a type or subtype, as the other hidden constants do for
 bounds (`subtype_bounds.md`), so derived and renamed subtypes find it in the same way. An aspect for an object is kept
@@ -59,34 +64,70 @@ predicate "known to be constrained" (3.3 (23.3)).
 
 ### 3.2 Parameters
 
-If the formal parameter is of an unconstrained composite subtype, of mode `in out` or `out`, and does not specify
-the aspect, whether it is constrained comes with the call. Three ways:
+Whether a formal parameter of mode `in out` or `out` is constrained depends on the *caller's view* of the actual, not on the
+object. If an unconstrained X is passed to a formal F of a constrained subtype, and F is passed on to a formal G that
+says nothing, then `G'Constrained` is True. GNAT does this, too. So a mark in the object would be wrong, and the information has
+to come with the call, as a hidden parameter (decided by the user, 2027-01-01).
+
+*Who passes it.* Every call of an operation that has an `in out` or `out` parameter whose type is composite and has an
+unconstrained first subtype: an array type without bounds, a type with discriminants, or a class-wide type. Only the type decides,
+so that the two sides agree for overriding and renamed operations, access-to-subprogram types, and formal subprograms, whose
+subtypes and aspects can differ.
+
+*The value* is that of `Constrained_Aspect` for the actual: True or False if it is known, and the caller's own
+hidden parameter for a formal (`Of_Actual`). One Boolean for each such parameter.
+
+*How it is passed.* Two ways, with the same meaning:
 
 | | How | For and against |
 |---|---|---|
-| a | a hidden Boolean parameter | exact. But it changes the profile, which has to agree for overriding, access-to-subprogram types, formal subprograms and the compiled code |
-| **b** | a mark in the object itself: a bit in the header of a large object | no change of profiles, and it works for `P.all` too. The bit has to be set when an object becomes the value of a constrained variable, and it must not be copied with a value |
-| c | the caller checks after the call | wrong place of the exception, and the actual has been changed by then |
+| a1 | real parameters in the profile, added in the semantic phase | plain, but every place that builds or compares a profile has to know them: wrappers, operation maps, entries, imported operations |
+| **a2** | one word with a bit for each parameter, set by an instruction just before the call, and read at the start of the body | no change of profiles. It is how `Note_Collection` tells `"new_object"` its collection. A call of an entry has to put the word into its queue element, since another thread executes the body |
 
-I recommend (b). The bit says "this storage belongs to a constrained object". Before an assignment to an object whose
-aspect is `Of_Actual` the engine looks at the bit of the old value, and makes the check if it is set. The bit is set
-by the call, not by the declaration: for an actual that is constrained the caller sets it before the call, and it stays. An
-allocator sets it if its access type says so. An assignment that replaces the object keeps the bit of the old one.
+I recommend (a2). Nothing may be executed between the instruction and the call, so it comes after the evaluation of the operands. A
+body that needs the word copies it into a local variable first. It needs the word only if it assigns to
+the parameter as a whole, uses `'Constrained`, or passes it on.
 
-A null of the engine has no header. It occurs only for an `out` parameter that has not been initialized, and then there are
-no bounds or discriminants to compare with.
+*If the formal has the aspect or a constraint*, its body does not look at the word.
 
-The header is one word, and all 64 bits are in use: size (16), region (16), type (16), lock (15), on stack (1). The mark has to be
-taken from the lock index, which then has 14 bits, for up to 16383 protected objects and tasks in place of 32767. All
-code that reads the header has to agree, including compiled code; step 2 starts by listing those places. If that turns
-out to be too much, (a) remains, restricted to subprograms with such a parameter.
+*A dereference* needs nothing at run time: the aspect belongs to the access type (paragraph E). This makes `P.all` constrained for
+a general access type that designates an unconstrained variable. GNAT does the same; see P12 of the problems.
 
 ### 3.3 The implicit initial value of an array
 
 `S : String;` gets `T@Default`, an empty array whose lower bounds are those of the index subtypes. `T'First - 1` can be
 outside the base range. Then 3.3.1 can't be obeyed, and `Constraint_Error` is raised.
 
-### 3.4 Without the feature
+### 3.4 Components with `Constrained => True`
+
+The check is made for an assignment to the component itself. An assignment to an enclosing object replaces all of it, and makes no
+check (P4). This is what happens now if nothing is added: the check belongs to the assignment of the component, not to the type. Aggregates
+and default values make no check either.
+
+Such a component of a variable is not *known to be constrained* (P11), so neither a part of it can be renamed nor its
+`'Access` be taken. I plan to enforce this, as the interpreter would use a reference into an object that is gone.
+
+### 3.5 Arrays of an indefinite component subtype
+
+`Is_Indefinite (Sym)` in `Strict_Ada` gets the definition of P10: an unconstrained array; an array whose component subtype is
+indefinite and has no implicit initial value; unknown discriminants; discriminants without defaults and without a constraint. It calls itself for
+arrays of arrays. Users: the initial value of a variable (3.3.1 (5/2)), an uninitialized allocator (4.8), a component without
+a default (3.6 (10)), `<>` in an aggregate, and the actual type for a definite formal type (`psc-trees-semantics-actual_types.adb`).
+
+The wording "and has no implicit initial value" is mine: without it an array of String would be
+indefinite, while a record with a String component is not. See question 7.
+
+Storage: a component of an array is a word, or a pointer to a large object in the same region, so elements of different sizes, or with
+different tags, need nothing new. Assignment to an element of a class-wide subtype needs the code of step 6 for tags.
+
+### 3.6 `'Access`
+
+Both subtypes have to match statically without regard to the aspect. If they are unconstrained, the value of `Constrained_Aspect`
+for the prefix has to equal that of the access type, wherever each of them comes from (P5). So `S'Access` is illegal for `S : aliased String;` and an
+access type that says nothing. For an aliased formal parameter (`Of_Actual`) a run-time check compares the hidden parameter with the aspect
+of the access type, and raises `Program_Error`, as an accessibility check does; the AI does not say which exception.
+
+### 3.7 Without the feature
 
 Today the front end accepts `S : String;` and components of type String silently, so the use of the AI has to be
 *recognized* before it can be reported. That is the job of step 1. It is useful even if nothing else is done.
@@ -106,7 +147,7 @@ the AI is ARG Approved.
 |---|---|---|
 | the aspect `Constrained` of anything | the parser, `ada_strict.y`, where it handles the aspect | the aspect |
 | a variable of an unconstrained array subtype without initial value | semantic phase, `Obj_Decl_Action`, next to the test for discriminants (RM 3.3.1 (5/2)) | the subtype |
-| a component of an indefinite subtype | the same, for a component | the subtype |
+| a component of an indefinite subtype, of a record or an array | the same, for a component | the subtype |
 | an actual type that is definite only because of such a component | none: its declaration has been reported | |
 
 What the user sees:
@@ -127,20 +168,25 @@ The corrections to Ada 2022 in step 2 are not uses of the AI, and give no warnin
 
 Each step ends with the tests that it makes pass, notes and a commit.
 
-1. **Recognize the uses.** The line in the table, and the calls for variables and components. Then the values: an
-   empty array for `S : String;` and for components. Variables and components without the aspect are not constrained
-   if 3.3 D says so. Tests: C331001 (without D, F, G), C360003, B360002 (3.6-3, 3.6-4), B331001 (3.3.1-2).
-2. **Constrained parameters and allocated objects, as in Ada 2022.** Section 3.2, with the bit or the hidden parameter.
-   This corrects the two rows marked wrong in section 2, and `'Constrained`, independently of the AI.
-   New tests for 6.4.1 (16), 4.8 (6) and 3.7.2 (3) if the ACATS has none that fail today.
-3. **The aspect** for variables, subtypes, types and components, with its rules: `Constrained_Aspect`,
-   `T@Is_Constrained`, and the rules where it can be given. Tests: B330002, C330003, B331001, C331001, C372001 (1 to 3).
-4. **Access types.** Tests: C330004, B361001, B3A2019, C372001 (4).
+1. **Recognize the uses.** The line in the table, and the calls for variables and components. `Is_Indefinite`, and the rules that use it.
+   Then the values: an empty array for `S : String;` and for components. Variables and components without the aspect are not
+   constrained if 3.3 D says so. Tests: C331001 (without D, F, G), C360003, B360002, B331001 (3.3.1-2).
+2. **Hidden parameters, as in Ada 2022.** Section 3.2. This corrects the two rows marked wrong in section 2, and
+   `'Constrained`, independently of the AI. First a search for tests of the ACATS that fail for this reason; new ones for what they leave out,
+   among them 6.4.1-8: a constrained formal that is passed on. Entries and protected operations included.
+3. **The aspect** for variables, subtypes, types and components, static only: `Constrained_Aspect`,
+   `T@Is_Constrained`, and the rules where it can be given. Components with True: 3.3-D3. Tests: B330002, C330003, B331001, C331001,
+   C372001 (1 to 3).
+4. **Access types.** Tests: C330004, B361001, B3A2019, C372001 (4), and `'Access` for an aspect on the object.
 5. **Parameters and formal objects.** Tests: B641004, C641004, BC40004, CC40002, C372001 (5).
-6. **Tags.** Assignment to a class-wide object that is not constrained changes its tag. The accessibility checks in
-   5.2 (10) and in record aggregates (4.3.1 (20)). Tests: C520001, C431005.
-7. **Renaming and matching.** 8.5.1 (5/5) and 4.9.1 (2/5). Tests: B851008, B491001.
+6. **Tags.** Assignment to a class-wide object that is not constrained changes its tag. The component accessibility checks in
+   5.2 (10), for default values (3.3.1 (13)), and in record and array aggregates. Tests: C520001, C431005, and new ones for
+   3.3.1-6, 3.3.1-7 and 4.3.3-1.
+7. **Renaming and matching.** 8.5.1 (5/5), 4.9.1 (2/5), P11 and P13. Tests: B851008, B491001.
 8. **The end.** Ada2Y tests of the warnings with each flag, all ACATS, the suites, compiled code, notes.
+
+The tests have to be corrected before the steps that they belong to: the array types of B360002 that become legal (step 1), and new cases for the objectives with a
+note of 2027-01-01.
 
 Step 2 is the risky one. Steps 1 and 3 give a user most of the AI.
 
@@ -154,15 +200,23 @@ Step 2 is the risky one. Steps 1 and 3 give a user most of the AI.
 * *B330001* of the ACATS expects errors in lines 240 and 246 that the AI takes away (P8). With
   `-require-status ada22` it must still pass. `run_acats.py` should give this flag for it.
 
-## 7. Questions
+## 7. Answers and questions
 
-1. **The mark in the header (b) or a hidden parameter (a)** for 3.2? I recommend (b), with a bit taken from the lock index.
-2. **Static values (P3).** The AI does not say that the value of the aspect has to be static. I recommend to require a static
-   expression, with an error that says so.
-3. **`Constrained => True` for a component (P4)**, when the whole record is assigned. I recommend to make the check on the
-   component, as if it were assigned on its own.
-4. **`'Access` for an object with the aspect on its declaration (P5).** I recommend to compare with the aspect that applies
-   to the object, wherever it comes from, since the purpose of the rule is that both views agree.
-5. **Accessibility checks for default values (P1, 3.3.1-6, 3.3.1-7)** and for array aggregates (P2). I recommend to read
-   "component subtype" in P1, and to leave out the check in array aggregates, which cannot fail.
-6. **AI22-0164-4 (P9)** wants `Constrained => False` for limited objects, which this AI forbids. Nothing to do until the ARG has decided.
+Answered by the user on 2027-01-01:
+
+1. Parameters: a hidden parameter, not a mark in the object, since the caller's view counts (3.2).
+2. The value of the aspect has to be static (P3).
+3. `Constrained => True` for a component: no check if the enclosing object is assigned (P4, section 3.4).
+4. `'Access`: the aspect that applies to the object counts, wherever it comes from (P5, section 3.6).
+5. "Component subtype" in 3.3.1 (13/5) (P1). Arrays can have components of any subtype, and are then indefinite (P10, section 3.5). So the
+   accessibility check in array aggregates can fail, and is made (P2).
+6. Limited objects and AI22-0164-4 (P9): wait until the ARG has discussed the problems.
+
+Open:
+
+7. **Is an array of String definite?** I recommend yes: only a component subtype *without an implicit initial value*
+   makes the array subtype indefinite. Then `array (Language) of String` needs no initial value, like a record with a String
+   component. Taken literally, answer 5 makes it indefinite, as String is.
+8. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
+9. **P11 and P13**, which are new: reject the renaming of a part of a component with `Constrained => True`, and profiles that differ in
+   `Constrained => False`? I recommend both, before the ARG has decided, as the alternative is a dangling reference.
