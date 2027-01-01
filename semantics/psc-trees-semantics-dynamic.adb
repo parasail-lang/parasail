@@ -17235,6 +17235,19 @@ package body PSC.Trees.Semantics.Dynamic is
 
       New_Op : constant Symbols.Sym_Ptr := Op_Sem.Associated_Symbol;
       use type Operation.Operation_Kind_Enum;
+
+      Is_At_Outer_Level : constant Boolean :=
+        T.Is_Independent and then Visitor.Current_Level > 0;
+      Package_Of_Lambda : constant Module_Sem_Ptr :=
+        (if Is_At_Outer_Level
+         then Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region)
+         else null);
+      --  A lambda expression that does not need the frame of the subprogram
+      --  around it is handled like an operation of the package, or like a
+      --  library subprogram if there is no package.  Its static link must not
+      --  be that frame, since the subprogram might return before a call.
+      Level_Of_Op : constant Static_Level :=
+        (if Is_At_Outer_Level then 0 else Visitor.Current_Level);
    begin
       if Debug_Code_Gen then
          Put_Line
@@ -17252,8 +17265,8 @@ package body PSC.Trees.Semantics.Dynamic is
       --  Fill in level on operation itself to match
       --  its declared level (this is one less than its local variables).
       pragma Assert
-        (not Op_Sem.Level_Is_Known or else Op_Sem.Level = Visitor.Current_Level);
-      Op_Sem.Level := Visitor.Current_Level;
+        (not Op_Sem.Level_Is_Known or else Op_Sem.Level = Level_Of_Op);
+      Op_Sem.Level := Level_Of_Op;
       if Symbols.Is_Strict_Ada_Region (New_Op.Enclosing_Region) then
          Set_Level_Of_Body (Op_Sem, Visitor.Current_Level);
       end if;
@@ -17359,7 +17372,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Nested_Blocks => null,
                Current_Code => null, --  Fixed up below
                Current_Block => 0,
-               Current_Level => Visitor.Current_Level + 1,
+               Current_Level => Level_Of_Op + 1,
                Annotation_Mode => Normal_Mode);
          --  TBD: Is this always right?
          begin
@@ -17369,7 +17382,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
             New_Routine.Parameters := Routine_Params;
             New_Routine.Nesting_Level :=
-              Code_Nesting_Level'(Visitor.Current_Level);
+              Code_Nesting_Level'(Level_Of_Op);
                --  Note that this is one less than Cg_Visitor.Current_Level,
                --  because the "Code_Nesting_Level" is 0 for top-level ops.
 
@@ -17840,12 +17853,17 @@ package body PSC.Trees.Semantics.Dynamic is
                  Tree_For_Srcpos => Op_Sem.Definition,
                  Abstract_Allowed => False);
             Static_Link : constant Object_Locator :=
-              Static_Link_For_Call
-                (Op_Sem => Op_Sem,
-                 Current_Level => Visitor.Current_Level,
-                 Assoc_Type_Region => null,
-                 Referring_Module => null,
-                 Polymorphic_Param_Index => 0);
+              (if Package_Of_Lambda /= null
+                 and then Package_Of_Lambda.Cur_Inst_Sem /= null
+               then Run_Time_Type_Info
+                 (Package_Of_Lambda.Cur_Inst_Sem,
+                  Referring_Module => Package_Of_Lambda)
+               else Static_Link_For_Call
+                 (Op_Sem => Op_Sem,
+                  Current_Level => Visitor.Current_Level,
+                  Assoc_Type_Region => null,
+                  Referring_Module => null,
+                  Polymorphic_Param_Index => 0));
          begin
             Emit (Visitor,
               (Store_Operation_Desc_Op,

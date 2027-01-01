@@ -5,6 +5,9 @@
  221 118
  8
 null
+*** kept.adb
+ 13
+ 14
 *** errors.adb
 errors.adb:25:26: Error: does not resolve to func (By : Integer):
 errors.adb:25:26: Info:   "access_to"(Total.Add)

@@ -130,6 +130,7 @@ package body PSC.Trees.Operation is
                       Is_Generic_Formal => False,
                       Has_Contract => False,
                       Is_Protected_Access => False,
+                      Is_Independent => False,
                       Op_Equiv => Null_Optional_Tree,
                       Op_Location => Null_Optional_Tree,
                       Import_Info => Empty_List,

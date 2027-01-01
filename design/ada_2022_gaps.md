@@ -120,6 +120,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   values, without an error. C393A03 fails for this reason since a local `Swap (A, B : in out T'Class)` is called there as it should be; before
   that, the call wrongly went to the primitive operation. The error is older than that (6.4.1, 3.9.2; found 2026-12-31). A fix has to update the
   variable also if the call ends with an exception, or make the assignment copy the components in place.
+* `'Access` of a library subprogram Q that is not in a package gives an internal error, if Q has parameters and a separate declaration. If it
+  has only a body, then a call of Q from another unit is rejected ("not resolved"); it works without parameters (10.1.4; found 2026-12-31).
 * `(if B then P'Access else Q'Access)` for subprograms P and Q is rejected ("does not resolve", 4.5.7; found 2026-12-31).
 * C452A01 of the ACATS fails: equality of some types of the library, such as `Exception_Id`, does not compose.
 * CXC7004 (task attributes) is no longer rejected, but does not finish (found 2026-12-29).
@@ -248,14 +250,15 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2026-12-31 (after item 12, Bounded_Indefinite_Holders)
+## 6. Results on 2026-12-31 (after item 14, contracts of access types and formal subprograms)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 93 topics pass |
-| ACATS 4.2 | 2385 tests on the lists `expected_pass_42*.txt` pass, 10 more than after item 11: B33201D, B44004E, B460004, B46003A, B46004A to B46004D (conversions), C34005S and C87B26B (sizes). No losses, but some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012 and CXG2014 fail now and then when the computer is busy, also with older versions |
-| ACATS_2Y | 135 tests pass; most of the others need features of Ada 202Y that are not implemented |
-| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`core_clock`, `for_loop`) |
-| Compiled code (after item 12) | 335 programs give the same as with the interpreter, 120 are skipped (most have deliberate errors), 2 differ as expected: `user_defined_literal_errors/aspects`, and `command_line/show_arguments`, since `Command_Name` is the executable. All files agree on the type descriptors |
+| Ada2Y | all 100 topics pass |
+| ACATS 4.2 | 2392 tests on the lists `expected_pass_42*.txt`, 8 more than after item 12: B611008, B71001L, C410001, C452005, C452006, C84002A, CC3607B and CC70A01. One is lost: C393A03, because of the memory error with `T'Class` in section 4. Some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012, CXG2014 and CXG2015 fail now and then when the computer is busy, also with older versions |
+| ACATS_2Y | 142 tests pass; C611053 fails, and most of the others need features of Ada 202Y that are not implemented |
+| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`for_loop`, `simp_loop`) |
+| Compiled code | 363 programs give the same as with the interpreter, 127 are skipped (most have deliberate errors), 3 differ as expected: `user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable; and `tasks/overflow_with_task`, which hangs since compiled code has no stack check. All files agree on the type descriptors |
 
-The full ACATS ran with the code of 4e45558.
+The full ACATS and the suites of the other languages ran with the code of 3ae42c6. After that, only the code for `'Access` of protected subprograms has changed;
+Ada2Y, ACATS_2Y, compiled code and a sample of the ACATS were repeated.

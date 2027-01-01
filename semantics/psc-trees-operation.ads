@@ -135,6 +135,9 @@ package PSC.Trees.Operation is
       Is_Protected_Access : Boolean := False;
       --  True for the lambda expression that stands for the attribute Access
       --  of a protected subprogram in strict Ada
+      Is_Independent : Boolean := False;
+      --  True for a lambda expression that does not refer to the frame of the
+      --  subprogram around it.  Its value can be used after that has returned.
       Op_Equiv : Optional_Tree;
       Op_Location : Optional_Tree;
       Import_Info : List;

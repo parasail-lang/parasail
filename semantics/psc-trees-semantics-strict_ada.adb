@@ -5692,6 +5692,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Next;
       end Frame_Of;
 
+      At_Library_Level : Boolean := False;
+      --  True if the object, or the one it is part of, or whose value
+      --  designates it, is declared at library level; set by Is_Fixed
+
       function Is_Fixed (Object : Optional_Tree) return Boolean is
       --  Return True if Object denotes the same object whenever it is
       --  evaluated, and is not in the frame of another subprogram.  The
@@ -5702,6 +5706,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             then Name_Symbol (Object, From) else null);
       begin
          if Sym /= null then
+            At_Library_Level := Frame_Of (Sym.Enclosing_Region) = null;
             return Sym.Kind in Object_Sym_Kind | Param_Sym_Kind
               and then
                 (Designated_Type (Symbol_Type (Sym)) = null
@@ -5818,6 +5823,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
            (Unresolved_Copy (Name), Args, From, Pos))
       do
          Operation.Tree (Tree_Ptr_Of (Result).all).Is_Protected_Access := True;
+         Operation.Tree (Tree_Ptr_Of (Result).all).Is_Independent :=
+           At_Library_Level;
       end return;
    end Protected_Access;
 

@@ -143,6 +143,12 @@ generic units only if there was an instance.
 `'Access` is, and names the object again. So the prefix must be an object at library level or in the same subprogram, a component of one, or designated by a constant.
 Other prefixes give the error "not supported yet".
 
+If the object is at library level, then the value can be used after the subprogram that contains `'Access` has returned. So the lambda expression must not refer
+to the frame of that subprogram: `Is_Independent` in the tree says so, and `Operation_Action` in `dynamic.adb` handles it like an operation of the package around
+it, or like a library subprogram if there is no package. The first version used the frame. The interpreter usually gave the right result by luck, since the storage
+still had the old contents, but could also loop forever; compiled code raised `Storage_Error`. The comparison of compiled code found this
+(`testsuite/Ada2Y/access_to_protected/values.adb` and `kept.adb`).
+
 ### Not done
 
 * `'Access` of a protected subprogram of an object of an enclosing subprogram, or designated by a variable (C3A0027, C3A0029), and as the default of a parameter in
