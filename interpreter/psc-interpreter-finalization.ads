@@ -73,20 +73,22 @@ private package PSC.Interpreter.Finalization is
 
    procedure Finalize_Frame
      (Context    : in out Exec_Context;
-      Is_Failure : Boolean := False;
+      Has_Failed : access Boolean := null;
       Frame      : Word_Ptr := null);
    --  The frame is being left.  Finalize its objects, and then the allocated
-   --  objects whose Finalize operation belongs to it.
+   --  objects whose Finalize operation belongs to it.  See Finalize_Scope for
+   --  Has_Failed.
 
    procedure Finalize_Scope
      (Context    : in out Exec_Context;
       Scope      : Scope_Number := 0;
-      Is_Failure : Boolean := False;
+      Has_Failed : access Boolean := null;
       Frame      : Word_Ptr := null);
    --  Finalize the objects of the frame that belong to the given scope
-   --  or to one within it; by default, all objects of the frame.  If
-   --  Is_Failure is True, an exception is being propagated, so ignore the ones
-   --  raised by a finalization.
+   --  or to one within it; by default, all objects of the frame.  If a
+   --  finalization raises an exception, go on, and raise Program_Error at the
+   --  end.  But if Has_Failed is not null, an exception is being propagated
+   --  already, so set Has_Failed to True instead.
 
    procedure Forget_Above
      (Server_Index : Thread_Server_Index; Height : Natural);
@@ -97,10 +99,13 @@ private package PSC.Interpreter.Finalization is
      (Context : in out Exec_Context;
       Object  : Word_Ptr := null;
       Skip    : Natural := 0;
-      Frame   : Word_Ptr := null);
+      Frame   : Word_Ptr := null;
+      Has_Failed : access Boolean := null);
    --  An exception is being propagated.  Finalize the object, whose
    --  initialization it has stopped, or all objects of the current frame if
-   --  Object is null.  Ignore further exceptions, and hold off an abort.  Skip
+   --  Object is null.  Hold off an abort.  If a finalization raises an
+   --  exception, set Has_Failed to True; if Has_Failed is null, replace the
+   --  exception being propagated by Program_Error (RM 7.6.1 (19)).  Skip
    --  is the number of controlled objects within the object, including itself,
    --  that are left out because they were not initialized, starting with the
    --  one that would come first.
@@ -133,7 +138,8 @@ private package PSC.Interpreter.Finalization is
      (Context : in out Exec_Context;
       Object  : Word_Ptr;
       Frame   : Word_Ptr := null);
-   --  The same for an allocated object.  Determine the frame that owns it.
+   --  The same for an allocated object.  Determine the collection or frame
+   --  that owns it.
 
    function Is_Permanent (Object : Word_Ptr) return Boolean;
    --  Return True if the object is registered, or if its name is remembered

@@ -623,6 +623,9 @@ package body PSC.Trees.Semantics.Dynamic is
       end;
    end Is_Call_By_Copy;
 
+   function Has_Branches (OT : Optional_Tree) return Boolean;
+   --  Return True for a conditional or declare expression, perhaps qualified
+
    function Num_Finalizable_Temps (T : Optional_Tree) return Natural is
    --  Return num-finalizable-temp info from given operand
    begin
@@ -2345,7 +2348,18 @@ package body PSC.Trees.Semantics.Dynamic is
                            end if;
                         end if;
 
-                        if (Actual_Sem.all in
+                        if Actual_Sem.all in Computation_Semantic_Info'Class
+                          and then Has_Branches (Nth_Actual)
+                          and then Static.Param_Is_Passed_By_Ref
+                            (Formal_Sem, Formal_Param.Kind,
+                             Formal_Param.Locking)
+                        then
+                           Computation_Sem_Ptr
+                             (Actual_Sem).Num_Finalizable_Temps :=
+                               Computation_Sem_Ptr
+                                 (Actual_Sem).Num_Finalizable_Temps + 1;
+                           --  For its value
+                        elsif (Actual_Sem.all in
                               Container_Aggregate_Semantic_Info
                             or else Is_Call_By_Copy (Actual_Sem))
                           and then
@@ -3454,6 +3468,11 @@ package body PSC.Trees.Semantics.Dynamic is
       New_Results : New_Result_Info;
       --  Only set just before evaluating an expression with branches
 
+      Aliased_Operands : New_Result_Info;
+      --  Set while evaluating a function call that is renamed, or the initial
+      --  value of an object.  The scope is that of the declaration, to which the anonymous objects belong that are
+      --  passed for explicitly aliased parameters, RM 7.6.1 (13/3)
+
       Declare_As_Temp : Boolean := False;
       --  True if the next object to be declared belongs to an expression,
       --  so it takes the place of a finalizable temp.
@@ -3733,9 +3752,6 @@ package body PSC.Trees.Semantics.Dynamic is
    function Is_New_Object (OT : Optional_Tree) return Boolean;
    --  Return True if the value of the expression is a new object, rather than
    --  an existing one that might have to be copied
-
-   function Has_Branches (OT : Optional_Tree) return Boolean;
-   --  Return True for a conditional, case or declare expression
 
    procedure Start_Branch
      (Visitor : in out Code_Gen_Visitor;
@@ -9223,8 +9239,9 @@ package body PSC.Trees.Semantics.Dynamic is
           Scope =>
             (if Action in Register_Object | Register_Temp | Finalize_Scope
                | Start_Object | Register_Part | Register_Result
+               | Register_Collection
              then Scope else 0)));
-      if Action in Register_Object | Register_Temp then
+      if Action in Register_Object | Register_Temp | Register_Collection then
          Num_Registrations := Num_Registrations + 1;
       end if;
    end Emit_Lifetime;
@@ -9597,6 +9614,14 @@ package body PSC.Trees.Semantics.Dynamic is
         """slide""" | """slide_to""" | """check_bounds"""
           | """check_length""");
 
+   function Returned_Operand (Op_Sem : Operation_Sem_Ptr) return Natural is
+   --  Return the number of the operand that the operation returns, or 0.  It
+   --  is moved to the result if it is a new object.  If not, the result is a
+   --  copy that has to be adjusted by the caller.
+     (if Changes_Bounds (Op_Sem) then 1
+      elsif Name_Has_Suffix (Op_Sem, "@Checked") then 2
+      else 0);
+
    function Builds_Array (Op_Sem : Operation_Sem_Ptr) return Boolean is
    --  Return True for an operation of A2X.Core.Array_Types that is used for
    --  an array aggregate in strict Ada, or to change the bounds of an array.
@@ -9606,7 +9631,63 @@ package body PSC.Trees.Semantics.Dynamic is
      (Array_Operation_Name (Op_Sem) in
         "Put_One" | "Put_Nth" | """put_range""" | """fill_range"""
           | """create""" | "Set_Slice"
-      or else Changes_Bounds (Op_Sem));
+      or else Returned_Operand (Op_Sem) > 0);
+
+   function Is_Controlled_Copy (Op_Sem : Operation_Sem_Ptr) return Boolean is
+   --  Return True for the function "copy" of A2X.Core.Controlled_Support
+     (Array_Operation_Name (Op_Sem) = """copy"""
+      and then Op_Sem.Associated_Symbol.Enclosing_Region.Associated_Symbol
+        /= null
+      and then Strings.To_String
+        (Op_Sem.Associated_Symbol.Enclosing_Region.Associated_Symbol.Str) =
+          "Controlled_Support");
+
+   procedure Note_Collection_Of
+     (Visitor : in out Code_Gen_Visitor; Call_Sem : Call_Sem_Ptr) is
+   --  If this is a call of "new_object" for a local access type, then say
+   --  which collection the object will belong to
+      Of_Type : Type_Sem_Ptr;
+      use type Interpreter.Area_Base_Indicator;
+   begin
+      if Array_Operation_Name (Call_Sem.Op_Sem) /= """new_object"""
+        or else Call_Sem.Assoc_Type_Region = null
+      then
+         return;
+      end if;
+      Of_Type := Type_Sem_Ptr (Call_Sem.Assoc_Type_Region);
+      while Of_Type /= null loop
+         if Of_Type.U_Base_Type /= null then
+            Of_Type := Of_Type.U_Base_Type;
+         end if;
+         if Of_Type.Collection.Obj_Location.Base = Interpreter.Local_Area then
+            Emit_Lifetime
+              (Visitor, Interpreter.Note_Collection,
+               Adjust_For_Level_And_Prefix
+                 (Visitor.Current_Level,
+                  Of_Type.Collection.Obj_Location,
+                  Of_Type.Collection.Obj_Level),
+               Find_Source_Pos (Call_Sem.Definition));
+            return;
+         end if;
+         Of_Type := Of_Type.Parent_Type;
+      end loop;
+   end Note_Collection_Of;
+
+   function Is_Default_Value (OT : Optional_Tree) return Boolean is
+   --  Return True for a call of T@Init.  The default value of a type derived
+   --  from T is a conversion of it, which is the new object itself.
+      R : constant Optional_Tree :=
+        (if Is_Null (OT) then OT else Resolved_Tree (OT));
+   begin
+      return Not_Null (R) and then Sem_Info (R) /= null
+        and then Sem_Info (R).all in Call_Semantic_Info'Class
+        and then Call_Sem_Ptr (Sem_Info (R)).Op_Sem /= null
+        and then Name_Has_Suffix (Call_Sem_Ptr (Sem_Info (R)).Op_Sem, "@Init");
+   end Is_Default_Value;
+
+   function Is_Function_Call (OT : Optional_Tree) return Boolean is
+     (Not_Null (OT) and then Sem_Info (Resolved_Tree (OT)) /= null
+      and then Sem_Info (Resolved_Tree (OT)).all in Call_Semantic_Info'Class);
 
    function Is_New_Object (OT : Optional_Tree) return Boolean is
    begin
@@ -9655,8 +9736,13 @@ package body PSC.Trees.Semantics.Dynamic is
             end;
          else
             return T in Invocation.Tree
-              and then Invocation.Tree (T).Kind in
-                Invocation.Class_Aggregate | Invocation.Container_Aggregate;
+              and then
+                (Invocation.Tree (T).Kind in
+                   Invocation.Class_Aggregate | Invocation.Container_Aggregate
+                 or else
+                   (Lists.Length (Invocation.Tree (T).Operands) = 1
+                    and then Is_Default_Value (Lists.Nth_Element
+                      (Invocation.Tree (T).Operands, 1))));
          end if;
       end;
    end Is_New_Object;
@@ -9867,7 +9953,11 @@ package body PSC.Trees.Semantics.Dynamic is
         and then Static.Has_Controlled_Part (Type_Of_Obj)
         and then not Name_Has_Suffix
           (Static.Find_Enclosing_Operation (Visitor.Decl_Region),
-           "@Extend");
+           "@Extend")
+        and then not Name_Has_Suffix
+          (Static.Find_Enclosing_Operation (Visitor.Decl_Region),
+           "@Checked");
+      --  The caller of T@Checked adjusts the result; see Returned_Operand
 
       Keeps_Tag : constant Boolean :=
         Visitor.Create_Polymorphic_Obj
@@ -10298,7 +10388,7 @@ package body PSC.Trees.Semantics.Dynamic is
          Gen_Parallel_Invocations_Only => False,
          Enclosing_For_Loop => null,
          Finalizable_Temp_Scope => 0,
-         New_Results => <>,
+         New_Results | Aliased_Operands => <>,
          Finalizable_Temp_Level => 0,
          Finalizable_Temp_Offset => 0,
          Declare_As_Temp => False,
@@ -10722,6 +10812,17 @@ package body PSC.Trees.Semantics.Dynamic is
       Input_VM_Info : VM_Obj_Id_Type :=
         Param_VM_Obj_Id (Visitor.Target_VM_Info, Lists.Length (Op_Outputs));
          --  Get starting VM reg num
+
+      function Is_Explicitly_Aliased (I : Positive) return Boolean is
+        (Call_Sem.Op_Sem /= null
+         and then Call_Sem.Op_Sem.Associated_Symbol /= null
+         and then Symbols.Is_Strict_Ada_Region
+           (Call_Sem.Op_Sem.Associated_Symbol.Enclosing_Region)
+         and then Tree_Ptr_Of (Lists.Nth_Element (Op_Inputs, I)).all in
+           Param_Decl.Tree
+         and then Param_Decl.Tree
+           (Tree_Ptr_Of (Lists.Nth_Element (Op_Inputs, I)).all).Kind in
+             Param_Decl.Ref_Param_Kinds);
    begin
       if Call_Sem.Finalizable_Temp_Info /= null then
          if Visitor.Finalizable_Temp_Offset = 0 then
@@ -11078,8 +11179,31 @@ package body PSC.Trees.Semantics.Dynamic is
                            """new_object""");
                   --  The value becomes part of the result, so it has to be a
                   --  new object, which is not finalized after the call.
+                  Aliased_Operands : constant New_Result_Info :=
+                    Visitor.Aliased_Operands;
+                  Is_Kept : constant Boolean :=
+                    Aliased_Operands.Are_Registered
+                    and then Is_Explicitly_Aliased (I);
+                  Operand_Scope : constant Scope_Number :=
+                    (if Is_Kept then Aliased_Operands.Scope
+                     else Current_Scope);
+                  Is_Value : constant Boolean :=
+                    Visitor.Is_Lvalue_Context
+                    and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+                    and then Visitor.Finalizable_Temp_Offset /= 0
+                    and then Has_Branches (Actual_Operand);
+                  --  The branches denote different objects, so the operand is
+                  --  evaluated as a value, and the address is that of a copy
+                  --  of the word that refers to the object
                   Location : Object_Locator;
                begin
+                  if Is_Value then
+                     Visitor.Is_Lvalue_Context := False;
+                     Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+                  end if;
+                  if not Is_Kept then
+                     Visitor.Aliased_Operands := (others => <>);
+                  end if;
                   if Is_Moved and then not Visitor.Is_Lvalue_Context then
                      --  The null needs a VM register of its own, since the
                      --  one of the operand is set by evaluating the operand.
@@ -11110,10 +11234,21 @@ package body PSC.Trees.Semantics.Dynamic is
                         and then not Is_Moved
                         and then
                           (not Builds_Array (Call_Sem.Op_Sem)
-                           or else Changes_Bounds (Call_Sem.Op_Sem)),
-                      Scope => Current_Scope));
+                           or else Returned_Operand (Call_Sem.Op_Sem) > 0),
+                      Scope => Operand_Scope));
                   Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
                   Visitor.New_Results := (others => <>);
+                  Visitor.Aliased_Operands := Aliased_Operands;
+                  if Is_Value then
+                     Visitor.Is_Lvalue_Context := True;
+                     Initialize_Lvalue_Location_From_Temp
+                       (Visitor,
+                        Operand_Sem_Ptr
+                          (Sem_Info (Resolved_Tree (Actual_Operand))),
+                        Current_Loc =>
+                          (Local_Area, Visitor.Target_Local_Offset - 1,
+                           Visitor.Target_VM_Info));
+                  end if;
 
                   if Has_Controlled_Part and then not Is_Moved
                     and then not Builds_Array (Call_Sem.Op_Sem)
@@ -11129,7 +11264,8 @@ package body PSC.Trees.Semantics.Dynamic is
                         Find_Source_Pos (Actual_Operand));
                      Emit_Lifetime
                        (Visitor, Register_Temp, Location,
-                        Find_Source_Pos (Actual_Operand));
+                        Find_Source_Pos (Actual_Operand),
+                        Scope => Operand_Scope);
                   elsif Has_Controlled_Part
                     and then not Visitor.Is_Lvalue_Context
                     and then
@@ -11745,6 +11881,15 @@ package body PSC.Trees.Semantics.Dynamic is
 
    begin  --  Emit_Call
 
+      if Is_Controlled_Copy (Op_Sem)
+        and then Is_New_Object (Lists.Nth_Element (Operands, 1))
+      then
+         --  There is no need to copy a new object, and it might be limited
+         Emit_Code_For_Resolved_Tree
+           (Lists.Nth_Element (Operands, 1), Visitor);
+         return;
+      end if;
+
       --  NOTE: If this might be a queued call,
       --       then we turn it into a parallel call.
 
@@ -12198,12 +12343,12 @@ package body PSC.Trees.Semantics.Dynamic is
                      (Array_Operation_Name (Op_Sem) in
                         """&""" | """slicing"""
                       or else
-                        (Changes_Bounds (Op_Sem)
+                        (Returned_Operand (Op_Sem) > 0
                          and then not Is_New_Object
                            (Lists.Nth_Element
                               (Invocation.Tree (Tree_Ptr_Of
                                  (Call_Sem.Definition).all).Operands,
-                               1))));
+                               Returned_Operand (Op_Sem)))));
                --  Whether the components are those of existing arrays, or of
                --  temporary ones, which are finalized
 
@@ -12314,6 +12459,8 @@ package body PSC.Trees.Semantics.Dynamic is
                            "Internal:" &
                            " Missing type region on call of module operation");
                      end if;
+
+                     Note_Collection_Of (New_Visitor, Call_Sem);
 
                      if Target_Index = 0 then
                         --  Must be an indirect call
@@ -17729,7 +17876,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Gen_Parallel_Invocations_Only => False,
                Enclosing_For_Loop => null,
                Finalizable_Temp_Scope => 0,
-               New_Results => <>,
+               New_Results | Aliased_Operands => <>,
                Finalizable_Temp_Level => 0,
                Finalizable_Temp_Offset => 0,
                Declare_As_Temp => False,
@@ -18740,7 +18887,15 @@ package body PSC.Trees.Semantics.Dynamic is
                      Visitor.Dest_Name := Dest_Name;
 
                      View_Type := View_Type_For (Obj_Type, T.Obj_Value);
+                     Visitor.Aliased_Operands :=
+                       (Are_Registered =>
+                          Value_Scope.Is_Own_Scope
+                          and then
+                            (T.Is_Renamed_Value
+                             or else Is_Function_Call (T.Obj_Value)),
+                        Scope => Value_Scope.Outer_Scope);
                      Emit_Code_For_Resolved_Tree (T.Obj_Value, Visitor);
+                     Visitor.Aliased_Operands := (others => <>);
                      View_Type := null;
 
                      if Result_Offset /= Obj_Sem.Info.Obj_Location.Offset then
@@ -18931,7 +19086,60 @@ package body PSC.Trees.Semantics.Dynamic is
            (Type_Sem_Ptr (T.Sem_Info),
             Referring_Module =>
                Static.Find_Enclosing_Module_Interface (Visitor.Decl_Region));
+
+      procedure Declare_Collection;
+      --  If this is an access type of a subprogram or block, whose objects
+      --  might have to be finalized, then declare a variable that identifies
+      --  its collection.  A derived type uses the collection of its parent.
+
+      procedure Declare_Collection is
+         The_Type : constant Type_Sem_Ptr :=
+           (if T.Sem_Info = null
+              or else T.Sem_Info.all not in Type_Semantic_Info'Class
+            then null else Type_Sem_Ptr (T.Sem_Info));
+         Desig    : Symbols.Sym_Ptr;
+         use type Interpreter.Code_Ptr;
+         use type Interpreter.Offset_Within_Area;
+      begin
+         if Visitor.Current_Code = null or else The_Type = null
+           or else The_Type.U_Base_Type = null
+           or else The_Type.Associated_Symbol = null
+           or else Strict_Ada.Parent (The_Type.Associated_Symbol) /= null
+         then
+            return;
+         end if;
+         Desig := Strict_Ada.Designated_Type (The_Type.Associated_Symbol);
+         if Desig = null or else Desig.Sem_Info = null
+           or else Desig.Sem_Info.all not in Type_Semantic_Info'Class
+           or else not
+             (Static.Has_Controlled_Part (Type_Sem_Ptr (Desig.Sem_Info))
+              or else Static.Has_Task_Part (Type_Sem_Ptr (Desig.Sem_Info))
+              or else Is_Tagged_Type (Type_Sem_Ptr (Desig.Sem_Info)))
+              --  It might be an access-to-class-wide type
+         then
+            return;
+         end if;
+         The_Type.U_Base_Type.Collection :=
+           (Obj_Location =>
+              (Interpreter.Local_Area, Visitor.Target_Local_Offset,
+               Interpreter.No_VM_Obj_Id),
+            Obj_Level => Visitor.Current_Level);
+         Declare_Variable
+           (Visitor, The_Type.U_Base_Type.Collection.Obj_Location,
+            Info.Univ_Integer_Type, Type_Decl.Find_Source_Pos (T));
+         Emit_Lifetime
+           (Visitor, Interpreter.Register_Collection,
+            The_Type.U_Base_Type.Collection.Obj_Location,
+            Type_Decl.Find_Source_Pos (T));
+         Check_And_Set_Local_Offset
+           (Visitor, Visitor.Target_Local_Offset + 1);
+      end Declare_Collection;
    begin
+      if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then not Visitor.Gen_Parallel_Invocations_Only
+      then
+         Declare_Collection;
+      end if;
       if Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
         and then Static.Type_Def_Has_New_Module (T.Type_Definition)
       then
@@ -19123,7 +19331,7 @@ package body PSC.Trees.Semantics.Dynamic is
      (OT : Optional_Tree; Visitor : in out Code_Gen_Visitor)
    is
       function Is_Statement (T : Trees.Tree'Class) return Boolean is
-        (T not in Obj_Decl.Tree
+        (T not in Obj_Decl.Tree | Type_Decl.Tree
          and then
            (T not in Binary.Tree
             or else Binary."="
@@ -19694,6 +19902,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Has_Temp : constant Boolean :=
         Static.Has_Controlled_Part (Source)
         and then not Visitor.Gen_Parallel_Invocations_Only
+        and then not Is_Default_Value (Opnd)
         and then (Is_New_Object (Opnd) or else Has_Branches (Opnd));
       Temp : constant Offset_Within_Area :=
         (if Is_Lvalue then Offset else Offset + 1);
@@ -20389,6 +20598,22 @@ package body PSC.Trees.Semantics.Dynamic is
       T : in out Control_Stmt.Tree) is
       use Control_Stmt;
       use Interpreter;
+
+      type Time_To_Prepare is (At_Start, Before_Assignment, At_End, Never);
+      When_To_Prepare : Time_To_Prepare := Never;
+
+      procedure Prepare_To_Return (Now : Time_To_Prepare) is
+      --  If Now is the time, then cancel the other threads of the operation.
+      --  After that, an exception does not reach any handler.
+      begin
+         if Now = When_To_Prepare then
+            Emit
+              (Visitor,
+               (Prepare_To_Exit_Parallel_Op,
+                Source_Pos => Control_Stmt.Find_Source_Pos (T),
+                Parallel_Master => Outermost_Master (Visitor)));
+         end if;
+      end Prepare_To_Return;
    begin
       if Visitor.Gen_Parallel_Invocations_Only then
          --  Nothing to do
@@ -20411,11 +20636,22 @@ package body PSC.Trees.Semantics.Dynamic is
                --  we will cancel before starting the extended return.
                --  We need to be sure that a nested "simple" return doesn't
                --  fail because we have already done the prepare-to-exit.
-               Emit
-                 (Visitor,
-                  (Prepare_To_Exit_Parallel_Op,
-                   Source_Pos => Control_Stmt.Find_Source_Pos (T),
-                   Parallel_Master => Outermost_Master (Visitor)));
+               --
+               --  In Ada, an exception raised by the expression or the
+               --  statements has to reach the handlers, so we cancel as late
+               --  as possible.  If there are other threads that might return,
+               --  then only one of them may assign the result.
+               When_To_Prepare :=
+                 (if not Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+                  then At_Start
+                  elsif not Static.Inside_Parallel_Construct
+                    (Visitor.Decl_Region, Ignore_Handlers => True)
+                  then At_End
+                  elsif Not_Null (T.Values)
+                    and then not Static.Is_Extended_Return (T.Values)
+                  then Before_Assignment
+                  else At_Start);
+               Prepare_To_Return (At_Start);
             end if;
 
             if Not_Null (T.Values) then
@@ -20516,6 +20752,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
                            --  Evaluate address
                            Emit_Code_For_Resolved_Tree (Return_Expr, Visitor);
+                           Prepare_To_Return (Before_Assignment);
 
                            --  Store address into output location
                            Emit
@@ -20549,6 +20786,7 @@ package body PSC.Trees.Semantics.Dynamic is
                            Suppress_Adjust := Is_Moved;
                            Emit_Code_For_Resolved_Tree (Return_Expr, Visitor);
                            Suppress_Adjust := False;
+                           Prepare_To_Return (Before_Assignment);
 
                            --  Assign to result operand
                            Emit
@@ -20629,6 +20867,7 @@ package body PSC.Trees.Semantics.Dynamic is
                  Source_Pos => Control_Stmt.Find_Source_Pos (T));
             end if;
 
+            Prepare_To_Return (At_End);
             Emit
               (Visitor,
                (Return_Op, Source_Pos => Control_Stmt.Find_Source_Pos (T),

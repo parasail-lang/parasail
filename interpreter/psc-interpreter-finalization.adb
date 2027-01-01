@@ -39,8 +39,10 @@ package body PSC.Interpreter.Finalization is
       Part,
       --  It is being initialized or will be part of another object.  This
       --  entry will be removed by Release_Object.
-      Result);
+      Result,
       --  To be finalized only if an exception leaves the function
+      Collection);
+      --  The word identifies the collection of a local access type
 
    type Stack_Entry is record
       Address : Word_Type;
@@ -72,7 +74,9 @@ package body PSC.Interpreter.Finalization is
    type Permanent_Object is record
       Object : Word_Ptr;
       Owner  : Word_Ptr;
-      --  The frame that a Finalize operation of the object belongs to, or null
+      --  The collection that the object belongs to, if its access type is
+      --  local, else the frame that a Finalize operation of the object belongs
+      --  to, or null
    end record;
 
    package Object_Maps is new Ada.Containers.Ordered_Maps
@@ -106,7 +110,7 @@ package body PSC.Interpreter.Finalization is
       Last    : Natural := 0;
       --  Objects are numbered in the order in which they are added
       Owners  : Number_Maps.Map;
-      --  How many objects each frame owns, if any
+      --  How many objects each frame or collection owns, if any
       Objects : Object_Maps.Map;
       Numbers : Number_Maps.Map;
       Names   : Named_Vectors.Vector;
@@ -514,13 +518,15 @@ package body PSC.Interpreter.Finalization is
      (Context : in out Exec_Context;
       Object  : Word_Ptr := null;
       Skip    : Natural := 0;
-      Frame   : Word_Ptr := null)
+      Frame   : Word_Ptr := null;
+      Has_Failed : access Boolean := null)
    is
       Me           : constant Thread_Server_Index := Context.Server_Index;
       Excep        : constant Word_Type := Current_Exception (Me);
       Was_Aborting : constant Boolean := Is_Aborting (Me);
       Was_Pending  : constant Boolean := Abort_Pending (Me);
       State        : Walk_State := (Skip => Skip, others => <>);
+      Failed       : aliased Boolean := False;
    begin
       --  Finalization is not aborted, and can use handlers
       if Was_Aborting then
@@ -528,11 +534,27 @@ package body PSC.Interpreter.Finalization is
          Abort_Pending (Me) := False;
       end if;
       if Object = null then
-         Finalize_Frame (Context, Is_Failure => True, Frame => Frame);
+         Finalize_Frame
+           (Context, Has_Failed => Failed'Access, Frame => Frame);
       else
          Walk (Context, Object, Finalize_Op, State);
+         Failed := State.Failed;
       end if;
       Set_Current_Exception (Me, Excep);
+      if not Failed then
+         null;
+      elsif Has_Failed /= null then
+         Has_Failed.all := True;
+      elsif Excep /= Null_Virtual_Address and then not Was_Aborting then
+         begin
+            Raise_Predefined_Exception
+              (Context, Program_Failure, "Finalize raised an exception");
+         exception
+            when Raised_In_Program =>
+               --  The caller goes on with the propagation
+               null;
+         end;
+      end if;
       if Was_Aborting then
          Is_Aborting (Me) := True;
          Abort_Pending (Me) := Was_Pending;
@@ -637,10 +659,69 @@ package body PSC.Interpreter.Finalization is
       end loop;
    end Release;
 
+   type Collection_Info is record
+      Server : Thread_Server_Index;
+      Frame  : Word_Type;
+      Scope  : Scope_Number;
+   end record;
+
+   package Collection_Maps is new Ada.Containers.Ordered_Maps
+     (Word_Type, Collection_Info);
+
+   protected Collections is
+      procedure Add (Owner : Word_Ptr; Info : Collection_Info);
+      procedure Remove (Owner : Word_Ptr);
+      function Info_Of (Owner : Word_Ptr) return Collection_Info;
+   private
+      Map : Collection_Maps.Map;
+   end Collections;
+   --  The scope that the access type of each collection belongs to
+
+   protected body Collections is
+      procedure Add (Owner : Word_Ptr; Info : Collection_Info) is
+      begin
+         Map.Include (To_Address (Owner), Info);
+      end Add;
+
+      procedure Remove (Owner : Word_Ptr) is
+      begin
+         Map.Exclude (To_Address (Owner));
+      end Remove;
+
+      function Info_Of (Owner : Word_Ptr) return Collection_Info is
+        (Map.Element (To_Address (Owner)));
+   end Collections;
+
+   procedure Finalize_Owned
+     (Context : in out Exec_Context;
+      Owner   : Word_Ptr;
+      Failed  : in out Boolean);
+   --  Finalize the allocated objects that belong to the given frame or
+   --  collection, last one first
+
+   procedure Finalize_Owned
+     (Context : in out Exec_Context;
+      Owner   : Word_Ptr;
+      Failed  : in out Boolean)
+   is
+      Number   : Natural := Natural'Last;
+      Object   : Word_Ptr;
+      This_One : Boolean;
+   begin
+      loop
+         Permanent.Get_Previous (Owner, Number, Object);
+         exit when Object = null;
+         Permanent.Remove (Object);
+         This_One := False;
+         Walk (Context, Object, Finalize_Op, This_One);
+         Failed := Failed or else This_One;
+      end loop;
+   end Finalize_Owned;
+
    procedure Finalize_Scope
      (Context    : in out Exec_Context;
       Scope      : Scope_Number := 0;
-      Is_Failure : Boolean := False;
+      Has_Failed : access Boolean := null;
       Frame      : Word_Ptr := null)
    is
       Stack  : Server_Stack renames Stacks (Context.Server_Index);
@@ -668,9 +749,13 @@ package body PSC.Interpreter.Finalization is
          begin
             Stack.Entries.Delete_Last;
             Stack.Height := Stack.Height - 1;
-            if Item.Kind = Result and then not Is_Failure then
+            if Item.Kind = Result and then Has_Failed = null then
                --  Finalize it only if something else fails
                Result_Address := Item.Address;
+            elsif Item.Kind = Collection then
+               Finalize_Owned
+                 (Context, Virtual_To_Physical_Address (Item.Address), Failed);
+               Collections.Remove (Virtual_To_Physical_Address (Item.Address));
             elsif Item.Value = Null_Value then
                Walk
                  (Context, Virtual_To_Physical_Address (Item.Address),
@@ -682,7 +767,9 @@ package body PSC.Interpreter.Finalization is
             Failed := Failed or else State.Failed;
          end;
       end loop;
-      if Failed and then not Is_Failure then
+      if Failed and then Has_Failed /= null then
+         Has_Failed.all := True;
+      elsif Failed then
          if Result_Address /= 0 then
             Walk
               (Context, Virtual_To_Physical_Address (Result_Address),
@@ -694,29 +781,24 @@ package body PSC.Interpreter.Finalization is
 
    procedure Finalize_Frame
      (Context    : in out Exec_Context;
-      Is_Failure : Boolean := False;
+      Has_Failed : access Boolean := null;
       Frame      : Word_Ptr := null)
    is
       Owner  : constant Word_Ptr :=
         (if Frame = null then Context.Local_Area else Frame);
-      Number : Natural := Natural'Last;
-      Object : Word_Ptr;
       Failed : Boolean := False;
    begin
-      Finalize_Scope (Context, Is_Failure => Is_Failure, Frame => Frame);
+      Finalize_Scope (Context, Has_Failed => Has_Failed, Frame => Frame);
       if not Elaborations.Is_Innermost (Context.Server_Index, Owner) then
          return;
       end if;
       if Has_Finalize_Frames then
-         loop
-            Permanent.Get_Previous (Owner, Number, Object);
-            exit when Object = null;
-            Permanent.Remove (Object);
-            Walk (Context, Object, Finalize_Op, Failed);
-         end loop;
+         Finalize_Owned (Context, Owner, Failed);
       end if;
       Elaborations.Remove (Context.Server_Index, Owner);
-      if Failed and then not Is_Failure then
+      if Failed and then Has_Failed /= null then
+         Has_Failed.all := True;
+      elsif Failed then
          raise Program_Error with "Finalize raised an exception";
       end if;
    end Finalize_Frame;
@@ -745,6 +827,10 @@ package body PSC.Interpreter.Finalization is
    Noted_Tag : array (Thread_Server_Index) of Non_Op_Map_Type_Ptr;
    --  The type given by the last Note_Tag.  Check_Tag follows it at once, on
    --  the same server.
+
+   Noted_Collection : array (Thread_Server_Index) of Word_Ptr;
+   --  The collection given by the last Note_Collection, if the object has not
+   --  been created yet, else null
 
    function Tag_Of (Object : Word_Ptr) return Non_Op_Map_Type_Ptr;
    --  Return the specific type of a class-wide object, or null if the object
@@ -815,6 +901,10 @@ package body PSC.Interpreter.Finalization is
                    Scope, Skip => 0,
                    Kind =>
                      (if Action = Register_Part then Part else Complete)));
+               if Action = Register_Temp then
+                  Tasking.Bind_Parts
+                    (Context, Object, Owner, Scope, Context.Server_Index);
+               end if;
             end if;
          when Start_Object =>
             if Object.all /= 0
@@ -845,6 +935,14 @@ package body PSC.Interpreter.Finalization is
             Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
             Finalize_Scope (Context, Scope, Frame => Frame);
+         when Register_Collection =>
+            Push
+              (Context.Server_Index,
+               (To_Address (Object), Null_Value, Owner, Scope,
+                Skip => 0, Kind => Collection));
+            Collections.Add (Object, (Context.Server_Index, Owner, Scope));
+         when Note_Collection =>
+            Noted_Collection (Context.Server_Index) := Object;
          when Note_Tag =>
             Noted_Tag (Context.Server_Index) := Tag_Of (Object);
          when Check_Tag =>
@@ -887,12 +985,24 @@ package body PSC.Interpreter.Finalization is
    procedure Register_Allocated
      (Context : in out Exec_Context;
       Object  : Word_Ptr;
-      Frame   : Word_Ptr := null) is
+      Frame   : Word_Ptr := null)
+   is
+      Noted : constant Word_Ptr := Noted_Collection (Context.Server_Index);
    begin
+      Noted_Collection (Context.Server_Index) := null;
       Register_Permanent
         (Object,
-         Owner => (if Has_Finalize_Frames
+         Owner => (if Noted /= null then Noted
+                   elsif Has_Finalize_Frames
                    then Finalize_Owner (Context, Object, Frame) else null));
+      if Noted /= null and then Tasking.In_Use then
+         declare
+            Info : constant Collection_Info := Collections.Info_Of (Noted);
+         begin
+            Tasking.Bind_Parts
+              (Context, Object, Info.Frame, Info.Scope, Info.Server);
+         end;
+      end if;
    end Register_Allocated;
 
    function Nth_Named (Index : Positive) return Named_Object is

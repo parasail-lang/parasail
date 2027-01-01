@@ -100,7 +100,7 @@ procedure Cleanups is
       return Make (9);
    end With_Local;
 begin
-   begin   --  the cleanup goes on, and Oops is propagated
+   begin   --  the cleanup goes on, and then Program_Error is raised (RM 7.6.1 (19))
       Bad_Make := 3;
       Bad_Final := 2;
       declare
@@ -109,7 +109,7 @@ begin
          Put_Line ("wrong");
       end;
    exception
-      when Oops => Show ("oops in the initial value");
+      when Program_Error => Show ("oops in the initial value");
    end;
 
    begin   --  the temporary fails after X is complete

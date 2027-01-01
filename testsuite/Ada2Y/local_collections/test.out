@@ -1,0 +1,111 @@
+handler 1
+X 1
+fin 1
+fin 2
+handler 2
+X 3
+fin 3
+X 10
+fin 10
+middle
+outermost
+ 6
+ 2
+ 2
+again
+zero
+ 6
+fin 2
+fin 1
+fin 5
+PROGRAM_ERROR
+fin 2
+fin 1
+C: PE
+fin 6
+PROGRAM_ERROR
+fin 2
+fin 1
+fin 5
+PROGRAM_ERROR
+fin 2
+fin 1
+C: PE
+fin 6
+PROGRAM_ERROR
+fin 8
+PROGRAM_ERROR
+fin 11
+fin 12
+timeout
+end
+1
+finD 1
+finC 100
+2
+P 2
+finD 3
+finC 100
+3
+P 3
+finD 4
+finC 100
+4
+P 4
+finD 5
+finC 100
+5
+P 5
+finD 7
+finC 100
+finD 5
+finC 100
+6
+P 7
+finD 7
+finC 100
+7
+finD 8
+finC 100
+8
+P 9
+finD 9
+finC 100
+9
+finD 10
+finC 100
+10
+finD 0
+finC 0
+finD 11
+finC 100
+CE
+end
+leaving 3
+fin 103
+fin 3
+handler 2
+fin 102
+fin 2
+handler 1
+fin 101
+fin 1
+My
+fin 1
+freed
+fin 3
+fin 2
+ 20
+fin 20
+tasks done
+fin 30
+fin 30
+fin 41
+fin 42
+fin 40
+ 40
+fin 53
+fin 52
+fin 51
+task 1
+end

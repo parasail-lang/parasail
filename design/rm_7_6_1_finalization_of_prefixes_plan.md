@@ -160,16 +160,34 @@ alternatives are in `rm_a_18_2_tampering_and_iterators_plan.md`.
 | 3 Conversions | c48cbb0 | also the operand of a tag test |
 | 4 Memberships | be22c38 | the operand is renamed in a declare expression |
 | 5 `'Range` | 3c0c23b | loops, memberships, slices, choices of array aggregates; GNAT 15 calls the function twice in some of them |
+| 6 Tasks | 2027-01-01 | `Tasking.Bind_Parts`, called for `Register_Temp`, binds the tasks in the result to the scope of the expression, and activates them |
+| 7 Explicitly aliased parameters | 2027-01-01 | see below |
+| `'Range` in a declaration | 2027-01-01 | `T@High`, see `subtype_bounds.md` |
+
+*Step 7.* By 7.6.1 (13/3) the operand for an `aliased` parameter belongs to the object whose initial
+value is the call, be it a renaming, the hidden object of an iterator, or a variable.
+`Obj_Decl_Action` puts the scope of the object in `Visitor.Aliased_Operands`, and
+`Emit_Call_Operands` registers the operand there instead of in the scope of the expression.
+A conditional, case or declare expression that is passed by reference is evaluated as a value; its
+branches never gave a correct address before.
+
+*Found on the way, and corrected:*
+
+* The default value of a derived type was a copy of the parent's, so it was finalized once too often.
+* `(D => 1, C => <>)`, where the default value is not visible, evaluated a whole object for C.
+* `T@Checked`, which tests a discriminant constraint, made a copy. A limited object was thus
+  finalized twice. Now a new object is moved (`Returned_Operand`), and only the copy of an existing
+  one is adjusted, by the caller. The same holds for components of arrays.
 
 What is left:
 
-* The bounds of a subtype or of an object, `subtype S is Integer range F (X)'Range` and
-  `A : Vec (F (X)'Range)`, still call F twice.
+* At library level the operand for an explicitly aliased parameter is still finalized too early.
 * In a membership test whose choices do not determine a type, with an overloaded function as the operand,
   the operand is still evaluated more than once. So is a volatile or atomic variable.
-* Tasks (step 6): C761016 fails only for them.
+* A conditional expression with branches of a limited type, as a component with a discriminant
+  constraint, or as a component of an array.
 
-New tests that pass: C761013, C761014 and C761015.
+New tests that pass: C761013 to C761016, and C761018.
 
 *Compiled code* (2026-12-29, at 2546f5b): 210 programs give the same as in the interpreter, 4 differ for
 known reasons. The check found one error: a declare expression in a quantified expression that is a condition

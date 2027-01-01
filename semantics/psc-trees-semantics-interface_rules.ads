@@ -69,6 +69,10 @@ package PSC.Trees.Semantics.Interface_Rules is
    --  of an ancestor, and not only since a component is.  Limitedness is not
    --  inherited from an interface.
 
+   function Is_Task_Type (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True for a type declared as a task type, or as a synchronized or
+   --  task interface
+
    procedure Check_Requeue
      (Call : Invocation.Tree; From : Symbols.Region_Ptr);
    --  If Call is what the parser has made for a requeue statement, then check

@@ -442,11 +442,19 @@ the allocated objects it owns, last one first. At first, the owner was looked up
 when the frame was left. That was wrong if several tasks executed the subprogram,
 since the first one to leave finalized the objects of the others.
 
-This is close to RM 7.6.1(11), which has the collection finalized where the access
-type is declared. Two differences remain: an access type local to a subprogram,
-whose designated type is not, still keeps its objects until the end of the program;
-and objects declared before the access type should be finalized after the
-collection, not before it.
+### The collection of a local access type
+
+An object allocated for an access type that is declared in a subprogram or block is finalized when
+that scope is left (RM 7.6.1 (11)), wherever its own type is declared. `Type_Decl_Action` declares a
+variable, whose address identifies the collection, and `Register_Collection` puts an entry for it on
+the stack of objects. `Note_Collection` comes just before each call of `"new_object"`, and makes the
+collection the owner of the object. When the entry is reached, `Finalize_Owned` finalizes the
+objects that are left, last one first. A derived access type shares the collection of its parent.
+Tasks in such objects belong to the scope of the access type, too (RM 9.3 (2)).
+
+Two differences remain. The collection has the place of the declaration of the type, not that of
+its freezing point (11.2/3), so an object declared between the two is finalized before the
+collection. And anonymous access types have no collection of their own.
 
 ### Library-level objects and the end of the program
 

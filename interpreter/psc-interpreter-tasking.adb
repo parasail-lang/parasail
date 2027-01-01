@@ -1055,6 +1055,97 @@ package body PSC.Interpreter.Tasking is
      (Is_Object (Value)
       and then Type_Has_Parts (Large_Obj_Type_Desc (Value)));
 
+   procedure Find_Tasks
+     (Context : in out Exec_Context; Object : Word_Ptr;
+      List : in out Object_Vectors.Vector);
+   --  Append the new tasks that are parts of Object to List
+
+   procedure Find_Tasks
+     (Context : in out Exec_Context; Object : Word_Ptr;
+      List : in out Object_Vectors.Vector)
+   is
+      Value     : constant Word_Type := Object.all;
+      Type_Desc : Non_Op_Map_Type_Ptr;
+      Num_Parts : Natural;
+      First     : Offset_Within_Area := Large_Obj_Header_Size;
+
+      function Nth_Part (I : Positive) return Word_Ptr is
+        (Virtual_To_Physical_Address
+           (Value + (First + Offset_Within_Area (I) - 1)));
+   begin
+      if not Has_Parts (Value) then
+         return;
+      end if;
+      Type_Desc := Type_Descriptor_Ops.Skip_Over_Op_Map
+        (Large_Obj_Type_Desc (Value));
+      if Type_Desc.Type_Kind = Basic_Array_Kind then
+         Num_Parts := Natural (Nth_Part (1).all);
+         First := First + 1;
+      elsif Type_Desc.Is_Polymorphic then
+         Num_Parts := 1;
+      else
+         Num_Parts := Type_Desc.Num_Components;
+      end if;
+
+      for I in 1 .. Num_Parts loop
+         if Type_Desc.Type_Kind = Basic_Array_Kind
+           or else Type_Desc.Is_Polymorphic
+         then
+            Find_Tasks (Context, Nth_Part (I), List);
+         elsif Type_Desc.Components (I).Is_By_Ref then
+            null;
+         elsif I > 1
+           and then Is_Named
+             (Type_Desc.Components (I).Type_Desc, Handle_Type_Name)
+         then
+            --  The number of a task comes before Handle@
+            if Nth_Part (I - 1).all /= 0 then
+               declare
+                  T : constant Object_Ptr :=
+                    To_Object (Context, Nth_Part (I - 1).all);
+               begin
+                  if T.State = Created and then not T.Is_Bound then
+                     List.Append (T);
+                  end if;
+               end;
+            end if;
+         elsif not Is_Small (Type_Desc.Components (I).Type_Desc)
+           and then Type_Has_Parts (Type_Desc.Components (I).Type_Desc)
+         then
+            Find_Tasks (Context, Nth_Part (I), List);
+         end if;
+      end loop;
+   end Find_Tasks;
+
+   procedure Bind_Parts
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Frame   : Word_Type;
+      Scope   : Scope_Number;
+      Server  : Thread_Server_Index)
+   is
+      Me : constant Thread_Server_Index := Context.Server_Index;
+      List : Object_Vectors.Vector;
+   begin
+      if not Info (Me).Has_New then
+         return;
+      end if;
+      Find_Tasks (Context, Object, List);
+      Monitor.Seize;
+      for T of List loop
+         T.Is_Bound := True;
+         T.Frame := Frame;
+         T.Scope := Scope;
+         T.Master_Server := Server;
+      end loop;
+      Info (Me).Has_New :=
+        (for some T of Tasks =>
+           T.State = Created and then not T.Is_Bound
+             and then T.Creator_Server = Me);
+      Monitor.Release;
+      Activate (Context, List);
+   end Bind_Parts;
+
    procedure Recreate_Parts
      (Context : in out Exec_Context; Object : Word_Ptr)
    is

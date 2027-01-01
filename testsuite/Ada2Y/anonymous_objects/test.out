@@ -501,3 +501,116 @@ component
   finalize 1
 end
 Exit status 0
+*** aliased_operands
+simple expression 1
+  finalize 1
+after 1
+renamed 2
+  finalize 2
+after 2
+component renamed 2
+  finalize 3
+after 3
+dereference renamed 4
+  finalize 4
+after 4
+  finalize 5
+initial value 5
+  finalize 6
+initial value 6
+  finalize 7
+condition
+Exit status 0
+*** aliased_iterators
+loop 2
+loop 1
+  finalize 2
+after the loop
+  finalize 8
+loop 2
+loop 1
+  finalize 2
+after the loop
+  finalize 6
+  finalize 7
+in the block 4
+  finalize 4
+after the block
+in the block 4
+  finalize 4
+in the block 4
+  finalize 4
+ 4
+  finalize 4
+  finalize 1
+ 4
+  finalize 4
+  finalize 1
+object 2
+  finalize 2
+  finalize 5
+in a package 6
+  finalize 6
+  finalize 4
+value 4
+Exit status 0
+*** task_results
+selection
+  worker is done
+after 1
+  worker is done
+after parameter 2
+  worker is done
+condition
+  worker is done
+block 4
+  worker is done
+end of block
+  worker is done
+loop 1
+loop 2
+Exit status 0
+*** declared_ranges
+subtype 3 calls 1
+object 4 calls 1
+anonymous 5 calls 1
+array subtype 6 calls 1
+matrix 3 calls 1
+type 3 calls 1
+constraint 2 calls 1
+enum 1 calls 1
+array type 4 calls 2
+allocator 3 calls 1
+component 3 calls 1
+Exit status 0
+*** derived_defaults
+in the block
+finalize
+after the block
+accepted
+accepted
+end
+Exit status 0
+*** box_components
+F
+in
+fin
+P.F
+in
+fin
+P.G
+in
+fin
+Q.G
+in
+fin
+Q.G2
+in
+fin
+agg
+in
+fin
+agg
+in
+fin
+Exit status 0

@@ -2525,7 +2525,8 @@ package body PSC.Trees.Semantics.Static is
    function Inside_Parallel_Construct
      (Decl_Region : Symbols.Region_Ptr;
       Up_Through : Composite_Stmt_Sem_Ptr := null;
-      Up_To : Composite_Stmt_Sem_Ptr := null) return Boolean
+      Up_To : Composite_Stmt_Sem_Ptr := null;
+      Ignore_Handlers : Boolean := False) return Boolean
       --  Return True if given Decl_Region is for a parallel construct
       --  or is enclosed by one, up through/to specified statement, if any.
       is
@@ -2547,7 +2548,18 @@ package body PSC.Trees.Semantics.Static is
 
             when Parallel_Stmt_Region_Kind =>
                --  Something parallel
-               return True;
+               if not Ignore_Handlers
+                 or else Encloser.Associated_Symbol = null
+                 or else Is_Null (Encloser.Associated_Symbol.Definition)
+                 or else Tree_Ptr_Of (Encloser.Associated_Symbol.Definition)
+                   .all not in Binary.Tree
+                 or else Binary."/="
+                   (Binary.Tree (Tree_Ptr_Of
+                      (Encloser.Associated_Symbol.Definition).all).Operator,
+                    Binary.Handled_Stmt_Op)
+               then
+                  return True;
+               end if;
 
             when Loop_Body_Region_Kind =>
                if Encloser.Associated_Symbol /= null then
@@ -4278,7 +4290,8 @@ package body PSC.Trees.Semantics.Static is
                  Associated_Module => Mod_Sem, Func_Type_Op_Sem => null,
                  Enclosing_Type =>
                    Enclosing_Module_Cur_Inst (Visitor.Decl_Region),
-                 Decl_Visited => False, Parent_Type => Parent_Type,
+                 Decl_Visited => False, Collection => <>,
+                 Parent_Type => Parent_Type,
                  --  Potentially updated in second pass
                  Ancestor_Type_With_Constructor => null,
                  --  Potentially updated in second pass
@@ -22233,14 +22246,28 @@ package body PSC.Trees.Semantics.Static is
       return False;
    end Is_Controlled;
 
-   function Has_Controlled_Part (Obj_Type : Type_Sem_Ptr) return Boolean is
+   function Has_Special_Part
+     (Obj_Type : Type_Sem_Ptr; Tasks : Boolean) return Boolean;
+   --  Return True if objects of the type might have a controlled part, or a
+   --  task as a part if Tasks is True
+
+   function Has_Special_Part
+     (Obj_Type : Type_Sem_Ptr; Tasks : Boolean) return Boolean is
       Mod_Sem : Module_Sem_Ptr;
    begin
-      if not Has_Controlled_Types or else Obj_Type = null
+      if (not Tasks and then not Has_Controlled_Types)
+        or else Obj_Type = null
         or else Obj_Type.Associated_Module = null
       then
          return False;
-      elsif Obj_Type.Is_Polymorphic or else Is_Controlled (Obj_Type) then
+      elsif Obj_Type.Is_Polymorphic
+        or else
+          (if Tasks
+           then Strict_Type_Symbol (Obj_Type.U_Base_Type) /= null
+             and then Interface_Rules.Is_Task_Type
+               (Strict_Type_Symbol (Obj_Type.U_Base_Type))
+           else Is_Controlled (Obj_Type))
+      then
          return True;
       end if;
       Mod_Sem := Interface_Part (Obj_Type.Associated_Module);
@@ -22253,8 +22280,8 @@ package body PSC.Trees.Semantics.Static is
             begin
                if Comp_Sem /= null
                  and then Comp_Sem.all in Operand_Semantic_Info'Class
-                 and then Has_Controlled_Part
-                   (Operand_Sem_Ptr (Comp_Sem).Resolved_Type)
+                 and then Has_Special_Part
+                   (Operand_Sem_Ptr (Comp_Sem).Resolved_Type, Tasks)
                then
                   return True;
                end if;
@@ -22266,11 +22293,11 @@ package body PSC.Trees.Semantics.Static is
       --  Presumably an array from lib/aaa.a2i, whose component type is a
       --  parameter of the enclosing module.
       declare
-         function Has_Controlled_Actual (T : Type_Sem_Ptr) return Boolean;
+         function Has_Special_Actual (T : Type_Sem_Ptr) return Boolean;
          --  Return True if an actual parameter of the module of T, of one that
-         --  encloses it, or of one of its parent has a controlled part
+         --  encloses it, or of one of its parent has such a part
 
-         function Has_Controlled_Actual (T : Type_Sem_Ptr) return Boolean is
+         function Has_Special_Actual (T : Type_Sem_Ptr) return Boolean is
            (T /= null and then T.Associated_Module /= null
             and then Strings.To_String
               (T.Associated_Module.Associated_Symbol.Str) not in
@@ -22281,15 +22308,22 @@ package body PSC.Trees.Semantics.Static is
                   (for some Actual of T.Actual_Sem_Infos.all =>
                      Actual /= null
                        and then Actual.all in Type_Semantic_Info'Class
-                       and then Has_Controlled_Part (Type_Sem_Ptr (Actual))))
-               or else Has_Controlled_Actual (T.Enclosing_Type)
+                       and then Has_Special_Part
+                         (Type_Sem_Ptr (Actual), Tasks)))
+               or else Has_Special_Actual (T.Enclosing_Type)
                --  A "new" type gets them from its parent.  One that is declared
                --  in a package has an enclosing type as well.
-               or else Has_Controlled_Actual (T.Parent_Type)));
+               or else Has_Special_Actual (T.Parent_Type)));
       begin
-         return Has_Controlled_Actual (Obj_Type);
+         return Has_Special_Actual (Obj_Type);
       end;
-   end Has_Controlled_Part;
+   end Has_Special_Part;
+
+   function Has_Controlled_Part (Obj_Type : Type_Sem_Ptr) return Boolean is
+     (Has_Special_Part (Obj_Type, Tasks => False));
+
+   function Has_Task_Part (Obj_Type : Type_Sem_Ptr) return Boolean is
+     (Has_Special_Part (Obj_Type, Tasks => True));
 
    function Is_Compile_Time_Known
      (Operand : Optional_Tree; Disallow_Concurrent_Types : Boolean := False;
@@ -28752,6 +28786,12 @@ package body PSC.Trees.Semantics.Static is
                       else Find_Source_Pos (T.Obj_Value)));
                end if;
 
+               if In_Bound_Decl and then Is_Strict (Visitor)
+                 and then not T.Is_Var
+               then
+                  Strict_Ada.Evaluate_Range_Once (New_Obj);
+               end if;
+
                --  Analyze the type
 
                Visitor.Context := Type_Context;
@@ -29362,7 +29402,8 @@ package body PSC.Trees.Semantics.Static is
                   Associated_Module => Def_Sem.Associated_Module,
                   Func_Type_Op_Sem => Def_Sem.Func_Type_Op_Sem,
                   Enclosing_Type => Def_Sem.Enclosing_Type,
-                  Decl_Visited => True, Parent_Type => Def_Sem.Parent_Type,
+                  Decl_Visited => True, Collection => <>,
+                  Parent_Type => Def_Sem.Parent_Type,
                   Ancestor_Type_With_Constructor =>
                     Def_Sem.Ancestor_Type_With_Constructor,
                   Constraint_Annotations => Def_Sem.Constraint_Annotations,

@@ -410,6 +410,11 @@ package PSC.Trees.Semantics.Info is
       --  is the type-sem for an instance of the enclosing module.
       Parent_Type : Type_Sem_Ptr := null;
       --  If non-null, the type is an extension of this type.
+      Collection : Object_Location_Info;
+      --  For an access type that is declared in a subprogram or block in
+      --  strict Ada, the variable that identifies its collection, if the
+      --  designated objects might have to be finalized.  See
+      --  Register_Collection in psc-interpreter.ads.
       Decl_Visited : Boolean := False;
       --  True if the second pass has started on the declaration of the type
       Ancestor_Type_With_Constructor : Type_Sem_Ptr := null;

@@ -70,6 +70,17 @@ package PSC.Interpreter.Tasking is
    --  created by the server since the last call belong to it.  Frame is the
    --  address of the local area of the scope, or 0 for a library-level object.
 
+   procedure Bind_Parts
+     (Context : in out Exec_Context;
+      Object  : Word_Ptr;
+      Frame   : Word_Type;
+      Scope   : Scope_Number;
+      Server  : Thread_Server_Index);
+   --  Object is the result of a function call, without a name, or an object
+   --  allocated for a local access type.  Its tasks belong to the given scope,
+   --  which is executed by the given server, and are activated now.  Other tasks can be
+   --  new as well, such as those of an object that is not complete yet.
+
    procedure Activate_New (Context : in out Exec_Context);
    --  Activate the tasks that were created since the last call of Bind.
    --  This is used for allocators.

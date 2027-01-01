@@ -894,9 +894,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
    --  Return X if Low .. High is X'Range and X calls a function, else null
 
    function Rename_In_Declare
-     (Name : String; Obj, Value : Optional_Tree; Pos : Position)
-      return Optional_Tree;
-   --  Return (declare Name : ... renames Obj; begin Value)
+     (Name : String; Obj, Value : Optional_Tree; Pos : Position;
+      Statement : Optional_Tree := Null_Optional_Tree) return Optional_Tree;
+   --  Return (declare Name : ... renames Obj; [Statement] begin Value)
 
    function Bound_Of_Object
      (Bound : Optional_Tree; Pos : Position) return Optional_Tree;
@@ -2774,7 +2774,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
         and then Tree_Ptr_Of (Invocation.Tree
           (Tree_Ptr_Of (Bound).all).Prefix).all in Property.Tree
       then Invocation.Tree (Tree_Ptr_Of (Bound).all).Prefix
+      elsif Tree_Ptr_Of (Bound).all in Invocation.Tree
+        and then Invocation."="
+          (Invocation.Tree (Tree_Ptr_Of (Bound).all).Kind,
+           Invocation.General_Invocation)
+        and then Lists.Length
+          (Invocation.Tree (Tree_Ptr_Of (Bound).all).Operands) = 1
+      then Attribute_Of (Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Bound).all).Operands, 1))
+      --  The conversion T (X'First), for the bounds of a new type
       else Null_Optional_Tree);
+
+   function With_Statement (Statement, Decl : Optional_Tree) return Lists.List
+     is (if Is_Null (Statement) then Lists.Make ((1 => Decl))
+         else Lists.Make ((Decl, Statement)));
 
    function Object_Of_Range
      (Low, High : Optional_Tree; From : Region_Ptr) return Optional_Tree is
@@ -2813,18 +2826,18 @@ package body PSC.Trees.Semantics.Strict_Ada is
    end Object_Of_Range;
 
    function Rename_In_Declare
-     (Name : String; Obj, Value : Optional_Tree; Pos : Position)
-      return Optional_Tree is
+     (Name : String; Obj, Value : Optional_Tree; Pos : Position;
+      Statement : Optional_Tree := Null_Optional_Tree) return Optional_Tree is
      (For_Loop_Construct.Make_Declare
-        (Prologue => Lists.Make
-           ((1 => Obj_Decl.Make
+        (Prologue => With_Statement (Statement,
+               Obj_Decl.Make
                (Name => Identifier.Tree (Tree_Ptr_Of (Id (Name, Pos)).all),
                 Is_Var => False,
                 Is_Const => False,
                 Is_Ref => True,
                 Is_Optional => False,
                 Obj_Type => Null_Optional_Tree,
-                Obj_Value => Unresolved_Copy (Obj)))),
+                Obj_Value => Unresolved_Copy (Obj))),
          Value => Value,
          Source_Pos => Pos));
 
@@ -6886,8 +6899,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Is_Integer_Literal (OT : Optional_Tree) return Boolean;
 
-   function Is_Signed_Integer (Sym : Sym_Ptr) return Boolean;
-
    Chunk_Name : constant String := "K@Chunk";
    --  The parameter of a loop over chunks
 
@@ -8102,6 +8113,11 @@ package body PSC.Trees.Semantics.Strict_Ada is
                     ((Qualifier.Is_Polymorphic => True, others => False),
                      Reference_To (Iterate_Type, From, Pos)), Iterate,
                   Is_Const => not Is_Parallel));
+            --  It lives as long as the objects that are passed for explicitly
+            --  aliased parameters of Iterate, like the renaming of a value
+            Obj_Decl.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element
+                 (Decls, Lists.Length (Decls))).all).Is_Renamed_Value := True;
          end if;
          if Not_Null (T.Filter) then
             --  The loop parameter is declared in the loop body
@@ -8294,6 +8310,55 @@ package body PSC.Trees.Semantics.Strict_Ada is
       and then Ada.Strings.Fixed.Index
         (Subtree_Image (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix),
          "check_last") > 0);
+
+   procedure Evaluate_Range_Once (Const : Sym_Ptr) is
+      Marker : constant String := "@First";
+      Name : constant String := Sym_Name (Const);
+      From : constant Region_Ptr := Const.Enclosing_Region;
+      I : constant Natural := Ada.Strings.Fixed.Index
+        (Name, Marker, Going => Ada.Strings.Backward);
+
+      function Sibling (Which : String) return Sym_Ptr is
+        (Lookup_In_Region
+           (From, Strings.String_Lookup
+              (Name (Name'First .. I - 1) & "@" & Which
+               & Name (I + Marker'Length .. Name'Last))));
+
+      High, Last : Sym_Ptr;
+   begin
+      if I = 0 then
+         return;
+      end if;
+      High := Sibling ("High");
+      Last := Sibling ("Last");
+      if High = null or else Last = null
+        or else Tree_Ptr_Of (High.Definition).all not in Obj_Decl.Tree
+        or else Tree_Ptr_Of (Last.Definition).all not in Obj_Decl.Tree
+        or else Tree_Ptr_Of (Const.Definition).all not in Obj_Decl.Tree
+      then
+         return;
+      end if;
+      declare
+         Low : Optional_Tree renames Obj_Decl.Tree
+           (Tree_Ptr_Of (Const.Definition).all).Obj_Value;
+         Upper : Optional_Tree renames Obj_Decl.Tree
+           (Tree_Ptr_Of (Last.Definition).all).Obj_Value;
+         Obj : constant Optional_Tree := Object_Of_Range (Low, Upper, From);
+         Pos : Position;
+      begin
+         if Is_Null (Obj) then
+            return;
+         end if;
+         Pos := Find_Source_Pos (Obj);
+         Low := Rename_In_Declare
+           ("@Prefix", Obj, Bound_Of_Object (Low, Pos), Pos,
+            Statement => Assign_Stmt.Make
+              (Assign_Operator => Assign_Stmt.Assign_Op,
+               LHS => Identifier.Make (High.Str, Pos),
+               RHS => Bound_Of_Object (Upper, Pos)));
+         Upper := Identifier.Make (High.Str, Pos);
+      end;
+   end Evaluate_Range_Once;
 
    function Checked_Last
      (Value : Optional_Tree; Const, Sym : Sym_Ptr) return Optional_Tree is
@@ -9568,6 +9633,21 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Replace_Discriminants;
 
+      function Is_Implicit_Default
+        (Item : Optional_Tree; Comp : Sym_Ptr) return Boolean is
+      --  Return True if Item, from the aggregate of T@Init, is
+      --  Comp => S'@Default, where S is the name of a subtype
+        (Not_Null (Item) and then Tree_Ptr_Of (Item).all in Reference.Tree
+         and then Subtree_Image
+           (Reference.Tree (Tree_Ptr_Of (Item).all).Key) = Sym_Name (Comp)
+         and then Tree_Ptr_Of (Reference.Tree
+           (Tree_Ptr_Of (Item).all).Referent).all in Property.Tree
+         and then Subtree_Image (Property.Tree (Tree_Ptr_Of (Reference.Tree
+           (Tree_Ptr_Of (Item).all).Referent).all).Property_Id) = "@Default"
+         and then Tree_Ptr_Of (Property.Tree (Tree_Ptr_Of (Reference.Tree
+           (Tree_Ptr_Of (Item).all).Referent).all).Operand).all in
+             Identifier.Tree | Selection.Tree);
+
       function Default_From_Init (Comp : Sym_Ptr) return Optional_Tree is
       --  If Sym has discriminants, then the default values of the other
       --  components are not given in their declarations, but in the function
@@ -9601,7 +9681,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Is_Visible := R = Init.Enclosing_Region;
                R := R.Enclosing_Region;
             end loop;
-            if not Is_Visible or else Is_Null (Func.Statements)
+            if not Is_Visible and then Not_Null (Func.Statements)
+              and then Tree_Ptr_Of (Func.Statements).all in Invocation.Tree
+              and then Symbol_Type (Comp) /= null
+              and then
+                (for some I in 1 .. Lists.Length
+                   (Invocation.Tree (Tree_Ptr_Of (Func.Statements).all)
+                      .Operands) =>
+                   Is_Implicit_Default
+                     (Lists.Nth_Element
+                        (Invocation.Tree (Tree_Ptr_Of (Func.Statements).all)
+                           .Operands, I), Comp))
+            then
+               --  The default value of its type, without creating a whole
+               --  object, of which the other parts would be finalized
+               Equiv := Default_Value (Symbol_Type (Comp), From, Pos);
+               return (if Is_Null (Equiv) then Id ("null", Pos) else Equiv);
+            elsif not Is_Visible or else Is_Null (Func.Statements)
               or else Tree_Ptr_Of (Func.Statements).all not in Invocation.Tree
             then
                --  The names in the default value might not be visible here

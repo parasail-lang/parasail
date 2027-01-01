@@ -143,9 +143,9 @@ assignment: -0 -0 -0 =1 =2 =3 ; -3 -2 -1 done
 allocator: !1 Program_Error
 allocator: =1 !2 -1 Program_Error
 allocator: =1 =2 !3 -2 -1 Program_Error
-allocator: =1 =2 =3 ; done
+allocator: =1 =2 =3 ; -3 -2 -1 done
 
- -3 -4 -2 -1 -3 -2 -1 -3 -2 -1 -3 -2 -1
+ -3 -4 -2 -1 -3 -2 -1 -3 -2 -1
 Exit status 0
 *** defaults.adb
 record: !1 oops

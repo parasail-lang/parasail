@@ -249,7 +249,8 @@ package PSC.Interpreter is
      (Initialize_Object, Adjust_Object, Finalize_Object,
       Register_Object, Register_Temp, Register_Global, Finalize_Scope,
       Start_Object, Register_Part, Release_Object, Register_Result,
-      Adjust_Target, Note_Tag, Check_Tag);
+      Adjust_Target, Note_Tag, Check_Tag,
+      Register_Collection, Note_Collection);
    --  What a Lifetime_Op does with a controlled object in strict Ada:
    --  Initialize_Object calls Initialize; its components have been done.
    --  Adjust_Object and Finalize_Object include the components.
@@ -274,6 +275,12 @@ package PSC.Interpreter is
    --  Note_Tag and Check_Tag are used, one directly after the other, for the
    --    value and the target of an assignment to a class-wide object.  The
    --    second one raises Constraint_Error if the tags differ (RM 5.2 (10)).
+   --  Register_Collection is used at the declaration of an access type within
+   --    a subprogram or block.  The "object" is just a word that identifies
+   --    the collection of the type.  The objects allocated for the type are
+   --    finalized with the other objects of its scope (RM 7.6.1 (11)).
+   --  Note_Collection comes directly before the creation of an object for the
+   --    type, and says which collection it will belong to.
 
    type Scope_Number is range 0 .. 2**31 - 1;
    --  Identifies a construct that finalizes local objects when it is left,

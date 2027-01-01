@@ -468,10 +468,13 @@ private package PSC.Trees.Semantics.Static is
    function Inside_Parallel_Construct
      (Decl_Region : Symbols.Region_Ptr;
       Up_Through : Composite_Stmt_Sem_Ptr := null;
-      Up_To      : Composite_Stmt_Sem_Ptr := null)
+      Up_To      : Composite_Stmt_Sem_Ptr := null;
+      Ignore_Handlers : Boolean := False)
      return Boolean;
    --  Return True if given Decl_Region is for a parallel construct
    --  or is enclosed by one, up through/to specified statement, if any.
+   --  If Ignore_Handlers, then statements with exception handlers, which are
+   --  executed by a thread of their own, do not count.
 
    function Sym_Is_By_Ref (Id_Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if sym is represented as a "ref" rather than a value.
@@ -579,6 +582,9 @@ private package PSC.Trees.Semantics.Static is
    function Is_Controlled (Obj_Type : Type_Sem_Ptr) return Boolean;
    --  Return True if this is a descendant of one of the types declared in
    --  Ada.Finalization
+
+   function Has_Task_Part (Obj_Type : Type_Sem_Ptr) return Boolean;
+   --  Return True if objects of the type might have a task as a part
 
    function Has_Controlled_Part (Obj_Type : Type_Sem_Ptr) return Boolean;
    --  Return True if objects of the type might be or have a controlled object

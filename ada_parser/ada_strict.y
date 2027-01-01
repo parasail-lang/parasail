@@ -4846,7 +4846,45 @@ package body Ada_Strict_Parser is
             Prefix => Copy_Tree (Its_Type),
             Operands => Lists.Make ((1 => Bound)),
             Source_Pos => Find_Source_Pos (Bound)));
+
+      function Prefix_Of (Bound : Optional_Tree) return Optional_Tree is
+      --  Return X for X'First or X'First (N), else null
+        (if Is_Null (Bound) then Bound
+         elsif Tree_Ptr_Of (Bound).all in Property.Tree
+         then Property.Tree (Tree_Ptr_Of (Bound).all).Operand
+         elsif Tree_Ptr_Of (Bound).all in Invocation.Tree
+           and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Bound).all).Prefix)
+           and then Tree_Ptr_Of (Invocation.Tree
+             (Tree_Ptr_Of (Bound).all).Prefix).all in Property.Tree
+         then Prefix_Of (Invocation.Tree (Tree_Ptr_Of (Bound).all).Prefix)
+         else Null_Optional_Tree);
+
+      function Might_Call (Prefix : Optional_Tree) return Boolean is
+      --  Return False for a null tree and an attribute
+        (Not_Null (Prefix)
+         and then Tree_Ptr_Of (Prefix).all in
+           Invocation.Tree | Identifier.Tree | Selection.Tree);
    begin
+      if Is_Range (Rng) and then Not_Null (Its_Type)
+        and then Might_Call (Prefix_Of (Low_Bound (Rng)))
+        and then Might_Call (Prefix_Of (High_Bound (Rng)))
+        and then PSC.Source_Positions."="
+          (Find_Source_Pos (Prefix_Of (Low_Bound (Rng))),
+           Find_Source_Pos (Prefix_Of (High_Bound (Rng))))
+      then
+         --  X'Range.  If X has a function call, then the constant for the
+         --  lower bound assigns the upper bound to this variable, so that X
+         --  is evaluated once; see Strict_Ada.Evaluate_Range_Once.
+         Lists.Append (To, Obj_Decl.Make
+           (Name => Identifier.Tree
+              (Tree_Of (Hidden (Name, "High" & Suffix))),
+            Is_Var => True,
+            Is_Const => False,
+            Is_Ref => False,
+            Is_Optional => False,
+            Obj_Type => Base_Mark (Copy_Tree (Its_Type)),
+            Obj_Value => Null_Optional_Tree));
+      end if;
       if Is_Range (Rng) then
          Declare_Constant
            (Hidden (Name, First), Its_Type, Convert (Low_Bound (Rng)), To);
@@ -7045,10 +7083,10 @@ package body Ada_Strict_Parser is
          Declare_Fits (Name, Result);
       else
          Lists.Append (Result, New_Type (Name, Mark_Of (Indication)));
+         Declare_Alias (Hidden (Name, "Base"), Copy_Tree (Name), Result);
          Declare_Bounds
            (Name, Name, Constraint_Of (Indication), "", Result,
             To_New_Type => True);
-         Declare_Alias (Hidden (Name, "Base"), Copy_Tree (Name), Result);
       end if;
       return Result;
    end Derived_Type;

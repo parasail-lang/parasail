@@ -64,7 +64,7 @@ runs and while the frame still exists. The order is the same everywhere:
    can use its objects;
 2. hold off an abort;
 3. finalize the objects of the frame. An exception raised by a `Finalize` is
-   dropped, and the original one goes on;
+   replaced by `Program_Error` after the others have been finalized;
 4. put back the current exception, and release the region.
 
 The interpreter does this in `Execute`. A compiled frame that registers objects or
@@ -119,9 +119,10 @@ About exceptions:
   block with a handler stays there.
 - *A landing pad costs nothing until there is an exception*, but every call in the
   function has to become an `invoke`, or the exception passes it by.
-- *Known bug:* `return F (X);` in a block with a handler, in a function that has a
-  handler too. If `F` raises an exception, the caller gets `Program_Error`:
-  `Prepare_To_Exit_Parallel_Op` comes before the expression is evaluated.
+- *`return` must not cancel the other threads too early.* `Prepare_To_Exit_Parallel_Op` came
+  before the expression of `return F (X);`, and after it no handler can get an exception. The
+  caller got `Program_Error`. In strict Ada it now comes just before `Return_Op`. Only within a
+  parallel construct, where several threads can return, does it come before the assignment to the result.
 
 About finalization:
 
@@ -154,6 +155,7 @@ About finalization:
 - *An object must not outlive the frame of its `Finalize`.* That was the case for
   allocated objects of local types. The interpreter hid it, because what was left
   of the frame was often still there.
-- *Known difference:* a `Finalize` that raises an exception while another one is
-  being propagated is ignored. By RM 7.6.1(20) the result should be
-  `Program_Error`.
+- *A `Finalize` that fails replaces the exception* that is being propagated by `Program_Error`
+  (RM 7.6.1 (19)). `Clean_Up` does this, or tells the interpreter's `Execute` to do it if that has not
+  raised the exception of the program yet. An abort goes on as it was. If nobody handles the
+  exception, both are reported.

@@ -150,6 +150,10 @@ package body PSC.Trees.Semantics.Interface_Rules is
       return False;
    end Is_Limited;
 
+   function Is_Task_Type (Sym : Sym_Ptr) return Boolean is
+     (Category_Of (Sym) in
+        Task_Type | Synchronized_Interface | Task_Interface);
+
    function Has_Progenitors (Sym : Sym_Ptr) return Boolean is
    --  Return True for a task or protected type that is tagged
      (Not_Null (Module.Tree (Tree_Ptr_Of

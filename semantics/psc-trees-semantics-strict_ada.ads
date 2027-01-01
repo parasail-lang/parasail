@@ -737,6 +737,13 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Add range checks to the component values of Agg, an aggregate of the
    --  record type Sym that has not been visited
 
+   procedure Evaluate_Range_Once (Const : Symbols.Sym_Ptr);
+   --  If Const is the constant T@First for the lower bound of X'Range, and X
+   --  calls a function, then change its value to
+   --     (declare @Prefix renames X; T@High := @Prefix'Last;
+   --      begin @Prefix'First)
+   --  and that of T@Last to T@High, a variable made by the parser.
+
    function Checked_Last
      (Value : Optional_Tree; Const, Sym : Symbols.Sym_Ptr)
       return Optional_Tree;

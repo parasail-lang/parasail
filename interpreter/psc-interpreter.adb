@@ -18193,14 +18193,15 @@ package body PSC.Interpreter is
          end if;
       end Set_Cur_State;
 
-      procedure Finalize_After_Failure;
+      procedure Finalize_After_Failure (Has_Failed : access Boolean := null);
       --  Finalize the local objects when an exception propagates out of
-      --  Execute
+      --  Execute.  See Finalization.Clean_Up for Has_Failed.
 
-      procedure Finalize_After_Failure is
+      procedure Finalize_After_Failure
+        (Has_Failed : access Boolean := null) is
       begin
          if Finalization.Has_Objects (Context) then
-            Finalization.Clean_Up (Context);
+            Finalization.Clean_Up (Context, Has_Failed => Has_Failed);
          end if;
          pragma Assert
            (Finalization.Height (Server_Index) = Finalization_Mark);
@@ -19056,11 +19057,16 @@ package body PSC.Interpreter is
          declare
             Failed_At : constant Source_Positions.Source_Position :=
               Cur_State.Src_Pos;
+            Has_Failed : aliased Boolean := False;
          begin
             Set_Cur_State;
             Cur_State.Src_Pos := Failed_At;
             Abandon_Open_Master (Context);
-            Finalize_After_Failure;
+            Finalize_After_Failure (Has_Failed'Access);
+            if Has_Failed then
+               Raise_Predefined_Exception
+                 (Context, Program_Failure, "Finalize raised an exception");
+            end if;
             Raise_Failure_In_Program (Context, E);
          exception
             when Raised_In_Program =>

@@ -50,7 +50,7 @@ Features that are older than Ada 2022, which the survey found missing:
 |---|---|---|---|---|
 | Type invariants | 7.3.2 | `rm_7_3_2_type_invariants_plan.md` | `Tests_RM_7_3_2` | with `Type_Invariant'Class` |
 | `Pre'Class` and `Post'Class` | 6.1.1 | `rm_6_1_1_class_wide_contracts_plan.md` | ACATS 4.2 | inherited, with the legality rules |
-| Finalization of the result in `F (X).C` | 7.6.1 | `rm_7_6_1_finalization_of_prefixes_plan.md` | `Tests_RM_7_6_1` | except for tasks in the result (step 6) and explicitly aliased parameters (step 7), which await a decision |
+| Finalization of the result in `F (X).C` | 7.6.1 | `rm_7_6_1_finalization_of_prefixes_plan.md` | `Tests_RM_7_6_1` | with tasks in the result, and operands for explicitly aliased parameters; the plan lists what is left |
 | Components of a variant that do not exist | 4.1.3 | `rm_4_1_3_variant_components_plan.md` | `Tests_RM_4_1_3` | for all uses, not only assignments |
 | Library units: `Ada.Command_Line`, `Ada.Directories`, `Ada.Calendar` with its children, bounded containers, queues, holders | A.15, A.16, 9.6.1, A.18 | `rm_a_15_missing_library_units_plan.md` | `Tests_RM_A_16`, `Tests_RM_9_6_1`, ACATS 4.2 | also `Hierarchical_File_Names` and streams of containers; arguments of the program follow `-run` or `-command P` |
 | Default initial conditions | 7.3.3 | `rm_7_3_3_default_initial_conditions_plan.md` | `Tests_RM_7_3_3` | also of formal types; left out in the run-time library, where they can never be False |
@@ -87,7 +87,14 @@ The user chose these gaps of section 4 to be closed next (2027-01-01):
 * `X'Access` and `X'Unchecked_Access` require that X is aliased (3.10.2 (24)): done 2027-01-01.
 * The full view of a private type is not visible before its full declaration, for example in an expression function or a
   precondition (7.3.1, 13.1.1 (11)): done 2027-01-01.
-* Static expressions of type universal_real, and named numbers, are to be exact.
+* Static expressions of type universal_real, and named numbers, are exact (4.9 (33)): done 2027-01-01; see
+  `rm_4_9_exact_static_reals_plan.md`.
+* The open steps for exceptions and finalization: done 2027-01-01. Tasks in function results and in the collections
+  of local access types, collections finalized with their scope (C761002), operands for explicitly aliased parameters,
+  a range `F (X)'Range` in a declaration, exceptions raised by a return expression, and `Program_Error` if a `Finalize`
+  fails while an exception is propagated.
+* A name such as `Proc.T`, with the enclosing subprogram as its prefix, now keeps the bounds and defaults of the
+  type (4.1.3 (4)): they used to be ignored. Done 2027-01-01.
 
 The other gaps of section 4 have no order yet. An aspect that has no effect gives a warning since 2026-12-28; the table in
 `semantics/psc-ada_aspects.adb` shows all of them.
@@ -163,13 +170,15 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   another instance of Vectors, is rejected; `Integers.Vector` works (8.4, 12.3; found 2026-12-29).
 * In the private part of a protected type T, a discriminant cannot be named `T.Capacity` (9.4; `Capacity` works
   since c062869).
-* An object from an allocator of a local access type to an interface class, `new Moved'Class'(F)`, that is initialized
-  with a class-wide function result is not finalized with its collection (7.6.1; found 2026-12-29).
 * Implicit dereference of a whole object without an expected type, `case Ref_Obj is` (4.1.5).
 * The current instance of a limited type cannot be the prefix of `'Access` or `'Unchecked_Access`, as in
   `type T is limited record S : P := T'Unchecked_Access; end record;` (3.10.2 (9), 8.6 (17); C3A0043; found 2027-01-01).
-* Objects allocated for a local access type to a library-level type are finalized only at the end
-  of the program (7.6.1(11); C761002).
+* The collection of a local access type is finalized as if it had been created at the declaration of the type, not
+  at its freezing point (7.6.1 (11.2)); an anonymous access type has no collection of its own.
+* A dispatching call for an object that belongs to an outer execution of the same recursive subprogram executes the
+  operation in the innermost one; see `ada_exceptions_and_finalization.md`.
+* `<>` in an extension aggregate for a type that has discriminants of its own, `(Root with Bad => True, N => <>)`,
+  is rejected (4.3.2; found 2027-01-01).
 * `T'(F)`, where F is a function, a declare expression or a conditional expression, as the
   initial value of a class-wide object: `Constraint_Error` in the interpreter.
 * A call that gets its tag from the context (3.9.2(18)) uses the tag of the declared type.
@@ -181,8 +190,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * Parameters of an imported function are not checked against their range.
 * Signed arithmetic is done in 64 bits: exceeding a smaller base range is not detected.
 * For a formal type T, `T'Base'Last` is the same as `T'Last`.
-* Named numbers and static expressions of type universal_real are 64-bit floats, not
-  exact: with `Tenth : constant := 0.1;`, `Tenth + 0.2 = 0.3` is False.
 * `C (I)`, for a constant container or a set `C`, as an actual for an `in out` parameter is reported only
   if the unit has no other errors (BXAI005 to BXAI008, BXAIA03, BXAIA04).
 * `use Q;`, where `Q` is declared in a package `P` that is another library unit of the same file, after `use P;`

@@ -15,6 +15,7 @@ once, when the subtype is elaborated, as Ada requires. Their names contain
 | `T@First`, `T@Last` | Bounds of a scalar subtype |
 | `T@First_N`, `T@Last_N` | Bounds of dimension N of a constrained array subtype |
 | `T@Index_1` | Index subtype of an array type |
+| `T@High_N` | The last bound, if the range is `X'Range` and X calls a function: `T@First` evaluates X once, and sets this variable (`Strict_Ada.Evaluate_Range_Once`) |
 | `T@Comp` | Component subtype |
 | `T@Row` | For more than one dimension, the type of a row |
 | `T@Bound_N` | Bounds of dimension N, as `T'@Index_N` |
