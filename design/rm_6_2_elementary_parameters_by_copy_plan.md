@@ -73,3 +73,17 @@ and the check against the subtype of the actual still has to be at the call.
 * Time, interpreted, on a busy computer: a loop that only calls a procedure with one such parameter takes 5 to 10 percent longer, and assignments of records and arrays 2 to 8 percent.
 * Tests: C620050 and C641050 in `ACATS_2Y/Tests_RM_6_2` (both pass with GNAT 16.2.0), and `parameters_by_copy` in Ada2Y. C611053 passes now.
 * Not done: see section 4 of `ada_2022_gaps.md` (range checks for calls within expressions, and shared bodies of generic units).
+
+## 7. Shared bodies of generic units
+
+Decided 2026-12-31: leave the copy at the call site, and consider this again if more instances are shared (`ada_generic_sharing_plan.md`).
+
+In a shared body it is not known whether a formal type is elementary, so a test is needed when the program runs. The user's point: if the called subprogram made the copy, then
+a call could always pass a reference, and only the subprograms declared in the generic unit with a parameter of a formal type would need the test. With the copy at the call site,
+every call in the shared body that has such a parameter needs it, also a call of a formal subprogram.
+
+* The caller passes an address in both cases, so the calling convention is the same. The two can be mixed: a second copy only costs time. So a shared body could
+  make the copy inside, while other code stays as it is.
+* The test must be for a by-copy type. `Is_Small` in the type descriptor is not enough: it can hold for a record with one component, and does not hold for an
+  access-to-subprogram type. So the descriptor would need another flag.
+* The generic units of `aaa.a2i` are not concerned. `Is_Copied` requires that the operation is declared in strict Ada, so their parameters are passed by reference as before.
