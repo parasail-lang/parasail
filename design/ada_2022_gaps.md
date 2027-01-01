@@ -214,6 +214,9 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
 * `function F ... renames G (<>);`, which is illegal, gives an internal error, though the program is rejected (BC31004 of
   ACATS_2Y; found 2026-12-30).
+* A volatile or atomic object of a composite type that is not a by-reference type must be passed by copy if the formal parameter is neither (C.6). CXC6002
+  passed by accident until an assignment kept the object (dae3bf9). `Volatile` of an object is not recorded yet (found 2026-12-31).
+* `Exception_Name (Null_Id)` returns a name; it must raise `Constraint_Error` (11.4.1 (14); found 2026-12-31).
 * A generic child of an instance, `package I is new Inst.Child;`, is not found (10.1.1 (20), 12.3; found 2026-12-31).
 * A call `P;` is not ambiguous if there are two use-visible procedures, `P` and `P (Z : Integer := 3)`, nor if two renamings of one subprogram
   are use-visible (8.6, 8.4; BA2013A and B84006A; found 2026-12-31).

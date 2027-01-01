@@ -16226,7 +16226,12 @@ package body PSC.Trees.Semantics.Dynamic is
       RHS_Copy : Object_Locator;
       Is_Class_Wide : constant Boolean :=
         LHS_Type.Is_Polymorphic
-          and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region);
+          and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+          and then LHS_Type.Associated_Module /= null
+          and then Symbols.Is_Strict_Ada_Region
+            (LHS_Type.Associated_Module.Nested_Region);
+      --  This is False for Exception_Id, which is polymorphic in the core
+      --  library, where each exception has its own type
    begin
       --  Allocate space for finalizable temps, if any
       if Num_Temps > 0 then
