@@ -750,6 +750,112 @@ package body PSC.Symbols is
       return Result;
    end Clauses_Before;
 
+   function Package_In_Used
+     (Info : Use_Clause_Info; Strs : Str_Array) return Sym_Ptr;
+   --  Strs is the name in the clause Info, followed by "*".  Return the symbol
+   --  of the package if it is within one that an earlier use clause names, as
+   --  far as Used has been set for that one, or null.
+
+   function Package_In_Used
+     (Info : Use_Clause_Info; Strs : Str_Array) return Sym_Ptr
+   is
+      use type Use_Clause_Vectors.Elem_Index;
+      use type Source_Positions.Source_Position;
+      R : Region_Ptr := Info.Region;
+      Sym : Sym_Ptr;
+   begin
+      while R /= null loop
+         if R.Syms /= null then
+            for I in 1 .. Use_Clause_Vectors.Num_Elements
+              (R.Syms.Use_Clauses)
+            loop
+               declare
+                  Other : constant Use_Clause_Info :=
+                    Use_Clause_Vectors.Nth_Element (R.Syms.Use_Clauses, I);
+                  Next : Region_Ptr := Other.Used;
+               begin
+                  exit when Other.Region = Info.Region
+                    and then Other.Source_Pos = Info.Source_Pos;
+                  for J in Strs'First .. Strs'Last - 1 loop
+                     exit when Next = null or else Next.Syms = null;
+                     Sym := Lookup_In_Region (Next, Strs (J));
+                     while Sym /= null
+                       and then (Sym.Kind /= Module_Sym_Kind
+                                 or else Sym.Nested_Region = null)
+                     loop
+                        Sym := Next_Homonym_In_Region (Sym);
+                     end loop;
+                     Next := (if Sym = null then null else Sym.Nested_Region);
+                  end loop;
+                  if Next /= null and then Next /= Other.Used then
+                     return Sym;
+                  end if;
+               end;
+            end loop;
+         end if;
+         R := Next_For_Lookup (R);
+      end loop;
+      return null;
+   end Package_In_Used;
+
+   procedure Find_Used_Packages
+     (Import_Clauses : Lists.List; Region : Region_Ptr);
+   --  Set the component Used of the use clauses in Region and the regions
+   --  around it, as far as the packages are known already
+
+   procedure Find_Used_Packages
+     (Import_Clauses : Lists.List; Region : Region_Ptr)
+   is
+      use type Use_Clause_Vectors.Elem_Index;
+   begin
+      if Region = null then
+         return;
+      end if;
+      Find_Used_Packages (Import_Clauses, Next_For_Lookup (Region));
+      --  A clause can depend on those of the outer regions
+      if Region.Syms = null then
+         return;
+      end if;
+      for I in 1 .. Use_Clause_Vectors.Num_Elements
+        (Region.Syms.Use_Clauses)
+      loop
+         declare
+            Info : Use_Clause_Info :=
+              Use_Clause_Vectors.Nth_Element (Region.Syms.Use_Clauses, I);
+         begin
+            if Info.Used = null and then Info.Region.Index <= Region.Index
+            then
+               declare
+                  Before : constant Lists.List :=
+                    Clauses_Before (Info, Import_Clauses);
+                  Sym : Sym_Ptr;
+               begin
+                  Info.Used := Used_Package
+                    (With_Use_Marker (Info.Clause), Info.Region, Before);
+                  if Info.Used = null then
+                     Info.Used :=
+                       Used_Package (Info.Clause, Info.Region, Before);
+                  end if;
+                  if Info.Used = null then
+                     Sym := Package_In_Used (Info, Name_Strings (Info.Clause));
+                     if Sym /= null and then Sym.Nested_Region.Syms /= null
+                       and then not Region_Encloses_Region
+                         (Encloser => Sym.Nested_Region,
+                          Enclosed => Info.Region)
+                     then
+                        Info.Used := Sym.Nested_Region;
+                     end if;
+                  end if;
+               end;
+               if Info.Used /= null then
+                  Use_Clause_Vectors.Set_Nth_Element
+                    (Region.Syms.Use_Clauses, I, Info);
+               end if;
+            end if;
+         end;
+      end loop;
+   end Find_Used_Packages;
+
    procedure Check_Use_Clause
      (Region : Region_Ptr; Clause : Trees.Optional_Tree;
       Source_Pos : Source_Positions.Source_Position)
@@ -800,9 +906,15 @@ package body PSC.Symbols is
          and then Module.Tree (Tree_Ptr_Of (Sym.Definition).all)
            .Treat_As_Type);
 
-      Local : constant Sym_Ptr := Used_Package_Sym
+      Local : Sym_Ptr := Used_Package_Sym
         (With_Use_Marker (Clause), Region, Before);
    begin
+      if Local = null then
+         Find_Used_Packages (Imports, Region);
+         Local := Package_In_Used
+           ((Clause => Clause, Source_Pos => Source_Pos, Region => Region,
+             Used => null), Strs);
+      end if;
       if Local /= null and then not Is_Type (Local) then
          null;
       elsif Is_Type (Local)
@@ -875,42 +987,23 @@ package body PSC.Symbols is
          Used_Vectors.Add_Element (Packages, Used, Index);
       end Add;
 
-      function Package_Of (Info : Use_Clause_Info) return Region_Ptr;
-      --  Return the package, looking it up from the place of the clause.  It
-      --  can be within a package that another clause names.
-
-      function Package_Of (Info : Use_Clause_Info) return Region_Ptr is
-         Before : constant Lists.List :=
-           Clauses_Before (Info, Import_Clauses);
-         Result : constant Region_Ptr := Used_Package
-           (With_Use_Marker (Info.Clause), Info.Region, Before);
-      begin
-         return
-           (if Result /= null then Result
-            else Used_Package (Info.Clause, Info.Region, Before));
-      end Package_Of;
-
       R : Region_Ptr := Orig_Region;
    begin
+      Find_Used_Packages (Import_Clauses, Orig_Region);
       while R /= null loop
          if R.Syms /= null then
             for I in 1 .. Use_Clause_Vectors.Num_Elements
               (R.Syms.Use_Clauses)
             loop
                declare
-                  Info : Use_Clause_Info := Use_Clause_Vectors.Nth_Element
-                    (R.Syms.Use_Clauses, I);
+                  Info : constant Use_Clause_Info :=
+                    Use_Clause_Vectors.Nth_Element (R.Syms.Use_Clauses, I);
                begin
                   --  A package and its body share Syms.  A clause in the
                   --  declaration applies to the body, but not vice versa.
                   if Info.Region.Index <= R.Index
                     and then not Is_After_Use (Info.Source_Pos)
                   then
-                     if Info.Used = null then
-                        Info.Used := Package_Of (Info);
-                        Use_Clause_Vectors.Set_Nth_Element
-                          (R.Syms.Use_Clauses, I, Info);
-                     end if;
                      Add (Info.Used);
                   end if;
                end;
@@ -941,15 +1034,42 @@ package body PSC.Symbols is
    is
       use type Used_Vectors.Elem_Index;
 
-      function First_In (Used : Region_Ptr) return Sym_Ptr;
-      --  Return the first symbol named Str in Used, if the name is declared
-      --  (at least once) in the visible part, or is that of a child unit
+      function Is_Formal (Sym : Sym_Ptr) return Boolean is
+        (Not_Null (Sym.Definition)
+         and then Tree_Ptr_Of (Sym.Definition).Is_Formal_Param);
 
-      function First_In (Used : Region_Ptr) return Sym_Ptr is
-         First : constant Sym_Ptr := Lookup_In_Region (Used, Str, Orig_Region);
-         Sym : Sym_Ptr := First;
-         Oldest : Sym_Ptr := First;
+      function First_In
+        (Used : Region_Ptr; Want_Formals : Boolean) return Sym_Ptr;
+      --  Return the first symbol named Str in Used, if the name is declared
+      --  (at least once) in the visible part, or is that of a child unit.
+      --  If all of them stand for formal parameters of an instance, then
+      --  return null unless Want_Formals.
+
+      function First_In
+        (Used : Region_Ptr; Want_Formals : Boolean) return Sym_Ptr
+      is
+         First : Sym_Ptr := Lookup_In_Region (Used, Str, Orig_Region);
+         Sym : Sym_Ptr;
+         Oldest : Sym_Ptr;
       begin
+         if First /= null and then First.Kind = Module_Sym_Kind
+           and then First.Nested_Region /= null
+           and then First.Nested_Region.Syms = Used.Syms
+         then
+            --  In an instance, the name of the generic unit is its own name
+            First := Next_Homonym_In_Region (First);
+         end if;
+         Sym := First;
+         while not Want_Formals and then Sym /= null
+           and then Is_Formal (Sym)
+         loop
+            Sym := Next_Homonym_In_Region (Sym);
+         end loop;
+         if Sym = null then
+            return null;
+         end if;
+         Sym := First;
+         Oldest := First;
          while Sym /= null loop
             Oldest := Sym;
             Sym := Next_Homonym_In_Region (Sym);
@@ -968,11 +1088,24 @@ package body PSC.Symbols is
       Found : Sym_Ptr;
       Result : Sym_Ptr;
       Found_After : Boolean := False;
+      Want_Formals : Boolean := True;
+      --  The formal parameters only count if there is nothing else.  They are
+      --  needed in an instance with a use clause for a formal package, whose
+      --  actual is an ordinary instance; RM 12.7 (10).
    begin
       Collect_Used_Packages (Import_Clauses, Orig_Region, Packages);
+      for I in 1 .. Used_Vectors.Num_Elements (Packages) loop
+         if First_In (Used_Vectors.Nth_Element (Packages, I),
+                      Want_Formals => False) /= null
+         then
+            Want_Formals := False;
+            exit;
+         end if;
+      end loop;
 
       for I in 1 .. Used_Vectors.Num_Elements (Packages) loop
-         Found := First_In (Used_Vectors.Nth_Element (Packages, I));
+         Found := First_In
+           (Used_Vectors.Nth_Element (Packages, I), Want_Formals);
          if Found = null then
             null;
          elsif After = null then
@@ -1288,6 +1421,10 @@ package body PSC.Symbols is
             Sym := Lookup_In_Region (R, Str);
             if Sym = null or else not Is_Visible_Outside (Sym)
               or else R.Associated_Symbol = null
+              or else (Not_Null (Sym.Definition)
+                       and then Tree_Ptr_Of (Sym.Definition).Is_Formal_Param)
+              or else (Sym.Nested_Region /= null
+                       and then Sym.Nested_Region.Syms = R.Syms)
             then
                null;
             elsif First_Found = null then

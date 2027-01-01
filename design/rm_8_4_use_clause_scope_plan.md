@@ -83,6 +83,14 @@ Known limits:
 * BA2013A still misses one of two errors: `PROC;` is ambiguous if there is also a `PROC (Z : INTEGER := 3)`. B84006A misses one of five: two renamings of the same
   subprogram are ambiguous.
 
+Two more points came out of the full ACATS run (C41309A, CE3905C):
+
+* **Names within an instance.** The region of an instance also holds the name of the generic unit and its formal parameters (`Tree.Is_Formal_Param`). With `use I;` they
+  must not hide a declaration in another used package. The name of the generic unit is never visible that way; the formal parameters only if no other package has the name.
+  They cannot be left out, since in an instance with a formal package FP, `use FP;` makes its formal parameters visible (12.7 (10)), and the actual is an ordinary instance.
+* **Chains.** In `use P; use Q; use R;`, Q can be within P and R within Q. `Find_Used_Packages` finds the packages of the outer regions first, and in order within a
+  region; `Package_In_Used` looks a name up in those found before.
+
 ## 7. Results
 
 * Of 50 small programs, all give the same as GNAT 16.2.0, except `V = P.A` without a use clause (section 5), and two that show older gaps (a generic child of an instance;

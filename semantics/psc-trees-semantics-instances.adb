@@ -1089,6 +1089,15 @@ package body PSC.Trees.Semantics.Instances is
             end if;
          end loop;
       end if;
+      if not Unit.Is_Sample then
+         --  Those of a formal package are visible, RM 12.7 (10)
+         for I in 1 .. Lists.Length (Result) loop
+            if Not_Null (Lists.Nth_Element (Result, I)) then
+               Tree_Ptr_Of (Lists.Nth_Element (Result, I)).Is_Formal_Param :=
+                 True;
+            end if;
+         end loop;
+      end if;
       Lists.Append (Result, Conditions);
       Lists.Append (Result, Deep_Copy (Spec.Module_Exports));
       Unit.Module_Exports := Result;

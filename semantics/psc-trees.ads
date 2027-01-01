@@ -111,6 +111,9 @@ package PSC.Trees is
       --  True for a declaration of strict Ada that the parser has moved from
       --  the private part of a package to its visible part, and that is not
       --  the full declaration of something visible
+      Is_Formal_Param : Boolean := False;
+      --  True for what stands for a formal parameter in the instance of a
+      --  generic unit of strict Ada.  It is not visible outside the instance.
       Is_Written : Boolean := False;
       --  True for a "null", an assignment, an aggregate other than an extension
       --  aggregate, or a call of the kind P."<" (X, Y) that is written in a

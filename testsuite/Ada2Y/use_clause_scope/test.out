@@ -4,10 +4,20 @@ Two: 2
 Pack: 2 2
 Block: 9 3
 Nested: 9 3
+*** chains.adb
+ 10
 *** generics.adb
 G: 6 1
 G: 7 1
 Show_Y: 3
+*** generic_names.adb
+BLUE
+show
+ 3
+*** formal_names.adb
+ 3 3TRUE
+ 7 5 12
+ 7 6
 *** subunits.adb
  1
 deep 2
