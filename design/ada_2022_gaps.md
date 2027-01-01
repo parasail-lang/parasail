@@ -249,15 +249,14 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2026-12-31 (after item 14, contracts of access types and formal subprograms)
+## 6. Results on 2026-12-31 (after item 23, the scope of use clauses)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 100 topics pass |
-| ACATS 4.2 | 2393 tests on the lists `expected_pass_42*.txt`, 8 more than after item 12: B611008, B71001L, C410001, C452005, C452006, C84002A, CC3607B and CC70A01. C393A03 was lost for a while, until assignments to tagged objects were corrected (see `ada_rts_notes.md`). Some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012, CXG2014 and CXG2015 fail now and then when the computer is busy, also with older versions |
-| ACATS_2Y | 145 tests pass, and most of the others need features of Ada 202Y that are not implemented |
-| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`for_loop`, `simp_loop`) |
-| Compiled code | 363 programs give the same as with the interpreter, 127 are skipped (most have deliberate errors), 3 differ as expected: `user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable; and `tasks/overflow_with_task`, which hangs since compiled code has no stack check. All files agree on the type descriptors |
+| Ada2Y | all 103 topics pass |
+| ACATS 4.2 | 2407 tests on the lists `expected_pass_42*.txt`, 14 more than after item 14. New with the parameters by copy: C393A02, C393A06, C620001, C620002, C62003B, C95072B, CC30004; with the use clauses: B84002B, B84004A, B84007A, B84008B, C87B48A, CA2002A. C954015 and CB1010A passed in the last four runs. CXC6002 is no longer on the list (section 4). Seven tests that depend on timing only passed when run again |
+| ACATS_2Y | 147 tests pass, and most of the others need features of Ada 202Y that are not implemented |
+| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and `core_clock`, which depends on timing |
+| Compiled code | 377 programs give the same as with the interpreter, 130 are skipped (most have deliberate errors), 3 differ as expected: `user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable; and `tasks/overflow_with_task`. All 320 type descriptors agree between files |
 
-The full ACATS and the suites of the other languages ran with the code of 3ae42c6. After that, only the code for `'Access` of protected subprograms has changed;
-Ada2Y, ACATS_2Y, compiled code and a sample of the ACATS were repeated.
+All of them ran with the code of cb3d832.
