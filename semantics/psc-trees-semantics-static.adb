@@ -9392,9 +9392,10 @@ package body PSC.Trees.Semantics.Static is
       procedure Handle_Then_Interp
         (Assoc_Type_Region : Type_Region_Ptr; Then_Interp : Optional_Tree) is
          --  For each interp of Then, build cond interp for each matching Else
-         Then_Type : constant Type_Sem_Ptr := Resolved_Type (Then_Interp);
-         Then_Type_Region : constant Type_Region_Ptr :=
-           U_Base_Type_Region (Then_Type);
+         Interp_Type : constant Type_Sem_Ptr := Resolved_Type (Then_Interp);
+         Then_Type : constant Type_Sem_Ptr :=
+           (if Interp_Type = null then Target_Type else Interp_Type);
+         --  The name of an operation, like that in P'Access, has no type
 
       begin  --  Handle_Then_Interp
 
@@ -29585,6 +29586,49 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Is_Class_Wide;
 
+   function Type_As_Operation (Operand : Optional_Tree) return Type_Sem_Ptr is
+   --  If Operand, which has been visited, is of an access-to-subprogram type,
+   --  then return this type, otherwise null
+      Sem : constant Root_Sem_Ptr := Sem_Info (Operand);
+      Result : Type_Sem_Ptr;
+   begin
+      if Sem = null or else Sem.all not in Operand_Semantic_Info'Class then
+         return null;
+      end if;
+      Result := Resolved_Type
+        (if Interpretations.Has_Interp (Operand_Sem_Ptr (Sem).Interps)
+         then Interpretations.First_Interp (Operand_Sem_Ptr (Sem).Interps)
+         else Operand);
+      return
+        (if Result /= null and then Result.Func_Type_Op_Sem /= null
+         then Result else null);
+   end Type_As_Operation;
+
+   function Type_Reference
+     (To : Type_Sem_Ptr; Pos : Source_Positions.Source_Position)
+      return Optional_Tree is
+   --  Return a name that denotes the type To, which might have no name
+      Result : constant Optional_Tree :=
+        Identifier.Make (Strings.String_Lookup ("@Type"), Pos);
+   begin
+      Set_Sem_Info
+        (Result, new Sym_Reference_Info'
+           (Root_Semantic_Info with
+            Associated_Symbol => To.Associated_Symbol,
+            Nested_Region => null,
+            Context => No_Context,
+            Interps => null,
+            Resolved_Type => To,
+            Resolved_Interp => Null_Optional_Tree,
+            Hash_Value => 0,
+            Target_Result_Type => null,
+            Entry_Exit_Info => Null_Entry_Exit_Info,
+            Entry_Temp_Info => null,
+            Prefix_Type_Region => null,
+            Underlying_Sem_Info => Sem_Ptr (To)));
+      return Result;
+   end Type_Reference;
+
    function Is_Universal_Integer (Operand : Optional_Tree) return Boolean is
    --  Return True if Operand, which has been visited but not resolved, is a
    --  universal integer, like T'Pos (X)
@@ -30205,7 +30249,35 @@ package body PSC.Trees.Semantics.Static is
                Right : constant Optional_Tree :=
                  Lists.Nth_Element (Compare.Operands, 2);
                Class_Compare : Optional_Tree;
+               Op_Type : Type_Sem_Ptr;
             begin
+               if not Interpretations.Has_Interp
+                 (Call_Sem_Ptr (Sem_Info (Equiv_Invocation)).Interps)
+               then
+                  Op_Type := Type_As_Operation (Left);
+                  if Op_Type = null then
+                     Op_Type := Type_As_Operation (Right);
+                  end if;
+               end if;
+               if Op_Type /= null and then not Is_Limited_Here (Op_Type) then
+                  --  Access-to-subprogram types have no module, so there is
+                  --  no "=?"
+                  Equiv_Invocation := Strict_Ada.Call
+                    (Identifier.Make
+                       (To_Bool_Str, Binary.Find_Source_Pos (T)),
+                     Lists.Make
+                       ((Strict_Ada.Compare_Operations
+                           (Left, Right,
+                            Type_Reference
+                              (Op_Type, Binary.Find_Source_Pos (T)),
+                            Binary.Find_Source_Pos (T)),
+                         Identifier.Make
+                           (Cond_Mask_Str (T.Operator),
+                            Binary.Find_Source_Pos (T)))),
+                     Binary.Find_Source_Pos (T));
+                  Visitor.Context := Context;
+                  Visit (Equiv_Invocation, Visitor);
+               end if;
                if Is_Class_Wide (Left) or else Is_Class_Wide (Right) then
                   --  The tags are to be compared as well
                   Class_Compare := Strict_Ada.Call

@@ -1,6 +1,6 @@
 # Access-to-subprogram types: the remaining errors (RM 3.10, 3.10.2, 4.5.2)
 
-Status: plan of 2026-12-31, **for review**. Nothing is implemented. The objectives and tests are in `ACATS_2Y/Tests_RM_3_10`: C3A0040, C3A0041, C3A0042, B3A0040 and B3A0041.
+Status: plan of 2026-12-31, approved on 2027-01-01 with the recommendations of section 7. Section 8 says what is done. The objectives and tests are in `ACATS_2Y/Tests_RM_3_10`: C3A0040, C3A0041, C3A0042, B3A0040 and B3A0041.
 GNAT 16.2.0 agrees with all five; we fail all five.
 
 ## 1. What is wrong
@@ -81,3 +81,14 @@ Each with a commit, all Ada2Y and ACATS_2Y tests, and a sample of the ACATS.
 2. **Accessibility:** static checks for access-to-subprogram types only, or for access-to-object types as well (17 B tests of the ACATS, B3A2002 to B3A2018, fail, most for that reason)? *Recommended:*
    only access-to-subprogram types here, since a violation leads to a call with a frame that no longer exists. Objects are a project of their own.
 3. **Order:** steps 1 to 3 first, as proposed, or the legality rules first? *Recommended:* as proposed.
+
+## 8. Progress and notes
+
+**Step 1, comparisons and conditional expressions**, done 2027-01-01. C3A0040 passes, and C3A0010, C93005C and C93005E of the ACATS 4.2.
+
+* A value of these types is an `Operation_Descriptor` at run time, which the built-in `#structural_compare` compares as it should: the routine, and the frame in which it is declared. So
+  no new built-in operation was needed. `=` is replaced by a call in `A2X.Core.Operation_Values` (`Compare_Operations` in `Strict_Ada`) if no `"="` is found for the operands.
+* A component can be of a type without a name, since types with one profile are shared. The instance is then made with `Type_Reference`, an identifier whose type is known already.
+* (b) was less general than the plan says: a conditional expression failed only if its first branch is `X'Access` and no other branch has a type. It now takes the expected type.
+* Left for step 4: a user-defined `"="` is not made visible by `use type`; `=` of a limited private type is accepted if the full type is an access-to-subprogram type.
+* Not specific to these types: `X = P.A` is accepted without a use clause for `P`, the package that declares the type.

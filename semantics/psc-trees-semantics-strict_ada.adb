@@ -9549,6 +9549,23 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Source_Pos => Pos);
    end With_Object_Bounds;
 
+   function Compare_Operations
+     (Left, Right, Type_Name : Optional_Tree; Pos : Position)
+      return Optional_Tree is
+     (Call
+        (Qualified_Name.Make
+           (Prefix => Invocation.Make
+              (Kind => Invocation.Module_Instantiation,
+               Prefix => Qualified_Name.Make
+                 (Prefix => Qualified_Name.Make
+                    (Prefix => Id ("A2X", Pos), Id => Id ("Core", Pos)),
+                  Id => Id ("Operation_Values", Pos)),
+               Operands => Lists.Make ((1 => Type_Name)),
+               Source_Pos => Pos),
+            Id => Id ("""compare""", Pos)),
+         Lists.Make ((Unresolved_Copy (Left), Unresolved_Copy (Right))),
+         Pos));
+
    function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree is
    --  Return a copy of the expression OT that can be visited again.
    --  Copy_Tree by itself would copy the results of the first visit.

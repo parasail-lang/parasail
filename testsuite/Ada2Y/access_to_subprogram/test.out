@@ -7,6 +7,44 @@ Hello
  11
  4
 CE
+*** comparisons.adb
+F = I: TRUE
+F = D: FALSE
+F /= D: TRUE
+G = F: FALSE
+G = null: TRUE
+F in D | I: TRUE
+G in D | null: TRUE
+F not in D | null: TRUE
+Records: TRUE
+Records: FALSE
+Records: FALSE
+Arrays: TRUE
+Slices: FALSE
+Extensions: TRUE
+Extensions: FALSE
+View conversions: TRUE
+Class-wide: FALSE
+Derived type: TRUE
+Derived type: FALSE
+Formal type: TRUE
+Formal type: FALSE
+Private type: TRUE
+Private type: FALSE
+Private type: FALSE
+Container: TRUE
+Container: FALSE
+Own equality: TRUE
+Own equality: FALSE
+Same frame: TRUE
+Other subprogram: FALSE
+Same frame: TRUE
+Other subprogram: FALSE
+ 11 9 9
+Pick (4): TRUE
+ 11
+Up (False): TRUE
+ 9
 *** derived_types.adb
  1 2 3
 Hello

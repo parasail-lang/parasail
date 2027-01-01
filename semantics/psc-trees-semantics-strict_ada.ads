@@ -530,6 +530,12 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return False if the static bounds of two constrained array subtypes
    --  with the same number of dimensions differ
 
+   function Compare_Operations
+     (Left, Right, Type_Name : Optional_Tree; Pos : Position)
+      return Optional_Tree;
+   --  Return a call that compares two values of the access-to-subprogram type
+   --  Type_Name and returns an Ordering
+
    function Unresolved_Copy (OT : Optional_Tree) return Optional_Tree;
    --  Return a copy of the expression OT that can be visited again
 

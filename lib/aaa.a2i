@@ -4241,6 +4241,16 @@ procedure A2X.Test.Test_Access is
 end A2X.Test.Test_Access;
 
 generic
+   type Op_Type is new Any;
+package A2X.Core.Operation_Values is
+   --  Access-to-subprogram types of strict Ada units
+   function "compare"(Left, Right : Op_Type) return Ordering
+     with Import, External_Name => #structural_compare;
+   --  Two values are equal if they designate the same subprogram, declared
+   --  in the same activation of the subprogram that encloses it
+end A2X.Core.Operation_Values;
+
+generic
    type Desig_Type is new Assignable;
 package A2X.Core.Access_Values is
    --  Access types of strict Ada units.  See PSC.Interpreter.Heap.
