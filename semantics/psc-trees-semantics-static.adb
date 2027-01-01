@@ -53,6 +53,7 @@ with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
 with PSC.Trees.Semantics.Nonreturning;
+with PSC.Trees.Semantics.Preelaboration;
 with PSC.Trees.Semantics.Slice_Views;
 with PSC.Trees.Semantics.Static_Functions;
 with PSC.Trees.Semantics.Stable_Properties;
@@ -12016,6 +12017,12 @@ package body PSC.Trees.Semantics.Static is
         (Encloser =>
            Strict_Type_Symbol (Of_Type.U_Base_Type).Enclosing_Region,
          Enclosed => Region));
+
+   function Is_Private_In
+     (Of_Type : Type_Sem_Ptr; Region : Region_Ptr) return Boolean is
+     (Of_Type /= null and then Of_Type.U_Base_Type /= null
+      and then Strict_Type_Symbol (Of_Type.U_Base_Type) /= null
+      and then Is_Hidden_From (Of_Type, Region));
 
    function Parent_Of (Of_Type : Type_Sem_Ptr) return Type_Sem_Ptr is
    --  Return the type from which Of_Type is derived, or null
@@ -26314,6 +26321,13 @@ package body PSC.Trees.Semantics.Static is
          end;
       end loop;
 
+      if Visitor.Mode in Analyze_Exprs and then not T.Treat_As_Type
+        and then Languages.Language in Languages.Ada_Ish
+        and then Symbols.Is_Strict_Ada_Region (Mod_Region)
+      then
+         Preelaboration.Check_Package (T, Mod_Region);
+      end if;
+
       if Debug_Second_Pass then
          Put_Line
            ("End of 2nd pass for module " & Sym_Name (New_Mod) &
@@ -26732,6 +26746,7 @@ package body PSC.Trees.Semantics.Static is
         and then Not_Null (T.Name) and then T.Is_Def
       then
          Strict_Ada.Check_Predicate (T, Op_Region);
+         Preelaboration.Check_Aspect (T, Visitor.Decl_Region);
       end if;
 
       if Is_Resolved_Lambda then
@@ -26758,6 +26773,7 @@ package body PSC.Trees.Semantics.Static is
       then
          --  Make sure import clauses are OK
          Check_Import_Clauses (T.Import_Clauses);
+         Preelaboration.Check_Unit (T.Name, T.Import_Clauses);
       end if;
 
       if Op_Sem.Implicit_Enclosing_Module /= null then
@@ -28352,6 +28368,9 @@ package body PSC.Trees.Semantics.Static is
       then
          Static_Functions.Check_Number (T.Obj_Value, Visitor.Decl_Region);
       end if;
+      if Is_Strict (Visitor) and then Visitor.Mode in Analyze_Decls then
+         Preelaboration.Check_Object (T, Visitor.Decl_Region);
+      end if;
       In_Bound_Decl := T.Sem_Info /= null
         and then Is_Bound_Name
           (Sym_Name (Object_Sem_Ptr (T.Sem_Info).Associated_Symbol));
@@ -28632,6 +28651,8 @@ package body PSC.Trees.Semantics.Static is
       end if;
       if Visitor.Mode in Analyze_Exprs and then Is_Strict (Visitor) then
          Check_Object_Freezing (T, Visitor.Decl_Region);
+         --  Now it is known which operators are called
+         Preelaboration.Check_Object (T, Visitor.Decl_Region);
       end if;
    end Obj_Decl_Action;
 
@@ -34918,6 +34939,9 @@ package body PSC.Trees.Semantics.Static is
       View_Region := Comp_Sem.Nested_Region;
       Visit_And_Resolve_Stmt (T.Block_Body, Visitor);
       Visit_And_Resolve_Expr (T.End_With_Values, Visitor);
+      if Is_Local_Package (Comp_Sem.Nested_Region) then
+         Preelaboration.Check_Type_Aspects (Comp_Sem.Nested_Region);
+      end if;
 
       --  Restore region
       View_Region := Outer_View;

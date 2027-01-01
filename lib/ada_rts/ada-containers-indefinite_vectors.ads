@@ -2,4 +2,5 @@
 
 with Ada.Containers.Vectors;
 generic package Ada.Containers.Indefinite_Vectors
-  renames Ada.Containers.Vectors;
+  renames Ada.Containers.Vectors
+  with Preelaborate;

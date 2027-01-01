@@ -78,6 +78,7 @@ package body Ada_Strict_Recovery is
       Before : Positive;
       Name : Unbounded_String;
       Is_Use : Boolean;
+      Pos : Source_Position;
    end record;
 
    package Context_Vectors is
@@ -2354,7 +2355,8 @@ package body Ada_Strict_Recovery is
 
    procedure Note_Subunit_Context (Name : String; Is_Use : Boolean) is
    begin
-      Context.Append ((Tokens.Last_Index + 1, +Name, Is_Use));
+      Context.Append
+        ((Tokens.Last_Index + 1, +Name, Is_Use, PSC.Syntax.Cur_Source_Pos));
    end Note_Subunit_Context;
 
    function YYLex return Token is
@@ -2382,7 +2384,7 @@ package body Ada_Strict_Recovery is
       loop
          Ada_Strict_Parser.Note_Subunit_Context
            (To_String (Context (Next_Context).Name),
-            Context (Next_Context).Is_Use,
+            Context (Next_Context).Is_Use, Context (Next_Context).Pos,
             After => (if Next_Index > 1 then Tk (Next_Index - 1).Pos
                       else Null_Source_Position));
          Next_Context := Next_Context + 1;

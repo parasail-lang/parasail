@@ -8,7 +8,7 @@ with System.Storage_Elements;
 package System.Storage_Pools
   with Nonblocking => False
 is
-   pragma Preelaborate;
+   pragma Pure;
 
    type Root_Storage_Pool is
      abstract new Ada.Finalization.Limited_Controlled with private;

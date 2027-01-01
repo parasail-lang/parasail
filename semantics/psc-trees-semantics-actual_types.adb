@@ -30,6 +30,7 @@ with PSC.Trees.Property;
 with PSC.Trees.Qualified_Name;
 with PSC.Trees.Qualifier;
 with PSC.Trees.Semantics.Interface_Rules;
+with PSC.Trees.Semantics.Preelaboration;
 with PSC.Trees.Semantics.Strict_Ada;
 package body PSC.Trees.Semantics.Actual_Types is
 
@@ -1207,6 +1208,8 @@ package body PSC.Trees.Semantics.Actual_Types is
            (T.Type_Definition, What (T) & " cannot be limited, since "
             & Formal_Name (T) & " is not");
       end if;
+      Preelaboration.Check_Actual
+        (T.Type_Definition, Info.Preelab, Sym, What (T), From, Place);
    end Check_Match;
 
 end PSC.Trees.Semantics.Actual_Types;

@@ -98,6 +98,15 @@ An object is finalized only "if the object was successfully initialized".
   (also 7.6.1(13.1/6)). Case expressions as the initial value of an object had
   a bug here that no test showed.
 
+## Tests that may be wrong
+
+* **BA21A01, line 334, 10.2.1(9/3).** `ControlAggregate` is an instance of a package
+  with `CT : FA21A00.My_Controlled := (Ada.Finalization.Controlled with 5);`, and is
+  marked as an error. But `Ada.Finalization.Controlled` has preelaborable
+  initialization, 7.6(5), and the rule is about the ancestor subtype of the
+  aggregate, not about `My_Controlled`, whose `Initialize` is not called. GNAT 16.2
+  reports the error as well, because of `My_Controlled`.
+
 ## Looked at, and tested well enough
 
 * Private types seen from outside, 7.3(15/3): B74202\*, B74203\*, B730013.

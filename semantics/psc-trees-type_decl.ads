@@ -38,6 +38,8 @@ package PSC.Trees.Type_Decl is
       --  True if the declaration has "(<>)" for the discriminants
       Ancestor    : Optional_Tree;
       --  The ancestor subtype of a derived type
+      Preelab     : Optional_Tree;
+      --  The definition of the aspect Preelaborable_Initialization
    end record;
    --  How a formal type of a generic unit of strict Ada is declared, RM 12.5
 

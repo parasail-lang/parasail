@@ -3,4 +3,5 @@
 with Ada.Numerics.Generic_Complex_Types;
 
 package Ada.Numerics.Complex_Types is
-  new Ada.Numerics.Generic_Complex_Types (Float);
+  new Ada.Numerics.Generic_Complex_Types (Float)
+  with Pure;

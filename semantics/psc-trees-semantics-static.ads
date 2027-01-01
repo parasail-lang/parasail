@@ -571,6 +571,11 @@ private package PSC.Trees.Semantics.Static is
       --  TBD: This is relatively simple for now.
       --      Could get more sophisticated eventually.
 
+   function Is_Private_In
+     (Of_Type : Type_Sem_Ptr; Region : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Of_Type itself has a full declaration that is not
+   --  visible in Region
+
    function Is_Controlled (Obj_Type : Type_Sem_Ptr) return Boolean;
    --  Return True if this is a descendant of one of the types declared in
    --  Ada.Finalization

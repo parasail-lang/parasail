@@ -185,12 +185,19 @@ context_clause : {
 
 context_item :
     WITH_kw with_name_list ';' { $$ := $2; }
-  | LIMITED_kw WITH_kw with_name_list ';' { $$ := $3; }
+  | LIMITED_kw WITH_kw with_name_list ';' {
+        $$ := $3;
+        Note_Limited ($3.List);
+    }
   | PRIVATE_kw WITH_kw with_name_list ';' { $$ := $3; }
-  | LIMITED_kw PRIVATE_kw WITH_kw with_name_list ';' { $$ := $4; }
+  | LIMITED_kw PRIVATE_kw WITH_kw with_name_list ';' {
+        $$ := $4;
+        Note_Limited ($4.List);
+    }
   | use_clause { $$ := $1; }
   | pragma {
         $$ := (One_List, Lists.Empty_List);
+        Claim_Late_Category;
         Last_Conflict_Policy := PSC.Source_Positions.Null_Source_Position;
     }
   ;
@@ -242,14 +249,20 @@ library_unit :
     subprogram_item {
         Check_Library_Subprogram ($1.List);
         $$ := $1;
+        Claim_Categories ($$.List);
+        Check_Claims ($$.List);
     }
   | package_item {
         $$ := $1;
         Allow_Global ($$.List);
+        Claim_Categories ($$.List);
+        Check_Claims ($$.List);
     }
   | generic_item {
         $$ := $1;
         Allow_Global ($$.List);
+        Claim_Categories ($$.List);
+        Check_Claims ($$.List);
     }
   ;
 
@@ -265,6 +278,7 @@ proper_body :
 --  Returns a list with at most one item
 pragma :
     PRAGMA_kw pragma_id ';' {
+        Mark_Category (Id_Str ($2.Tree), $1.Source_Pos);
         if Lower (Id_Str ($2.Tree)) = "pure" then
            Mark (Pure_Mark, $1.Source_Pos);
         elsif Lower (Id_Str ($2.Tree)) = "conflict_check_policy" then
@@ -274,6 +288,7 @@ pragma :
     }
   | PRAGMA_kw pragma_id '(' assoc_list ')' ';' {
         $$ := (One_List, Make_Pragma ($2, $4.List));
+        Mark_Category (Id_Str ($2.Tree), $1.Source_Pos, $4.List);
         if Lower (Id_Str ($2.Tree)) = "conflict_check_policy" then
            Mark (Policy_Mark, Find_Source_Pos ($2.Tree));
         end if;
@@ -1159,6 +1174,7 @@ package_item :
       END_kw opt_designator ';' {
         Check_Aspects ($3.List, A_Package);
         Check_End ($2, $8);
+        Check_Pragma_Place ($5.List, $1.Source_Pos);
         Check_No_Bodies ($1.Source_Pos);
         End_Policies ($1.Source_Pos);
         Remove_After (Policy_Mark, $1.Source_Pos);
@@ -1172,11 +1188,13 @@ package_item :
         Set_Aspects ($$.List, $3.List,
                      Is_Pure => Found_After (Pure_Mark, $1.Source_Pos));
         Remove_After (Pure_Mark, $1.Source_Pos);
+        Claim_Categories ($2.Tree, $1.Source_Pos);
     }
   | PACKAGE_kw designator opt_aspects IS_kw NEW_kw name opt_aspects ';' {
         No_Aspects_Here ($3.List);
         Check_Aspects ($7.List, An_Instance);
         $$ := Instantiate_Package ($2.Tree, $6);
+        Claim_Categories ($2.Tree, $1.Source_Pos);
     }
   | PACKAGE_kw designator opt_aspects RENAMES_kw name opt_aspects ';' {
         No_Aspects_Here ($3.List);
@@ -1279,13 +1297,13 @@ formal_item :
                     and then $5.Def_Flags = (others => False)
                     and then $3.Kind = Optional
                     and then not $3.Is_Present,
-                  Aspects => Unit_Aspects ($7.List, Global => False),
+                  Aspects => Formal_Aspects ($7.List),
                   Default => $6.Tree,
                   Info =>
                     (Class => $5.Def_Class,
                      Is_Limited => $5.Def_Flags.Is_Limited,
                      Is_Tagged => $5.Def_Flags.Is_Tagged,
-                     Has_Unknown => Is_Box_Part ($3), Ancestor => <>)))));
+                     Has_Unknown => Is_Box_Part ($3), others => <>)))));
         Declare_Formal_Condition
           ($2.Tree, $7.List, Is_Allowed => $5.Def_Kind = Record_Def,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
@@ -1300,6 +1318,7 @@ formal_item :
                       then (Type_Def, Extension_Def, others => <>)
                       else $6),
                      Is_Formal => $6.Def_Kind = Private_Ext_Def),
+                  Aspects => Preelab_Aspects ($6.Def_Aspects),
                   Default => $6.Def_Tree,
                   Info =>
                     (Class => Type_Decl.Formal_Derived,
@@ -1307,7 +1326,7 @@ formal_item :
                        or else $5.Def_Flags.Is_Synchronized,
                      Is_Tagged => $6.Def_Kind = Private_Ext_Def,
                      Has_Unknown => Is_Box_Part ($3),
-                     Ancestor => Copy_Tree ($5.Def_Tree))))));
+                     Ancestor => Copy_Tree ($5.Def_Tree), others => <>)))));
         Declare_Formal_Condition
           ($2.Tree, $6.Def_Aspects, Is_Allowed => True,
            Has_Unknown => $3.Kind = One_List and then Lists.Is_Empty ($3.List),
@@ -2458,7 +2477,7 @@ factor :
                    $2.Source_Pos);
     }
   | ABS_kw primary { $$ := (One_Tree, Unary.Make (Unary.Abs_Op, $2.Tree)); }
-  | NOT_kw primary { $$ := (One_Tree, Unary.Make (Unary.Not_Op, $2.Tree)); }
+  | NOT_kw primary { $$ := (One_Tree, Negated ($2.Tree)); }
   ;
 
 primary :
@@ -2824,6 +2843,7 @@ with PSC.Trees.Compound_Stmt;
 with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
+with PSC.Trees.Semantics.Preelaboration;
 with PSC.Trees.Semantics.Slice_Views;
 with PSC.Trees.Semantics.Strict_Ada;
 
@@ -2845,6 +2865,13 @@ package body Ada_Strict_Parser is
    --  Whether an enumeration type in this file has a literal True or False
 
    Local_Uses : Lists.List;
+   Last_Unit : Optional_Tree;
+   --  The name of the last library unit that was added
+
+   procedure Remove_Categories;
+   procedure Mark_Categories (Aspects : Lists.List);
+   function Unit_Name_Of (Item : Optional_Tree) return Optional_Tree;
+   --  Return the name of a library unit
    --  The units in the with clauses of subunits
 
    type Subunit_Use is record
@@ -3260,6 +3287,16 @@ package body Ada_Strict_Parser is
       end if;
    end Is_Boolean_Literal;
 
+   function Negated (Operand : Optional_Tree) return Optional_Tree is
+   --  Return "not Operand".  For a literal return the other one, since the
+   --  type of the literal is not known from the operator.
+     (if Is_Id (Operand) and then Is_Boolean_Literal (Operand)
+        and then not Operator_Names.Contains ("""not""")
+      then Id_Tree
+        ((if Lower (Id_Str (Operand)) = "true" then "False" else "True"),
+         Find_Source_Pos (Operand))
+      else Unary.Make (Unary.Not_Op, Operand));
+
    function Standard_Boolean (Value : Optional_Tree) return Optional_Tree is
    --  Return Standard.Boolean'(Value).  True and False are functions, which
    --  are found only if something else determines their type.
@@ -3471,6 +3508,7 @@ package body Ada_Strict_Parser is
 
    procedure Start_New_Unit is
    begin
+      Remove_Categories;
       Local_Uses := Lists.Empty_List;
    end Start_New_Unit;
 
@@ -3490,6 +3528,7 @@ package body Ada_Strict_Parser is
       for I in 1 .. Lists.Length (Items) loop
          Semantics.Add_Top_Level_Tree
            (Lists.Nth_Element (Items, I), Imports => All_Imports);
+         Last_Unit := Unit_Name_Of (Lists.Nth_Element (Items, I));
          if PSC.Syntax.Echo_Input then
             New_Line;
             Dump_Subtree (Lists.Nth_Element (Items, I));
@@ -3712,6 +3751,7 @@ package body Ada_Strict_Parser is
          --  The others are checked with their parameters
          Check_Variadic (Aspects, Null_Optional_Tree);
       end if;
+      Mark_Categories (Aspects);
       for I in 1 .. Lists.Length (Aspects) loop
          declare
             Key : Optional_Tree renames Reference.Tree (Tree_Ptr_Of
@@ -4147,6 +4187,9 @@ package body Ada_Strict_Parser is
       Last_Conflict_Policy := Pos;
    end Set_Conflict_Policy;
 
+   function Aspect_Entities (Name : Optional_Tree; Aspects : Lists.List)
+     return Lists.List;
+
    function Make_Pragma (Name : YYSType; Args : Lists.List)
      return Lists.List is
    --  Return an annotation for pragma Assert, and ignore the others
@@ -4191,6 +4234,13 @@ package body Ada_Strict_Parser is
             Label => Name.Tree)));
       elsif Str = "no_return" then
          No_Return_Names := Args;
+      elsif Str = "preelaborable_initialization"
+        and then Lists.Length (Args) = 1 and then Is_Id (Arg (1))
+      then
+         return Aspect_Entities
+           (Arg (1), Lists.Make ((1 => Reference.Make
+              (Key => Name.Tree,
+               Referent => Id_Tree ("#True", Find_Source_Pos (Name.Tree))))));
       elsif Str = "assertion_policy" then
          Set_Policies (Name, Args);
       elsif Str = "conflict_check_policy" then
@@ -4261,6 +4311,10 @@ package body Ada_Strict_Parser is
      (Aspects : Lists.List; Global, Nonblocking : Boolean := True)
       return Lists.List;
    function Assertions_Of (Aspects : Lists.List) return Lists.List;
+   function Preelab_Aspects (Aspects : Lists.List) return Lists.List;
+   function Formal_Aspects (Aspects : Lists.List) return Lists.List;
+   function Aspect_Definition (Aspects : Lists.List; Mark : String)
+     return Optional_Tree;
 
    function Is_Operation (OT : Optional_Tree) return Boolean is
      (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Operation.Tree);
@@ -6691,13 +6745,17 @@ package body Ada_Strict_Parser is
             Pos : constant PSC.Source_Positions.Source_Position :=
               Find_Source_Pos (Aspect.Key);
          begin
-            if Mark in "nonblocking" | "parallel_calls" then
+            if Mark in "nonblocking" | "parallel_calls"
+              | "preelaborable_initialization"
+            then
                --  A function that is never called, for the checks in
-               --  PSC.Trees.Semantics.Globals
+               --  PSC.Trees.Semantics.Globals and .Preelaboration
                declare
                   Func : constant Optional_Tree := Make_Operation
-                    (Hidden (Name, (if Mark = "nonblocking" then "Blocking"
-                                    else "Parallel")), Operation.Function_Operation,
+                    (Hidden (Name,
+                       (if Mark = "nonblocking" then "Blocking"
+                        elsif Mark = "parallel_calls" then "Parallel"
+                        else "Preelab")), Operation.Function_Operation,
                      Lists.Empty_List, Selection.Make
                        (Prefix => Id_Tree ("Standard", Pos),
                         Selector => Id_Tree ("Boolean", Pos)));
@@ -6709,7 +6767,11 @@ package body Ada_Strict_Parser is
                   Op.Statements := As_Class_Aggregate
                     ((One_Tree, Id_Tree ("#True", Pos)));
                   Op.Aspects := Lists.Make ((1 => Optional (Aspect)));
-                  if not Semantics.Globals.Is_In_Library (Pos) then
+                  if Mark = "preelaborable_initialization" then
+                     if Semantics.Globals.Is_In_Library (Pos) then
+                        return Result;
+                     end if;
+                  elsif not Semantics.Globals.Is_In_Library (Pos) then
                      Semantics.Globals.Is_Used := True;
                   end if;
                   Lists.Append (Result, Func);
@@ -7331,6 +7393,46 @@ package body Ada_Strict_Parser is
       end loop;
       return Result;
    end Unit_Aspects;
+
+   function Aspect_Definition (Aspects : Lists.List; Mark : String)
+     return Optional_Tree is
+   --  Return the definition of the aspect Mark, or a null tree
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Lower (Id_Str (Aspect.Key)) = Mark then
+               return Aspect.Referent;
+            end if;
+         end;
+      end loop;
+      return Null_Optional_Tree;
+   end Aspect_Definition;
+
+   function Preelab_Aspects (Aspects : Lists.List) return Lists.List is
+   --  Return the aspect Preelaborable_Initialization, if it is given
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Aspects, I)).all).Key)) =
+            "preelaborable_initialization"
+         then
+            Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+         end if;
+      end loop;
+      return Result;
+   end Preelab_Aspects;
+
+   function Formal_Aspects (Aspects : Lists.List) return Lists.List is
+   --  Return the aspects of a formal type that matter
+      Result : Lists.List := Unit_Aspects (Aspects, Global => False);
+   begin
+      Append_List (Result, Preelab_Aspects (Aspects));
+      return Result;
+   end Formal_Aspects;
 
    procedure No_Nonblocking (Op : Operation.Tree; Whose : String) is
    --  Report the aspect Nonblocking if it is given for Op
@@ -8979,6 +9081,8 @@ package body Ada_Strict_Parser is
         Is_Incomplete;
       Type_Decl.Tree (Tree_Ptr_Of (Result).all).Default := Default;
       Type_Decl.Tree (Tree_Ptr_Of (Result).all).Info := Info;
+      Type_Decl.Tree (Tree_Ptr_Of (Result).all).Info.Preelab :=
+        Aspect_Definition (Aspects, "preelaborable_initialization");
       return Result;
    end Formal_Type;
 
@@ -11473,6 +11577,11 @@ package body Ada_Strict_Parser is
          end if;
       end;
 
+      if Is_Type then
+         Append_List
+           (Result, Aspect_Entities (Name, Preelab_Aspects (Aspects)));
+      end if;
+
       for I in 1 .. Lists.Length (Items) loop
          declare
             Item : constant Optional_Tree := Lists.Nth_Element (Items, I);
@@ -12108,7 +12217,7 @@ package body Ada_Strict_Parser is
    type Mark_Kind is
      (Return_Mark, Label_Mark, Body_Mark, Entry_Mark, Accept_Mark,
       Terminate_Mark, Raise_Mark, Handler_Mark, Others_Mark, Component_Mark,
-      Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark,
+      Accuracy_Mark, Variant_Mark, Package_Mark, Pure_Mark, Category_Mark,
       Policy_Mark, Partial_Mark, Invariant_Mark, Contract_Mark);
    --  Partial_Mark is for the partial view of a type, and Invariant_Mark for
    --  one with the aspect Type_Invariant.  Package_Mark is for a package with
@@ -12119,8 +12228,12 @@ package body Ada_Strict_Parser is
       Kind : Mark_Kind;
       Pos  : Src_Pos;
       Name : PSC.Strings.U_String := PSC.Strings.Null_U_String;
-      --  Name of a label
+      --  Name of a label, or "pure" or "preelaborate"
+      Value : Optional_Tree;
+      --  The definition of the aspect, or the argument of the pragma
+      Is_Pragma : Boolean := False;
    end record;
+   --  Category_Mark is for the aspects and pragmas Pure and Preelaborate
 
    package Mark_Vectors is new Ada.Containers.Vectors (Positive, Mark_Info);
    Marks : Mark_Vectors.Vector;
@@ -12128,12 +12241,18 @@ package body Ada_Strict_Parser is
    --  The enclosing construct is reduced later, and it removes the marks that
    --  come after its own start.
 
+   use type Src_Pos;
+   package Claim_Vectors is new Ada.Containers.Vectors (Positive, Src_Pos);
+   Claims : Claim_Vectors.Vector;
+   --  For each mark that was claimed in the current library unit, the
+   --  position of the name of the package, and that of the mark
+
    procedure Mark (Kind : Mark_Kind; Pos : Src_Pos; Name : String := "") is
    begin
       Marks.Append
         ((Kind, Pos,
           (if Name = "" then PSC.Strings.Null_U_String
-           else PSC.Strings.String_Lookup (Name))));
+           else PSC.Strings.String_Lookup (Name)), others => <>));
    end Mark;
 
    function Is_After (Pos, Start : Src_Pos) return Boolean is
@@ -12156,6 +12275,173 @@ package body Ada_Strict_Parser is
          end if;
       end loop;
    end Remove_After;
+
+   procedure Mark_Category
+     (Name : String; Pos : Src_Pos; Args : Lists.List := Lists.Empty_List) is
+   --  Note the pragma Name, if it is Pure or Preelaborate
+   begin
+      if Lower (Name) in "pure" | "preelaborate" then
+         Marks.Append
+           ((Category_Mark, Pos, PSC.Strings.String_Lookup (Lower (Name)),
+             Value => (if Lists.Is_Empty (Args) then Null_Optional_Tree
+                       else Lists.Nth_Element (Args, 1)),
+             Is_Pragma => True));
+      end if;
+   end Mark_Category;
+
+   procedure Mark_Categories (Aspects : Lists.List) is
+   --  Note the aspects Pure and Preelaborate
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Lower (Id_Str (Aspect.Key)) in "pure" | "preelaborate" then
+               Marks.Append
+                 ((Category_Mark, Find_Source_Pos (Aspect.Key),
+                   PSC.Strings.String_Lookup (Lower (Id_Str (Aspect.Key))),
+                   Value => Aspect.Referent, Is_Pragma => False));
+            end if;
+         end;
+      end loop;
+   end Mark_Categories;
+
+   procedure Remove_Categories is
+   begin
+      Claims.Clear;
+      for I in reverse 1 .. Marks.Last_Index loop
+         if Marks (I).Kind = Category_Mark then
+            Marks.Delete (I);
+         end if;
+      end loop;
+   end Remove_Categories;
+
+   procedure Complain_Category (Pos : Src_Pos) is
+   begin
+      Complain
+        ("Pure and Preelaborate can only be specified for a library unit "
+         & "(RM 13.1.1)", Pos);
+   end Complain_Category;
+
+   procedure Check_Claims (Items : Lists.List) is
+   --  Report the marks that were not for the library unit in Items
+      Name : constant Optional_Tree :=
+        (if Lists.Is_Empty (Items) then Null_Optional_Tree
+         else Unit_Name_Of (Lists.Nth_Element (Items, 1)));
+   begin
+      if Not_Null (Name) then
+         for I in 1 .. Claims.Last_Index / 2 loop
+            if Claims (2 * I - 1) /= Find_Source_Pos (Name)
+              or else
+                (Tree_Ptr_Of (Lists.Nth_Element (Items, 1)).all in Module.Tree
+                 and then not Module.Tree (Tree_Ptr_Of
+                   (Lists.Nth_Element (Items, 1)).all).Is_Interface)
+               --  A package body
+            then
+               Complain_Category (Claims (2 * I));
+            end if;
+         end loop;
+      end if;
+      Claims.Clear;
+   end Check_Claims;
+
+   procedure Check_Pragma_Place (Decls : Lists.List; Start : Src_Pos) is
+   --  Decls are the visible declarations of the package that starts at
+   --  Start.  Report a pragma that comes after the first one, RM 10.1.5.
+      First : Src_Pos;
+   begin
+      if Lists.Is_Empty (Decls)
+        or else Is_Null (Lists.Nth_Element (Decls, 1))
+      then
+         return;
+      end if;
+      First := Find_Source_Pos (Lists.Nth_Element (Decls, 1));
+      if not Is_After (First, Start) then
+         return;
+      end if;
+      for M of Marks loop
+         if M.Kind = Category_Mark and then M.Is_Pragma
+           and then Is_After (M.Pos, First)
+         then
+            Complain
+              ("This pragma must come before the first declaration in the "
+               & "package (RM 10.1.5)", M.Pos);
+         end if;
+      end loop;
+   end Check_Pragma_Place;
+
+   procedure Claim_Categories (Name : Optional_Tree; Start : Src_Pos) is
+   --  The marks after Start are for the unit Name
+      package Rules renames Semantics.Preelaboration;
+   begin
+      for M of Marks loop
+         if M.Kind = Category_Mark and then Is_After (M.Pos, Start) then
+            Claims.Append (Find_Source_Pos (Name));
+            Claims.Append (M.Pos);
+            Rules.Note_Unit
+              (Find_Source_Pos (Name),
+               (if PSC.Strings.To_String (M.Name) = "pure" then Rules.Pure
+                else Rules.Preelaborated),
+               (if M.Is_Pragma then Null_Optional_Tree else M.Value));
+         end if;
+      end loop;
+      Remove_After (Category_Mark, Start);
+   end Claim_Categories;
+
+   function Unit_Name_Of (Item : Optional_Tree) return Optional_Tree is
+     (if Is_Null (Item) then Null_Optional_Tree
+      elsif Tree_Ptr_Of (Item).all in Module.Tree
+      then Module.Tree (Tree_Ptr_Of (Item).all).Name
+      elsif Tree_Ptr_Of (Item).all in Operation.Tree
+      then Operation.Tree (Tree_Ptr_Of (Item).all).Name
+      else Null_Optional_Tree);
+
+   procedure Claim_Categories (Items : Lists.List) is
+   --  The marks that are left are for the library unit in Items
+   begin
+      if not Lists.Is_Empty (Items)
+        and then Not_Null (Unit_Name_Of (Lists.Nth_Element (Items, 1)))
+      then
+         declare
+            Name : constant Optional_Tree :=
+              Unit_Name_Of (Lists.Nth_Element (Items, 1));
+         begin
+            Claim_Categories (Name, Find_Source_Pos (Name));
+         end;
+      end if;
+   end Claim_Categories;
+
+   procedure Claim_Late_Category is
+   --  A pragma in a context clause can be for the unit before it
+   begin
+      if not Marks.Is_Empty and then Marks.Last_Element.Kind = Pure_Mark then
+         Marks.Delete_Last;
+      end if;
+      if not Marks.Is_Empty and then Marks.Last_Element.Kind = Category_Mark
+        and then Not_Null (Marks.Last_Element.Value)
+        and then Not_Null (Last_Unit)
+        and then Lower (Subtree_Image (Marks.Last_Element.Value)) =
+          Lower (Subtree_Image (Last_Unit))
+      then
+         Claim_Categories (Last_Unit, Marks.Last_Element.Pos);
+         Claims.Clear;
+      elsif not Marks.Is_Empty and then Marks.Last_Element.Kind = Category_Mark
+      then
+         Complain
+           ("This pragma must be in a library unit, or come directly after "
+            & "one and name it (RM 10.1.5)", Marks.Last_Element.Pos);
+         Marks.Delete_Last;
+      end if;
+   end Claim_Late_Category;
+
+   procedure Note_Limited (Names : Lists.List) is
+   begin
+      for I in 1 .. Lists.Length (Names) loop
+         Semantics.Preelaboration.Note_Limited
+           (Find_Source_Pos (Lists.Nth_Element (Names, I)));
+      end loop;
+   end Note_Limited;
 
    function Test_Function
      (Its_Name, Of_Type, Value : Optional_Tree; Aspects : Lists.List)
@@ -13085,10 +13371,8 @@ package body Ada_Strict_Parser is
 
    procedure Note_Subunit_Context
      (Name : String; Is_Use : Boolean;
-      After : PSC.Source_Positions.Source_Position)
+      Pos, After : PSC.Source_Positions.Source_Position)
    is
-      Pos : constant PSC.Source_Positions.Source_Position :=
-        PSC.Syntax.Cur_Source_Pos;
       Result : Optional_Tree;
       First : Positive := Name'First;
 

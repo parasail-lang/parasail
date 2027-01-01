@@ -69,6 +69,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | Renaming of a slice of a variable, and of a named number without a type | 8.5.1 | `rm_8_5_1_slice_renaming_plan.md` | `Tests_RM_8_5_1` | not `S renames V (T)` with a subtype T; also as the actual for a formal `in out` object |
 | The conventions `C_Variadic_n` | B.3 | `rm_B_3_c_variadic_plan.md` | `Tests_RM_B_3` | only the rules, since `Import` is not supported |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
+| Preelaborated and pure units, `Preelaborable_Initialization` and its attribute | 10.2.1 | `rm_10_2_1_preelaboration_plan.md` | `Tests_RM_10_2_1` | the plan lists the rules that are not checked, among them some of AI22-0051-2 |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
 one subclause.
@@ -76,16 +77,14 @@ one subclause.
 ## 2. Remaining, in order
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Items 14 to 21 and 23 are done as well. The order since 2026-12-31: the
+the others keep their numbers, since other notes refer to them. Items 14 to 23 are done as well. The order since 2026-12-31: the
 range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4;
 objectives, tests and `rm_3_10_access_to_subprogram_plan.md` are ready, and the plan awaits the user's review), 16 (done), the small
-items 15, 17, 19, 20 and 21 (done), 18 (done), and then 22. An aspect that has
+items 15, 17, 19, 20 and 21 (done), 18 and 22 (done). An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
-| | Feature | RM | Today | Size |
-|---|---|---|---|---|
-| 22 | The rules for preelaborated and pure units, with `Preelaborable_Initialization` and its attribute | 10.2.1 | not checked | medium |
+Nothing on this list is left but the errors with access-to-subprogram types.
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
 (`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0

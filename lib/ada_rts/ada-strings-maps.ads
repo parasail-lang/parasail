@@ -1,7 +1,7 @@
 --  Ada.Strings.Maps (RM A.4.2)
 
 package Ada.Strings.Maps is
-   pragma Preelaborate;
+   pragma Pure;
 
    type Character_Set is private;
 

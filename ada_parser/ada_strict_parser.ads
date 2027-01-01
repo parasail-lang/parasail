@@ -26,8 +26,8 @@ package Ada_Strict_Parser is
 
    procedure Note_Subunit_Context
      (Name : String; Is_Use : Boolean;
-      After : PSC.Source_Positions.Source_Position);
-   --  Take note of a name in the with clause (or if Is_Use is True, the use
+      Pos, After : PSC.Source_Positions.Source_Position);
+   --  Take note of a name at Pos in the with clause (or if Is_Use is True, the use
    --  clause) of the subunit of the current unit whose stub has "is" at After
 
    procedure Yyparse;

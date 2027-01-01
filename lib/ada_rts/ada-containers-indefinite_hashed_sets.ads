@@ -2,4 +2,5 @@
 
 with Ada.Containers.Hashed_Sets;
 generic package Ada.Containers.Indefinite_Hashed_Sets
-  renames Ada.Containers.Hashed_Sets;
+  renames Ada.Containers.Hashed_Sets
+  with Preelaborate;

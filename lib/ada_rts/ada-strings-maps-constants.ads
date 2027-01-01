@@ -1,7 +1,7 @@
 --  Ada.Strings.Maps.Constants (RM A.4.6)
 
 package Ada.Strings.Maps.Constants is
-   pragma Preelaborate;
+   pragma Pure;
 
    Control_Set           : constant Character_Set;
    Graphic_Set           : constant Character_Set;

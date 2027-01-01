@@ -2,4 +2,5 @@
 
 with Ada.Containers.Ordered_Maps;
 generic package Ada.Containers.Indefinite_Ordered_Maps
-  renames Ada.Containers.Ordered_Maps;
+  renames Ada.Containers.Ordered_Maps
+  with Preelaborate;

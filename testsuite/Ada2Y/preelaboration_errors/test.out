@@ -1,0 +1,41 @@
+*** dependences.adb
+dependences.adb:14:7: Error: Pure and Preelaborate can only be specified for a library unit (RM 13.1.1)
+dependences.adb:24:1: Error: This pragma must be in a library unit, or come directly after one and name it (RM 10.1.5)
+dependences.adb:1:10: Error: A preelaborated library unit cannot depend on Ada.Text_IO, which is not pure or preelaborated (RM 10.2.1)
+dependences.adb:5:18: Error: A pure library unit cannot depend on Ada.Strings.Unbounded, which is not pure (RM 10.2.1)
+dependences.adb:12:21: Error: The declaration of A is not allowed, since the function "+" is called when a preelaborated library unit is elaborated (RM 10.2.1)
+dependences.adb:21:9: Error: A preelaborated library unit cannot be a child of Dep4, which is not pure or preelaborated (RM 10.2.1)
+ 6 semantic errors found
+*** initialization.adb
+initialization.adb:43:29: Error: the prefix of Preelaborable_Initialization must be a composite type declared in the visible part of a package, or a formal private or derived type (RM 10.2.1(11.9/6)):
+initialization.adb:6:11: Error: The aspect Preelaborable_Initialization can only be specified for a composite or private type (RM 10.2.1(11.9/6))
+initialization.adb:8:11: Error: The aspect Preelaborable_Initialization can only be specified for a composite or private type (RM 10.2.1(11.9/6))
+initialization.adb:16:11: Error: Rec_Call does not have preelaborable initialization (RM 10.2.1(11.20/6))
+initialization.adb:19:11: Error: Full_Call does not have preelaborable initialization (RM 10.2.1(11.20/6))
+initialization.adb:23:11: Error: Full_Private does not have preelaborable initialization (RM 10.2.1(11.20/6))
+initialization.adb:28:11: Error: Prot_Entry does not have preelaborable initialization (RM 10.2.1(11.20/6))
+initialization.adb:34:11: Error: Prot_Call does not have preelaborable initialization (RM 10.2.1(11.20/6))
+initialization.adb:107:29: Error: the prefix of Preelaborable_Initialization must be a composite type declared in the visible part of a package, or a formal private or derived type (RM 10.2.1(11.9/6)):
+initialization.adb:112:57: Error: the actual type for T must have preelaborable initialization (RM 10.2.1(11.20/6)):
+initialization.adb:113:57: Error: the actual type for T must have preelaborable initialization (RM 10.2.1(11.20/6)):
+initialization.adb:114:40: Error: the actual type for T must have preelaborable initialization (RM 10.2.1(11.20/6)):
+initialization.adb:76:24: Error: the aspect Preelaborable_Initialization can only be specified for a formal type that is private or derived (RM 10.2.1(11.9/6)):
+initialization.adb:84:11: Error: V does not have preelaborable initialization (RM 10.2.1(11.20/6))
+ 14 semantic errors found
+*** units.adb
+units.adb:33:23: Error: Pure and Preelaborate can only be specified for a library unit (RM 13.1.1)
+units.adb:39:21: Error: Pure and Preelaborate can only be specified for a library unit (RM 13.1.1)
+units.adb:73:4: Error: This pragma must come before the first declaration in the package (RM 10.1.5)
+units.adb:20:20: Error: The declaration of V2 is not allowed, since the value of the object V1 is used when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:22:20: Error: The declaration of V4 is not allowed, since the function Plain is called when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:29:9: Error: This is not allowed, since the function Plain is called when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:30:22: Error: This is not allowed, since the value of the object V1 is used when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:31:23: Error: The declaration of W4 is not allowed, since the value of the object V1 is used when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:68:4: Error: The variable V cannot be declared when a pure library unit is elaborated (RM 10.2.1)
+units.adb:24:25: Error: The declaration of V6 is not allowed, since the function "+" is called when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:25:22: Error: The declaration of V7 is not allowed, since the function "-" is called when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:63:9: Error: The access-to-variable type A1 cannot be declared, since its Storage_Size is not zero, when a pure library unit is elaborated (RM 10.2.1)
+units.adb:55:4: Error: The object X1 cannot be declared, since its type does not have preelaborable initialization, when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:57:20: Error: The declaration of X3 is not allowed, since the value of the object Obj is used when a preelaborated library unit is elaborated (RM 10.2.1)
+units.adb:58:20: Error: The declaration of X4 is not allowed, since the function F is called when a preelaborated library unit is elaborated (RM 10.2.1)
+ 21 semantic errors found

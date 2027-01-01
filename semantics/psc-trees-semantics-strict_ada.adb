@@ -63,6 +63,7 @@ with PSC.Trees.Unary;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
 with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Static_Functions;
+with PSC.Trees.Semantics.Preelaboration;
 with PSC.Trees.Semantics.Slice_Views;
 package body PSC.Trees.Semantics.Strict_Ada is
 
@@ -15395,6 +15396,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end;
          elsif T in Property.Tree
            and then To_Lower (Subtree_Image (Property.Tree (T).Property_Id)) =
+             "@preelaborable_initialization"
+         then
+            declare
+               Sym : constant Sym_Ptr :=
+                 Type_Symbol (Property.Tree (T).Operand, From);
+            begin
+               Known := Sym /= null;
+               Value := Boolean'Pos
+                 (Known and then
+                    Preelaboration.Has_Preelaborable_Initialization
+                      (Sym, From));
+            end;
+         elsif T in Property.Tree
+           and then To_Lower (Subtree_Image (Property.Tree (T).Property_Id)) =
              "@nonblocking"
          then
             declare
@@ -16107,8 +16122,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
    is
       Value, Known : Boolean;
    begin
-      if To_Lower (Subtree_Image (T.Property_Id)) /= "@nonblocking" then
+      if To_Lower (Subtree_Image (T.Property_Id)) not in
+        "@nonblocking" | "@preelaborable_initialization"
+      then
          return Null_Optional_Tree;
+      end if;
+      if To_Lower (Subtree_Image (T.Property_Id)) /= "@nonblocking" then
+         Preelaboration.Check_Attribute (T, From);
       end if;
       Get_Truth (Optional (T), From, Value, Known);
       return
@@ -16126,6 +16146,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
       Get_Position (OT, Boolean_Symbol (From), From, Position, Known);
       Value := Known and then Position = 1;
    end Get_Truth;
+
+   function Has_Dynamic_Predicate (Sym : Sym_Ptr) return Boolean is
+     (Sym /= null
+      and then
+        (for some S of Predicate_Owners (Sym) =>
+           Hidden (S, "Static_Predicate") = null));
 
    function Inherited_Literal
      (T : Selection.Tree; From : Region_Ptr) return Optional_Tree

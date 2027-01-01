@@ -508,12 +508,14 @@ package body Ada_Strict_Subunits is
    end Merge_Region;
 
    procedure Merge_Context
-     (Text : String; First, Last : Natural)
+     (File, Text : String; First, Last : Natural)
    --  Add markers for the names in a context clause
    is
       T : Token := (Symbol, First - 1, First - 1);
       Kind : Marker_Kind := Position_Marker;
       Name : Unbounded_String;
+      Start : Positive := 1;
+      --  Where the name starts
    begin
       loop
          T := Next_Token (Text, T);
@@ -529,6 +531,7 @@ package body Ada_Strict_Subunits is
                Kind := Position_Marker;
             elsif Tok in "," | ";" then
                if Kind /= Position_Marker and then Length (Name) > 0 then
+                  Add_Position (File, Text, Start);
                   Add_Marker ((Kind, Name, 0, 0));
                end if;
                Name := Null_Unbounded_String;
@@ -536,6 +539,9 @@ package body Ada_Strict_Subunits is
                   Kind := Position_Marker;
                end if;
             elsif T.Kind = Word or else Tok = "." then
+               if Length (Name) = 0 then
+                  Start := T.First;
+               end if;
                Append (Name, Tok);
             end if;
          end;
@@ -557,7 +563,7 @@ package body Ada_Strict_Subunits is
          begin
             Append (Merged, " ");
             Merge_Context
-              (Info.Text.all, Info.Context_First, Info.Context_Last);
+              (Where, Info.Text.all, Info.Context_First, Info.Context_Last);
             Add_Position (Where, Info.Text.all, Info.Body_First);
             Merge_Region (Where, Info.Text, Info.Body_First, Info.Body_Last,
                           Unit_Name => Name);
@@ -594,7 +600,13 @@ package body Ada_Strict_Subunits is
             end loop;
             T := Next_Token (Text.all, T);
          end loop;
-         exit when T.Kind = End_Of_Text;
+         if T.Kind = End_Of_Text then
+            --  There might be pragmas for the last unit
+            if Merge then
+               Copy (Text.all, Item_First, Text'Last);
+            end if;
+            exit;
+         end if;
 
          Unit_First := T.First;
          if Is_Word ("separate") then

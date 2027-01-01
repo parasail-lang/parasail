@@ -569,6 +569,9 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Has_Discriminants (Sym : Symbols.Sym_Ptr) return Boolean;
 
+   function Has_Dynamic_Predicate (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if a Dynamic_Predicate applies to the subtype Sym
+
    function Is_Constrained (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if record type Sym has no discriminants, or a constraint
 

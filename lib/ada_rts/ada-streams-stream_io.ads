@@ -2,7 +2,7 @@
 
 with Ada.IO_Exceptions;
 package Ada.Streams.Stream_IO
-  with Global => in out synchronized
+  with Preelaborate, Global => in out synchronized
 is
 
    type Stream_Access is access all Root_Stream_Type'Class;
