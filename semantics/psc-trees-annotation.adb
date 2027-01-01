@@ -29,7 +29,7 @@ package body PSC.Trees.Annotation is
       if not Lists.Is_Empty (Annotations) or else
         Not_Null (Label) then
          return Optional (Tree'(Trees.Tree with Annotations => Annotations,
-           Label => Label, Is_Check => False));
+           Label => Label, others => <>));
       else
          --  Empty annotations => ignore
          return Null_Optional_Tree;

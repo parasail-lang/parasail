@@ -110,6 +110,19 @@ package PSC.Symbols is
    subtype Sequential_Stmt_Region_Kind is Region_Kind_Enum range
      Block_Stmt_Region_Kind .. Return_Stmt_Region_Kind;
 
+   type Use_Clause_Info is record
+      Clause : Trees.Optional_Tree;
+      --  The name of the package, followed by ".*"
+      Source_Pos : Source_Positions.Source_Position;
+      --  That of the first package in the use clause
+      Region : Region_Ptr;
+      --  The declarative region that the clause is in
+      Used : Region_Ptr;
+      --  The region of the package, or null if it has not been found yet
+   end record;
+
+   package Use_Clause_Vectors is new PSC.Vectors (Use_Clause_Info);
+
    type Region_Symbols is limited record
       Local_Symbols : Symbol_List;
       --  Declarations of region, in order of declaration
@@ -118,6 +131,9 @@ package PSC.Symbols is
       Num_Visible : Sym_Index := Sym_Index'Last;
       --  For a package in strict Ada, the number of symbols declared in its
       --  visible part.  Those declared later are not use-visible.
+      Use_Clauses : Use_Clause_Vectors.Vector;
+      --  In strict Ada, the use clauses in this declarative region.  Those in
+      --  a context clause are in Import_Clauses.
    end record;
 
    type Region_Symbols_Ptr is access Region_Symbols;
@@ -211,15 +227,32 @@ package PSC.Symbols is
    procedure Add_To_Region (Specified_Region : Region_Ptr; Sym : Sym_Ptr);
    --  Add symbol to region.  Fill in Index and Next_Homonym fields.
 
+   procedure Add_Use_Clause
+     (Region : Region_Ptr; Clause : Trees.Optional_Tree;
+      Source_Pos : Source_Positions.Source_Position);
+   --  Region has a use clause for the package Clause, which ends with ".*".
+   --  Source_Pos is the same for all packages in one use clause.
+
+   procedure Check_Use_Clause
+     (Region : Region_Ptr; Clause : Trees.Optional_Tree;
+      Source_Pos : Source_Positions.Source_Position);
+   --  Complain if Clause, which is in Region, does not name a package that is
+   --  visible there.  Source_Pos is as for Add_Use_Clause.
+
    Use_Position : Source_Positions.Source_Position :=
      Source_Positions.Null_Source_Position;
    --  If not null, the position in strict Ada source of the name that is
    --  being looked up.  An object or subprogram declared later in the file is
    --  not visible there.
 
+   Use_Clause_Position : Source_Positions.Source_Position :=
+     Source_Positions.Null_Source_Position;
+   --  The same for use clauses.  This one remains the same while looking for
+   --  declarations that come later.
+
    function Set_Use_Position (Pos : Source_Positions.Source_Position)
      return Source_Positions.Source_Position;
-   --  Set Use_Position to Pos, and return its former value
+   --  Set both positions to Pos, and return the former value
 
    function Num_Symbols_In_Region (Specified_Region : Region_Ptr)
      return Sym_Index;

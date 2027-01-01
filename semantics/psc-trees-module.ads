@@ -43,6 +43,9 @@ package PSC.Trees.Module is
    type Tree is new Trees.Tree with record
       Name : Optional_Tree; --  Qualified_Name or Identifier
       Import_Clauses : List;
+      Use_Clauses : List;
+      --  In strict Ada, the use clauses in a generic formal part.  They are
+      --  not operands; an instance has them as declarations.
       Add_On_Label : List;
       Is_Interface : Boolean := False;
       Is_Abstract : Boolean := False;

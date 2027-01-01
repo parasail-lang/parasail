@@ -2382,7 +2382,9 @@ package body Ada_Strict_Recovery is
       loop
          Ada_Strict_Parser.Note_Subunit_Context
            (To_String (Context (Next_Context).Name),
-            Context (Next_Context).Is_Use);
+            Context (Next_Context).Is_Use,
+            After => (if Next_Index > 1 then Tk (Next_Index - 1).Pos
+                      else Null_Source_Position));
          Next_Context := Next_Context + 1;
       end loop;
 

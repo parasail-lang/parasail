@@ -222,6 +222,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                Result := Lookup_In_Region_Chain
                  (From, Identifier.Tree (T).Str);
                Use_Position := Former;
+               Use_Clause_Position := Former;
             end;
             return Prefer_Type (Result);
          elsif T in Selection.Tree then

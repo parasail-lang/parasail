@@ -1,0 +1,32 @@
+*** scopes.adb
+One: 1 5
+Two: 2
+Pack: 2 2
+Block: 9 3
+Nested: 9 3
+*** generics.adb
+G: 6 1
+G: 7 1
+Show_Y: 3
+*** subunits.adb
+ 1
+deep 2
+ 2
+ 3
+ 4
+*** clause_errors.adb
+clause_errors.adb:6:8: Error: "Bogus" is not the name of a package that is visible here
+clause_errors.adb:7:11: Error: "Lp.Iner" is not the name of a package that is visible here
+clause_errors.adb:8:8: Error: "V" is not the name of a package that is visible here
+clause_errors.adb:9:12: Error: "Ada.Integer_Text_IO" is not the name of a package that is visible here
+ 4 semantic errors found
+---- All done ----
+
+*** name_errors.adb
+name_errors.adb:5:19: Error: "X" is not visible; there is one in Lp, but no use clause for it
+name_errors.adb:11:19: Error: "X" is not visible; there is one in Lp, but no use clause for it
+name_errors.adb:20:15: Error: "X" is not visible; there are use clauses for both Lq and Lp, so neither declaration is visible
+name_errors.adb:23:9: Error: "X" is not visible; there is one in Lp, but no use clause for it
+ 6 semantic errors found
+---- All done ----
+

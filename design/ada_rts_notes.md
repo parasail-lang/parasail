@@ -225,7 +225,8 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
   program may do with it outside the package is checked separately; see
   "Views of private types" below.
 * **`use`**: all packages used are searched, and overloads are combined.
-  `Num_Visible` ends the visible part of a region.
+  `Num_Visible` ends the visible part of a region. A clause in a declarative
+  part belongs to its region; see `rm_8_4_use_clause_scope_plan.md`.
 * When overloads come from several packages, the type region that belongs to
   the first of them must not be kept for a local operation that is chosen. It
   gave the call the static link of a library package, and the operation then
@@ -489,8 +490,8 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 
 `Ada_Strict_Subunits` replaces each body stub by the text of the subunit before
 lexing. Markers `$$n$$` in the text switch the file and line for messages. The
-context clause of the subunit becomes local use clauses
-(`Note_Subunit_Context`).
+context clause of the subunit becomes use clauses in the body
+(`Note_Subunit_Context`, `Add_Subunit_Uses`).
 
 ## Variants, constraints and derived types (phase 6)
 

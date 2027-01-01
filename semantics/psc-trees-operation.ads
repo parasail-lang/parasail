@@ -72,6 +72,9 @@ package PSC.Trees.Operation is
       --  only for error messages, and are not operands.
       Operation_Kind : Operation_Kind_Enum := Function_Operation;
       Import_Clauses : List;
+      Use_Clauses : List;
+      --  In strict Ada, the use clauses in the context clause of the subunit,
+      --  if this is in the body of a protected unit.  They are not operands.
       Operation_Inputs : List;
       Operation_Outputs : List;
       Global_Read_List : List;

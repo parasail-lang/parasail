@@ -288,6 +288,7 @@ package body PSC.Trees.Semantics.Instances is
          elsif T in Module.Tree then
             Copy_As_Is (Module.Tree (T).Name);
             Copy (Module.Tree (T).Import_Clauses);
+            Copy (Module.Tree (T).Use_Clauses);
             Copy (Module.Tree (T).Add_On_Label);
             Copy (Module.Tree (T).Module_Formals);
             Copy (Module.Tree (T).Extends_Interface);
@@ -306,6 +307,7 @@ package body PSC.Trees.Semantics.Instances is
          elsif T in Operation.Tree then
             Copy_As_Is (Operation.Tree (T).Name);
             Copy (Operation.Tree (T).Import_Clauses);
+            Copy (Operation.Tree (T).Use_Clauses);
             Copy (Operation.Tree (T).Operation_Inputs);
             Copy (Operation.Tree (T).Operation_Outputs);
             Copy (Operation.Tree (T).Global_Read_List);
@@ -980,6 +982,19 @@ package body PSC.Trees.Semantics.Instances is
       --  True if there is no actual type for some formal type
    begin
       Parent := Info.Spec_Region;
+      for I in 1 .. Lists.Length (Spec.Use_Clauses) loop
+         --  These come first, since they can apply to the formal parameters.
+         --  The package can be a formal one, since its name is looked up when
+         --  the clause is needed.
+         declare
+            Clause : constant Optional_Tree := Annotation.Make
+              (Lists.Make ((1 => Deep_Copy
+                 (Lists.Nth_Element (Spec.Use_Clauses, I)))));
+         begin
+            Annotation.Tree (Tree_Ptr_Of (Clause).all).Is_Use_Clause := True;
+            Lists.Append (Result, Clause);
+         end;
+      end loop;
       for I in 1 .. Lists.Length (Spec.Module_Formals) loop
          declare
             Formal : constant Optional_Tree :=
@@ -1142,6 +1157,9 @@ package body PSC.Trees.Semantics.Instances is
                then "variable" else "constant")
          elsif Tree_Ptr_Of (OT).all in Type_Decl.Tree then "type"
          elsif Tree_Ptr_Of (OT).all in Module.Tree then "nested package"
+         elsif Tree_Ptr_Of (OT).all in Annotation.Tree
+           and then Annotation.Tree (Tree_Ptr_Of (OT).all).Is_Use_Clause
+         then ""
          else "other declaration");
 
       function List_Problem (Items : Lists.List; Place : String)

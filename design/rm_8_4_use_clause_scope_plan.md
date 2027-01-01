@@ -1,6 +1,6 @@
 # The scope of use clauses (RM 8.4)
 
-Status: plan, 2026-12-31. Not implemented. Item 23 of `ada_2022_gaps.md`, which the user moved to the front.
+Status: implemented 2026-12-31, except section 5; see section 6. Item 23 of `ada_2022_gaps.md`, which the user moved to the front.
 
 ## 1. What is wrong
 
@@ -57,3 +57,35 @@ children, subunits, and the copies of generic units.
 `V = P.A`, `X.C + 5` and `P (X)` are accepted without any use clause, since operations are also found through the types of the operands. This is another mechanism, which
 ParaSail relies on. It never rejects a correct program, but it could be ambiguous where Ada is not. *Recommended:* leave it for a later step of its own, which
 would report an error if the operation that was chosen is not visible.
+
+## 6. As implemented
+
+* **Tree.** A use clause in a declarative part is an `Annotation.Tree` with `Is_Use_Clause`, which holds the names, each with `.*`. The first pass adds them to the region
+  (`Symbols.Add_Use_Clause`), and code generation skips them.
+* **Region.** `Region_Symbols.Use_Clauses` has the clause, its position, its region, and the package once it was found. A package and its body share this table; a clause in the
+  body does not apply to the declaration, which the index of the region tells.
+* **Lookup.** `Collect_Used_Packages` goes from the region of the name to the outer ones, and adds those of the context clause. `Lookup_In_Used_Packages` returns nothing if there
+  are two homographs and one is not overloadable.
+* **Position.** There are two positions now: `Use_Position` is reset to find something declared later, as an aspect may name, and `Use_Clause_Position` is not.
+* **Generic formal part.** The clauses are in `Module.Tree.Use_Clauses`. An instance has them as its first declarations, in front of the actual parameters
+  (`Instances.Expand_Spec`). Since a name in a clause is looked up when it is needed, `use` of a formal package works as well.
+* **Subunits.** The use clauses of the context clause become the first declarations of the body (`Add_Subunit_Uses`). The text of a subunit is put after the `is` of its stub, so
+  that position identifies it. The bodies of protected operations are declared outside the unit, and have them in `Operation.Tree.Use_Clauses`.
+* **One clause.** `use P1, P2;` does not make a P2 within P1 visible for the clause itself: all names in a clause have the position of the first.
+* **Errors.** `Check_Use_Clause` (in the second pass) reports a local clause for something that is not a package, or that no with clause names. Before, the check of the context clause did this. The hint
+  for a name that is not visible says if two use clauses hide each other's declarations.
+
+Known limits:
+
+* A subunit's use clause has no effect on the profile of the subprogram, since the profile comes from the stub.
+* The position counts only within a file: a name in a stub's parent that is before the clause, but in another file, sees it.
+* Operators and primitive operations: section 5.
+* BA2013A still misses one of two errors: `PROC;` is ambiguous if there is also a `PROC (Z : INTEGER := 3)`. B84006A misses one of five: two renamings of the same
+  subprogram are ambiguous.
+
+## 7. Results
+
+* Of 50 small programs, all give the same as GNAT 16.2.0, except `V = P.A` without a use clause (section 5), and two that show older gaps (a generic child of an instance;
+  `Vector` of a used instance as an actual type).
+* New passes of ACATS 4.2: B84002B, B84004A, B84007A, B84008B, C87B48A, CA2002A. C840050 and B840050 of ACATS_2Y pass.
+* All 103 topics of Ada2Y pass, `use_clause_scope` is new. No unit of the library and no old test had to be changed.

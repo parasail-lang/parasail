@@ -104,6 +104,7 @@ package body PSC.Trees.Module is
                       Name => Name,
                       Add_On_Label => Add_On_Label,
                       Import_Clauses => Lists.Empty_List,
+                      Use_Clauses => Lists.Empty_List,
                       Is_Interface => Is_Interface,
                       Is_Abstract => Is_Abstract,
                       Is_Private => Is_Private,

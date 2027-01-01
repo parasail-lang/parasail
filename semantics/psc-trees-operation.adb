@@ -90,6 +90,7 @@ package body PSC.Trees.Operation is
       return Optional
                (Tree'(Trees.Tree with
                       Name => Name,
+                      Use_Clauses => Lists.Empty_List,
                       Loop_Part => Not_A_Loop_Body,
                       Loop_Is_Parallel => False,
                       Loop_Has_Parentheses => False,

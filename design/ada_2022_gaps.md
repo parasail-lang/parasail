@@ -59,6 +59,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | Holders with a bound, `Ada.Containers.Bounded_Indefinite_Holders` | A.18.32 | `rm_a_18_32_bounded_indefinite_holders_plan.md` | `Tests_RM_A_18_32` | with correct sizes of records and class-wide objects (13.3), and a check of all type conversions (4.6) |
 | Stable properties, `Stable_Properties`, `Stable_Properties'Class` | 7.3.4 | `rm_7_3_4_stable_properties_plan.md` | `Tests_RM_7_3_4` | also of inherited subprograms and in renamings; a warning for endless recursion; left out in the run-time library |
 | Contracts of access-to-subprogram types and formal subprograms: `Pre`, `Post` | 6.1.1 | `rm_6_1_1_access_and_formal_contracts_plan.md` | `Tests_RM_6_1_1` | with `'Access` of protected subprograms; a warning for derived types, which do not inherit them |
+| The scope of use clauses | 8.4 | `rm_8_4_use_clause_scope_plan.md` | `Tests_RM_8_4` | not for operators and primitive operations, which are visible without one |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
@@ -67,7 +68,7 @@ one subclause.
 ## 2. Remaining, in order
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Item 14 is done as well. The order since 2026-12-31: first 23 (the user's choice), then the
+the others keep their numbers, since other notes refer to them. Items 14 and 23 are done as well. The order since 2026-12-31: the
 range check when a function call copies a parameter back, the errors with access-to-subprogram types (both in section 4), 16, the small
 items 15, 17, 19, 20 and 21, and then 18 and 22. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
@@ -83,7 +84,6 @@ of them.
 | 20 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |
 | 21 | `C_Variadic_n` | B.3 | convention not known | small |
 | 22 | The rules for preelaborated and pure units, with `Preelaborable_Initialization` | 10.2.1 | not checked | medium |
-| 23 | The scope of a use clause within a unit: it counts for the whole unit | 8.4 | wrong declaration found, or an error; see section 4 | medium |
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
 (`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0
@@ -148,8 +148,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * The image of `array (1 .. 2) of T` is `[ 1 => ...,  2 => ...]`, whereas GNAT omits the indexes, since the lower
   bound is that of the index subtype (4.10; found 2026-12-29).
 * The predefined operators of a numeric type of another package, `X.C + 5`, are accepted without a use clause (8.4 (11); found 2026-12-31).
-* If several use clauses make the same name visible, so that they hide each other, no error is reported for a stable property function
-  (8.4 (11), 7.3.4; found 2026-12-31).
 * `Stable_Properties` of a type that is derived directly in the declarative part of a subprogram or block, not in a package, is not checked
   for the inherited subprograms (7.3.4 (29.c/5); found 2026-12-31).
 * `Stable_Properties` of a task type or protected type only gives a warning (7.3.4; found 2026-12-31).
@@ -192,8 +190,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   initial value of a class-wide object: `Constraint_Error` in the interpreter.
 * A call that gets its tag from the context (3.9.2(18)) uses the tag of the declared type.
 * `use Big_Integers;`, with the simple name of a sibling, has no effect in the body of a
-  child unit. The same is true of a nested package that is named by means of another use
-  clause, if both units are in the same file. An inherited subprogram is visible only with a use clause for its unit.
+  child unit. An inherited subprogram is visible only with a use clause for its unit.
 * The actual type of a generic is compared with the formal type (12.5.1 to 12.5.5), but not its aspect `Atomic`, nor an
   actual package with the actual part of a formal package; see section 6 of `rm_12_5_formal_type_defaults_plan.md`.
   `aliased` is not required of an actual parameter for an `aliased` formal parameter.
@@ -217,9 +214,9 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   after the second Storage_Error; also before the work on interfaces (measured 2026-12-29 with four builds).
 * `function F ... renames G (<>);`, which is illegal, gives an internal error, though the program is rejected (BC31004 of
   ACATS_2Y; found 2026-12-30).
-* A use clause within a unit counts for the whole unit (8.4). So with `use P;` in one block and `use Q;` in the next, a type name
-  `T` denotes `P.T` in both, and the second block is rejected (`Q.T` works; found 2026-12-31). The parser would have to
-  record where the scope of each clause ends (`Note_Local_Use`, `Lookup_In_Used_Packages`).
+* A generic child of an instance, `package I is new Inst.Child;`, is not found (10.1.1 (20), 12.3; found 2026-12-31).
+* A call `P;` is not ambiguous if there are two use-visible procedures, `P` and `P (Z : Integer := 3)`, nor if two renamings of one subprogram
+  are use-visible (8.6, 8.4; BA2013A and B84006A; found 2026-12-31).
 * In a positional aggregate of an extension with new discriminants, the inherited components come first, though the discriminants
   should: for `type Text (N : Natural) is new Root with ...`, `(1, 2, 3)` gives N the value 2 without an error (3.9.1, 4.3.1; found 2026-12-31).
 * Conversions between array types: a difference in constraints of the component subtypes, or in aliased components, is not

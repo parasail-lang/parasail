@@ -27,6 +27,9 @@ package PSC.Trees.Annotation is
       Is_Check : Boolean := False;
       --  True for an annotation of an object that is to be evaluated after
       --  its initialization, rather than being a property of the object
+      Is_Use_Clause : Boolean := False;
+      --  True for a use clause in a declarative part of strict Ada.  Then
+      --  the Annotations are the names of the packages, each with ".*" added.
    end record;
 
    function Make (Annotations : Lists.List;

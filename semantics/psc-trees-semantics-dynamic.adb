@@ -1889,6 +1889,10 @@ package body PSC.Trees.Semantics.Dynamic is
         Annotation_Sem_Ptr (T.Sem_Info);
       Read_Write : Object_Access.Read_Write_Mapping;
    begin
+      if T.Is_Use_Clause then
+         return;
+      end if;
+
       if Debug_Pre_Cg then
          Put_Line (" Pre_Cg on annotation: " &
            Subtree_Image (T));

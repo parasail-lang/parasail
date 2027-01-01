@@ -2876,6 +2876,12 @@ package body PSC.Trees.Semantics.Static is
    procedure Annotation_Action
      (Visitor : in out Sem_First_Pass_Visitor; T : in out Annotation.Tree);
 
+   procedure Add_Use_Clauses
+     (Region : Region_Ptr; Names : Lists.List; Is_One : Boolean := False);
+
+   procedure Check_Use_Clauses
+     (Region : Region_Ptr; Names : Lists.List; Is_One : Boolean := False);
+
    procedure Assign_Stmt_Action
      (Visitor : in out Sem_First_Pass_Visitor; T : in out Assign_Stmt.Tree);
 
@@ -5256,6 +5262,7 @@ package body PSC.Trees.Semantics.Static is
             Put_Line ("  Outputs:");
          end if;
       end if;
+      Add_Use_Clauses (Op_Region, T.Use_Clauses);
       First_Pass_List
         (Op_Region, T.Operation_Outputs, Visiting_Operation_Outputs => True,
          Processing_Inherited_Decl => Visitor.Processing_Inherited_Decl);
@@ -5950,9 +5957,39 @@ package body PSC.Trees.Semantics.Static is
       Visit (T.Operand, Visitor);
    end Unary_Action;
 
+   procedure Add_Use_Clauses
+     (Region : Region_Ptr; Names : Lists.List; Is_One : Boolean := False) is
+   --  Add use clauses for the packages to Region.  If Is_One is True, then
+   --  the Names are in the same use clause.
+   begin
+      for I in 1 .. Lists.Length (Names) loop
+         Symbols.Add_Use_Clause
+           (Region, Lists.Nth_Element (Names, I),
+            Find_Source_Pos
+              (Lists.Nth_Element (Names, (if Is_One then 1 else I))));
+      end loop;
+   end Add_Use_Clauses;
+
+   procedure Check_Use_Clauses
+     (Region : Region_Ptr; Names : Lists.List; Is_One : Boolean := False) is
+   --  Complain about those in Region that do not name a visible package
+   begin
+      for I in 1 .. Lists.Length (Names) loop
+         Symbols.Check_Use_Clause
+           (Region, Lists.Nth_Element (Names, I),
+            Find_Source_Pos
+              (Lists.Nth_Element (Names, (if Is_One then 1 else I))));
+      end loop;
+   end Check_Use_Clauses;
+
    procedure Annotation_Action
      (Visitor : in out Sem_First_Pass_Visitor; T : in out Annotation.Tree) is
    begin
+      if T.Is_Use_Clause then
+         Add_Use_Clauses
+           (Visitor.Decl_Region, T.Annotations, Is_One => True);
+         return;
+      end if;
       First_Pass_List
         (Visitor.Decl_Region, T.Annotations,
          Processing_Inherited_Decl => Visitor.Processing_Inherited_Decl);
@@ -20689,9 +20726,11 @@ package body PSC.Trees.Semantics.Static is
       exception
          when others =>
             Use_Position := Former;
+            Use_Clause_Position := Former;
             raise;
       end;
       Use_Position := Former;
+      Use_Clause_Position := Former;
    end Set_Identifier_Sem_Info;
 
    function Is_Only_In_Private_Part
@@ -26769,6 +26808,9 @@ package body PSC.Trees.Semantics.Static is
 
       --  Always process outputs; lambda operation won't have these
       --  until we have a target type during overload resolution.
+      if Visitor.Mode in Analyze_Exprs then
+         Check_Use_Clauses (Op_Region, T.Use_Clauses);
+      end if;
       Second_Pass_List
         (Op_Region, T.Operation_Outputs, Context => Operation_Output_Context,
          Mode => Visitor.Mode);
@@ -30090,6 +30132,14 @@ package body PSC.Trees.Semantics.Static is
    procedure Annotation_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Annotation.Tree) is
    begin
+      if T.Is_Use_Clause then
+         --  The first pass has added it to the region
+         if Visitor.Mode in Analyze_Exprs then
+            Check_Use_Clauses
+              (Visitor.Decl_Region, T.Annotations, Is_One => True);
+         end if;
+         return;
+      end if;
       if Visitor.Mode in Analyze_Exprs then
          --  Only process annotations when analyzing expressions
          declare

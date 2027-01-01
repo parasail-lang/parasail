@@ -321,9 +321,8 @@ decl_item :
   | entry_item { $$ := $1; }
   | representation_clause { $$ := $1; }
   | use_clause {
-        Note_Local_Use ($1.List);
         Not_In_Declare ("a use clause", $1.List);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := (One_List, Local_Use ($1.List));
     }
   | pragma {
         $$ := $1;
@@ -1099,6 +1098,7 @@ plain_subprogram_item :
            Complain ("a function needs a return statement", $7.Source_Pos);
         end if;
         End_Of_Body ($3.Source_Pos);
+        Add_Subunit_Uses ($4.List, $3.Source_Pos);
         Add_Activation ($4.List, $5.Tree, $3);
         $$ := Define_Operation
           ($1, Then_Statement
@@ -1170,6 +1170,7 @@ package_item :
                 ("Activate", Lists.Make ((1 => Id_Tree ("0", $1.Source_Pos))),
                  $1.Source_Pos));
         end if;
+        Add_Subunit_Uses ($6.List, $5.Source_Pos);
         $$ := Define_Package ($3.Tree, $6.List, $7.Tree);
     }
   | PACKAGE_kw BODY_kw designator opt_aspects IS_kw SEPARATE_kw
@@ -1339,8 +1340,7 @@ formal_item :
         $$ := Rename_Unit ($3.Tree, $6.Tree);
     }
   | use_clause {
-        Note_Local_Use ($1.List);
-        $$ := (One_List, Lists.Empty_List);
+        $$ := (One_List, Local_Use ($1.List));
     }
   | pragma {
         $$ := (One_List, Lists.Empty_List);
@@ -1485,14 +1485,17 @@ task_item :
         Check_End ($1, $4);
         Note_Task ($1.Tree);
         End_Of_Body (Find_Source_Pos ($1.Tree), Is_Task => True);
+        Add_Subunit_Uses ($2.List, Body_Starts.Last_Element);
         $$ := (One_List, Lists.Make ((1 =>
           Define_Task ($1.Tree, $2.List, $3.Tree))));
         Unit_Names.Delete_Last;
+        Body_Starts.Delete_Last;
     }
   | task_body_head SEPARATE_kw opt_aspects ';' {
         Check_Aspects ($3.List, A_Body);
         Mark (Body_Mark, Find_Source_Pos ($1.Tree));
         Unit_Names.Delete_Last;
+        Body_Starts.Delete_Last;
         No_Subunit ($2);
         $$ := (One_List, Lists.Empty_List);
     }
@@ -1502,6 +1505,7 @@ task_body_head :
     TASK_kw BODY_kw designator opt_aspects IS_kw {
         Check_Aspects ($4.List, A_Body);
         Unit_Names.Append (Id_Str ($3.Tree));
+        Body_Starts.Append ($5.Source_Pos);
         $$ := $3;
     }
   ;
@@ -1524,13 +1528,16 @@ protected_item :
         Complain_After
           (Policy_Mark, Find_Source_Pos ($1.Tree), Policy_Place);
         End_Of_Body (Find_Source_Pos ($1.Tree));
-        $$ := (One_List, Protected_Bodies ($1.Tree, $2.List));
+        $$ := (One_List, Protected_Bodies
+          ($1.Tree, $2.List, Subunit_Use_Names (Body_Starts.Last_Element)));
         Unit_Names.Delete_Last;
+        Body_Starts.Delete_Last;
     }
   | protected_body_head SEPARATE_kw opt_aspects ';' {
         Check_Aspects ($3.List, A_Body);
         Mark (Body_Mark, Find_Source_Pos ($1.Tree));
         Unit_Names.Delete_Last;
+        Body_Starts.Delete_Last;
         No_Subunit ($2);
         $$ := (One_List, Lists.Empty_List);
     }
@@ -1540,6 +1547,7 @@ protected_body_head :
     PROTECTED_kw BODY_kw designator opt_aspects IS_kw {
         Check_Aspects ($4.List, A_Body);
         Unit_Names.Append (Id_Str ($3.Tree));
+        Body_Starts.Append ($5.Source_Pos);
         $$ := $3;
     }
   ;
@@ -2805,16 +2813,35 @@ package body Ada_Strict_Parser is
    --  The names of all limited interfaces.  Other types can have the same
    --  names; see Adapt_Companion in the semantic phase.
 
-   Local_Packages : Name_Sets.Set;
-
    Operator_Names : Name_Sets.Set;
    --  The operators declared so far in this file
 
    Has_Boolean_Literals : Boolean := False;
    --  Whether an enumeration type in this file has a literal True or False
-   --  Names (in lower case) of the packages declared so far in this file
 
    Local_Uses : Lists.List;
+   --  The units in the with clauses of subunits
+
+   type Subunit_Use is record
+      Pos : PSC.Source_Positions.Source_Position;
+      --  The position of "is" in the body stub, which comes just before the
+      --  declarations of the subunit
+      Name : Optional_Tree;
+   end record;
+
+   package Subunit_Use_Vectors is new Ada.Containers.Vectors
+     (Positive, Subunit_Use);
+
+   Subunit_Uses : Subunit_Use_Vectors.Vector;
+   --  The packages in the use clauses of the subunits that start here
+
+   package Position_Vectors is new Ada.Containers.Vectors
+     (Positive, PSC.Source_Positions.Source_Position,
+      PSC.Source_Positions."=");
+
+   Body_Starts : Position_Vectors.Vector;
+   --  The positions of "is" in the bodies of tasks and protected units that
+   --  are being parsed
 
    Pending : Lists.List;
    --  Hidden subtypes to be declared before the current declaration
@@ -3446,43 +3473,53 @@ package body Ada_Strict_Parser is
       Start_New_Unit;
    end Add_Units;
 
-   function With_Use_Marker (Name : Optional_Tree) return Optional_Tree is
-   --  Return the given name with "use@" added in front
-      Pos : constant PSC.Source_Positions.Source_Position :=
-        Find_Source_Pos (Name);
-      Result : Optional_Tree := Id_Tree ("use@", Pos);
+   function Local_Use (Names : Lists.List) return Lists.List is
+   --  Return a use clause in a declarative part as a declaration, unless it
+   --  is a use type clause, for which Names is empty
    begin
-      for Str of PSC.Symbols.Name_Strings (Name) loop
-         Result := Qualified_Name.Make
-           (Prefix => Result, Id => Identifier.Make (Str, Pos));
-      end loop;
-      return Result;
-   end With_Use_Marker;
+      if Lists.Is_Empty (Names) then
+         return Lists.Empty_List;
+      end if;
+      return Result : constant Lists.List :=
+        Lists.Make ((1 => Annotation.Make (Names)))
+      do
+         Annotation.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (Result, 1)).all).Is_Use_Clause := True;
+      end return;
+   end Local_Use;
 
-   procedure Note_Local_Use (Names : Lists.List) is
-   --  Handle a use clause in a declarative part.
-   --  TBD: It is treated as though it were in the context clause, so it
-   --  takes effect for the whole library unit, or for a package declared in
-   --  the unit, wherever the name of the package is directly visible.
+   function Subunit_Use_Names
+     (After : PSC.Source_Positions.Source_Position) return Lists.List is
+   --  Return the use clauses in the context clause of the subunit, if any,
+   --  whose stub has "is" at After, and remove them from Subunit_Uses
+      use type PSC.Source_Positions.Source_Position;
+      First : Natural := Subunit_Uses.Last_Index + 1;
+      Names : Lists.List;
    begin
-      for I in 1 .. Lists.Length (Names) loop
-         declare
-            Name : constant Optional_Tree := Lists.Nth_Element (Names, I);
-            Strs : constant PSC.Symbols.Str_Array :=
-              PSC.Symbols.Name_Strings (Name);
-         begin
-            if Local_Packages.Contains
-              (Lower (PSC.Strings.To_String (Strs (Strs'First))))
-            then
-               --  Make it "use@".P.*, which Symbols.Lookup_In_Import_Clauses
-               --  looks up from the place where a name is used
-               Lists.Append (Local_Uses, With_Use_Marker (Name));
-            else
-               Lists.Append (Local_Uses, Name);
-            end if;
-         end;
+      while First > 1 and then Subunit_Uses (First - 1).Pos = After loop
+         First := First - 1;
       end loop;
-   end Note_Local_Use;
+      for I in First .. Subunit_Uses.Last_Index loop
+         Lists.Append (Names, Subunit_Uses (I).Name);
+      end loop;
+      Subunit_Uses.Set_Length (Ada.Containers.Count_Type (First - 1));
+      return Names;
+   end Subunit_Use_Names;
+
+   procedure Add_Subunit_Uses
+     (Decls : in out Lists.List; After : PSC.Source_Positions.Source_Position)
+   is
+   --  If Decls are those of a subunit, whose stub has "is" at After, then
+   --  add the use clauses in the context clause of the subunit in front
+      Names : constant Lists.List := Subunit_Use_Names (After);
+      Result : Lists.List;
+   begin
+      if not Lists.Is_Empty (Names) then
+         Result := Local_Use (Names);
+         Append_List (Result, Decls);
+         Decls := Result;
+      end if;
+   end Add_Subunit_Uses;
 
    Aspect_Restriction : PSC.Source_Positions.Source_Position :=
      PSC.Source_Positions.Null_Source_Position;
@@ -3495,9 +3532,6 @@ package body Ada_Strict_Parser is
    function Subprogram_Kind return PSC.Ada_Aspects.Entity_Kind is
      (if In_Protected then A_Protected_Subprogram else A_Subprogram);
 
-   package Position_Vectors is new Ada.Containers.Vectors
-     (Positive, PSC.Source_Positions.Source_Position,
-      PSC.Source_Positions."=");
    Class_Marks : Position_Vectors.Vector;
    --  The places of the aspects given as X'Class; the trees do not have the
    --  'Class
@@ -7331,9 +7365,6 @@ package body Ada_Strict_Parser is
      (Name : Optional_Tree; Is_Interface : Boolean; Parent : Optional_Tree;
       Locals, Exports, Implements : Lists.List) return YYSType is
    begin
-      if Is_Id (Name) then
-         Local_Packages.Include (Lower (Id_Str (Name)));
-      end if;
       return (One_List, Lists.Make ((1 => Module.Make
         (Name => Name,
          Add_On_Label => Lists.Empty_List,
@@ -8457,7 +8488,19 @@ package body Ada_Strict_Parser is
               (Tree_Ptr_Of (Lists.Nth_Element (Items.List, 1)).all);
          begin
             Mod_Tree.Has_Formals := True;
-            Mod_Tree.Module_Formals := Formals;
+            for I in 1 .. Lists.Length (Formals) loop
+               if Tree_Ptr_Of (Lists.Nth_Element (Formals, I)).all
+                 in Annotation.Tree
+               then
+                  Append_List
+                    (Mod_Tree.Use_Clauses,
+                     Annotation.Tree (Tree_Ptr_Of
+                       (Lists.Nth_Element (Formals, I)).all).Annotations);
+               else
+                  Lists.Append (Mod_Tree.Module_Formals,
+                                Lists.Nth_Element (Formals, I));
+               end if;
+            end loop;
          end;
       end if;
    end Add_Formals;
@@ -11236,7 +11279,8 @@ package body Ada_Strict_Parser is
    end Define_Task;
 
    function Protected_Bodies
-     (Name : Optional_Tree; Items : Lists.List) return Lists.List is
+     (Name : Optional_Tree; Items, Uses : Lists.List) return Lists.List is
+   --  Uses are the use clauses of a subunit
       Unit : constant String := Id_Str (Name);
       Pos : constant Src_Pos := Find_Source_Pos (Name);
    begin
@@ -11251,6 +11295,7 @@ package body Ada_Strict_Parser is
                     Operation.Tree (Tree_Ptr_Of (Item).all);
                   Op_Name : constant String := Id_Str (Op.Name);
                begin
+                  Append_List (Op.Use_Clauses, Uses);
                   if (for all C of Op_Name => C /= '@') then
                      Op.Name := Unit_Entity
                        (Unit, "Body@" & Lower (Op_Name),
@@ -12636,7 +12681,10 @@ package body Ada_Strict_Parser is
       Yyerror ("Subunit not found", At_Token => Token);
    end No_Subunit;
 
-   procedure Note_Subunit_Context (Name : String; Is_Use : Boolean) is
+   procedure Note_Subunit_Context
+     (Name : String; Is_Use : Boolean;
+      After : PSC.Source_Positions.Source_Position)
+   is
       Pos : constant PSC.Source_Positions.Source_Position :=
         PSC.Syntax.Cur_Source_Pos;
       Result : Optional_Tree;
@@ -12658,13 +12706,16 @@ package body Ada_Strict_Parser is
       end loop;
       if Is_Use then
          Add (PSC.Strings.String_Lookup ("*"));
+         Subunit_Uses.Append ((After, Result));
+      else
+         Lists.Append (Local_Uses, Result);
       end if;
-      Lists.Append (Local_Uses, Result);
    end Note_Subunit_Context;
 
    procedure Init is
    begin
-      Local_Packages.Clear;
+      Subunit_Uses.Clear;
+      Body_Starts.Clear;
       Operator_Names.Clear;
       Has_Boolean_Literals := False;
       Unit_Names.Clear;
