@@ -82,9 +82,9 @@ had numbers, from 1 to 23; they are not used any more.)
 
 The user chose these gaps of section 4 to be closed next (2027-01-01):
 
-* `C + 1` for a value C of an enumeration type is to be rejected.
-* A call that fits two use-visible subprograms is to be reported as ambiguous.
-* `X'Access` and `X'Unchecked_Access` are to require that X is aliased.
+* `C + 1` for a value C of an enumeration type is rejected, as is `B + 1` for a Boolean (4.5.3): done 2027-01-01.
+* A call that fits two visible subprograms is reported as ambiguous, also for two renamings (8.4 (11), 8.6): done 2027-01-01.
+* `X'Access` and `X'Unchecked_Access` require that X is aliased (3.10.2 (24)): done 2027-01-01.
 * The components of a private type are not to be visible before its full declaration.
 * Static expressions of type universal_real, and named numbers, are to be exact.
 
@@ -109,7 +109,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 
 * For a private type or a record type, no error is reported for the value of a number
   declaration. (A range constraint, a membership test with a range and a conversion are errors now.)
-* `C + 1` is accepted for a value C of an enumeration type.
 * A constant as the actual for an `in out` parameter is reported only if there are
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram works only for an object at library level or in the same subprogram, a component of one, or
@@ -166,6 +165,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * An object from an allocator of a local access type to an interface class, `new Moved'Class'(F)`, that is initialized
   with a class-wide function result is not finalized with its collection (7.6.1; found 2026-12-29).
 * Implicit dereference of a whole object without an expected type, `case Ref_Obj is` (4.1.5).
+* The current instance of a limited type cannot be the prefix of `'Access` or `'Unchecked_Access`, as in
+  `type T is limited record S : P := T'Unchecked_Access; end record;` (3.10.2 (9), 8.6 (17); C3A0043; found 2027-01-01).
 * Objects allocated for a local access type to a library-level type are finalized only at the end
   of the program (7.6.1(11); C761002).
 * `T'(F)`, where F is a function, a declare expression or a conditional expression, as the
@@ -200,8 +201,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   passed by accident until an assignment kept the object (dae3bf9). `Volatile` of an object is not recorded yet (found 2026-12-31).
 * `Exception_Name (Null_Id)` returns a name; it must raise `Constraint_Error` (11.4.1 (14); found 2026-12-31).
 * A generic child of an instance, `package I is new Inst.Child;`, is not found (10.1.1 (20), 12.3; found 2026-12-31).
-* A call `P;` is not ambiguous if there are two use-visible procedures, `P` and `P (Z : Integer := 3)`, nor if two renamings of one subprogram
-  are use-visible (8.6, 8.4; BA2013A and B84006A; found 2026-12-31).
 * In a positional aggregate of an extension with new discriminants, the inherited components come first, though the discriminants
   should: for `type Text (N : Natural) is new Root with ...`, `(1, 2, 3)` gives N the value 2 without an error (3.9.1, 4.3.1; found 2026-12-31).
 * Conversions between array types: a difference in constraints of the component subtypes, or in aliased components, is not
@@ -216,7 +215,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * A function with a parameter of a tagged type T and a result of a private type is not inherited by an extension of T that is
   declared in the same visible part, before the full declaration of the private type (3.4, 7.3.1). An extension in
   another package inherits it (found 2026-12-29 with A.18).
-* `X'Access` and `X'Unchecked_Access` are accepted if X is not aliased (3.10.2 (24, 25); found 2026-12-29).
 * `List (C) := 1;`, where C is a cursor of `Stable`, gives the message `"Reference" is not visible` without a position, besides
   the right one (found 2026-12-29).
 * Within the visible part of a package, the components of a private type are visible before its full declaration, for

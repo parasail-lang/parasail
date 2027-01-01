@@ -893,6 +893,9 @@ component_item :
         Mark (Component_Mark, $2.Source_Pos);
         $$ := (One_List, Declare_Components
                  ($1.List, $4.Tree, $5.Tree, $6.List));
+        if $3.Is_Present then
+           Mark_Aliased ($$.List);
+        end if;
     }
   | NULL_kw ';' {
         Mark (Component_Mark, $1.Source_Pos);
@@ -4738,6 +4741,9 @@ package body Ada_Strict_Parser is
             if Attr = "@unrestricted_access" then
                Semantics.Access_Rules.Note_Unrestricted_Access
                  (Property.Tree (Tree_Ptr_Of (Prop).all).Operand);
+            else
+               Semantics.Access_Rules.Note_Attribute
+                 (Property.Tree (Tree_Ptr_Of (Prop).all).Operand);
             end if;
             return Internal_Call
               ("access_to", Property.Tree (Tree_Ptr_Of (Prop).all).Operand,
@@ -7116,6 +7122,8 @@ package body Ada_Strict_Parser is
                Obj_Type => Copy_If_Not_First (Obj_Type, I),
                Obj_Value => Copy_If_Not_First (Value, I));
          begin
+            Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Is_Aliased :=
+              Flags.Is_Aliased;
             --  TBD: The aspects are shared
             Annotation.Add_Annotation (Decl, Aspects);
             Lists.Append (Result, Decl);
@@ -7123,6 +7131,17 @@ package body Ada_Strict_Parser is
       end loop;
       return Result;
    end Make_Objects;
+
+   procedure Mark_Aliased (Decls : Lists.List) is
+   --  Decls has the declarations of aliased components
+   begin
+      for I in 1 .. Lists.Length (Decls) loop
+         if Tree_Of (Lists.Nth_Element (Decls, I)) in Obj_Decl.Tree then
+            Obj_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all)
+              .Is_Aliased := True;
+         end if;
+      end loop;
+   end Mark_Aliased;
 
    function Make_Components
      (Names : Lists.List; Comp_Type, Value : Optional_Tree;

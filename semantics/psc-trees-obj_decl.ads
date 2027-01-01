@@ -56,6 +56,8 @@ package PSC.Trees.Obj_Decl is
       --  null.  It is not analyzed.
       Is_Renamed_Value : Boolean := False;
       --  True if a renaming of a value has been turned into a constant
+      Is_Aliased : Boolean := False;
+      --  True for an object or component of strict Ada that is aliased
    end record;
 
    function Make

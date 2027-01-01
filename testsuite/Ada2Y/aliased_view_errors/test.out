@@ -1,0 +1,47 @@
+*** errors.adb
+errors.adb:53:15: Error: X is not aliased (RM 3.10.2 (24)):
+errors.adb:53:15: Info:   X
+errors.adb:62:12: Error: A is not aliased (RM 3.10.2 (24)):
+errors.adb:62:12: Info:   A
+errors.adb:64:13: Error: E is not aliased (RM 3.10.2 (24)):
+errors.adb:64:13: Info:   E
+errors.adb:65:14: Error: E.Plain is not aliased (RM 3.10.2 (24)):
+errors.adb:65:14: Info:   E.Plain
+errors.adb:74:16: Error: Result is not aliased (RM 3.10.2 (24)):
+errors.adb:74:16: Info:   Result
+errors.adb:80:9: Error: X is not aliased (RM 3.10.2 (24)):
+errors.adb:80:9: Info:   X
+errors.adb:81:9: Error: X is not aliased (RM 3.10.2 (24)):
+errors.adb:81:9: Info:   X
+errors.adb:83:10: Error: C is not aliased (RM 3.10.2 (24)):
+errors.adb:83:10: Info:   C
+errors.adb:85:9: Error: V(1) is not aliased (RM 3.10.2 (24)):
+errors.adb:85:9: Info:   V(1)
+errors.adb:86:9: Error: VA(1) is not aliased (RM 3.10.2 (24)):
+errors.adb:86:9: Info:   VA(1)
+errors.adb:88:10: Error: R is not aliased (RM 3.10.2 (24)):
+errors.adb:88:10: Info:   R
+errors.adb:90:11: Error: R.Plain is not aliased (RM 3.10.2 (24)):
+errors.adb:90:11: Info:   R.Plain
+errors.adb:91:12: Error: RA.Plain is not aliased (RM 3.10.2 (24)):
+errors.adb:91:12: Info:   RA.Plain
+errors.adb:93:10: Error: T is not aliased (RM 3.10.2 (24)):
+errors.adb:93:10: Info:   T
+errors.adb:94:10: Error: T is not aliased (RM 3.10.2 (24)):
+errors.adb:94:10: Info:   T
+errors.adb:96:10: Error: W is not aliased (RM 3.10.2 (24)):
+errors.adb:96:10: Info:   W
+errors.adb:99:12: Error: RP.Plain is not aliased (RM 3.10.2 (24)):
+errors.adb:99:12: Info:   RP.Plain
+errors.adb:100:9: Error: Re_X is not aliased (RM 3.10.2 (24)):
+errors.adb:100:9: Info:   Re_X
+errors.adb:103:9: Error: Re_V is not aliased (RM 3.10.2 (24)):
+errors.adb:103:9: Info:   Re_V
+errors.adb:104:10: Error: X is not aliased (RM 3.10.2 (24)):
+errors.adb:104:10: Info:   X
+errors.adb:107:12: Error: E is not aliased (RM 3.10.2 (24)):
+errors.adb:107:12: Info:   E
+ 21 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -29,6 +29,13 @@ package PSC.Trees.Semantics.Access_Rules is
    --  Called by the parser for the prefix of GNAT's Unrestricted_Access, which
    --  the rules do not concern
 
+   procedure Note_Attribute (Prefix : Optional_Tree);
+   --  Called by the parser for the prefix of Access or Unchecked_Access
+
+   procedure Check_Aliased (Prefix : Optional_Tree; From : Symbols.Region_Ptr);
+   --  Complain if Prefix is that of one of these attributes and does not
+   --  denote an aliased view of an object, RM 3.10.2 (9/4, 24)
+
    procedure Note_Access (Prefix : Optional_Tree);
    --  Prefix is the prefix of an attribute Access that denotes a subprogram,
    --  but not a protected one.  The name of a subprogram is its access value,

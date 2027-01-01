@@ -24,11 +24,13 @@ with PSC.Source_Positions;
 with PSC.Strings;
 with PSC.Trees.Identifier;
 with PSC.Trees.Invocation;
+with PSC.Trees.Iterator;
 with PSC.Trees.Lists;
 with PSC.Trees.Module;
 with PSC.Trees.Obj_Decl;
 with PSC.Trees.Operation;
 with PSC.Trees.Param_Decl;
+with PSC.Trees.Qualified_Name;
 with PSC.Trees.Qualifier;
 with PSC.Trees.Reference;
 with PSC.Trees.Selection;
@@ -46,6 +48,8 @@ package body PSC.Trees.Semantics.Access_Rules is
 
    Prefixes : Key_Sets.Set;
    --  The places of the prefixes that Note_Access got
+   Attributes : Key_Sets.Set;
+   --  Those that Note_Attribute got
    Unrestricted : Key_Sets.Set;
    --  Those that Note_Unrestricted_Access got
    Reported : Key_Sets.Set;
@@ -259,6 +263,179 @@ package body PSC.Trees.Semantics.Access_Rules is
          return 0;
       end;
    end Level_Of_Object;
+
+   procedure Note_Attribute (Prefix : Optional_Tree) is
+   begin
+      Attributes.Include (Key (Prefix));
+   end Note_Attribute;
+
+   function Has_Aliased_Components (Sym : Sym_Ptr) return Boolean is
+   --  Return True if array type Sym has aliased components
+      Next : Sym_Ptr := Sym;
+   begin
+      for I in 1 .. 100 loop
+         exit when Next = null
+           or else not Is_Strict_Ada_Region (Next.Enclosing_Region);
+         if Not_Null (Next.Definition)
+           and then Tree_Ptr_Of (Next.Definition).all in Type_Decl.Tree
+         then
+            declare
+               Def : constant Optional_Tree := Type_Decl.Tree
+                 (Tree_Ptr_Of (Next.Definition).all).Type_Definition;
+            begin
+               if Not_Null (Def)
+                 and then Tree_Ptr_Of (Def).all in Qualified_Name.Tree
+                 and then Qualified_Name.Tree (Tree_Ptr_Of (Def).all)
+                   .Is_Aliased
+               then
+                  return True;
+               end if;
+            end;
+         end if;
+         Next := Strict_Ada.Parent (Next);
+      end loop;
+      return False;
+   end Has_Aliased_Components;
+
+   function Is_Aliased_View
+     (Name : Optional_Tree; From : Region_Ptr; Depth : Natural := 0)
+      return Boolean;
+   --  Return False if Name denotes a view of an object that is not aliased.
+   --  Return True if that is not known.
+
+   function Is_Aliased_Object (Sym : Sym_Ptr; Depth : Natural)
+     return Boolean is
+   --  Is_Aliased_View for an object, a component, or a parameter
+
+      function Is_Tagged return Boolean is
+         Its_Type : constant Sym_Ptr := Strict_Ada.Symbol_Type (Sym);
+      begin
+         return Its_Type = null or else Strict_Ada.Is_Tagged (Its_Type)
+           or else Strict_Ada.Is_Class_Wide_Subtype (Its_Type);
+      end Is_Tagged;
+   begin
+      if Is_Null (Sym.Definition) then
+         return True;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Sym.Definition).all;
+      begin
+         if T in Obj_Decl.Tree then
+            declare
+               Decl : Obj_Decl.Tree renames Obj_Decl.Tree (T);
+            begin
+               if Decl.Is_Aliased or else Decl.Is_Renamed_Value then
+                  return True;
+               elsif Decl.Is_Ref then
+                  return (T.Is_Formal_Param and then Is_Tagged)
+                    or else Is_Aliased_View
+                      (Decl.Obj_Value, Sym.Enclosing_Region, Depth + 1);
+               end if;
+               return T.Is_Formal_Param and then Is_Tagged;
+            end;
+         elsif T in Param_Decl.Tree then
+            return Param_Decl.Tree (T).Kind in Param_Decl.Ref_Param_Kinds
+              or else Is_Tagged;
+         elsif T in Iterator.Tree then
+            declare
+               Iter : Iterator.Tree renames Iterator.Tree (T);
+               use type Iterator.Iterator_Kind_Enum;
+               Of_Type : constant Sym_Ptr :=
+                 (if Iter.Kind /= Iterator.Each_Value then null
+                  else Strict_Ada.Subtype_Of
+                    (Iter.Obj_Value, Sym.Enclosing_Region));
+            begin
+               if Iter.Kind = Iterator.Set_Iterator then
+                  return False;  --  A loop parameter
+               end if;
+               return Of_Type = null or else not Strict_Ada.Is_Array (Of_Type)
+                 or else Has_Aliased_Components (Of_Type);
+            end;
+         end if;
+         return True;
+      end;
+   end Is_Aliased_Object;
+
+   function Is_Aliased_View
+     (Name : Optional_Tree; From : Region_Ptr; Depth : Natural := 0)
+      return Boolean is
+
+      function Component_Of (Prefix, Selector : Optional_Tree)
+        return Sym_Ptr is
+         Of_Type : Sym_Ptr := Strict_Ada.Subtype_Of (Prefix, From);
+      begin
+         if Of_Type /= null
+           and then Strict_Ada.Designated_Type (Of_Type) /= null
+         then
+            Of_Type := Strict_Ada.Designated_Type (Of_Type);
+         end if;
+         return
+           (if Of_Type = null then null
+            else Strict_Ada.Component (Of_Type, Selector));
+      end Component_Of;
+
+      Sym : Sym_Ptr;
+   begin
+      if Is_Null (Name) or else Depth > 20 then
+         return True;
+      end if;
+      declare
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      begin
+         if T in Identifier.Tree | Selection.Tree | Qualified_Name.Tree then
+            Sym := Strict_Ada.Name_Symbol (Name, From);
+            if Sym = null and then T in Selection.Tree then
+               Sym := Component_Of
+                 (Selection.Tree (T).Prefix, Selection.Tree (T).Selector);
+            elsif Sym = null and then T in Qualified_Name.Tree then
+               Sym := Component_Of
+                 (Qualified_Name.Tree (T).Prefix, Qualified_Name.Tree (T).Id);
+            end if;
+            return Sym = null
+              or else Sym.Kind not in Param_Sym_Kind .. Component_Sym_Kind
+              or else Is_Aliased_Object (Sym, Depth);
+         elsif T in Invocation.Tree
+           and then Lists.Length (Invocation.Tree (T).Operands) >= 1
+           and then Not_Null (Invocation.Tree (T).Prefix)
+         then
+            declare
+               Prefix : constant Optional_Tree := Invocation.Tree (T).Prefix;
+            begin
+               if Tree_Ptr_Of (Prefix).all in Identifier.Tree
+                 and then Strings.To_String (Identifier.Tree
+                   (Tree_Ptr_Of (Prefix).all).Str) (1) = '"'
+               then
+                  return True;  --  A dereference, for example
+               elsif Strict_Ada.Type_Symbol (Prefix, From) /= null then
+                  --  A conversion
+                  return Lists.Length (Invocation.Tree (T).Operands) /= 1
+                    or else Is_Aliased_View
+                      (Lists.Nth_Element (Invocation.Tree (T).Operands, 1),
+                       From, Depth + 1);
+               end if;
+               Sym := Strict_Ada.Subtype_Of (Prefix, From);
+               if Sym /= null
+                 and then Strict_Ada.Designated_Type (Sym) /= null
+               then
+                  Sym := Strict_Ada.Designated_Type (Sym);
+               end if;
+               return Sym = null or else not Strict_Ada.Is_Array (Sym)
+                 or else Has_Aliased_Components (Sym);
+            end;
+         end if;
+         return True;
+      end;
+   end Is_Aliased_View;
+
+   procedure Check_Aliased (Prefix : Optional_Tree; From : Region_Ptr) is
+   begin
+      if Attributes.Contains (Key (Prefix))
+        and then not Is_Aliased_View (Prefix, From)
+      then
+         Report (Prefix, Subtree_Image (Prefix)
+           & " is not aliased (RM 3.10.2 (24))");
+      end if;
+   end Check_Aliased;
 
    procedure Note_Protected_Access
      (Value, Name : Optional_Tree; From : Symbols.Region_Ptr)

@@ -34171,6 +34171,8 @@ package body PSC.Trees.Semantics.Static is
                      Visitor.Context := Call_Context;
                      return;  ----  all done  ----
                   end if;
+                  Access_Rules.Check_Aliased
+                    (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region);
                end;
             end if;
             if not Lists.Is_Empty (T.Operands)
