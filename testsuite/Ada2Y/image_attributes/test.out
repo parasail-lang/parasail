@@ -81,6 +81,14 @@ Pair (LEFT =>  1, RIGHT =>  2) of  1
 (NEXT => NULL, ITEM =>  2.50000000000000E+00)
  21 21
 Exit status 0
+*** conversions.adb
+ 4 4
+ 2500000
+ 4 4
+ 4 4 4
+ 4.00000000000000E+00 GREEN
+ 2
+Exit status 0
 *** indexed.adb
 334
  2

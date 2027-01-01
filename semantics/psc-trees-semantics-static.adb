@@ -22942,6 +22942,17 @@ package body PSC.Trees.Semantics.Static is
                      --  at run-time, and then compute its location
                      --  in the type area.
                      if Enc_Module = null then
+                        if Strict_Ada.Is_Variable_Fixed_Point
+                          (Type_Sem.Definition, Decl_Region)
+                        then
+                           return;  --  Check_Fixed_Point reports it
+                        elsif Type_Sem.Enclosing_Type /= null
+                          and then Strict_Ada.Is_Fixed_Point
+                            (Type_Sem.Enclosing_Type.Definition)
+                        then
+                           return;  --  The type that is derived from it is
+                                    --  reported, here or there
+                        end if;
                         Sem_Error
                           (Type_Sem.Definition,
                            "Type parameters not compile-time known");
@@ -28568,8 +28579,14 @@ package body PSC.Trees.Semantics.Static is
       --  Enclosing operation, if this type-decl is nested within
       --  an operation parameter part.
    begin
+      if Is_Strict (Visitor) and then Not_Null (T.Type_Definition) then
+         Strict_Ada.Expand_Local_Numbers
+           (T.Type_Definition, Visitor.Decl_Region);
+      end if;
+
       if Visitor.Mode = Exprs_Only then
          if Is_Strict (Visitor) then
+            Strict_Ada.Check_Fixed_Point (T, Visitor.Decl_Region);
             Check_Type_Freezing (T, Visitor.Decl_Region);
          end if;
          if Is_Strict (Visitor) and then Type_Sem.Associated_Module /= null
@@ -29073,6 +29090,7 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if Is_Strict (Visitor) and then Visitor.Mode in Analyze_Exprs then
+         Strict_Ada.Check_Fixed_Point (T, Visitor.Decl_Region);
          Check_Type_Freezing (T, Visitor.Decl_Region);
       end if;
    end Type_Decl_Action;
@@ -29456,35 +29474,45 @@ package body PSC.Trees.Semantics.Static is
       end;
    end Is_Equality_Of_Record;
 
+   function Type_By_Itself
+     (OT : Optional_Tree; From : Region_Ptr) return Type_Sem_Ptr is
+   --  Return the type that OT, which has not been visited, has without regard
+   --  to its context, or null if it is not an expression
+      Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (OT);
+   begin
+      Second_Pass (From, Copy, Context => Operand_Context);
+      if Sem_Info (Copy) = null
+        or else Sem_Info (Copy).all not in Operand_Semantic_Info'Class
+      then
+         return null;
+      elsif Interpretations.Has_Interp
+        (Operand_Sem_Ptr (Sem_Info (Copy)).Interps)
+      then
+         return Resolved_Type (Interpretations.First_Interp
+           (Operand_Sem_Ptr (Sem_Info (Copy)).Interps));
+      else
+         return Operand_Sem_Ptr (Sem_Info (Copy)).Resolved_Type;
+      end if;
+   end Type_By_Itself;
+
    function Fixed_Product
      (Left, Right : Optional_Tree; Operator : Binary.Binary_Operator_Enum;
       From : Region_Ptr; Pos : Source_Positions.Source_Position;
       Num_Needed : Positive) return Optional_Tree is
    --  Return a tree for the product or quotient of Left and Right as a
    --  Univ_Real, if Num_Needed of them are of a fixed-point type, and the
-   --  other one is of such a type or universal.  Otherwise return a null tree.
+   --  other one is of such a type or universal.  One that is universal_real
+   --  counts as fixed-point if the other one is (RM 4.5.5 (19.1)).
+   --  Otherwise return a null tree.
 
       Num_Fixed : Natural := 0;
+      Num_Real  : Natural := 0;
 
       function Operand (OT : Optional_Tree) return Optional_Tree is
       --  Return the value of OT as a Univ_Real, or a null tree if it is not
       --  of a fixed-point or universal type
-         Copy : Optional_Tree := Strict_Ada.Unresolved_Copy (OT);
-         Its_Type : Type_Sem_Ptr;
+         Its_Type : constant Type_Sem_Ptr := Type_By_Itself (OT, From);
       begin
-         Second_Pass (From, Copy, Context => Operand_Context);
-         if Sem_Info (Copy) = null
-           or else Sem_Info (Copy).all not in Operand_Semantic_Info'Class
-         then
-            return Null_Optional_Tree;
-         elsif Interpretations.Has_Interp
-           (Operand_Sem_Ptr (Sem_Info (Copy)).Interps)
-         then
-            Its_Type := Resolved_Type (Interpretations.First_Interp
-              (Operand_Sem_Ptr (Sem_Info (Copy)).Interps));
-         else
-            Its_Type := Operand_Sem_Ptr (Sem_Info (Copy)).Resolved_Type;
-         end if;
          if Its_Type = null or else Its_Type.Associated_Module = null then
             return Null_Optional_Tree;
          elsif Sym_Name (Its_Type.Associated_Module.Associated_Symbol) =
@@ -29495,6 +29523,11 @@ package body PSC.Trees.Semantics.Static is
               (Identifier.Make (Strings.String_Lookup ("""to_univ"""), Pos),
                Lists.Make ((1 => Strict_Ada.Unresolved_Copy (OT))), Pos);
          elsif Its_Type.Is_Universal then
+            if Sym_Name (Its_Type.Associated_Module.Associated_Symbol) =
+              "Univ_Real"
+            then
+               Num_Real := Num_Real + 1;
+            end if;
             return Strict_Ada.Unresolved_Copy (OT);
          else
             return Null_Optional_Tree;
@@ -29505,7 +29538,7 @@ package body PSC.Trees.Semantics.Static is
       New_Right : constant Optional_Tree := Operand (Right);
    begin
       if Is_Null (New_Left) or else Is_Null (New_Right)
-        or else Num_Fixed < Num_Needed
+        or else Num_Fixed = 0 or else Num_Fixed + Num_Real < Num_Needed
       then
          return Null_Optional_Tree;
       end if;
@@ -30444,6 +30477,18 @@ package body PSC.Trees.Semantics.Static is
                      then null
                      else Strict_Ada.Declared_Type (Prefix_Type));
                end Bound_Type;
+
+               Target : constant Sym_Ptr :=
+                 (if Tree_Ptr_Of (T.Operand).all in Invocation.Tree
+                    and then Lists.Length (Invocation.Tree
+                      (Tree_Ptr_Of (T.Operand).all).Operands) = 1
+                  then Strict_Ada.Type_Symbol
+                    (Invocation.Tree (Tree_Ptr_Of (T.Operand).all).Prefix,
+                     Visitor.Decl_Region)
+                  else null);
+               --  The target type of a type conversion.  The symbol of its
+               --  resolved type can be that of the type in the library from
+               --  which it is derived, as for Long_Integer.
             begin
                Visitor.Context := Operand_Context;
                Visit (T.Operand, Visitor);
@@ -30493,6 +30538,11 @@ package body PSC.Trees.Semantics.Static is
                         & "not known");
                   end if;
                   return;
+               end if;
+               if Target /= null and then Strict_Ada.Is_Scalar (Target)
+                 and then not Its_Type.Is_Polymorphic
+               then
+                  Sym := Strict_Ada.Declared_Type (Target);
                end if;
                Equiv := Strict_Ada.Image_String
                  (Id_Str,
@@ -33376,6 +33426,33 @@ package body PSC.Trees.Semantics.Static is
                   end if;
                   Visitor.Context := Call_Context;
                   return;  ----  all done  ----
+               end;
+            end if;
+            if Not_Null (T.Prefix)
+              and then Tree_Ptr_Of (T.Prefix).all in Qualified_Name.Tree
+              and then Subtree_Image (Qualified_Name.Tree
+                (Tree_Ptr_Of (T.Prefix).all).Id) = """binary_small"""
+              and then not Is_Internal_Call
+                (Lists.Nth_Element (T.Operands, 1), "to_univ")
+            then
+               --  The small of a fixed point type.  Its delta can be of any
+               --  real type.
+               declare
+                  Its_Delta : constant Optional_Tree :=
+                    Lists.Nth_Element (T.Operands, 1);
+                  Its_Type : constant Type_Sem_Ptr :=
+                    Type_By_Itself (Its_Delta, Visitor.Decl_Region);
+               begin
+                  if Its_Type /= null and then not Its_Type.Is_Universal
+                    and then Numeric_Class_Of (Its_Type) = Real
+                    --  Otherwise a user-defined operator has been found that
+                    --  cannot be meant
+                  then
+                     T.Operands := Lists.Make
+                       ((1 => Strict_Ada.Call
+                           (Identifier.Make ("""to_univ""", T.Source_Pos),
+                            Lists.Make ((1 => Its_Delta)), T.Source_Pos)));
+                  end if;
                end;
             end if;
             if Is_Internal_Call (T.Prefix, "deref") then

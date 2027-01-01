@@ -1,0 +1,29 @@
+*** values.adb
+By_Default'Small 62500
+By_Default'Delta 100000
+  5 times 312500
+  Pred 250000
+Tenths'Small 100000
+Tenths'Delta 500000
+  5 times 500000
+  Pred 400000
+Angle'Small 351563
+Angle'Delta 1000000
+  5 times 1757813
+  Pred 1406250
+Halves'Small 50000
+Halves'Delta 100000
+  5 times 250000
+  Pred 200000
+New_Tenths'Small 100000
+New_Tenths'Delta 500000
+  5 times 500000
+  Pred 400000
+X * Y 2925000
+X / 0.1 13000000
+2.0 * X 2600000
+Y * 2 4500000
+TRUE 4.5
+ 100.0
+Constraint_Error
+Exit status 0

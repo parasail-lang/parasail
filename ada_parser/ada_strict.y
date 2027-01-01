@@ -440,9 +440,10 @@ opt_init : {
 
 type_declaration :
     TYPE_kw id opt_discriminants IS_kw type_definition opt_aspects ';' {
-        if Not_Null (Last_Delta) then
-           Deltas.Include (Lower (Id_Str ($2.Tree)), Last_Delta);
-        end if;
+        Note_Type
+          ($2.Tree, $5,
+           (if Is_Null (Last_Delta) then No_Small
+            elsif Is_Decimal then Decimal else Ordinary), $6.List);
         Check_Aspects
           ($6.List,
            (if $5.Def_Kind = Direct_Def and then Is_Operation ($5.Def_Tree)
@@ -469,6 +470,7 @@ type_declaration :
         Take_Pending ($$.List);
     }
   | TYPE_kw id opt_discriminants IS_kw derived_head type_tail ';' {
+        Note_Type ($2.Tree, $6, Derived, $6.Def_Aspects);
         Check_Aspects ($6.Def_Aspects, A_Type);
         No_Global ($6.Def_Aspects);
         Bind_Components
@@ -507,6 +509,7 @@ type_declaration :
 subtype_declaration :
     SUBTYPE_kw id IS_kw subtype_indication opt_aspects ';' {
         Check_Aspects ($5.List, A_Subtype);
+        Note_Type ($2.Tree, $4, A_Subtype, Lists.Empty_List);
         $$ := (One_List, Lists.Empty_List);
         Declare_Subtype ($2.Tree, $4.Tree, $$.List, $5.List);
         No_Global ($5.List);
@@ -555,11 +558,13 @@ type_definition :
                      $1.Source_Pos);
         end if;
         Last_Delta := $2.Tree;
-        $$ := Direct (Numeric_Type ("Fixeds", "Fixed", $2.Tree, $1));
+        Is_Decimal := False;
+        $$ := Direct (Ordinary_Type ($2.Tree, $1));
         $$.Def_List := As_List ($3.Tree);
     }
   | DELTA_kw simple_expression DIGITS_kw simple_expression opt_range {
         Last_Delta := $2.Tree;
+        Is_Decimal := True;
         $$ := Direct (Decimal_Type ($2.Tree, $4.Tree, $1));
         $$.Def_List := Lists.Make ((1 =>
           (if Not_Null ($5.Tree) then $5.Tree
@@ -1418,8 +1423,8 @@ formal_type :
         $$.Def_Class := Type_Decl.Formal_Float;
     }
   | DELTA_kw BOX {
-        $$ := Direct (Numeric_Type
-          ("Fixeds", "Fixed", Id_Tree ("0.125", $1.Source_Pos), $1));
+        $$ := Direct
+          (Ordinary_Type (Id_Tree ("0.125", $1.Source_Pos), $1));
         $$.Def_Class := Type_Decl.Formal_Fixed;
         $$.Def_List := As_List (Sample_Range ("1_000_000.0", $1));
     }
@@ -3553,20 +3558,34 @@ package body Ada_Strict_Parser is
       Class_Marks.Append (Find_Source_Pos (Mark));
    end Note_Class_Mark;
 
-   package Delta_Maps is new Ada.Containers.Indefinite_Ordered_Maps
-     (String, Optional_Tree);
-   Deltas : Delta_Maps.Map;
-   --  The delta of each fixed point type.  If it is the same as T'Small, then
-   --  there is nothing to report, as the engine uses it as the small.
+   type Small_Kind is (Ordinary, Decimal, No_Small, Derived, A_Subtype);
+   --  What is declared: an ordinary or decimal fixed point type, another
+   --  type, a derived type, or a subtype
+
+   type Type_Info is record
+      Name : Optional_Tree;
+      Def  : Optional_Tree;  --  The definition, if Kind = Ordinary
+      Kind : Small_Kind;
+      Has_Small : Boolean := False;  --  True if it has been specified
+   end record;
+
+   package Type_Info_Vectors is new Ada.Containers.Vectors
+     (Positive, Type_Info);
+   Type_Infos : Type_Info_Vectors.Vector;
+   --  The types and subtypes that have been declared so far
+
+   type Small_Info is record
+      Name, Value : Optional_Tree;
+   end record;
+   Small_Clause : Small_Info;
+   --  The clause "for Name'Small use Value;" that has just been seen, if any
    Formal_Is_Abstract : Boolean := False;
    --  True if the formal subprogram that is being parsed is abstract
 
    Last_Delta : Optional_Tree;
    --  That of the type definition that has just been seen, if any
-
-   function Is_Delta (Its_Delta, Small : Optional_Tree) return Boolean is
-     (Not_Null (Its_Delta) and then Not_Null (Small)
-      and then Subtree_Image (Its_Delta) = Subtree_Image (Small));
+   Is_Decimal : Boolean := False;
+   --  Whether that is a decimal fixed point type
 
    Is_Off_Switch_Shown : Boolean := False;
    --  Whether the user has been told how to turn off warnings for aspects
@@ -3637,12 +3656,7 @@ package body Ada_Strict_Parser is
                            & "is ignored" & Hint (Mark), Pos);
                      end if;
                   when No_Effect =>
-                     if not Is_False (Lists.Nth_Element (Aspects, I))
-                       and then not
-                         (Lower (Mark) = "small" and then Is_Delta
-                            (Last_Delta, Reference.Tree (Tree_Ptr_Of
-                               (Lists.Nth_Element (Aspects, I)).all).Referent))
-                     then
+                     if not Is_False (Lists.Nth_Element (Aspects, I)) then
                         Warn_About_Aspect
                           ("the aspect """ & Mark & """ has no effect yet "
                            & "for " & Image (Kind), Pos);
@@ -3754,22 +3768,134 @@ package body Ada_Strict_Parser is
               ("the attribute """ & Mark & """ in a clause is not known, so "
                & "the clause is ignored" & Hint (Mark), Pos);
          when No_Effect | Not_Supported =>
-            declare
-               Item : constant String := Lower (Subtree_Image
-                 (Property.Tree (Tree_Ptr_Of (Name).all).Operand));
-            begin
-               if Lower (Mark) /= "small" or else not Deltas.Contains (Item)
-                 or else not Is_Delta (Deltas (Item), Value)
-               then
-                  Warn_About_Aspect
-                    ("a clause for the attribute """ & Mark
-                     & """ has no effect yet", Pos);
-               end if;
-            end;
+            Warn_About_Aspect
+              ("a clause for the attribute """ & Mark
+               & """ has no effect yet", Pos);
          when Not_Allowed | Fine =>
             null;
       end case;
    end Check_Clause;
+
+   procedure Set_Small
+     (Info : in out Type_Info; Value : Optional_Tree;
+      Pos : PSC.Source_Positions.Source_Position) is
+   --  Value is specified as the small of the type, RM 3.5.10 (2)
+   begin
+      if Info.Has_Small then
+         Complain ("""Small"" has already been specified for """
+                   & Id_Str (Info.Name) & """", Pos);
+         return;
+      end if;
+      case Info.Kind is
+         when Ordinary =>
+            Info.Has_Small := True;
+            declare
+               Params : Lists.List renames
+                 Invocation.Tree (Tree_Ptr_Of (Qualified_Name.Tree
+                   (Tree_Ptr_Of (Info.Def).all).Prefix).all).Operands;
+            begin
+               Params := Lists.Make
+                 ((Lists.Nth_Element (Params, 1),
+                   Lists.Nth_Element (Params, 2), Value));
+            end;
+         when Decimal =>
+            Complain ("""Small"" cannot be specified for a decimal fixed "
+                      & "point type", Pos);
+         when No_Small =>
+            Complain ("""Small"" can only be specified for an ordinary "
+                      & "fixed point type", Pos);
+         when Derived =>
+            Warn_About_Aspect
+              ("the aspect ""Small"" has no effect yet for a derived type",
+               Pos);
+         when A_Subtype =>
+            Complain ("""Small"" can only be specified for a type, not for "
+                      & "a subtype", Pos);
+      end case;
+   end Set_Small;
+
+   procedure Set_Small (Name, Value : Optional_Tree; Decls : Lists.List) is
+   --  Handle "for Name'Small use Value;", which comes after Decls in the same
+   --  declarative part
+      Found : Natural := 0;
+      --  Index of the innermost type with this name
+      Index_In_Decls : Natural := 0;
+      --  Index of its declaration in Decls, if it is there
+
+      function Index (Info : Type_Info) return Natural is
+      --  Return the index in Decls, or zero
+      begin
+         for I in 1 .. Lists.Length (Decls) loop
+            if Not_Null (Lists.Nth_Element (Decls, I))
+              and then Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all in
+                Type_Decl.Tree
+              and then PSC.Source_Positions."="
+                (Find_Source_Pos (Type_Decl.Tree (Tree_Ptr_Of
+                   (Lists.Nth_Element (Decls, I)).all).Name),
+                 Find_Source_Pos (Info.Name))
+            then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Index;
+
+      function With_Numbers (Value : Optional_Tree) return Optional_Tree is
+      --  The small becomes part of the type declaration.  So return Value
+      --  with the names of constants that are declared between the type and
+      --  the clause replaced by their values.
+         Result : Optional_Tree := Value;
+      begin
+         if Is_Id (Value) then
+            for I in Index_In_Decls + 1 .. Lists.Length (Decls) loop
+               if Not_Null (Lists.Nth_Element (Decls, I))
+                 and then Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all in
+                   Obj_Decl.Tree
+               then
+                  declare
+                     Decl : Obj_Decl.Tree renames Obj_Decl.Tree
+                       (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all);
+                  begin
+                     if Decl.Is_Const and then Not_Null (Decl.Obj_Value)
+                       and then Lower
+                         (PSC.Strings.To_String (Decl.Name.Str)) =
+                           Lower (Id_Str (Value))
+                     then
+                        return With_Numbers (Copy_Tree (Decl.Obj_Value));
+                     end if;
+                  end;
+               end if;
+            end loop;
+         elsif Not_Null (Value) then
+            for I in 1 .. Num_Operands (Tree_Ptr_Of (Value).all) loop
+               Set_Nth_Operand
+                 (Tree_Ptr_Of (Result).all, I,
+                  With_Numbers (Nth_Operand (Tree_Ptr_Of (Value).all, I)));
+            end loop;
+         end if;
+         return Result;
+      end With_Numbers;
+   begin
+      Small_Clause := (others => <>);
+      for I in reverse 1 .. Type_Infos.Last_Index loop
+         if Lower (Id_Str (Type_Infos (I).Name)) = Lower (Id_Str (Name))
+         then
+            Index_In_Decls := Index (Type_Infos (I));
+            if Index_In_Decls > 0 then
+               Found := I;
+               exit;
+            elsif Found = 0 then
+               --  Perhaps the clause is in the private part of a package, and
+               --  the type in its visible part
+               Found := I;
+            end if;
+         end if;
+      end loop;
+      if Found > 0 then
+         Set_Small
+           (Type_Infos (Found), With_Numbers (Value), Find_Source_Pos (Name));
+      end if;
+   end Set_Small;
 
    function Is_Reached (Pragma_Name : String) return Boolean is
      (Pragma_Name in "import" | "interface" | "export");
@@ -4071,6 +4197,53 @@ package body Ada_Strict_Parser is
         (Prefix => Module_Instance
            (Module_Name, As_List (Param), Token.Source_Pos),
          Id => Id_Tree (Type_Name, Token.Source_Pos)));
+
+   function Ordinary_Type
+     (Its_Delta : Optional_Tree; Token : YYSType) return Optional_Tree is
+   --  Return Fixeds (Delta, 0, Small).Fixed for an ordinary fixed point type,
+   --  with the small that it has if none is specified; see Set_Small
+      Pos : constant PSC.Source_Positions.Source_Position :=
+        Token.Source_Pos;
+   begin
+      return Qualified_Name.Make
+        (Prefix => Module_Instance
+           ("Fixeds", Lists.Make
+              ((Its_Delta, Id_Tree ("0", Pos),
+                Invocation.Make
+                  (Kind => Invocation.Operation_Call,
+                   Prefix => Qualified_Name.Make
+                     (Prefix => Core_Name ("Univ_Real", Pos),
+                      Id => Id_Tree ("""binary_small""", Pos)),
+                   Operands => Lists.Make ((1 => Copy_Tree (Its_Delta))),
+                   Source_Pos => Pos))), Pos),
+         Id => Id_Tree ("Fixed", Pos));
+   end Ordinary_Type;
+
+   procedure Note_Type
+     (Name : Optional_Tree; Def : YYSType; Kind : Small_Kind;
+      Aspects : Lists.List) is
+   --  Remember the declaration of a type or subtype.  If the aspect Small is
+   --  specified, then make it the small of the type.
+      Info : Type_Info :=
+        (Name => Name, Kind => Kind,
+         Def => (if Kind = Ordinary then Def.Def_Tree
+                 else Null_Optional_Tree), others => <>);
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Lower (Id_Str (Aspect.Key)) = "small"
+              and then not Info.Has_Small
+            then
+               Set_Small
+                 (Info, Aspect.Referent, Find_Source_Pos (Aspect.Key));
+            end if;
+         end;
+      end loop;
+      Type_Infos.Append (Info);
+   end Note_Type;
 
    function Decimal_Type
      (Its_Delta, Its_Digits : Optional_Tree; Token : YYSType)
@@ -5576,6 +5749,11 @@ package body Ada_Strict_Parser is
    begin
       if T in Property.Tree then
          Check_Clause (Name, Value);
+         if Lower (Id_Str (Property.Tree (T).Property_Id)) = "@small"
+           and then Is_Id (Property.Tree (T).Operand)
+         then
+            Small_Clause := (Property.Tree (T).Operand, Value);
+         end if;
       end if;
       if T in Property.Tree and then Is_Id (Property.Tree (T).Operand) then
          declare
@@ -8459,7 +8637,7 @@ package body Ada_Strict_Parser is
 
    function Instantiate_Subprogram (Name : Optional_Tree; Unit : YYSType)
      return YYSType is
-     (Instantiate
+      Result : constant YYSType := Instantiate
         (Hidden (Name, "Instance" & Line_Suffix (Find_Source_Pos (Name))),
          Unit.Tree, Name));
    --  The subprogram is declared in a package of its own, whose name includes

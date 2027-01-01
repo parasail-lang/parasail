@@ -2848,6 +2848,11 @@ package A2X.Core.Univ_Real is
       return Univ_Real is ((10.0 ** Its_Digits - 1.0) * Its_Delta);
       -- The upper bound of a decimal fixed point type in strict Ada
 
+    function "binary_small"(Its_Delta : Univ_Real) return Univ_Real;
+      -- The largest power of two that does not exceed Its_Delta, which is
+      -- the small of an ordinary fixed point type in strict Ada unless it is
+      -- specified
+
     function Univ_Real'Min(Left, Right : Univ_Real) return Univ_Real
       with Import, External_Name => #real_min;
     function Univ_Real'Max(Left, Right : Univ_Real) return Univ_Real
@@ -2889,6 +2894,19 @@ package A2X.Core.Univ_Real is
 end A2X.Core.Univ_Real
 
 package body A2X.Core.Univ_Real is
+    function "binary_small"(Its_Delta : Univ_Real) return Univ_Real is
+        Result : Univ_Real := 1.0;
+        if Its_Delta > 0.0 then
+            while Result > Its_Delta loop
+                Result := Result / 2.0;
+            end loop
+            while Result * 2.0 <= Its_Delta loop
+                Result := Result * 2.0;
+            end loop
+        end if
+        return Result
+    end "binary_small"
+
     function "*"(Left : Univ_Integer; Right : Univ_Real) return Univ_Real is
         -- Hand off to built-in real * int function
         return Right * Left
@@ -3159,9 +3177,10 @@ end A2X.Test.Test_Float
 generic
     Delta : Univ_Real;
     Digs : Univ_Integer := 0;
+    Small : Univ_Real := 0.0;
 package A2X.Core.Fixeds is
   -- Fixed point types, represented as an integer
-  -- multiple of the given Delta.  Digs is the number of digits of a
+  -- multiple of the given Small, or of Delta if that is zero.  Digs is the number of digits of a
   -- decimal fixed point type, else zero.
     type Fixed is private
 
@@ -3273,7 +3292,11 @@ package body A2X.Core.Fixeds is
     end Fixed'Delta
 
     function Fixed'Small return Univ_Real is
-        return Delta
+        if Small = 0.0 then
+            return Delta
+        else
+            return Small
+        end if
     end Fixed'Small
 
     function Fixed'Aft return Univ_Integer is
@@ -3305,7 +3328,7 @@ package body A2X.Core.Fixeds is
     end Fixed'Scale
 
     function Fixed'Round(X : Univ_Real) return Fixed is
-        return (Value => Univ_Real.Round_To_Int(X/Delta))
+        return (Value => Univ_Real.Round_To_Int(X/Fixed'Small))
     end Fixed'Round
 
     function Real_Image(Item : Univ_Real; Fore, Aft, Exp : Univ_Integer) return Univ_String
@@ -3333,7 +3356,7 @@ package body A2X.Core.Fixeds is
     end "fore"
 
     function "from_univ"(Univ : Univ_Real) return Fixed is
-        Scaled : constant Univ_Real := Univ/Delta;
+        Scaled : constant Univ_Real := Univ/Fixed'Small;
         Result : Univ_Integer := Univ_Real.Round_To_Int(Scaled);
         if Digs > 0 then
             -- Truncate toward zero (RM 4.6(31)), unless Scaled is so close
@@ -3368,7 +3391,7 @@ package body A2X.Core.Fixeds is
         if Val is null then
             return null
         else
-            return Delta * Int_To_Real(Val.Value)
+            return Fixed'Small * Int_To_Real(Val.Value)
         end if
     end "to_univ"
 

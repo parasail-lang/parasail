@@ -9,10 +9,8 @@ imported.adb:4:36: Info: the flag -no-aspect-warnings turns off this kind of war
 
 Exit status 1
 *** no_effect.adb
-no_effect.adb:27:51: Warning: the aspect "Small" has no effect yet for a type
-no_effect.adb:27:51: Info: the flag -no-aspect-warnings turns off this kind of warning
-no_effect.adb:29:14: Warning: a clause for the attribute "Small" has no effect yet
 no_effect.adb:31:24: Warning: the aspect "Priority" has no effect yet for a protected unit
+no_effect.adb:31:24: Info: the flag -no-aspect-warnings turns off this kind of warning
 no_effect.adb:52:24: Warning: the aspect "No_Return" has no effect yet for a subprogram
 no_effect.adb:67:36: Warning: the aspect "Alignment" has no effect yet for an object
  2

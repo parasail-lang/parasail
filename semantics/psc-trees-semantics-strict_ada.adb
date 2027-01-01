@@ -15277,6 +15277,178 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Result;
    end Has_Variable_Bounds;
 
+   procedure Expand_Local_Numbers
+     (Def : Optional_Tree; From : Region_Ptr) is
+
+      function Expanded
+        (OT : Optional_Tree; From : Region_Ptr; Depth : Natural := 0)
+         return Optional_Tree is
+         Sym : Sym_Ptr;
+         Result : Optional_Tree := OT;
+         Operand : Optional_Tree;
+      begin
+         if Is_Null (OT) or else Depth > Max_Chain then
+            return OT;
+         elsif Tree_Ptr_Of (OT).all in Identifier.Tree then
+            Sym := Name_Symbol (OT, From);
+            if Is_Named_Number (Sym)
+              and then Sym.Enclosing_Region.Kind /= Module_Region_Kind
+              and then Tree_Ptr_Of (Obj_Decl.Tree
+                (Tree_Ptr_Of (Sym.Definition).all).Obj_Value).all not in
+                  Identifier.Tree
+            then
+               Result := Expanded
+                 (Unresolved_Copy (Obj_Decl.Tree
+                    (Tree_Ptr_Of (Sym.Definition).all).Obj_Value),
+                  Sym.Enclosing_Region, Depth + 1);
+            end if;
+         elsif Tree_Ptr_Of (OT).all in Unary.Tree | Binary.Tree
+           | Invocation.Tree
+         then
+            for I in 1 .. Num_Operands (Tree_Ptr_Of (OT).all) loop
+               Operand := Nth_Operand (Tree_Ptr_Of (OT).all, I);
+               Set_Nth_Operand
+                 (Tree_Ptr_Of (Result).all, I,
+                  Expanded (Operand, From, Depth + 1));
+            end loop;
+         end if;
+         return Result;
+      end Expanded;
+
+   begin  --  Expand_Local_Numbers
+      if Tree_Ptr_Of (Def).all in Qualified_Name.Tree
+        and then Tree_Ptr_Of (Qualified_Name.Tree
+          (Tree_Ptr_Of (Def).all).Prefix).all in Invocation.Tree
+        and then Subtree_Image
+          (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Id) in
+            "Integer" | "Modular" | "Float" | "Fixed"
+      then
+         declare
+            Instance : Invocation.Tree renames Invocation.Tree
+              (Tree_Ptr_Of (Qualified_Name.Tree
+                 (Tree_Ptr_Of (Def).all).Prefix).all);
+            Params : Lists.List;
+         begin
+            if Instance.Sem_Info = null then
+               for I in 1 .. Lists.Length (Instance.Operands) loop
+                  Lists.Append
+                    (Params,
+                     Expanded (Lists.Nth_Element (Instance.Operands, I),
+                               From));
+               end loop;
+               Instance.Operands := Params;
+            end if;
+         end;
+      end if;
+   end Expand_Local_Numbers;
+
+   function Fixed_Point_Parameters (Def : Optional_Tree) return Lists.List is
+   --  If Def is Fixeds (Delta, Digits, Small).Fixed, or only the prefix, then
+   --  return the parameters, else an empty list
+   begin
+      if Is_Null (Def) then
+         return Lists.Empty_List;
+      elsif Tree_Ptr_Of (Def).all in Type_Decl.Tree then
+         return Fixed_Point_Parameters
+           (Type_Decl.Tree (Tree_Ptr_Of (Def).all).Type_Definition);
+      elsif Tree_Ptr_Of (Def).all in Qualified_Name.Tree then
+         return Fixed_Point_Parameters
+           (Qualified_Name.Tree (Tree_Ptr_Of (Def).all).Prefix);
+      elsif Tree_Ptr_Of (Def).all in Invocation.Tree
+        and then Ada.Strings.Fixed.Tail (Subtree_Image
+          (Invocation.Tree (Tree_Ptr_Of (Def).all).Prefix), 6) = "Fixeds"
+      then
+         return Invocation.Tree (Tree_Ptr_Of (Def).all).Operands;
+      else
+         return Lists.Empty_List;
+      end if;
+   end Fixed_Point_Parameters;
+
+   function Is_Fixed_Point (OT : Optional_Tree) return Boolean is
+     (not Lists.Is_Empty (Fixed_Point_Parameters (OT)));
+
+   function Is_Variable_Fixed_Point
+     (OT : Optional_Tree; From : Region_Ptr) return Boolean is
+      Params : constant Lists.List := Fixed_Point_Parameters (OT);
+   begin
+      return (for some I in 1 .. Lists.Length (Params) =>
+                Depends_On_Variable (Lists.Nth_Element (Params, I), From));
+   end Is_Variable_Fixed_Point;
+
+   procedure Check_Fixed_Point (T : Type_Decl.Tree; From : Region_Ptr) is
+      use type Rationals.Rational;
+      Params : constant Lists.List :=
+        Fixed_Point_Parameters (T.Type_Definition);
+      Delta_Value, Small_Value : Rationals.Rational;
+      Delta_Known, Small_Known : Boolean;
+
+      procedure Check
+        (OT : Optional_Tree; What : String; Value : out Rationals.Rational;
+         Known : out Boolean) is
+      --  Check that OT is static, real, and greater than zero
+         Is_Real : Boolean;
+      begin
+         Get_Number (OT, From, Value, Is_Real, Known);
+         if not Known then
+            if Depends_On_Variable (OT, From) then
+               Sem_Error (OT, "the " & What & " of a fixed point type must "
+                          & "be static");
+            end if;
+         elsif not Is_Real then
+            Sem_Error (OT, "the " & What & " of a fixed point type must be "
+                       & "a real number");
+            Known := False;
+         elsif Value <= Rationals.Zero then
+            Sem_Error (OT, "the " & What & " of a fixed point type must be "
+                       & "greater than zero");
+            Known := False;
+         end if;
+      end Check;
+
+      function Is_Power_Of_Ten (Value : Rationals.Rational) return Boolean is
+         Ten : constant Rationals.Rational := Rationals.Value ("10");
+      begin
+         for Exponent in -100 .. 100 loop
+            if Value = Ten ** Exponent then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Is_Power_Of_Ten;
+   begin
+      if Not_Null (T.Formal) or else Lists.Length (Params) < 2 then
+         return;
+      end if;
+      Check
+        (Lists.Nth_Element (Params, 1), "delta", Delta_Value, Delta_Known);
+      if Lists.Length (Params) = 2 then
+         --  A decimal type
+         if Delta_Known and then not Is_Power_Of_Ten (Delta_Value) then
+            Sem_Error
+              (Lists.Nth_Element (Params, 1),
+               "the delta of a decimal fixed point type must be a power "
+               & "of ten");
+         end if;
+      elsif Tree_Ptr_Of (Lists.Nth_Element (Params, 3)).all in Invocation.Tree
+        and then Ada.Strings.Fixed.Index (Subtree_Image (Invocation.Tree
+          (Tree_Ptr_Of (Lists.Nth_Element (Params, 3)).all).Prefix),
+            """binary_small""") > 0
+      then
+         null;  --  The small is not specified
+      else
+         Check
+           (Lists.Nth_Element (Params, 3), "small", Small_Value, Small_Known);
+         if Delta_Known and then Small_Known
+           and then Small_Value > Delta_Value
+         then
+            Sem_Error
+              (Lists.Nth_Element (Params, 3),
+               "the small of a fixed point type must not be greater than "
+               & "its delta");
+         end if;
+      end if;
+   end Check_Fixed_Point;
+
    procedure Check_Predicate (Func : Operation.Tree; Region : Region_Ptr) is
       Name : constant String := Subtree_Image (Func.Name);
       Suffix : constant String := "@Satisfies";

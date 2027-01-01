@@ -22,6 +22,7 @@ with PSC.Symbols;
 with PSC.Trees.Lists;
 with PSC.Trees.Case_Construct;
 with PSC.Trees.For_Loop_Construct;
+with PSC.Trees.Type_Decl;
 with PSC.Trees.Invocation;
 with PSC.Trees.Operation;
 
@@ -244,6 +245,27 @@ package PSC.Trees.Semantics.Strict_Ada is
      (Sym : Symbols.Sym_Ptr; Depth : Natural := 0) return Boolean;
    --  Return True if a bound of subtype Sym certainly depends on a variable,
    --  so that the subtype is not static
+
+   procedure Expand_Local_Numbers
+     (Def : Optional_Tree; From : Symbols.Region_Ptr);
+   --  If Def is a numeric type like Floats (N).Float, where N is a named
+   --  number that is declared in a subprogram or block and not by a literal,
+   --  then replace N by its value, since such a number is a local object,
+   --  while type descriptors are made before the program runs.
+
+   procedure Check_Fixed_Point
+     (T : Type_Decl.Tree; From : Symbols.Region_Ptr);
+   --  If T declares a fixed point type, check the rules for its delta and its
+   --  small, RM 3.5.9 (8), 3.5.10 (2)
+
+   function Is_Fixed_Point (OT : Optional_Tree) return Boolean;
+   --  Return True if OT is the declaration or definition of a fixed point
+   --  type, or an instance of the package from which these types come
+
+   function Is_Variable_Fixed_Point
+     (OT : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if OT is the declaration or definition of a fixed point
+   --  type whose delta or small depends on a variable
 
    procedure Check_Predicate
      (Func : Operation.Tree; Region : Symbols.Region_Ptr);

@@ -533,6 +533,7 @@ context clause of the subunit becomes use clauses in the body
   as `P."+" () (X, Y)`, did, until calls being tried stopped looking for it.
 * Fixed-point `*` and `/` go through `Fixed_Product` to a universal real.
   Decimal types are `Fixeds (Delta; Digs)`, and `from_univ` truncates for them.
+  Ordinary ones are `Fixeds (Delta; 0; Small)`; see `rm_3_5_10_small_plan.md`.
 * The parser does `goto`: a statement list with labels becomes two nested loops
   and a variable `Next@N`.
 * A tree that has been visited must be copied with `Unresolved_Copy` before it

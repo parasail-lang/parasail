@@ -1,0 +1,38 @@
+*** owners
+owners.adb:4:11: Error: "Small" cannot be specified for a decimal fixed point type
+owners.adb:6:11: Error: "Small" can only be specified for an ordinary fixed point type
+owners.adb:8:8: Error: "Small" can only be specified for an ordinary fixed point type
+owners.adb:11:8: Error: "Small" can only be specified for a type, not for a subtype
+owners.adb:14:8: Error: "Small" has already been specified for "Twice"
+owners.adb:17:8: Error: "Small" has already been specified for "Both"
+owners.adb:19:8: Warning: the aspect "Small" has no effect yet for a derived type
+owners.adb:19:8: Info: the flag -no-aspect-warnings turns off this kind of warning
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
+*** small
+small.adb:7:20: Error: the small of a fixed point type must not be greater than its delta:
+small.adb:7:20: Info:   0.6
+small.adb:9:31: Error: the small of a fixed point type must not be greater than its delta:
+small.adb:9:31: Info:   Half + 0.001
+small.adb:11:20: Error: the small of a fixed point type must be greater than zero:
+small.adb:11:20: Info:   0.0
+small.adb:13:28: Error: the small of a fixed point type must be greater than zero:
+small.adb:13:28: Info:   -Half
+small.adb:15:20: Error: the small of a fixed point type must be static:
+small.adb:15:20: Info:   Var
+small.adb:17:20: Error: not resolved:
+small.adb:17:20: Info:   1
+small.adb:17:20: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Univ_Real<>.)Univ_Real is private
+small.adb:17:20: Error: the small of a fixed point type must be a real number:
+small.adb:18:29: Error: the delta of a fixed point type must be greater than zero:
+small.adb:18:29: Info:   0.0
+small.adb:19:28: Error: the delta of a fixed point type must be static:
+small.adb:19:28: Info:   Var
+small.adb:20:28: Error: the delta of a decimal fixed point type must be a power of ten:
+small.adb:20:28: Info:   0.02
+ 10 semantic errors found
+---- All done ----
+
+Exit status 1

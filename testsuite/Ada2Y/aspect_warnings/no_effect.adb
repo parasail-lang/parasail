@@ -24,9 +24,9 @@ procedure No_Effect is
 
    type Operation is access procedure (N : Integer)
      with Pre => N > 0;
-   type Money is delta 0.1 range 0.0 .. 10.0 with Small => 0.05;  --  Warning
+   type Money is delta 0.1 range 0.0 .. 10.0 with Small => 0.05;
    type Weight is delta 0.1 range 0.0 .. 10.0;
-   for Weight'Small use 0.05;                                 --  Warning
+   for Weight'Small use 0.05;
 
    protected Gate with Priority => 5 is                       --  Warning
       procedure Set (N : Integer) with Pre => N > 0;
