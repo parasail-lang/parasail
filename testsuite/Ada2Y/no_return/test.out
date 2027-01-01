@@ -1,0 +1,31 @@
+*** formals.adb
+formals.adb:6:34: Warning: the aspect No_Return of a formal subprogram is not yet standard Ada (AI22-0090-1, status Ada2Y)
+formals.adb:6:34: Info: the flag -allow-status ada2y turns off the warnings for features that have at least this status
+first
+Halt
+second
+Halt
+done
+Exit status 0
+*** main.adb
+Fail: bad
+Program_Error
+Fail: worse
+Fatal
+ 4
+Fail: odd
+Program_Error
+Gen
+Program_Error
+Gen
+Program_Error
+Fatal
+By_Pragma
+Program_Error
+May_Return
+Returned
+Stop Shape
+Program_Error
+Stop Circle
+Fatal
+Exit status 0

@@ -1,0 +1,50 @@
+*** errors.adb
+errors.adb:5:30: Error: The value of No_Return must be static:
+errors.adb:5:30: Info:   No_Return => Var
+errors.adb:20:10: Error: A nonreturning procedure cannot have a return statement:
+errors.adb:20:10: Info:   return
+errors.adb:45:20: Error: A nonreturning function can only return a raise expression or the call of a nonreturning function:
+errors.adb:45:20: Info:   N
+errors.adb:47:25: Error: A nonreturning function can only return a raise expression or the call of a nonreturning function:
+errors.adb:47:25: Info:   Fail + 1
+errors.adb:49:27: Error: A nonreturning function can only return a raise expression or the call of a nonreturning function:
+errors.adb:49:27: Info:   Integer'Max(1, 2)
+errors.adb:51:13: Error: A nonreturning function cannot have an extended return statement:
+errors.adb:51:13: Info:   return var Result : Integer then Result := Fail
+errors.adb:59:14: Error: A null procedure cannot be nonreturning:
+errors.adb:59:14: Info:   procedure Null_Proc() is ...
+
+errors.adb:67:14: Error: The renamed subprogram must be nonreturning, since this completes the declaration of a nonreturning one:
+errors.adb:67:14: Info:   procedure Bad_Body
+  (N : Integer) is ...
+
+errors.adb:81:28: Error: This overrides a nonreturning subprogram, so No_Return must be True here:
+errors.adb:81:28: Info:   procedure Stop(X : Bad)
+errors.adb:85:28: Error: This overrides a nonreturning subprogram, so No_Return must be True here:
+errors.adb:85:28: Info:   procedure Stop(X : Last)
+errors.adb:90:28: Error: This overrides a nonreturning subprogram, so No_Return must be True here:
+errors.adb:90:28: Info:   procedure Halt(X : Impl)
+errors.adb:29:7: Error: A nonreturning procedure cannot have a return statement:
+errors.adb:29:7: Info:   return
+ 12 semantic errors found
+---- All done ----
+
+Exit status 1
+*** errors_2y.adb
+errors_2y.adb:16:34: Warning: the aspect No_Return of a formal subprogram is not yet standard Ada (AI22-0090-1, status Ada2Y)
+errors_2y.adb:16:34: Info: the flag -allow-status ada2y turns off the warnings for features that have at least this status
+errors_2y.adb:25:28: Error: The actual subprogram for Action must be nonreturning, since the formal one is:
+errors_2y.adb:25:28: Info:   !Stop
+errors_2y.adb:39:42: Error: No_Return of an instance must have the same value as for the generic subprogram:
+errors_2y.adb:39:42: Info:   no_return@instance => False
+errors_2y.adb:40:43: Error: No_Return of an instance must have the same value as for the generic subprogram:
+errors_2y.adb:40:43: Info:   no_return@instance => #True
+errors_2y.adb:45:14: Error: A null procedure cannot be nonreturning:
+errors_2y.adb:45:14: Info:   procedure Null_2() is ...
+
+errors_2y.adb:50:38: Error: A nonreturning function can only return a raise expression or the call of a nonreturning function:
+errors_2y.adb:50:38: Info:   3
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1

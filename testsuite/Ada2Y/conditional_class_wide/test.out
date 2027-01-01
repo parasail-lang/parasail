@@ -1,0 +1,25 @@
+*** main.adb
+--FALSE
+bird 2 2
+bird 2 2
+animal 4
+animal 4
+bird 3 6
+robot
+Program_Error
+--TRUE
+dog 4
+bird 2 2
+duck 2
+duck 2
+dog 5
+dog
+dog 4
+dog 4
+bird 2 2
+duck 2
+bird 2 2
+animal 4
+duck 2
+animal 3
+Exit status 0

@@ -47,6 +47,7 @@ with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
 with PSC.Trees.While_Stmt;
 with PSC.Trees.Semantics.Actual_Types;
+with PSC.Trees.Semantics.Nonreturning;
 with PSC.Trees.Semantics.Strict_Ada;
 package body PSC.Trees.Semantics.Instances is
 
@@ -908,6 +909,7 @@ package body PSC.Trees.Semantics.Instances is
       Used : array (1 .. Lists.Length (Actuals)) of Boolean :=
         (others => False);
       Result : Lists.List;
+      Own_Aspects : Lists.List;
 
       function Actual_For (Formal : Optional_Tree; Position : Positive)
         return Optional_Tree is
@@ -1101,6 +1103,7 @@ package body PSC.Trees.Semantics.Instances is
       Lists.Append (Result, Conditions);
       Lists.Append (Result, Deep_Copy (Spec.Module_Exports));
       Unit.Module_Exports := Result;
+      Own_Aspects := Unit.Aspects;
       Unit.Aspects := Deep_Copy (Module.Tree
         (Tree_Ptr_Of (Info.Spec).all).Aspects);
       Unit.Module_Implements := Deep_Copy (Spec.Module_Implements);
@@ -1111,6 +1114,22 @@ package body PSC.Trees.Semantics.Instances is
          Tree_Ptr_Of (Lists.Nth_Element (Result, Lists.Length (Result))).Place
            := Visible_Part;
          --  as in an instance of a generic package
+         if Tree_Ptr_Of (Lists.Nth_Element (Result, Lists.Length (Result)))
+             .all in Operation.Tree
+         then
+            for I in 1 .. Lists.Length (Own_Aspects) loop
+               --  This can only be No_Return
+               Lists.Append
+                 (Operation.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                    (Result, Lists.Length (Result))).all).Aspects,
+                  Reference.Make
+                    (Key => Identifier.Make
+                       (Nonreturning.Instance_Mark,
+                        Find_Source_Pos (Lists.Nth_Element (Own_Aspects, I))),
+                     Referent => Reference.Tree (Tree_Ptr_Of
+                       (Lists.Nth_Element (Own_Aspects, I)).all).Referent));
+            end loop;
+         end if;
       end if;
    end Expand_Spec;
 

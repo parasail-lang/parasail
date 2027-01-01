@@ -10115,6 +10115,46 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Create_Composite_Expr_Interp;
 
+   procedure Raise_At_End (T : in out Operation.Tree) is
+   --  Add "raise Program_Error;" to the body of a nonreturning procedure.
+   --  This comes after the exception handlers of the body, RM 6.5.1 (9).
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (T.Statements);
+      Region : constant Region_Ptr :=
+        Operation_Sem_Ptr (Underlying_Op_Sem_Info (Sem_Ptr (T.Sem_Info)))
+          .Body_Region;
+
+      function Id (Name : String) return Optional_Tree is
+        (Identifier.Make (Name, Pos));
+
+      function In_Core (Name : String) return Optional_Tree is
+        (Qualified_Name.Make
+           (Prefix => Qualified_Name.Make
+              (Prefix => Id ("A2X"), Id => Id ("Core")),
+            Id => Id (Name)));
+
+      Statement : Optional_Tree := Invocation.Make
+        (Kind => Invocation.Operation_Call,
+         Prefix => Qualified_Name.Make
+           (Prefix => In_Core ("Exception_Type"),
+            Id => Id ("Raise_Occurrence")),
+         Operands => Lists.Make ((1 => Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Qualified_Name.Make
+              (Prefix => Qualified_Name.Make
+                 (Prefix => In_Core ("Exceptions"),
+                  Id => Id ("Program_Error")),
+               Id => Id ("""create""")),
+            Operands => Lists.Empty_List))));
+   begin
+      First_Pass (Region, Statement);
+      T.Statements := Binary.Make
+        (Operator => Binary.Then_Stmt_Op,
+         Left_Operand => T.Statements,
+         Right_Operand => Statement,
+         Source_Pos => Pos);
+   end Raise_At_End;
+
    procedure Insert_Return_And_Analyze (T : Operation.Tree) is
       --  Transform "is (X)" into "is return X" and then analyze new body.
       --  Presumes that length of T.Operation_Outputs is non-zero.
@@ -12198,6 +12238,13 @@ package body PSC.Trees.Semantics.Static is
           U_Base_Type_Region (Call_Sem_Ptr (Sem).Resolved_Type);
    end Calls_Same_Operation;
 
+   function Is_Call_Without_Parameters
+     (Interp : Optional_Tree) return Boolean is
+     (Not_Null (Interp)
+      and then Tree_Ptr_Of (Interp).all in Invocation.Tree
+      and then Lists.Is_Empty
+        (Invocation.Tree (Tree_Ptr_Of (Interp).all).Operands));
+
    function Compare_Interps
      (Prior_Interp : Optional_Tree; Prior_Is_Call_On_Generic : Boolean;
       Prior_Univ_Conversion_Count : Natural;
@@ -12287,6 +12334,12 @@ package body PSC.Trees.Semantics.Static is
          return Prefer_New;
       elsif Is_Polymorphic_Interp (Prior_Interp) /=
         Is_Polymorphic_Interp (New_Interp)
+        and then not
+          (Languages.Language in Languages.Ada_Ish
+           and then Is_Call_Without_Parameters (Prior_Interp) /=
+             Is_Call_Without_Parameters (New_Interp))
+         --  "F" can be the function or a call of it.  Resolve_Expression
+         --  decides that.
       then
          --  Prefer a non-polymorphic interpretation, thereby deferring
          --  the conversion to a polymorphic type to the very end, rather
@@ -19302,12 +19355,27 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Numeric_Class_Of;
 
+   function Is_Discrete (T : Type_Sem_Ptr) return Boolean is
+   --  Return True if T is known to be a discrete type
+      Sym : constant Sym_Ptr := Strict_Type_Symbol (T);
+   begin
+      return Numeric_Class_Of (T) /= Real
+        and then
+          (Numeric_Class_Of (T) /= Other
+           or else (Sym /= null and then Strict_Ada.Is_Scalar (Sym))
+           or else
+             (T.Associated_Module /= null
+              and then T.Associated_Module.Associated_Symbol /= null
+              and then Sym_Name (T.Associated_Module.Associated_Symbol) in
+                "Enum" | "Boolean" | "Character"));
+   end Is_Discrete;
+
    procedure Resolve_Expression
      (Visitor : in out Sem_Second_Pass_Visitor'Class; Expr : Optional_Tree;
       Resolved_Type : in out Type_Sem_Ptr; Call_Ref : Boolean := False;
       Stmt_Context : Boolean := False;
       Allow_Ancestor_Poly : Boolean := False;
-      Prefer_Real : Boolean := False) is
+      Prefer_Real, Prefer_Discrete : Boolean := False) is
       --  Resolve type of expression
       --  If Resolved_Type is non-null coming in, it determines the type.
       --  In any case, upon return, Resolved_Type contains
@@ -19318,7 +19386,15 @@ package body PSC.Trees.Semantics.Static is
       --  type that *could* be of the Resolved_Type at run time
       --  (i.e. must be an ancestor of Resolved_Type).
       Expr_Sem : constant Sem_Ptr := Sem_Ptr (Sem_Info (Expr));
+      Target : constant Type_Sem_Ptr := Resolved_Type;
       use type Interpretations.Interp_Tree;
+
+      function Is_Dynamically_Tagged (Interp : Optional_Tree) return Boolean is
+      --  Return True if Interp is of a class-wide type
+         Its_Type : constant Type_Sem_Ptr := Info.Resolved_Type (Interp);
+      begin
+         return Its_Type /= null and then Its_Type.Is_Polymorphic;
+      end Is_Dynamically_Tagged;
 
       function Unresolved_Operation (Expr : Optional_Tree) return String is
          --  Return name of operation in unresolved call/unary/binary op
@@ -19347,23 +19423,17 @@ package body PSC.Trees.Semantics.Static is
          return Name_Of_Operation (Invocation.Remove_Parentheses (Expr));
       end Unresolved_Operation;
 
-      function Is_Param_Less_Call (Interp : Optional_Tree) return Boolean is
-        (Not_Null (Interp)
-         and then Tree_Ptr_Of (Interp).all in Invocation.Tree
-         and then Lists.Is_Empty
-           (Invocation.Tree (Tree_Ptr_Of (Interp).all).Operands));
-
       procedure Prefer_Param_Less_Call
         (Interp : in out Optional_Tree; Ambiguity : in out Ambiguity_List) is
       --  If exactly one of Interp and those in Ambiguity is a call without
       --  parameters, then make that the only interpretation
          Call : Optional_Tree :=
-           (if Is_Param_Less_Call (Interp) then Interp
+           (if Is_Call_Without_Parameters (Interp) then Interp
             else Null_Optional_Tree);
          Next : Ambiguity_List := Ambiguity;
       begin
          while Next /= null loop
-            if Is_Param_Less_Call (Next.This_Interp)
+            if Is_Call_Without_Parameters (Next.This_Interp)
               and then Next.This_Interp /= Call
             then
                if Not_Null (Call) then
@@ -19379,34 +19449,52 @@ package body PSC.Trees.Semantics.Static is
          end if;
       end Prefer_Param_Less_Call;
 
-      procedure Prefer_Real_Type
+      procedure Prefer_Type
         (Interp : in out Optional_Tree; Ambiguity : in out Ambiguity_List) is
-      --  If exactly one of Interp and those in Ambiguity is of a real type,
-      --  then make that the only interpretation
-         function Is_Real (Interp : Optional_Tree) return Boolean is
-           (Info.Resolved_Type (Interp) /= null
-              and then Numeric_Class_Of (Info.Resolved_Type (Interp)) = Real);
+      --  If exactly one of Interp and those in Ambiguity is of a real type, or
+      --  of a discrete type if Prefer_Discrete is True, then make that the
+      --  only interpretation.  If F is a function without parameters, then
+      --  there is one for F and one for the call, which is preferred.
+         Choice : Optional_Tree;
+         Is_Unique : Boolean := False;
 
-         Choice : Optional_Tree :=
-           (if Is_Real (Interp) then Interp else Null_Optional_Tree);
+         procedure Consider (Next : Optional_Tree) is
+         begin
+            if Info.Resolved_Type (Next) = null
+              or else (Not_Null (Choice)
+                       and then Interps_Equivalent (Next, Choice))
+              or else not
+                (if Prefer_Discrete
+                 then Is_Discrete (Info.Resolved_Type (Next))
+                 else Numeric_Class_Of (Info.Resolved_Type (Next)) = Real)
+            then
+               null;
+            elsif Is_Null (Choice)
+              or else
+                (Is_Call_Without_Parameters (Next)
+                 and then not Is_Call_Without_Parameters (Choice))
+            then
+               Choice := Next;
+               Is_Unique := True;
+            elsif Is_Call_Without_Parameters (Next) =
+              Is_Call_Without_Parameters (Choice)
+            then
+               Is_Unique := False;
+            end if;
+         end Consider;
+
          Next : Ambiguity_List := Ambiguity;
       begin
+         Consider (Interp);
          while Next /= null loop
-            if Is_Real (Next.This_Interp)
-              and then Next.This_Interp /= Choice
-            then
-               if Not_Null (Choice) then
-                  return;  --  More than one
-               end if;
-               Choice := Next.This_Interp;
-            end if;
+            Consider (Next.This_Interp);
             Next := Next.Next_Ambig_Interp;
          end loop;
-         if Not_Null (Choice) then
+         if Is_Unique then
             Interp := Choice;
             Ambiguity := null;
          end if;
-      end Prefer_Real_Type;
+      end Prefer_Type;
 
    begin  --  Resolve_Expression
 
@@ -19462,8 +19550,8 @@ package body PSC.Trees.Semantics.Static is
                         --  "F" could be the function or a call of it.
                         --  Without a target type, it is a call.
                         Prefer_Param_Less_Call (Resolved_Interp, Ambiguity);
-                        if Prefer_Real then
-                           Prefer_Real_Type (Resolved_Interp, Ambiguity);
+                        if Prefer_Real or Prefer_Discrete then
+                           Prefer_Type (Resolved_Interp, Ambiguity);
                         end if;
                      end if;
 
@@ -19604,6 +19692,21 @@ package body PSC.Trees.Semantics.Static is
                      Type_Image (Expr_Opnd_Sem.Resolved_Type) &
                      " (no expected type)");
                end if;
+            end if;
+            if Target /= null and then not Target.Is_Polymorphic
+              and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+              and then Not_Null (Expr_Opnd_Sem.Resolved_Interp)
+              and then Is_Dynamically_Tagged (Expr_Opnd_Sem.Resolved_Interp)
+              and then Is_Tagged_Type (Target)
+            then
+               --  RM 3.9.2 (9/1)
+               Sem_Error
+                 (Expr, "a class-wide expression is not allowed here, where" &
+                  " the specific type " &
+                  (if Strict_Type_Symbol (Target) = null
+                   then Type_Image (Target)
+                   else Sym_Name (Strict_Type_Symbol (Target))) &
+                  " is expected (RM 3.9.2(9/1))");
             end if;
             if Not_Null (Expr_Opnd_Sem.Resolved_Interp)
               and then Expr_Opnd_Sem.Ambiguity = null
@@ -27401,6 +27504,11 @@ package body PSC.Trees.Semantics.Static is
                   if Globals.Is_Used and then Is_Strict_Ada_Region (Visitor.Decl_Region) then
                      Globals.Check_Actual (Op_Sem);
                   end if;
+                  if PSC.Ada_Aspects.Has_No_Return
+                    and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+                  then
+                     Nonreturning.Check_Renaming (Op_Sem);
+                  end if;
                   if PSC.Ada_Aspects.Has_Stable_Properties
                     and then Is_Strict_Ada_Region (Visitor.Decl_Region)
                   then
@@ -27495,10 +27603,23 @@ package body PSC.Trees.Semantics.Static is
                --  Transform "is (X)" into "is return X" if has outputs
                Insert_Return_And_Analyze (T);
             else
+               if PSC.Ada_Aspects.Has_No_Return
+                 and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+                 and then Lists.Is_Empty (T.Operation_Outputs)
+                 and then Nonreturning.Is_Nonreturning (Op_Sem)
+               then
+                  if not T.Is_Renaming_As_Body then
+                     Raise_At_End (T);
+                  end if;
+               end if;
                --  Walk statements inside body region
                Second_Pass
                  (Op_Sem.Body_Region, T.Statements,
                   Context => Statement_Context);
+               if PSC.Ada_Aspects.Has_No_Return and then T.Is_Renaming_As_Body
+               then
+                  Nonreturning.Check_Renaming_As_Body (Op_Sem);
+               end if;
             end if;
 
             if Globals.Is_Used
@@ -31449,7 +31570,11 @@ package body PSC.Trees.Semantics.Static is
             Resolved : constant Optional_Tree := Invocation.Make
               (Kind => Invocation.Type_Conversion,
                Prefix => Type_Name,
-               Operands => Lists.Make ((1 => Value)),
+               Operands => Lists.Make
+                 ((1 => (if Is_Call_Without_Parameters (Resolved_Tree (Value))
+                         then Resolved_Tree (Value)
+                         --  Not a name, although it looks like one
+                         else Value))),
                Source_Pos => Pos);
             Resolved_Sem : constant Operand_Sem_Ptr :=
               new Computation_Semantic_Info;
@@ -34699,6 +34824,8 @@ package body PSC.Trees.Semantics.Static is
                Enclosing_Operation : constant Operation_Sem_Ptr :=
                  Find_Enclosing_Operation
                    (Visitor.Decl_Region, Skip_Loop_Bodies => True);
+               Value : constant Optional_Tree := T.Values;
+               Is_Extended : Boolean := False;
             begin
                if Debug_Second_Pass then
                   Put_Line
@@ -34713,6 +34840,8 @@ package body PSC.Trees.Semantics.Static is
                else
                   --  Remember Enclosing_Operation for later
                   Comp_Sem.Op_Sem := Enclosing_Operation;
+                  Is_Extended := Not_Null (T.Values)
+                    and then Is_Extended_Return (T.Values);
 
                   if Not_Null (T.Values) then
                      declare
@@ -34868,6 +34997,12 @@ package body PSC.Trees.Semantics.Static is
 
                   end if;  --  Whether return value specified
 
+                  if PSC.Ada_Aspects.Has_No_Return and then Is_Strict (Visitor)
+                  then
+                     Nonreturning.Check_Return
+                       (Comp_Sem.Definition, Value, T.Values, Enclosing_Operation,
+                        Is_Extended);
+                  end if;
                end if;  --  Whether can find enclosing operation
             end;
          when Continue_Stmt =>
@@ -35057,6 +35192,192 @@ package body PSC.Trees.Semantics.Static is
       return T.Sem_Info;
    end Scope_Info;
 
+   function Alternatives_Of (T : Case_Construct.Tree) return Lists.List is
+   --  Return the dependent expressions of a case expression
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (T.Case_Alt_List) loop
+         Lists.Append
+           (Result, Reference.Tree (Tree_Ptr_Of (Lists.Nth_Element
+              (T.Case_Alt_List, I)).all).Referent);
+      end loop;
+      return Result;
+   end Alternatives_Of;
+
+   function Class_Of_Branches (Parts : Lists.List) return Sym_Ptr is
+   --  Parts are the dependent expressions of a conditional expression in
+   --  strict Ada, which have been visited.  If they are of different tagged
+   --  types, then they can only be of a class-wide type (RM 4.5.7 (8/3)).
+   --  Return the nearest common ancestor in that case, or null.
+      Result : Sym_Ptr;
+      Is_Class : Boolean := False;
+      Are_Different : Boolean := False;
+
+      function Parent (Sym : Sym_Ptr) return Sym_Ptr is
+        (Strict_Ada.Declared_Type (Strict_Ada.Record_Parent (Sym)));
+
+      function Is_Descendant (Sym, Of_Type : Sym_Ptr) return Boolean is
+         Next : Sym_Ptr := Sym;
+      begin
+         for I in 1 .. 50 loop
+            exit when Next = null;
+            if Next = Of_Type then
+               return True;
+            end if;
+            Next := Parent (Next);
+         end loop;
+         return False;
+      end Is_Descendant;
+
+      function Leaves (Parts : Lists.List) return Lists.List is
+      --  Replace conditional expressions in Parts by their branches
+         Result : Lists.List;
+      begin
+         for I in 1 .. Lists.Length (Parts) loop
+            declare
+               Part : constant Optional_Tree :=
+                 (if Is_Null (Lists.Nth_Element (Parts, I))
+                  then Null_Optional_Tree
+                  else Invocation.Remove_Parentheses
+                    (Lists.Nth_Element (Parts, I)));
+            begin
+               if Is_Null (Part) or else Nonreturning.Is_Raise (Part) then
+                  Lists.Append (Result, Part);
+               elsif Tree_Ptr_Of (Part).all in Conditional.Tree then
+                  Lists.Append (Result, Leaves (Lists.Make
+                    ((Conditional.Tree (Tree_Ptr_Of (Part).all).Then_Part,
+                      Conditional.Tree (Tree_Ptr_Of (Part).all).Else_Part))));
+               elsif Tree_Ptr_Of (Part).all in Case_Construct.Tree then
+                  Lists.Append
+                    (Result, Leaves (Alternatives_Of
+                       (Case_Construct.Tree (Tree_Ptr_Of (Part).all))));
+               else
+                  Lists.Append (Result, Lists.Nth_Element (Parts, I));
+               end if;
+            end;
+         end loop;
+         return Result;
+      end Leaves;
+
+      All_Parts : constant Lists.List := Leaves (Parts);
+   begin
+      for I in 1 .. Lists.Length (All_Parts) loop
+         declare
+            Part : constant Optional_Tree := Lists.Nth_Element (All_Parts, I);
+            Part_Type : Type_Sem_Ptr;
+            Part_Sym : Sym_Ptr;
+         begin
+            if Not_Null (Part) and then Nonreturning.Is_Raise (Part) then
+               goto Next_Part;
+            elsif Is_Null (Part) or else Sem_Info (Part) = null
+              or else Sem_Info (Part).all not in Operand_Semantic_Info'Class
+            then
+               return null;
+            elsif Interpretations.Has_Interp
+              (Operand_Sem_Ptr (Sem_Info (Part)).Interps)
+            then
+               Part_Type := Resolved_Type (Interpretations.First_Interp
+                 (Operand_Sem_Ptr (Sem_Info (Part)).Interps));
+            else
+               Part_Type := Operand_Sem_Ptr (Sem_Info (Part)).Resolved_Type;
+            end if;
+            if Part_Type /= null then
+               Part_Sym := Strict_Type_Symbol (Part_Type);
+            end if;
+            if Part_Sym /= null then
+               Part_Sym := Strict_Ada.Declared_Type (Part_Sym);
+            end if;
+            if Part_Sym = null or else not Strict_Ada.Is_Tagged (Part_Sym) then
+               return null;
+            elsif Result = null then
+               Result := Part_Sym;
+               Is_Class := Part_Type.Is_Polymorphic;
+            else
+               Are_Different := Are_Different or else Result /= Part_Sym
+                 or else Is_Class /= Part_Type.Is_Polymorphic;
+               for J in 1 .. 50 loop
+                  exit when Result = null
+                    or else Is_Descendant (Part_Sym, Result);
+                  Result := Parent (Result);
+               end loop;
+               if Result = null then
+                  return null;
+               end if;
+            end if;
+         end;
+         <<Next_Part>>
+      end loop;
+      return (if Are_Different then Result else null);
+   end Class_Of_Branches;
+
+   procedure Convert_To_Class
+     (Visitor : in out Sem_Second_Pass_Visitor; Part : in out Optional_Tree;
+      Region : Region_Ptr; Class : Sym_Ptr) is
+   --  Make the expression Part, which has been visited in the given region,
+   --  of type Class'Class
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Part);
+      Context : constant Context_Enum := Visitor.Context;
+      Outer_Region : constant Region_Ptr := Visitor.Decl_Region;
+
+      function Converted (OT : Optional_Tree) return Optional_Tree is
+      --  Convert the branches of a conditional expression one by one, as one
+      --  of them can be a raise expression
+      begin
+         if Tree_Ptr_Of (OT).all in Invocation.Tree
+           and then Is_Null (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix)
+           and then Lists.Length
+             (Invocation.Tree (Tree_Ptr_Of (OT).all).Operands) = 1
+           and then Tree_Ptr_Of (Invocation.Remove_Parentheses (OT)).all in
+             Conditional.Tree | Case_Construct.Tree
+         then
+            return Converted (Invocation.Remove_Parentheses (OT));
+         elsif Tree_Ptr_Of (OT).all in Conditional.Tree then
+            declare
+               Cond : Conditional.Tree renames
+                 Conditional.Tree (Tree_Ptr_Of (OT).all);
+            begin
+               if not Nonreturning.Is_Raise (OT) then
+                  Cond.Then_Part := Converted (Cond.Then_Part);
+                  if Not_Null (Cond.Else_Part) then
+                     Cond.Else_Part := Converted (Cond.Else_Part);
+                  end if;
+               end if;
+               return OT;
+            end;
+         elsif Tree_Ptr_Of (OT).all in Case_Construct.Tree then
+            declare
+               Alternatives : Lists.List renames Case_Construct.Tree
+                 (Tree_Ptr_Of (OT).all).Case_Alt_List;
+            begin
+               for I in 1 .. Lists.Length (Alternatives) loop
+                  Reference.Tree (Tree_Ptr_Of
+                    (Lists.Nth_Element (Alternatives, I)).all).Referent :=
+                       Converted (Reference.Tree (Tree_Ptr_Of
+                         (Lists.Nth_Element (Alternatives, I)).all).Referent);
+               end loop;
+               return OT;
+            end;
+         else
+            return Invocation.Make
+              (Kind => Invocation.General_Invocation,
+               Prefix => Qualifier.Qualify
+                 (Qualifiers => (Qualifier.Is_Polymorphic => True,
+                                 others => False),
+                  Operand => Strict_Ada.Reference_To (Class, Region, Pos)),
+               Operands => Lists.Make ((1 => OT)),
+               Source_Pos => Pos);
+         end if;
+      end Converted;
+   begin
+      Part := Converted (Strict_Ada.Unresolved_Copy (Part));
+      Visitor.Decl_Region := Region;
+      Visitor.Context := Operand_Context;
+      Visit (Part, Visitor);
+      Visitor.Context := Context;
+      Visitor.Decl_Region := Outer_Region;
+   end Convert_To_Class;
+
    procedure Case_Construct_Action
      (Visitor : in out Sem_Second_Pass_Visitor;
       T : in out Case_Construct.Tree) is
@@ -35110,7 +35431,8 @@ package body PSC.Trees.Semantics.Static is
          Visit (T.Case_Selector, Visitor);
          Resolve_Expression
            (Visitor, T.Case_Selector,
-            Resolved_Type => Case_Sem.Case_Selector_Type);
+            Resolved_Type => Case_Sem.Case_Selector_Type,
+            Prefer_Discrete => Is_Strict (Visitor));  --  RM 5.4 (4)
 
          if Case_Sem.Case_Selector_Type = null then
             Sem_Error (T.Case_Selector, "Cannot resolve type of selector");
@@ -35184,6 +35506,23 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if T.Is_Case_Expr then
+         if Is_Strict (Visitor) then
+            declare
+               Class : constant Sym_Ptr :=
+                 Class_Of_Branches (Alternatives_Of (T));
+            begin
+               if Class /= null then
+                  Next_Alt_Region := Case_Sem.Nested_Region;
+                  for I in 1 .. Lists.Length (T.Case_Alt_List) loop
+                     Convert_To_Class
+                       (Visitor, Reference.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                          (T.Case_Alt_List, I)).all).Referent,
+                        Next_Alt_Region, Class);
+                     Next_Alt_Region := Next_Alt_Region.Next_Sibling_Region;
+                  end loop;
+               end if;
+            end;
+         end if;
          --  Create overall interps of case expression.
          --  We will resolve type later after adding target type, if any.
          Create_Case_Expr_Interps (T);
@@ -35248,6 +35587,19 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if T.Kind not in Stmt_Parts then
+         if Is_Strict (Visitor) and then Not_Null (T.Else_Part) then
+            declare
+               Class : constant Sym_Ptr := Class_Of_Branches
+                 (Lists.Make ((T.Then_Part, T.Else_Part)));
+            begin
+               if Class /= null then
+                  Convert_To_Class
+                    (Visitor, T.Then_Part, Then_Part_Region, Class);
+                  Convert_To_Class
+                    (Visitor, T.Else_Part, Else_Part_Region, Class);
+               end if;
+            end;
+         end if;
          --  Create interps based on then- and else-part interps
          Create_Conditional_Expr_Interps (T);
       end if;

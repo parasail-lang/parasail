@@ -150,7 +150,7 @@ package body PSC.Ada_Aspects is
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("No_Controlled_Parts"), U ("Tfc"), U (""),
        Is_Boolean => True, Is_Harmless => False, Is_Needed => False),
-      (U ("No_Return"), U ("UMIFc"), U (""),
+      (U ("No_Return"), U ("UMIFc"), U ("UMIFc"),
        Is_Boolean => True, Is_Harmless => False, Is_Needed => False),
       (U ("Nonblocking"), U ("*"), U ("TASOCPUMEKXRZNBfF"),
        Is_Boolean => True, Is_Harmless => False, Is_Needed => False),

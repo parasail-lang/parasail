@@ -1,0 +1,35 @@
+*** errors.adb
+errors.adb:26:18: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+errors.adb:26:18: Info:   (if Yes then !!5+(T) else !!5+(L))
+errors.adb:27:18: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+errors.adb:27:18: Info:   (if Yes then !!5+(T) else !!5+(C))
+errors.adb:28:17: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+errors.adb:28:17: Info:   C
+errors.adb:34:11: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+errors.adb:34:11: Info:   (case Yes is  ... )
+errors.adb:35:4: Error: use of Wide not resolved:
+errors.adb:35:4: Info:   Wide((if Yes then L else S))
+errors.adb:35:11: Info: no interpretations for: (if Yes then L else S)
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1
+*** others_too.adb
+others_too.adb:14:32: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:14:32: Info:   (C)
+others_too.adb:15:30: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:15:30: Info:   C
+others_too.adb:16:27: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:16:27: Info:   Get
+others_too.adb:17:27: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:17:27: Info:   C
+others_too.adb:18:24: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:18:24: Info:   C
+others_too.adb:19:23: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:19:23: Info:   C
+others_too.adb:23:11: Error: a class-wide expression is not allowed here, where the specific type Root is expected (RM 3.9.2(9/1)):
+others_too.adb:23:11: Info:   (C)
+ 7 semantic errors found
+---- All done ----
+
+Exit status 1

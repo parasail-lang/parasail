@@ -49,7 +49,7 @@ procedure No_Effect is
    procedure Stop with No_Return => False;                    --  Fine
    procedure Stop is null;
 
-   procedure Halt with No_Return, Inline;                     --  Warning
+   procedure Halt with No_Return, Inline;                     --  Fine
    procedure Halt is
    begin
       raise Program_Error;

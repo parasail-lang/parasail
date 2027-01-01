@@ -53,6 +53,9 @@ package body PSC.Ada_Issues is
       --  Parallel_Calls aspect for types
       (U ("AI22-0059-1"), Ada2Y,
        U ("the aspect Parallel_Calls of a type")),
+      --  No_Return for access-to-subprogram types and formal subprograms
+      (U ("AI22-0090-1"), Ada2Y,
+       U ("the aspect No_Return of a formal subprogram")),
       --  Generalize prefixed views
       (U ("AI22-0091-1"), Ada2Y,
        U ("a prefixed call for an untagged type")),

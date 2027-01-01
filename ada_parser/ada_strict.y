@@ -298,6 +298,12 @@ decl_part : {
     }
   | decl_part decl_item {
         $$ := $1;
+        if Not_Null (Small_Clause.Name) then
+           Set_Small (Small_Clause.Name, Small_Clause.Value, $1.List);
+        end if;
+        if not Lists.Is_Empty (No_Return_Names) then
+           Set_No_Return ($1.List);
+        end if;
         Append_List ($$.List, $2.List);
         Move_Class_Image ($$.List, First => Lists.Length ($1.List) + 1);
         Defer_Constraints ($$.List, First => Lists.Length ($1.List) + 1);
@@ -1063,6 +1069,14 @@ plain_subprogram_item :
              ($1, (if Lists.Is_Empty (Checks) then Null_Statement ($4)
                    else Then_Statement (Checks, Null_Statement ($4), $4)),
               $5.List);
+           if PSC.Ada_Aspects.Has_No_Return then
+              --  See Nonreturning.Null_Mark
+              Lists.Append
+                (Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Aspects,
+                 Reference.Make
+                   (Key => Id_Tree ("Is@Null", $4.Source_Pos),
+                    Referent => Id_Tree ("#true", $4.Source_Pos)));
+           end if;
         end;
     }
   | subprogram_spec opt_aspects IS_kw SEPARATE_kw opt_aspects ';' {
@@ -1117,11 +1131,13 @@ plain_subprogram_item :
         Check_Aspects ($6.List, An_Instance);
         --  This is for procedures.  For a function there is no "return".
         $$ := Instantiate_Subprogram
-          (Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Name, $5);
+          (Operation.Tree (Tree_Ptr_Of ($1.Tree).all).Name, $5,
+           No_Return_Of ($6.List));
     }
   | FUNCTION_kw designator IS_kw NEW_kw name opt_aspects ';' {
         Check_Aspects ($6.List, An_Instance);
-        $$ := Instantiate_Subprogram ($2.Tree, $5);
+        $$ := Instantiate_Subprogram
+          ($2.Tree, $5, No_Return_Of ($6.List));
     }
   ;
 
@@ -3577,6 +3593,8 @@ package body Ada_Strict_Parser is
    type Small_Info is record
       Name, Value : Optional_Tree;
    end record;
+   No_Return_Names : Lists.List;
+   --  The arguments of pragma No_Return, if that has just been seen
    Small_Clause : Small_Info;
    --  The clause "for Name'Small use Value;" that has just been seen, if any
    Formal_Is_Abstract : Boolean := False;
@@ -4107,6 +4125,8 @@ package body Ada_Strict_Parser is
                          Str => PSC.Strings.Null_U_String)),
                      Source_Pos => Find_Source_Pos (Arg (1)))))),
             Label => Name.Tree)));
+      elsif Str = "no_return" then
+         No_Return_Names := Args;
       elsif Str = "assertion_policy" then
          Set_Policies (Name, Args);
       elsif Str = "conflict_check_policy" then
@@ -7043,6 +7063,89 @@ package body Ada_Strict_Parser is
          Referent => A.Referent);
    end Stable_Aspect;
 
+   function Is_No_Return (Aspect : Optional_Tree) return Boolean is
+   --  Return True for No_Return, and note that it is used
+   begin
+      if Lower (Id_Str (Reference.Tree (Tree_Ptr_Of (Aspect).all).Key)) =
+        "no_return"
+      then
+         PSC.Ada_Aspects.Has_No_Return := True;
+         return True;
+      end if;
+      return False;
+   end Is_No_Return;
+
+   procedure Set_No_Return (Decls : Lists.List) is
+   --  Handle pragma No_Return, which comes after Decls in the same
+   --  declarative part, RM J.15.2.  It is for all subprograms that have been
+   --  declared there with one of the names.
+      Names : constant Lists.List := No_Return_Names;
+      Is_Found : Boolean;
+
+      procedure Visit (Decls : Lists.List; Name : Optional_Tree) is
+      begin
+         for I in 1 .. Lists.Length (Decls) loop
+            if Is_Null (Lists.Nth_Element (Decls, I)) then
+               null;
+            elsif Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all in
+              Operation.Tree
+            then
+               declare
+                  Op : Operation.Tree renames Operation.Tree
+                    (Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all);
+                  Pos : constant Src_Pos := Find_Source_Pos (Name);
+               begin
+                  if Lower (Subtree_Image (Op.Name)) =
+                    Lower (Subtree_Image (Name))
+                    and then not (Op.Is_Def and then Is_Found)
+                    --  not for a body that follows the declaration
+                  then
+                     Is_Found := True;
+                     Lists.Append
+                       (Op.Aspects, Reference.Make
+                          (Key => Id_Tree ("No_Return", Pos),
+                           Referent => Id_Tree ("#true", Pos)));
+                  end if;
+               end;
+            elsif Tree_Ptr_Of (Lists.Nth_Element (Decls, I)).all in Module.Tree
+              and then Lower (Subtree_Image (Module.Tree (Tree_Ptr_Of
+                (Lists.Nth_Element (Decls, I)).all).Name)) =
+                  Lower (Subtree_Image (Name))
+            then
+               --  A generic subprogram
+               Visit (Module.Tree (Tree_Ptr_Of
+                 (Lists.Nth_Element (Decls, I)).all).Module_Exports, Name);
+            end if;
+         end loop;
+      end Visit;
+   begin
+      No_Return_Names := Lists.Empty_List;
+      PSC.Ada_Aspects.Has_No_Return := True;
+      for N in 1 .. Lists.Length (Names) loop
+         Is_Found := False;
+         Visit (Decls, Lists.Nth_Element (Names, N));
+         if not Is_Found then
+            Complain
+              ("""" & Subtree_Image (Lists.Nth_Element (Names, N))
+               & """ is not a subprogram that is declared in the same "
+               & "declarative part",
+               Find_Source_Pos (Lists.Nth_Element (Names, N)));
+         end if;
+      end loop;
+   end Set_No_Return;
+
+   function No_Return_Of (Aspects : Lists.List) return Lists.List is
+   --  Return a list with only the aspect No_Return, if that is given
+      Result : Lists.List;
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         if Is_No_Return (Lists.Nth_Element (Aspects, I)) then
+            Lists.Append (Result, Lists.Nth_Element (Aspects, I));
+         end if;
+      end loop;
+      return Result;
+   end No_Return_Of;
+
    function Semantic_Aspects (Aspects : Lists.List) return Lists.List is
    --  Return the aspects that are checked by the semantic phase
       Result : Lists.List;
@@ -7075,6 +7178,7 @@ package body Ada_Strict_Parser is
              "allows_exit" | "parallel_iterator" | "parallel_calls"
                | "global" | "global'class" | "use_formal" | "nonblocking"
                | "pre" | "post" | "synchronization"
+           or else Is_No_Return (Lists.Nth_Element (Aspects, I))
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -7102,13 +7206,14 @@ package body Ada_Strict_Parser is
      (Aspects : Lists.List; Global, Nonblocking : Boolean := True)
       return Lists.List is
    --  Return the aspects Global and Nonblocking, if they are given and asked
-   --  for
+   --  for, and No_Return
       Result : Lists.List;
    begin
       for I in 1 .. Lists.Length (Aspects) loop
          if (Global and then Is_Global (Lists.Nth_Element (Aspects, I)))
            or else (Nonblocking
                     and then Is_Nonblocking (Lists.Nth_Element (Aspects, I)))
+           or else Is_No_Return (Lists.Nth_Element (Aspects, I))
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
          end if;
@@ -8635,11 +8740,18 @@ package body Ada_Strict_Parser is
       return '_' & Img (Img'First + 1 .. Img'Last);
    end Line_Suffix;
 
-   function Instantiate_Subprogram (Name : Optional_Tree; Unit : YYSType)
+   function Instantiate_Subprogram
+     (Name : Optional_Tree; Unit : YYSType; Aspects : Lists.List)
      return YYSType is
       Result : constant YYSType := Instantiate
         (Hidden (Name, "Instance" & Line_Suffix (Find_Source_Pos (Name))),
-         Unit.Tree, Name));
+         Unit.Tree, Name);
+   begin
+      Module.Tree
+        (Tree_Ptr_Of (Lists.Nth_Element (Result.List, 1)).all).Aspects :=
+           Aspects;
+      return Result;
+   end Instantiate_Subprogram;
    --  The subprogram is declared in a package of its own, whose name includes
    --  the line number, since the subprogram can be overloaded
 

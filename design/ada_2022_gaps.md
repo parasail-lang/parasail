@@ -61,6 +61,8 @@ Features that are older than Ada 2022, which the survey found missing:
 | Contracts of access-to-subprogram types and formal subprograms: `Pre`, `Post` | 6.1.1 | `rm_6_1_1_access_and_formal_contracts_plan.md` | `Tests_RM_6_1_1` | with `'Access` of protected subprograms; a warning for derived types, which do not inherit them |
 | The scope of use clauses | 8.4 | `rm_8_4_use_clause_scope_plan.md` | `Tests_RM_8_4` | not for operators and primitive operations, which are visible without one |
 | The small of fixed point types: `Small`, and a power of two as the default | 3.5.9, 3.5.10 | `rm_3_5_10_small_plan.md` | `Tests_RM_3_5_10` | not for derived types, with a warning |
+| Nonreturning subprograms: `No_Return` | 6.5.1 | `rm_6_5_1_no_return_plan.md` | `Tests_RM_6_5_1` | with AI22-0090-1 for formal subprograms and AI22-0093-1; not for access-to-subprogram types |
+| Conditional expressions of a class-wide type with branches of different types; class-wide expressions where a specific type is expected | 4.5.7, 3.9.2 | `rm_4_5_7_conditional_tagged_plan.md` | `Tests_RM_4_5_7` | the plan lists illegal uses that are accepted |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
@@ -69,17 +71,15 @@ one subclause.
 ## 2. Remaining, in order
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Items 14, 16 and 23 are done as well. The order since 2026-12-31: the
+the others keep their numbers, since other notes refer to them. Items 14 to 17 and 23 are done as well. The order since 2026-12-31: the
 range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4;
 objectives, tests and `rm_3_10_access_to_subprogram_plan.md` are ready, and the plan awaits the user's review), 16 (done), the small
-items 15, 17, 19, 20 and 21, and then 18 and 22. An aspect that has
+items 15 (done), 17 (done), 19, 20 and 21, and then 18 and 22. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 15 | `No_Return` | 6.5.1 | not checked, with a warning | small |
-| 17 | Conditional expressions of a class-wide type whose branches have different specific types | 4.5.7 | error "construct is ambiguous" | small |
 | 18 | Renaming of a slice of a variable, and of a named number without a type | 8.5.1 | "Not yet supported"; `K renames N;` is not resolved (`K : constant Integer renames N;` works) | medium |
 | 19 | Static expression functions as the bound of a type | 4.9, 6.8 | error; they work in a named number or a case choice | small |
 | 20 | `'Enum_Rep`, `'Enum_Val`, `'Nonblocking`, `'Preelaborable_Initialization` | 13.4, 9.5, 10.2.1 | error | small |

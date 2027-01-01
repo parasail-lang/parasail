@@ -16,6 +16,7 @@
 ------------------------------------------------------------------------------
 
 with PSC.Symbols;
+with PSC.Trees.Operation;
 with PSC.Trees.Semantics.Info;
 package PSC.Trees.Semantics.Loop_Rules is
    --  Legality rules of strict Ada for loops with a procedural iterator, and
@@ -31,6 +32,17 @@ package PSC.Trees.Semantics.Loop_Rules is
    --  Call is a procedure call that has been resolved.  If it is the call of
    --  the iterating procedure of a loop, then check the loop.  Check the
    --  subprograms that are passed to a procedure that calls them in parallel.
+
+   function Has_Aspect
+     (Op : Operation.Tree; Mark : String; From : Symbols.Region_Ptr)
+      return Boolean;
+   --  Return True if the aspect Mark, in lower case, is specified as True for
+   --  Op.  This is for the aspects that the parser leaves in Op.Aspects.
+
+   function Has_Aspect (Op_Sem : Info.Operation_Sem_Ptr; Mark : String)
+     return Boolean;
+   --  The same for the declaration of a subprogram, or for the one that is
+   --  renamed
 
    function Static_Boolean
      (OT : Optional_Tree; From : Symbols.Region_Ptr; Known : out Boolean)

@@ -70,6 +70,9 @@ package PSC.Ada_Aspects is
    Has_Access_Contracts : Boolean := False;
    --  Whether there is an access-to-subprogram type with Pre or Post
 
+   Has_No_Return : Boolean := False;
+   --  Whether No_Return has been specified for some subprogram
+
    Has_Invariants : Boolean := False;
    --  Whether some type has the aspect Type_Invariant
 
