@@ -69,7 +69,8 @@ one subclause.
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
 the others keep their numbers, since other notes refer to them. Items 14 and 23 are done as well. The order since 2026-12-31: the
-range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4), 16, the small
+range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4;
+objectives, tests and `rm_3_10_access_to_subprogram_plan.md` are ready, and the plan awaits the user's review), 16, the small
 items 15, 17, 19, 20 and 21, and then 18 and 22. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.

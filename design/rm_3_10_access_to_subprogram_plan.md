@@ -1,0 +1,83 @@
+# Access-to-subprogram types: the remaining errors (RM 3.10, 3.10.2, 4.5.2)
+
+Status: plan of 2026-12-31, **for review**. Nothing is implemented. The objectives and tests are in `ACATS_2Y/Tests_RM_3_10`: C3A0040, C3A0041, C3A0042, B3A0040 and B3A0041.
+GNAT 16.2.0 agrees with all five; we fail all five.
+
+## 1. What is wrong
+
+Of 58 small programs, 21 give the same as GNAT. The others, by cause:
+
+| | Case | We |
+|---|---|---|
+| a | `F = G`, `F /= G`, `F in G \| null`; also as part of a record or an array, of a formal private type, or of a private type | error, or an internal error (`dynamic.adb:12831`) for a record |
+| b | `(if C then F'Access else null)`, or a function whose result is such an expression | error "does not resolve" |
+| c | `F.all` as an actual subprogram of an instance, or renamed | error |
+| d | `V := X` for an X of another type with the same profile; the same for parameters and return statements | accepted |
+| e | Two subprograms that differ only in such types | error "conflicts with prior declaration" |
+| f | A profile that is type conformant but not subtype conformant (`Positive` for `Integer`) | accepted |
+| g | `'Access` of an unprotected subprogram for an access-to-protected type | accepted |
+| h | A subprogram of a deeper level; the conversion of a parameter of an anonymous type | accepted. A call after the subprogram has been left uses a frame that no longer exists |
+| i | `'Access` of a formal subprogram | accepted |
+| j | Null exclusion in assignments, conversions, qualified expressions, results, components and membership tests | no check |
+| k | `'Access` of a library subprogram that has only a body, and has parameters | error, also for calls |
+
+## 2. Why
+
+These types are the operation types of the engine ("func types"). They are compared by profile, and all named types with one profile have the same `U_Base_Type`. So there is
+nothing that tells `Func` from `Other_Func` (d, e), and nothing to which a constraint like the null exclusion belongs (j). `Type_Decl_Action` in `static.adb` takes this path on purpose for `is new`.
+
+## 3. Different types with the same structure
+
+The engine has what is needed: `New_Type_Counter` tells types with the same structure apart, and `U_Base_Structure` leads to the one that they share. It is used for `type T is new S`.
+
+* Each declaration of a named access-to-subprogram type in strict Ada gets a number of its own. An anonymous type keeps 0.
+* The type descriptor comes from `U_Base_Structure`, so the code, the run-time library and compiled code should not change.
+* `'Access`, `null`, a lambda expression and a value of an anonymous type have no type of their own. They match by profile, as now.
+* A value of a named type matches only its own type, or an anonymous one: for a parameter `access function ...` any type with a conformant profile will do.
+* A conversion between two such types is allowed if the profiles conform (4.6). It does nothing when the program runs, apart from the null check.
+
+*Alternative, not recommended:* keep the types as they are, and compare the declared subtypes after an expression has been resolved, as is done for constraints. That finds (d), but
+not (e), since overload resolution comes first; and it must look at every place where a value is assigned.
+
+## 4. The other parts
+
+* **Comparison (a).** Two values are equal if both the routine and the frame in which it is declared are the same. So two evaluations of `'Access` give equal
+  values, as in GNAT. This needs a built-in comparison for operation types, and its use in the comparison of records and arrays. The
+  lambda expression made for a protected subprogram is a new routine for each `'Access` in the source; 4.5.2 (13) allows that.
+* **Conditional expressions (b).** The expected type is not used for the branches if it is an operation type and one of them is `null`.
+* **Dereferences (c).** `F.all` becomes `F ()`, a call. The parser can replace the actual by an object and a lambda expression:
+  the object is evaluated once, when the instance or the renaming is elaborated (8.5.4, 12.6).
+* **Conformance (f, g, i).** Checks after the resolution of `'Access`, in `Strict_Ada`: subtypes that statically match, the convention, and a formal subprogram as the prefix.
+* **Accessibility (h).** A static check: the level of the subprogram must not be deeper than that of the type (3.10.2 (32)). The level is the number of enclosing subprograms, blocks and task
+  bodies. A parameter of an anonymous type has a level that is deeper than any (3.10.2 (13)). The body of a generic unit has a rule of its own.
+* **Null exclusion (j).** The subtype needs a check like that of `T@Checked_Access` for access-to-object subtypes; `Strict_Ada.Checked` is called in many of the right places already.
+* **Library subprograms (k).** A body without a declaration must declare the subprogram for other units. This does not depend on the rest.
+
+## 5. Steps
+
+Each with a commit, all Ada2Y and ACATS_2Y tests, and a sample of the ACATS.
+
+1. Comparison (a), and conditional expressions (b).
+2. Null exclusions (j). C3A0041.
+3. Dereferences (c).
+4. Different types (d, e), and conversions. C3A0040, C3A0042.
+5. Conformance (f, g, i). B3A0040.
+6. Accessibility (h). B3A0041.
+7. Library subprograms (k).
+8. Full checks with compiled code; notes.
+
+## 6. Risks
+
+* **Generic units and containers.** An instance with a named type as the actual type must still accept `'Access` and values of it everywhere. The type of a formal
+  parameter and that of the actual are then compared by number.
+* **The run-time library** may pass values of one type where another is expected; such code must be corrected. The library in the dialect (`aaa.a2i`) is not concerned, since only strict Ada
+  gives numbers.
+* **New errors** for programs that were accepted wrongly. Some tests of ours may be among them, if they were not compared with GNAT.
+* Steps 4 and 6 are the large ones. Steps 1 to 3 help legal programs and do not depend on them.
+
+## 7. Questions
+
+1. **A number for each type, or a check after resolution** (section 3)? *Recommended:* the number, since it also allows overloading.
+2. **Accessibility:** static checks for access-to-subprogram types only, or for access-to-object types as well (17 B tests of the ACATS, B3A2002 to B3A2018, fail, most for that reason)? *Recommended:*
+   only access-to-subprogram types here, since a violation leads to a call with a frame that no longer exists. Objects are a project of their own.
+3. **Order:** steps 1 to 3 first, as proposed, or the legality rules first? *Recommended:* as proposed.
