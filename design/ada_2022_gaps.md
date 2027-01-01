@@ -67,7 +67,9 @@ one subclause.
 ## 2. Remaining, in order
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Next is 14. The others follow in the order that was proposed. An aspect that has
+the others keep their numbers, since other notes refer to them. Item 14 is done as well. The order since 2026-12-31: first 23 (the user's choice), then the
+range check when a function call copies a parameter back, the errors with access-to-subprogram types (both in section 4), 16, the small
+items 15, 17, 19, 20 and 21, and then 18 and 22. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
@@ -129,8 +131,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * Pragmas that are not known, or that have no effect, are ignored silently.
 * Components that an extension inherits, by their simple name in an invariant or a
   predicate (`T.C` works).
-* An `in out` or `out` parameter of a scalar type keeps its new value in the caller if the call
-  raises an exception (6.4.1; found 2026-12-28).
 * A renaming of, or a loop over, a component that depends on the discriminant of an object that can
   change it is accepted (8.5.1, 5.5.2; found 2026-12-29).
 * `O.X'Size` raises no exception if O does not have the component X (4.1.3).
