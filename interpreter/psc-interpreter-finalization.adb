@@ -742,6 +742,30 @@ package body PSC.Interpreter.Finalization is
       return State.Owner.Frame;
    end Finalize_Owner;
 
+   Noted_Tag : array (Thread_Server_Index) of Non_Op_Map_Type_Ptr;
+   --  The type given by the last Note_Tag.  Check_Tag follows it at once, on
+   --  the same server.
+
+   function Tag_Of (Object : Word_Ptr) return Non_Op_Map_Type_Ptr;
+   --  Return the specific type of a class-wide object, or null if the object
+   --  is null or not class-wide
+
+   function Tag_Of (Object : Word_Ptr) return Non_Op_Map_Type_Ptr is
+      Object_Type : Non_Op_Map_Type_Ptr;
+   begin
+      if Object.all = 0 or else Is_Special_Large_Value (Object.all)
+        or else Is_Large_Null (Object.all)
+      then
+         return null;
+      end if;
+      Object_Type := Type_Descriptor_Ops.Skip_Over_Op_Map
+        (Large_Obj_Type_Desc (Object.all));
+      return
+        (if not Object_Type.Is_Polymorphic then null
+         else Type_Descriptor_Ops.Skip_Over_Op_Map
+           (Object_Type.Components (1).Type_Desc));
+   end Tag_Of;
+
    procedure Perform
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;
@@ -821,6 +845,21 @@ package body PSC.Interpreter.Finalization is
             Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
             Finalize_Scope (Context, Scope, Frame => Frame);
+         when Note_Tag =>
+            Noted_Tag (Context.Server_Index) := Tag_Of (Object);
+         when Check_Tag =>
+            declare
+               Target : constant Non_Op_Map_Type_Ptr := Tag_Of (Object);
+               Value  : Non_Op_Map_Type_Ptr renames
+                 Noted_Tag (Context.Server_Index);
+            begin
+               if Target /= null and then Value /= null
+                 and then Target /= Value
+               then
+                  Raise_Predefined_Exception
+                    (Context, Constraint_Failure, "tag check failed");
+               end if;
+            end;
       end case;
    end Perform;
 

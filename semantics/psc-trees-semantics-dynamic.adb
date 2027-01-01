@@ -15954,6 +15954,9 @@ package body PSC.Trees.Semantics.Dynamic is
             Identifier.Tree | Selection.Tree | Invocation.Tree;
       RHS_VM_Info : constant VM_Obj_Id_Type := Assign_VM_Obj_Id (Visitor);
       RHS_Copy : Object_Locator;
+      Is_Class_Wide : constant Boolean :=
+        LHS_Type.Is_Polymorphic
+          and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region);
    begin
       --  Allocate space for finalizable temps, if any
       if Num_Temps > 0 then
@@ -16108,17 +16111,33 @@ package body PSC.Trees.Semantics.Dynamic is
 
                pragma Assert (LHS_Location.Base /= Zero_Base);
 
+               if Is_Class_Wide or else not Adjust_Later then
+                  RHS_Copy := (Local_Area, RHS_Offset, RHS_VM_Info);
+               end if;
+               if Is_Class_Wide
+                 or else (Static.Has_Controlled_Part (LHS_Type)
+                          and then not Adjust_Later)
+               then
+                  Copy_To_Variable
+                    (Visitor, RHS_Copy, LHS_Type, Find_Source_Pos (LHS));
+               end if;
+
+               if Static.Has_Controlled_Part (LHS_Type)
+                 and then not Adjust_Later
+               then
+                  --  The new value is complete, and has to be finalized if
+                  --  the tag check or finalizing the old one fails
+                  Emit_Lifetime
+                    (Visitor, Register_Part, RHS_Copy, Find_Source_Pos (LHS));
+               end if;
+               if Is_Class_Wide then
+                  Emit_Lifetime
+                    (Visitor, Note_Tag, RHS_Copy, Find_Source_Pos (LHS));
+                  Emit_Lifetime
+                    (Visitor, Check_Tag, LHS_Location, Find_Source_Pos (LHS));
+               end if;
+
                if Static.Has_Controlled_Part (LHS_Type) then
-                  if not Adjust_Later then
-                     --  The new value is complete, and has to be finalized if
-                     --  finalizing the old one fails
-                     RHS_Copy := (Local_Area, RHS_Offset, RHS_VM_Info);
-                     Copy_To_Variable
-                       (Visitor, RHS_Copy, LHS_Type, Find_Source_Pos (LHS));
-                     Emit_Lifetime
-                       (Visitor, Register_Part, RHS_Copy,
-                        Find_Source_Pos (LHS));
-                  end if;
                   Emit_Lifetime
                     (Visitor, Finalize_Object, LHS_Location,
                      Find_Source_Pos (LHS));

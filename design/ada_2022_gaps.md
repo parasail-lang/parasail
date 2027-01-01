@@ -107,19 +107,16 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `'Access` of a protected subprogram works only for an object at library level or in the same subprogram, a component of one, or
   one that is designated by a constant (3.10.2 (32); C3A0018, C3A0027, C3A0029; 2026-12-31).
 * Elementary parameters of mode `in out` and `out` are passed by reference, though they should be passed by copy (6.2 (3)). So if an exception ends
-  the call, or a postcondition fails, the variable has the new value, and a change is visible during the call (C611053; found 2026-12-31).
+  the call, or a postcondition fails, the variable has the new value, and a change is visible during the call (C611053; found 2026-12-31). Plan:
+  `rm_6_2_elementary_parameters_by_copy_plan.md`.
 * Access-to-subprogram types with the same profile are not told apart: a value of one is accepted where another is expected, overloading on them is a
   conflict, and the name of an unprotected subprogram is accepted for an access-to-protected type (3.10.2 (32); found 2026-12-31).
 * `=` and `/=` of two access-to-subprogram values are not supported, only a comparison with `null` (4.5.2; found 2026-12-31).
 * The null exclusion of an access-to-subprogram subtype is checked only for parameters, not in assignments, conversions and
   qualified expressions (3.10; found 2026-12-31).
 * `'Access` of a formal subprogram, and a renaming-as-body of one, are not rejected (6.3.1 (17/3); found 2026-12-31).
-* **Memory error:** a variable of a specific type T that is passed to an `in out` or `out` parameter of type `T'Class` is wrapped in a temporary
-  polymorphic object (`Create_Polymorphic_Obj_Op`), and is not updated after the call. If the called subprogram, or one that it dispatches to,
-  assigns the whole object (`B := A;`), then the variable keeps its old value, or a pointer to storage that has been released. This gives wrong
-  values, without an error. C393A03 fails for this reason since a local `Swap (A, B : in out T'Class)` is called there as it should be; before
-  that, the call wrongly went to the primitive operation. The error is older than that (6.4.1, 3.9.2; found 2026-12-31). A fix has to update the
-  variable also if the call ends with an exception, or make the assignment copy the components in place.
+* `T'Class (X) := E` for a variable X of type T raises no `Constraint_Error` if the tag of E is not that of T. X gets the components that it
+  has in common with E (5.2 (10); found 2026-12-31). The check is made for other class-wide targets.
 * `'Access` of a library subprogram Q that is not in a package gives an internal error, if Q has parameters and a separate declaration. If it
   has only a body, then a call of Q from another unit is rejected ("not resolved"); it works without parameters (10.1.4; found 2026-12-31).
 * `(if B then P'Access else Q'Access)` for subprograms P and Q is rejected ("does not resolve", 4.5.7; found 2026-12-31).
@@ -255,7 +252,7 @@ parameters; `Discrete_Random.Random` with bounds.
 | Check | Result |
 |---|---|
 | Ada2Y | all 100 topics pass |
-| ACATS 4.2 | 2392 tests on the lists `expected_pass_42*.txt`, 8 more than after item 12: B611008, B71001L, C410001, C452005, C452006, C84002A, CC3607B and CC70A01. One is lost: C393A03, because of the memory error with `T'Class` in section 4. Some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012, CXG2014 and CXG2015 fail now and then when the computer is busy, also with older versions |
+| ACATS 4.2 | 2393 tests on the lists `expected_pass_42*.txt`, 8 more than after item 12: B611008, B71001L, C410001, C452005, C452006, C84002A, CC3607B and CC70A01. C393A03 was lost for a while, until assignments to tagged objects were corrected (see `ada_rts_notes.md`). Some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012, CXG2014 and CXG2015 fail now and then when the computer is busy, also with older versions |
 | ACATS_2Y | 142 tests pass; C611053 fails, and most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`for_loop`, `simp_loop`) |
 | Compiled code | 363 programs give the same as with the interpreter, 127 are skipped (most have deliberate errors), 3 differ as expected: `user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable; and `tasks/overflow_with_task`, which hangs since compiled code has no stack check. All files agree on the type descriptors |

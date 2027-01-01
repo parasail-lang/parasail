@@ -1,0 +1,62 @@
+*** main.adb
+  in Set_It: 1 shape 1
+A: 1 shape 1
+  in Set_It: 2 circle 2 20
+C: 2 circle 2 20
+  in Set_It: 3 shape 3
+  in Set_It: 4 shape 4
+A: 4 shape 4
+  in Set_It: 5 circle 5 50
+  in Set_It: 6 circle 6 60
+C: 6 circle 6 60
+P: 6 circle 6 60
+A: 9 shape 9
+B: 4 shape 4
+C: 10 circle 10 60
+D: 6 circle 6 100
+A: 4 shape 4
+C: 6 circle 6 100
+A: 4 shape 4
+C: 6 circle 6 100
+after exception C: 13 circle 13 130
+tags differ, A: 4 shape 4
+  in Set_It: 14 circle 14 140
+W: 14 circle 14 140
+W: 12 circle 12 120
+W: 12 circle 12 120
+  in Set_It: 16 shape 16
+  in Set_It: 21 circle 21 210
+  in Set_It: 22 circle 22 220
+  in Set_It: 23 circle 23 230
+N.First: 16 shape 16
+N.Rest (2): 22 circle 22 220
+  in Set_It: 30 circle 30 300
+N2.Rest (2): 22 circle 22 220
+N.Rest (2): 30 circle 30 300
+  in Set_It: 40 circle 40 400
+Q.all: 40 circle 40 400
+  in Set_It: 41 circle 41 410
+C: 41 circle 41 410
+P.all: 15 circle 15 150
+C: 40 circle 40 400
+  parameter: 77 circle 77 770
+  variable: 78 circle 78 780
+  parameter: 78 circle 78 5
+C: 78 circle 78 5
+clear
+xxx
+*** controlled.adb
+finalize 1
+adjust 2
+copied
+A 102
+finalize 2
+adjust 102
+copied
+B 202
+finalize 202
+finalize 102
+*** conversions.adb
+ 5 shape 5
+ 7 circle 7 70
+ 7 circle 7 FALSE

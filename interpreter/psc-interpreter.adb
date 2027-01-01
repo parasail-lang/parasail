@@ -2520,6 +2520,43 @@ package body PSC.Interpreter is
       return False;
    end Is_Tagged_Extension;
 
+   function Assigned_In_Place
+     (Old_Value, New_Value : Word_Type) return Boolean;
+   --  Return True if an assignment in strict Ada must replace the components
+   --  of Old_Value, and keep the object itself.  This is so for a tagged
+   --  object, since class-wide objects made for parameters can refer to it,
+   --  and for such a class-wide object.
+
+   function Assigned_In_Place
+     (Old_Value, New_Value : Word_Type) return Boolean
+   is
+   begin
+      if not Strict_Ada_Checks
+        or else Old_Value = New_Value
+        or else Is_Special_Large_Value (Old_Value)
+        or else Is_Special_Large_Value (New_Value)
+        or else Is_Large_Null (Old_Value)
+        or else Is_Large_Null (New_Value)
+        or else Stg_Rgn_Of_Large_Obj (Old_Value).Is_Constant_Stg_Rgn
+      then
+         return False;
+      end if;
+      declare
+         Old_Type : constant Non_Op_Map_Type_Ptr :=
+           Skip_Over_Op_Map (Large_Obj_Type_Desc (Old_Value));
+         New_Type : constant Non_Op_Map_Type_Ptr :=
+           Skip_Over_Op_Map (Large_Obj_Type_Desc (New_Value));
+      begin
+         if Old_Type = New_Type then
+            return Old_Type.Is_Polymorphic or else Old_Type.Is_Tagged;
+         else
+            --  The destination can be a view conversion of an object of a
+            --  derived type.  Only the components of the ancestor change.
+            return Is_Tagged_Extension (Old_Type, Of_Type => New_Type);
+         end if;
+      end;
+   end Assigned_In_Place;
+
    -----------------
    -- Assign_Word --
    -----------------
@@ -2537,20 +2574,7 @@ package body PSC.Interpreter is
          begin
             Check_Is_Large (New_Value);
 
-            if Strict_Ada_Checks
-              and then not Is_Special_Large_Value (Old_Value)
-              and then not Is_Special_Large_Value (New_Value)
-              and then not Is_Large_Null (Old_Value)
-              and then not Is_Large_Null (New_Value)
-              and then Large_Obj_Type_Info (Old_Value) /=
-                Large_Obj_Type_Info (New_Value)
-              and then Is_Tagged_Extension
-                (Large_Obj_Type_Desc (Old_Value),
-                 Of_Type => Large_Obj_Type_Desc (New_Value))
-            then
-               --  The destination is a view conversion of an object of a type
-               --  derived from Type_Desc, so replace only the components of
-               --  the ancestor.
+            if Assigned_In_Place (Old_Value, New_Value) then
                for I in 1 .. Skip_Over_Op_Map
                  (Large_Obj_Type_Desc (New_Value)).Num_Components
                loop
@@ -2561,19 +2585,30 @@ package body PSC.Interpreter is
                        Virtual_To_Physical_Address (Old_Value + Offset);
                      New_Part : constant Word_Ptr :=
                        Virtual_To_Physical_Address (New_Value + Offset);
-                     Part_Type : constant Type_Descriptor_Ptr :=
+                     Part : Component_Info renames
                        Skip_Over_Op_Map (Large_Obj_Type_Desc (New_Value))
-                         .Components (I).Type_Desc;
+                         .Components (I);
                   begin
-                     if not Is_Small (Part_Type)
-                       and then not Is_Large_Null (Old_Part.all)
-                     then
-                        Release_Large_Obj
-                          (Part_Type, Old_Part.all, Context.Server_Index);
+                     if Part.Is_By_Ref or else Is_Small (Part.Type_Desc) then
+                        Old_Part.all := New_Part.all;
+                     else
+                        --  The component can be a tagged object as well
+                        Assign_Word
+                          (Context, Part.Type_Desc, Old_Part, New_Part.all);
                      end if;
-                     Old_Part.all := New_Part.all;
                   end;
                end loop;
+
+               --  The components of the new value have been moved
+               if not Large_Obj_On_Stack (New_Value)
+                 and then Large_Obj_Lock_Obj (New_Value) = 0
+                 and then not
+                   Stg_Rgn_Of_Large_Obj (New_Value).Is_Constant_Stg_Rgn
+               then
+                  Deallocate_From_Stg_Rgn
+                    (Stg_Rgn_Of_Large_Obj (New_Value), New_Value,
+                     Context.Server_Index);
+               end if;
                return;
             end if;
 

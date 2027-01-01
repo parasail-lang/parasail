@@ -242,6 +242,17 @@ need a missing library unit; 19 "not resolved"; 18 "construct is ambiguous"; 13
 * Names of operations that the front end calls, such as `"create"`, are
   quoted, since an operation of the user cannot hide those.
 
+### Assignment to tagged objects
+
+* An assignment to a tagged object replaces its components and keeps the object
+  (`Assigned_In_Place` in `psc-interpreter.adb`, also used by compiled code). The
+  object must stay, since a variable of type `T` that is passed to a parameter of type
+  `T'Class` is wrapped in a temporary class-wide object that points to it. When
+  the object was replaced, the variable pointed to storage that had been
+  released after an assignment in the called subprogram (`class_wide_in_out`).
+* The tags are compared for a class-wide target (5.2 (10)) by the actions
+  `Note_Tag` and `Check_Tag`, before the old value is finalized.
+
 ### Parameters that are conversions or slices
 
 * `P (T (X))` for `out` and `in out`: if `T` has the same representation as
@@ -688,8 +699,6 @@ Many others followed; `ada_2022_gaps.md` lists what is done and what is missing.
   reduced accuracy; `X'Constrained` for a deferred constant (C74208B).
 * CXC7004 (task attributes) compiles since 2026-12-29, but does not finish.
 * A subprogram is limited to 32,000 instructions (CXA3005, CXA3007).
-* An `in out` argument `T'Class (Z)` is not written back when assigned as a
-  whole.
 
 ## Running programs
 

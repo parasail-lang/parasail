@@ -249,7 +249,7 @@ package PSC.Interpreter is
      (Initialize_Object, Adjust_Object, Finalize_Object,
       Register_Object, Register_Temp, Register_Global, Finalize_Scope,
       Start_Object, Register_Part, Release_Object, Register_Result,
-      Adjust_Target);
+      Adjust_Target, Note_Tag, Check_Tag);
    --  What a Lifetime_Op does with a controlled object in strict Ada:
    --  Initialize_Object calls Initialize; its components have been done.
    --  Adjust_Object and Finalize_Object include the components.
@@ -271,6 +271,9 @@ package PSC.Interpreter is
    --  Adjust_Target is Adjust_Object for the target of an assignment.  If one
    --    Adjust fails, the others are still called, and nothing is finalized.
    --    If one fails for Adjust_Object, the parts already done are finalized.
+   --  Note_Tag and Check_Tag are used, one directly after the other, for the
+   --    value and the target of an assignment to a class-wide object.  The
+   --    second one raises Constraint_Error if the tags differ (RM 5.2 (10)).
 
    type Scope_Number is range 0 .. 2**31 - 1;
    --  Identifies a construct that finalizes local objects when it is left,
