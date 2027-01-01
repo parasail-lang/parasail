@@ -197,6 +197,10 @@ Show 7
 -1 1
 CE out
  1
+*** unrestricted.adb
+inner 1
+inner 2
+op
 *** use_visible.adb
 visible 0
 visible F

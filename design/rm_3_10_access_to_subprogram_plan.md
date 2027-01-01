@@ -132,6 +132,7 @@ Each with a commit, all Ada2Y and ACATS_2Y tests, and a sample of the ACATS.
   an access-to-protected-subprogram type, and the other way around.
 * *Accessibility:* a level is the number of bodies (not of packages) and blocks around a declaration, and is taken from the regions of the symbols. A derived type has the level of its ancestor, an access parameter a
   level deeper than any other, and a protected subprogram that of the object. In a generic body the type must be declared in the generic unit, too. Bodies of instances are not checked again.
+* GNAT's `'Unrestricted_Access` is not checked; the parser notes where it is (`Note_Unrestricted_Access`).
 * `'Access` works now for an operation that a type extension inherits (`Inherited_Access` makes a lambda expression that calls it), and for an operator declared by the user.
 * Two older errors are corrected: an internal error for a discriminant of an anonymous access-to-subprogram type, and `procedure P (X : Integer) renames Put`, which was ambiguous with an internal operation of `aaa.a2i`.
 * *Known limits:* the aspect and the pragma `Convention` are ignored, so a difference in convention is not an error. Neither is `'Access` of a function that is completed by renaming a predefined operator, nor

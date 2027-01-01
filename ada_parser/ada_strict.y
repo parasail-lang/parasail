@@ -2847,6 +2847,7 @@ with PSC.Trees.Annotation;
 with PSC.Trees.Property;
 with PSC.Trees.Compound_Stmt;
 with PSC.Trees.Semantics;
+with PSC.Trees.Semantics.Access_Rules;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Preelaboration;
@@ -4734,7 +4735,10 @@ package body Ada_Strict_Parser is
          elsif Attr in "@access" | "@unchecked_access"
            | "@unrestricted_access"
          then
-            --  TBD: the name of a subprogram; accessibility checks
+            if Attr = "@unrestricted_access" then
+               Semantics.Access_Rules.Note_Unrestricted_Access
+                 (Property.Tree (Tree_Ptr_Of (Prop).all).Operand);
+            end if;
             return Internal_Call
               ("access_to", Property.Tree (Tree_Ptr_Of (Prop).all).Operand,
                Pos);

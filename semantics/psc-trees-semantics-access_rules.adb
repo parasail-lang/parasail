@@ -46,6 +46,8 @@ package body PSC.Trees.Semantics.Access_Rules is
 
    Prefixes : Key_Sets.Set;
    --  The places of the prefixes that Note_Access got
+   Unrestricted : Key_Sets.Set;
+   --  Those that Note_Unrestricted_Access got
    Reported : Key_Sets.Set;
    --  Where there was something to report.  An expression can be resolved more
    --  than once.
@@ -67,9 +69,16 @@ package body PSC.Trees.Semantics.Access_Rules is
       end if;
    end Report;
 
+   procedure Note_Unrestricted_Access (Prefix : Optional_Tree) is
+   begin
+      Unrestricted.Include (Key (Prefix));
+   end Note_Unrestricted_Access;
+
    procedure Note_Access (Prefix : Optional_Tree) is
    begin
-      Prefixes.Include (Key (Prefix));
+      if not Unrestricted.Contains (Key (Prefix)) then
+         Prefixes.Include (Key (Prefix));
+      end if;
    end Note_Access;
 
    function Is_Access (Prefix : Optional_Tree) return Boolean is
@@ -266,6 +275,7 @@ package body PSC.Trees.Semantics.Access_Rules is
       if Tree_Ptr_Of (Name).all not in Selection.Tree or else Op = null
         or else Is_Null (Op.Definition)
         or else Tree_Ptr_Of (Op.Definition).all not in Operation.Tree
+        or else Unrestricted.Contains (Key (Name))
       then
          return;
       end if;

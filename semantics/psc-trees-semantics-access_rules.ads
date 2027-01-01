@@ -17,13 +17,17 @@
 
 with PSC.Symbols;
 with PSC.Trees.Semantics.Info;
-private package PSC.Trees.Semantics.Access_Rules is
+package PSC.Trees.Semantics.Access_Rules is
 
    --  Legality rules of strict Ada for values of access-to-subprogram types:
    --  for P'Access (RM 3.10.2 (32/5)), and for conversions, also implicit
    --  ones (RM 4.6 (24.24/6))
 
    use PSC.Trees.Semantics.Info;
+
+   procedure Note_Unrestricted_Access (Prefix : Optional_Tree);
+   --  Called by the parser for the prefix of GNAT's Unrestricted_Access, which
+   --  the rules do not concern
 
    procedure Note_Access (Prefix : Optional_Tree);
    --  Prefix is the prefix of an attribute Access that denotes a subprogram,
