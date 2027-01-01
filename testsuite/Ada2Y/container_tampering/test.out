@@ -186,7 +186,7 @@ Query_Element c
   DO_ASSIGNMENT: Program_Error
   c a b TRUE TRUE
   c a b FALSE FALSE
- 3 10
+ 2 10
 Program_Error for a temporary
 Program_Error for an empty list
 Exit status 0
@@ -498,13 +498,13 @@ inside a procedure given to Update_Element
   Sort: Program_Error
   Append: Program_Error
   Merge: Program_Error
-   11 21 5 xaa bb one
+   31 21 5 xaa bb one
 ways to leave a loop
   FALSE
   FALSE
   10
   20
-   12 22 6 99 xaa bb one
+   32 22 6 99 xaa bb one
 an iterator object
   Append to an empty vector: Program_Error
 end

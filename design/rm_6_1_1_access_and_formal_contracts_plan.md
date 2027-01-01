@@ -155,8 +155,8 @@ still had the old contents, but could also loop forever; compiled code raised `S
   the package of the protected object (C3A0018).
 * `type D is new T with Pre => ...` for an access-to-subprogram type T is rejected, since the parser does not know what T is.
 * `G (0)`, where G is a function without parameters whose result is an access-to-procedure value; `G.all (0)` works.
-* Elementary parameters are passed by reference, so a variable keeps its new value if the postcondition fails, or if any exception ends the call (C611053). This holds
-  for all subprograms. See section 4 of `ada_2022_gaps.md`.
+* (Done afterwards, see `rm_6_2_elementary_parameters_by_copy_plan.md`.) Elementary parameters were passed by reference, so a variable kept its new value if the
+  postcondition failed (C611053).
 
 **Higher-order profiles.** `type Fold is access function (F : Func; N : Integer) return Integer`, where `Func` is also an access-to-subprogram type, gave a stack
 overflow when it was called or when a subprogram had such a profile (C410001), since `Substitute_Actuals` copied the func type without need.

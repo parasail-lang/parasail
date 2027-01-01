@@ -413,6 +413,9 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Scalar (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if Sym is known to be a scalar type or subtype
 
+   function Is_Access_To_Subprogram (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Sym is an access-to-subprogram type or subtype
+
    procedure Check_Prefixed_Call
      (Object, Selector : Optional_Tree; From : Symbols.Region_Ptr);
    --  Object.Selector is a call with Object as the first parameter.  Report

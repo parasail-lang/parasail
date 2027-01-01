@@ -106,9 +106,11 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram works only for an object at library level or in the same subprogram, a component of one, or
   one that is designated by a constant (3.10.2 (32); C3A0018, C3A0027, C3A0029; 2026-12-31).
-* Elementary parameters of mode `in out` and `out` are passed by reference, though they should be passed by copy (6.2 (3)). So if an exception ends
-  the call, or a postcondition fails, the variable has the new value, and a change is visible during the call (C611053; found 2026-12-31). Plan:
-  `rm_6_2_elementary_parameters_by_copy_plan.md`.
+* A call of a function within an expression does not check that the value of an `in out` or `out` parameter satisfies the constraint of the actual parameter when
+  it is copied back (6.4.1 (17)), for example for `Small : Integer range 1 .. 5`. This is checked if the call is a statement.
+* In a body that instances share (`-share`), a parameter of a formal type is passed by reference, even if the actual type is elementary (6.2 (3)).
+* `P.all` for an access-to-subprogram value P cannot be the actual for a formal subprogram, and `=` of a formal private type is not found if the actual type is an
+  access-to-subprogram type (found 2026-12-31). Also, `(if C then F'Access else null)` is not accepted for such a type.
 * Access-to-subprogram types with the same profile are not told apart: a value of one is accepted where another is expected, overloading on them is a
   conflict, and the name of an unprotected subprogram is accepted for an access-to-protected type (3.10.2 (32); found 2026-12-31).
 * `=` and `/=` of two access-to-subprogram values are not supported, only a comparison with `null` (4.5.2; found 2026-12-31).
@@ -253,7 +255,7 @@ parameters; `Discrete_Random.Random` with bounds.
 |---|---|
 | Ada2Y | all 100 topics pass |
 | ACATS 4.2 | 2393 tests on the lists `expected_pass_42*.txt`, 8 more than after item 12: B611008, B71001L, C410001, C452005, C452006, C84002A, CC3607B and CC70A01. C393A03 was lost for a while, until assignments to tagged objects were corrected (see `ada_rts_notes.md`). Some tests depend on timing: C93005F, C980001, CXC6003, CXD2008, CXD8002, CXG2008, CXG2011, CXG2012, CXG2014 and CXG2015 fail now and then when the computer is busy, also with older versions |
-| ACATS_2Y | 142 tests pass; C611053 fails, and most of the others need features of Ada 202Y that are not implemented |
+| ACATS_2Y | 145 tests pass, and most of the others need features of Ada 202Y that are not implemented |
 | The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and some tests that depend on the order of output (`for_loop`, `simp_loop`) |
 | Compiled code | 363 programs give the same as with the interpreter, 127 are skipped (most have deliberate errors), 3 differ as expected: `user_defined_literal_errors/aspects`; `command_line/show_arguments`, since `Command_Name` is the executable; and `tasks/overflow_with_task`, which hangs since compiled code has no stack check. All files agree on the type descriptors |
 

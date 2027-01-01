@@ -1,10 +1,10 @@
 # Elementary parameters by copy (RM 6.2 (3), 6.4.1)
 
-Status: plan, 2026-12-31. Not implemented. The copy is made at the call site, as the user proposed.
+Status: implemented 2026-12-31. The copy is made at the call site, as the user proposed. Section 6 has the results.
 
 ## 1. What is wrong
 
-An `in out` or `out` parameter of an elementary type is passed as the address of the variable, and the body works on the variable itself.
+(This describes the state before the change.) An `in out` or `out` parameter of an elementary type was passed as the address of the variable, and the body worked on the variable itself.
 By 6.2 (3) such a parameter is passed by copy: the formal parameter is an object of its own, and it is assigned to the variable only if the call
 returns normally (6.4.1 (17)). A program compared with GNAT 16.2.0 shows:
 
@@ -58,3 +58,18 @@ and the check against the subtype of the actual still has to be at the call.
 * A private type whose full type is elementary, or a formal type of a shared generic unit, must be recognized where the code is made.
 * Code of the library that relies on the variable being changed during the call.
 * Hidden calls made by the front end, whose parameters must perhaps stay by reference.
+
+## 6. What was done
+
+* `Is_Copied`, `Pass_Copy` and `Copy_Params_Back` in `dynamic.adb`. `Emit_Call` reserves two words for each such parameter, in front of the parameter area:
+  one for the copy and one for the address of the actual parameter. The address is stored only if it is in a register that the call would overwrite.
+* An `out` parameter is null at first, but has the value of the actual parameter if the type is an access type or has a default value (6.4.1 (12)).
+* Values of access-to-subprogram types are large objects. They are really copied, and moved back with `Assign_Word`.
+* Explicitly aliased parameters are passed by reference (6.2).
+* Entries and protected operations needed nothing else.
+* **Assignment to the whole object.** If the body assigned to the array or record that contains the actual parameter, the old object was released, and the saved address referred to
+  free storage. The same error occurred for a renaming of a component. So an assignment to a record or an array now replaces its components; only an array that gets
+  another length is a new object (`Assigned_In_Place`, `Is_Strict_Ada` in a type descriptor).
+* Time, interpreted, on a busy computer: a loop that only calls a procedure with one such parameter takes 5 to 10 percent longer, and assignments of records and arrays 2 to 8 percent.
+* Tests: C620050 and C641050 in `ACATS_2Y/Tests_RM_6_2` (both pass with GNAT 16.2.0), and `parameters_by_copy` in Ada2Y. C611053 passes now.
+* Not done: see section 4 of `ada_2022_gaps.md` (range checks for calls within expressions, and shared bodies of generic units).

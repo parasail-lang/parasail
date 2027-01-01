@@ -1,0 +1,67 @@
+*** main.adb
+after exception 1
+global 1 parameter 2
+global 50 parameter 2
+after See 2
+A 11 30
+Q.C 101
+null on entry: TRUE
+null on entry: FALSE
+default on entry: 5
+Next 3 2
+B FALSE
+B TRUE
+nested 2
+V 2
+*** names.adb
+in Rep_R 50 8
+ 8 4
+in Rep_A 20 3
+ 10 3 30
+ 10 7
+aliased 77
+F 11
+F 9
+private 3
+generic 5
+access 5
+renamed 3
+recursive 10
+ 26 6 7
+*** protected_and_private.adb
+private access 1
+private enumeration B
+private derived TRUE
+Op 1 2
+ 2
+Op 2 3
+protected 2
+Ent 2 3
+ 3 7
+Ent 3 4
+protected entry 3 0
+E 3 4
+ 4 8
+E 4 5
+task entry 4 0
+E 4 5
+timed 4 0
+TRUE
+ 42 4
+ 42 4
+*** access_to_subprogram.adb
+F 11 9
+F 11
+F 11 9
+F 9
+F 9 9
+F 9
+F 11
+F 11
+FALSE
+TRUE
+TRUE
+*** replaced_objects.adb
+ 50 20 6 5y
+ 50 20 30 5y
+ 9 8 7 6x!z

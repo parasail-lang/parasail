@@ -3667,6 +3667,47 @@ package body PSC.Trees.Semantics.Dynamic is
    --  Locations of the operands of the calls being evaluated that will be parts
    --  of the result of the call, and are finalized if it is not reached
 
+   type Copied_Param is record
+      Copy   : Interpreter.Object_Locator;  --  The temporary that is passed
+      Actual : Interpreter.Object_Locator;  --  The actual parameter
+      Type_Info : Interpreter.Object_Locator :=
+        Interpreter.Null_Object_Locator;
+      --  The type, if it is an access-to-subprogram type, whose values are
+      --  large objects
+   end record;
+
+   package Copied_Param_Vectors is new Ada.Containers.Vectors
+     (Positive, Copied_Param);
+
+   Copied_Params : Copied_Param_Vectors.Vector;
+   --  The "in out" and "out" parameters of elementary types of the calls being
+   --  evaluated, which are copied back if the call returns (RM 6.4.1 (17))
+
+   Slots_Per_Copied_Param : constant := 2;
+   --  One for the copy, and one for the address of the actual parameter
+
+   function Is_Copied
+     (Visitor : Code_Gen_Visitor;
+      Call_Sem : Call_Sem_Ptr;
+      Formal, Actual : Optional_Tree) return Boolean;
+   --  Return True if Formal is an "in out" or "out" parameter of an elementary
+   --  type, and both the operation and the call are in strict Ada
+
+   procedure Pass_Copy
+     (Visitor : in out Code_Gen_Visitor;
+      Formal, Actual : Optional_Tree;
+      Copy_Area : in out Interpreter.Offset_Within_Area);
+   --  Visitor.Lvalue_Location is the location of Actual.  Make a copy of the
+   --  object in the slots at Copy_Area, skip them, remember both locations in
+   --  Copied_Params, and set Visitor.Lvalue_Location to that of the copy.
+
+   procedure Copy_Params_Back
+     (Visitor : in out Code_Gen_Visitor;
+      Num_Before : Natural;
+      Call : Optional_Tree);
+   --  Assign the copies added to Copied_Params since it had Num_Before
+   --  elements to the actual parameters, and remove them from it
+
    procedure Emit_Lifetime
      (Visitor : in out Code_Gen_Visitor;
       Action : Interpreter.Lifetime_Action;
@@ -9267,6 +9308,189 @@ package body PSC.Trees.Semantics.Dynamic is
       end loop;
    end Release_Operands;
 
+   function Is_Copied
+     (Visitor : Code_Gen_Visitor;
+      Call_Sem : Call_Sem_Ptr;
+      Formal, Actual : Optional_Tree) return Boolean
+   is
+      use Param_Decl;
+      Param_Type : Type_Sem_Ptr;
+      Op_Sym : Sym_Ptr;
+   begin
+      if Call_Sem.Op_Sem = null or else Visitor.Decl_Region = null
+        or else not Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        or else Is_Null (Formal) or else Is_Null (Actual)
+        or else Tree_Ptr_Of (Formal).all not in Param_Decl.Tree
+        or else Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind not in
+          Var_Param | Out_Param  --  The others are aliased
+        or else Param_Decl.Tree
+          (Tree_Ptr_Of (Formal).all).Is_Implicit_Module_Param
+        or else Sem_Info (Formal) = null
+      then
+         return False;
+      end if;
+
+      Op_Sym := Call_Sem.Op_Sem.Associated_Symbol;
+      if Op_Sym = null or else Op_Sym.Enclosing_Region = null
+        or else not Symbols.Is_Strict_Ada_Region (Op_Sym.Enclosing_Region)
+      then
+         return False;
+      end if;
+
+      Param_Type := Param_Sem_Ptr (Sem_Info (Formal)).Resolved_Type;
+      if Param_Type /= null and then Param_Type.Is_Formal_Type
+        and then Sem_Info (Resolved_Tree (Actual)) /= null
+        and then Sem_Info (Resolved_Tree (Actual)).all in
+          Operand_Semantic_Info'Class
+      then
+         Param_Type := Resolved_Type (Resolved_Tree (Actual));
+      end if;
+      if Param_Type = null or else Param_Type.Is_Polymorphic
+        or else Ada.Strings.Fixed.Index
+          (Subtree_Image (Actual), "@Copy") > 0
+      --  With_Copy_Back has made a copy already
+      then
+         return False;
+      end if;
+      return Static.Is_Access_Type (Param_Type)
+        or else (Param_Type.Associated_Symbol /= null
+                 and then
+                   (Strict_Ada.Is_Scalar (Param_Type.Associated_Symbol)
+                    or else Strict_Ada.Is_Access_To_Subprogram
+                      (Param_Type.Associated_Symbol)));
+   end Is_Copied;
+
+   procedure Pass_Copy
+     (Visitor : in out Code_Gen_Visitor;
+      Formal, Actual : Optional_Tree;
+      Copy_Area : in out Interpreter.Offset_Within_Area)
+   is
+      use Interpreter;
+      use type Param_Decl.Param_Kind;
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Actual);
+      Param_Type : constant Type_Sem_Ptr := Resolved_Type
+        (Resolved_Tree (Actual));
+      Location : Object_Locator := Visitor.Lvalue_Location;
+      Copy : Object_Locator := (Local_Area, Copy_Area, No_VM_Obj_Id);
+      Address : constant Object_Locator :=
+        (Local_Area, Copy_Area + 1, Assign_VM_Obj_Id (Visitor));
+
+      Is_Temporary : constant Boolean :=
+        (case Location.Base is
+            when Local_Area => Location.Offset >= Copy_Area,
+            when Phys_Base_Registers =>
+              Offset_Within_Area
+                (Location.Base - Phys_Base_Registers'First) >= Copy_Area,
+            when Base_Registers =>
+              Offset_Within_Area
+                (Location.Base - Base_Registers'First) >= Copy_Area,
+            when others => False);
+      --  Whether the location depends on a word that the call overwrites
+
+      Is_Large : constant Boolean :=
+        not Static.Known_To_Be_Small (Param_Type);
+      Type_Info : constant Object_Locator :=
+        (if Is_Large
+         then Run_Time_Type_Info
+           (Param_Type,
+            Referring_Module => Static.Find_Enclosing_Module_Interface
+              (Visitor.Decl_Region))
+         else Null_Object_Locator);
+   begin
+      if Is_Temporary then
+         Emit
+           (Visitor,
+            (Store_Address_Op,
+             Source_Pos => Pos,
+             Destination => Address,
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => Location,
+             Might_Be_Null => True));
+         Location := (Phys_Base_Register (Address.Offset), 0,
+                      Indir_VM_Obj_Id (Address.VM_Obj_Id));
+      end if;
+
+      Declare_Variable (Visitor, Copy, Param_Type, Pos);
+      if Is_Large then
+         Emit
+           (Visitor,
+            (Make_Copy_In_Stg_Rgn_Op,
+             Source_Pos => Pos,
+             Destination => Copy,
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => Location,
+             Might_Be_Null => True,
+             Existing_Obj_In_Stg_Rgn => Location,
+             Type_Info => Type_Info));
+      elsif Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind =
+          Param_Decl.Out_Param
+        and then not Static.Is_Access_Type (Param_Type)
+        and then Strict_Ada.Find
+          (Param_Type.Associated_Symbol, "Initial") = null
+      then
+         --  Its initial value is undefined
+         Emit
+           (Visitor,
+            (Store_Local_Null_Op,
+             Source_Pos => Pos,
+             Destination => Copy,
+             Dest_Name => Strings.Null_U_String_Index,
+             Null_Type_Info => Run_Time_Type_Info
+               (Param_Type,
+                Referring_Module => Static.Find_Enclosing_Module_Interface
+                  (Visitor.Decl_Region))));
+      else
+         Emit
+           (Visitor,
+            (Copy_Word_Op,
+             Source_Pos => Pos,
+             Destination => Copy,
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => Location,
+             Might_Be_Null => True));
+      end if;
+
+      Copied_Params.Append 
+        ((Copy => Copy, Actual => Location, Type_Info => Type_Info));
+      Visitor.Lvalue_Location := Copy;
+      Copy_Area := Copy_Area + Slots_Per_Copied_Param;
+   end Pass_Copy;
+
+   procedure Copy_Params_Back
+     (Visitor : in out Code_Gen_Visitor;
+      Num_Before : Natural;
+      Call : Optional_Tree) is
+   begin
+      for I in Num_Before + 1 .. Natural (Copied_Params.Length) loop
+         if Interpreter."=" (Copied_Params (I).Type_Info,
+                             Interpreter.Null_Object_Locator)
+         then
+            Emit
+              (Visitor,
+               (Interpreter.Copy_Word_Op,
+                Source_Pos => Find_Source_Pos (Call),
+                Destination => Copied_Params (I).Actual,
+                Dest_Name => Strings.Null_U_String_Index,
+                Source => Copied_Params (I).Copy,
+                Might_Be_Null => True));
+         else
+            Emit
+              (Visitor,
+               (Interpreter.Assign_Word_Op,
+                Source_Pos => Find_Source_Pos (Call),
+                Destination => Copied_Params (I).Actual,
+                Dest_Name => Strings.Null_U_String_Index,
+                Source => Copied_Params (I).Copy,
+                Might_Be_Null => True,
+                Type_Info => Copied_Params (I).Type_Info));
+         end if;
+      end loop;
+      while Natural (Copied_Params.Length) > Num_Before loop
+         Copied_Params.Delete_Last;
+      end loop;
+   end Copy_Params_Back;
+
    function Needs_Start
      (Agg_Sem : Class_Agg_Sem_Ptr; Num_Operands : Natural) return Boolean is
    --  Return True if the object has a controlled component that is not the
@@ -10424,13 +10648,17 @@ package body PSC.Trees.Semantics.Dynamic is
       Op_Inputs : Lists.List;  --  List of input parameter decls
       Op_Outputs : Lists.List;  --  List of output parameter decls
       Operands : Lists.List;    --  List of actual operands
-      Output_Inited_Null : out Boolean) is
+      Output_Inited_Null : out Boolean;
+      First_Copy_Offset : Interpreter.Offset_Within_Area := 0) is
+      --  If First_Copy_Offset is not zero, then there are slots reserved for
+      --  the operands that satisfy Is_Copied, for which a copy is passed
       --  Leave room for outputs
       --  Initialize "large" outputs to (large) null.
       --  Evaluate each of the inputs
       --  Pass down target VM reg nums to each operand.
       use Interpreter;
       Orig_Dest_Name : constant Strings.U_String_Index := Visitor.Dest_Name;
+      Copy_Area : Offset_Within_Area := First_Copy_Offset;
 
       Input_VM_Info : VM_Obj_Id_Type :=
         Param_VM_Obj_Id (Visitor.Target_VM_Info, Lists.Length (Op_Outputs));
@@ -10872,6 +11100,17 @@ package body PSC.Trees.Semantics.Dynamic is
                   end if;
                end;
 
+               if First_Copy_Offset > 0 and then Is_Copied
+                 (Visitor, Call_Sem, Lists.Nth_Element (Op_Inputs, I),
+                  Actual_Operand)
+               then
+                  if Visitor.Is_Lvalue_Context then
+                     Pass_Copy
+                       (Visitor, Lists.Nth_Element (Op_Inputs, I),
+                        Actual_Operand, Copy_Area);
+                  end if;
+               end if;
+
                if Visitor.Is_Lvalue_Context then
                   --  Store address unless already there
                   if Visitor.Target_Local_Offset >
@@ -11283,6 +11522,9 @@ package body PSC.Trees.Semantics.Dynamic is
       Value_Location : Interpreter.Object_Locator :=
         Interpreter.Null_Object_Locator;
       --  Location of the access-to-subprogram value, if any
+      First_Copy_Offset : Interpreter.Offset_Within_Area := 0;
+      --  Slots for the copies of elementary parameters, if any
+      Num_Copied : constant Natural := Natural (Copied_Params.Length);
       Turn_Off_Leftmost : Boolean := False;
       Start_Using_Master : Boolean := False;
       Enc_Module : constant Module_Sem_Ptr :=
@@ -11864,6 +12106,21 @@ package body PSC.Trees.Semantics.Dynamic is
                New_Visitor.Target_Local_Offset := Value_Location.Offset + 1;
             end if;
 
+            --  Reserve space for the copies of elementary parameters
+            for I in 1 .. Lists.Length (Operands) loop
+               if Op_Sem /= null and then Is_Copied
+                 (New_Visitor, Call_Sem, Lists.Nth_Element (Op_Inputs, I),
+                  Lists.Nth_Element (Operands, I))
+               then
+                  if First_Copy_Offset = 0 then
+                     First_Copy_Offset := New_Visitor.Target_Local_Offset;
+                  end if;
+                  Check_And_Set_Local_Offset
+                    (New_Visitor, New_Visitor.Target_Local_Offset
+                       + Slots_Per_Copied_Param);
+               end if;
+            end loop;
+
             declare
                Is_Default_Value : constant Boolean :=
                  Name_Has_Suffix (Op_Sem, "@Init")
@@ -11948,7 +12205,8 @@ package body PSC.Trees.Semantics.Dynamic is
                   Op_Inputs => Op_Inputs,
                   Op_Outputs => Op_Outputs,
                   Operands => Operands,
-                  Output_Inited_Null => Output_Inited_Null);
+                  Output_Inited_Null => Output_Inited_Null,
+                  First_Copy_Offset => First_Copy_Offset);
 
                --  Remember the high-water mark
                Check_High_Water (New_Visitor);
@@ -12031,6 +12289,9 @@ package body PSC.Trees.Semantics.Dynamic is
                             Precond_Proved => False,
                             Output_Inited_Null => Output_Inited_Null));
                      end if;
+
+                     Copy_Params_Back
+                       (New_Visitor, Num_Copied, Call_Sem.Definition);
 
                      Release_Operands
                        (New_Visitor, Num_Owned, Call_Sem.Definition);
