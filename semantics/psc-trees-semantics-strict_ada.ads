@@ -237,6 +237,27 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  and its predicates.  Is_Known is False if that is not static, or not
    --  understood.
 
+   function Folded
+     (OT : Optional_Tree; From : Symbols.Region_Ptr; Is_Number : Boolean)
+      return Optional_Tree;
+   --  If OT is a static expression of type universal_real, or a test of such
+   --  values, then return a literal for its value, which was computed exactly
+   --  (RM 4.9 (33)), else a null tree.  Complain about a division by zero,
+   --  and about a value that is too large, unless Is_Number is True, for the
+   --  expression of a number declaration.
+
+   function Is_Large_Number
+     (OT : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if OT is a static expression of type universal_real whose
+   --  value is too large for a floating point number
+
+   function Rounded
+     (Operand : Optional_Tree; Target : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr) return Optional_Tree;
+   --  If Operand, which is converted to type Target, is static and real, and
+   --  Target is an integer type, then return its exact value rounded to an
+   --  integer, else Operand
+
    procedure Get_Truth
      (OT : Optional_Tree; From : Symbols.Region_Ptr;
       Value, Known : out Boolean);

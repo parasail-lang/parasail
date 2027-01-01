@@ -28199,6 +28199,13 @@ package body PSC.Trees.Semantics.Static is
         and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) = Suffix;
    end Is_Param_Check;
 
+   In_Number_Decl : Boolean := False;
+   --  True in the expression of a number declaration of strict Ada
+
+   Any_Large_Numbers : Boolean := False;
+   --  True if there is a named number that is too large for a floating point
+   --  number
+
    In_Bound_Decl : Boolean := False;
    --  True while analyzing the declaration of the bound of a subtype, which
    --  must not refer to itself for a check
@@ -28636,6 +28643,7 @@ package body PSC.Trees.Semantics.Static is
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
       Was_In_Bound_Decl : constant Boolean := In_Bound_Decl;
+      Was_In_Number_Decl : constant Boolean := In_Number_Decl;
       Is_Slice_View : constant Boolean := Slice_Views.Is_View (T);
 
       procedure Add_Check (Test : Optional_Tree) is
@@ -28686,6 +28694,10 @@ package body PSC.Trees.Semantics.Static is
         and then (for all C of Strings.To_String (T.Name.Str) => C /= '@')
       then
          Static_Functions.Check_Number (T.Obj_Value, Visitor.Decl_Region);
+         In_Number_Decl := True;
+         Any_Large_Numbers := Any_Large_Numbers
+           or else Strict_Ada.Is_Large_Number
+             (T.Obj_Value, Visitor.Decl_Region);
       end if;
       if Is_Strict (Visitor) and then Visitor.Mode in Analyze_Decls then
          Preelaboration.Check_Object (T, Visitor.Decl_Region);
@@ -28945,6 +28957,7 @@ package body PSC.Trees.Semantics.Static is
          end;
       end if;
       In_Bound_Decl := Was_In_Bound_Decl;
+      In_Number_Decl := Was_In_Number_Decl;
 
       if Globals.Is_Used and then Is_Strict (Visitor)
         and then Visitor.Mode in Analyze_Exprs
@@ -29653,11 +29666,29 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Qualifier_Action;
 
+   function Exact_Value
+     (OT : Optional_Tree; Region : Region_Ptr; Context : Context_Enum)
+      return Optional_Tree;
+
    procedure Unary_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Unary.Tree) is
       use Unary;
       Context : constant Context_Enum := Visitor.Context;
    begin
+      if Is_Strict (Visitor) then
+         declare
+            Equiv : Optional_Tree := Exact_Value
+              (Optional (T'Access), Visitor.Decl_Region, Context);
+         begin
+            if Not_Null (Equiv) then
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return; ---- all done ----
+            end if;
+         end;
+      end if;
+
       case T.Operator is
          when Plus_Op | Minus_Op | Not_Op | Abs_Op | Meaning_Op
            | Magnitude_Op =>
@@ -29812,6 +29843,106 @@ package body PSC.Trees.Semantics.Static is
       end if;
       return Null_Optional_Tree;
    end User_Operator_Call;
+
+   function Exact_Value
+     (OT : Optional_Tree; Region : Region_Ptr; Context : Context_Enum)
+      return Optional_Tree is
+   --  Return a literal for the value of OT, a static expression of a real
+   --  type or a test of such values, else a null tree.  The operators in OT
+   --  have to be predefined.  They are in a test, where those of root_real
+   --  are preferred, RM 8.6 (29).
+
+      function Calls_User (Part : Optional_Tree) return Boolean is
+      --  Return True if an operator in Part was declared by the user
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Part).all;
+
+         function Is_User_Operator
+           (Name : Strings.U_String; Operands : Lists.List) return Boolean
+         is
+            Call : Optional_Tree;
+            Result : Boolean := False;
+
+            procedure Check_Interp
+              (Type_Region : Type_Region_Ptr; Interp : Optional_Tree);
+
+            procedure Check_Interp
+              (Type_Region : Type_Region_Ptr; Interp : Optional_Tree) is
+               Sem : constant Sem_Ptr :=
+                 Sem_Ptr (Underlying_Sem_Info (Interp));
+            begin
+               if Sem /= null and then Sem.all in Call_Semantic_Info'Class
+                 and then Call_Sem_Ptr (Sem).Op_Sem /= null
+                 and then Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol /= null
+                 and then Is_Strict_Ada_Region
+                   (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol
+                      .Enclosing_Region)
+               then
+                  --  Not one of the library
+                  Result := True;
+               end if;
+            end Check_Interp;
+
+            procedure Check_Interps is new Interpretations.Iterate_Interps
+              (Check_Interp);
+         begin
+            if Declared_Operators.Contains (Strings.To_String (Name)) then
+               Call := User_Operator_Call
+                 (Identifier.Make (Name, Find_Source_Pos (Part)), Operands,
+                  Region, Context, Find_Source_Pos (Part));
+               if Not_Null (Call) then
+                  Check_Interps (Operand_Sem_Ptr (Sem_Info (Call)).Interps);
+               end if;
+            end if;
+            return Result;
+         end Is_User_Operator;
+      begin
+         if T in Binary.Tree then
+            return
+              (not Binary.Tree (T).Is_Predefined
+               and then Is_User_Operator
+                 ((if Binary.Tree (T).Operator in Binary.Relational_Ops
+                   then Strings.String_Lookup
+                     ((case Binary.Relational_Ops'
+                         (Binary.Tree (T).Operator) is
+                         when Binary.Less_Op    => """<""",
+                         when Binary.LEQ_Op     => """<=""",
+                         when Binary.Equal_Op   => """=""",
+                         when Binary.NEQ_Op     => """/=""",
+                         when Binary.GEQ_Op     => """>=""",
+                         when Binary.Greater_Op => """>""",
+                         when others            => """=?"""))
+                   else Binary.Binary_Operator_Designator
+                     (Binary.Tree (T).Operator)),
+                  Lists.Make
+                    ((Binary.Tree (T).Left_Operand,
+                      Binary.Tree (T).Right_Operand))))
+              or else Calls_User (Binary.Tree (T).Left_Operand)
+              or else Calls_User (Binary.Tree (T).Right_Operand);
+         elsif T in Unary.Tree then
+            return Is_User_Operator
+                (Unary.Unary_Operator_Designator (Unary.Tree (T).Operator),
+                 Lists.Make ((1 => Unary.Tree (T).Operand)))
+              or else Calls_User (Unary.Tree (T).Operand);
+         elsif Invocation.Is_Parenthesized_Expression (Part) then
+            return Calls_User
+              (Lists.Nth_Element (Invocation.Tree (T).Operands, 1));
+         end if;
+         return False;
+      end Calls_User;
+
+      Result : constant Optional_Tree :=
+        (if Context not in Operand_Or_Agg_Contexts then Null_Optional_Tree
+         else Strict_Ada.Folded (OT, Region, Is_Number => In_Number_Decl));
+   begin
+      return
+        (if Not_Null (Result) and then not In_Number_Decl
+           and then
+             (Tree_Ptr_Of (OT).all not in Binary.Tree
+              or else Binary.Tree (Tree_Ptr_Of (OT).all).Operator not in
+                Binary.Relational_Ops | Binary.In_Op | Binary.Not_In_Op)
+           and then Calls_User (OT)
+         then Null_Optional_Tree else Result);
+   end Exact_Value;
 
    function Relational_Operator (Name : String)
      return Binary.Binary_Operator_Enum_With_Null is
@@ -30150,6 +30281,20 @@ package body PSC.Trees.Semantics.Static is
          return True;
       end Try_Fixed_Product;
    begin
+      if Is_Strict (Visitor) then
+         declare
+            Equiv : Optional_Tree := Exact_Value
+              (Optional (T'Access), Visitor.Decl_Region, Context);
+         begin
+            if Not_Null (Equiv) then
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return; ---- all done ----
+            end if;
+         end;
+      end if;
+
       if T.Operator = Closed_Interval_Op and then Is_Strict (Visitor)
         and then Not_Null (T.Left_Operand)
         and then Not_Null (T.Right_Operand)
@@ -30759,6 +30904,21 @@ package body PSC.Trees.Semantics.Static is
          --  This means that after Inherit_Decl creates a copy of
          --  a declaration, we don't re-lookup identifiers.
          --  (Ditto for module_instantiations, by the way.)
+         if (In_Number_Decl or else Any_Large_Numbers)
+           and then Is_Strict (Visitor)
+           and then Visitor.Context in Operand_Or_Agg_Contexts
+           and then Strict_Ada.Is_Large_Number
+             (Optional (T'Access), Visitor.Decl_Region)
+         then
+            declare
+               Equiv : Optional_Tree := Exact_Value
+                 (Optional (T'Access), Visitor.Decl_Region, Visitor.Context);
+            begin
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return;
+            end;
+         end if;
          if Slice_Views.Any_Views and then Is_Strict (Visitor)
            and then Visitor.Context in Operand_Or_Agg_Contexts
          then
@@ -32824,6 +32984,12 @@ package body PSC.Trees.Semantics.Static is
                then Strict_Ada.Enforced
                  (Checked_Copy, Sym, Visitor.Decl_Region)
                else Strict_Ada.Enforced (Inner, Sym, Visitor.Decl_Region));
+         end if;
+         if Sym /= null and then T.Kind /= Class_Aggregate then
+            T.Operands := Lists.Make
+              ((1 => Strict_Ada.Rounded
+                  (Lists.Nth_Element (T.Operands, 1), Sym,
+                   Visitor.Decl_Region)));
          end if;
          if Sym = null
            or else (T.Is_View and then Strict_Ada.Is_Tagged (Sym))

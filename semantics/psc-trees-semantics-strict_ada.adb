@@ -3551,7 +3551,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Str : constant String :=
               Strings.To_String (Identifier.Tree (T).Str);
          begin
-            if Str /= "" and then Str (Str'First) in '0' .. '9' then
+            if Str /= "" and then Str (Str'First) in '0' .. '9' | '-' then
                Value := Rationals.Value (Str);
                Is_Real := (for some C of Str => C = '.');
                Known := True;
@@ -3570,6 +3570,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end if;
          end;
       elsif T in Unary.Tree then
+         if Is_Null (Unary.Tree (T).Operand) then
+            return;
+         end if;
          Get_Number (Unary.Tree (T).Operand, From, Value, Is_Real, Known);
          case Unary.Tree (T).Operator is
             when Unary.Plus_Op  => null;
@@ -3586,6 +3589,14 @@ package body PSC.Trees.Semantics.Strict_Ada is
             function Quotient return Rational is
               (To_Rational (Univ_Integers."/" (Num (Left), Num (Right))));
          begin
+            if Binary.Tree (T).Operator not in Binary.Plus_Op
+              | Binary.Minus_Op | Binary.Times_Op | Binary.Divide_Op
+              | Binary.Mod_Op | Binary.Rem_Op | Binary.Power_Op
+              or else Is_Null (Binary.Tree (T).Left_Operand)
+              or else Is_Null (Binary.Tree (T).Right_Operand)
+            then
+               return;
+            end if;
             Get_Number
               (Binary.Tree (T).Left_Operand, From, Left, Left_Real, Known);
             if not Known then
@@ -3597,6 +3608,16 @@ package body PSC.Trees.Semantics.Strict_Ada is
                return;
             end if;
             Is_Real := Left_Real or Right_Real;
+            if Left_Real /= Right_Real
+              and then
+                (Binary.Tree (T).Operator in Binary.Plus_Op | Binary.Minus_Op
+                 or else (Binary.Tree (T).Operator = Binary.Divide_Op
+                          and then Right_Real))
+            then
+               --  There is no such operator, RM 4.5.5 (21)
+               Known := False;
+               return;
+            end if;
             case Binary.Tree (T).Operator is
                when Binary.Plus_Op  => Value := Left + Right;
                when Binary.Minus_Op => Value := Left - Right;
@@ -3646,6 +3667,164 @@ package body PSC.Trees.Semantics.Strict_Ada is
          --  It is too large, or there is an error in a literal
          Known := False;
    end Get_Number;
+
+   function Is_Too_Large (Value : Rationals.Rational) return Boolean is
+     (Rationals.Is_Infinite
+        (Rationals.To_Rational (Rationals.To_Real (Value))));
+
+   function Real_Literal_For
+     (Value : Rationals.Rational; Pos : Position) return Optional_Tree is
+   --  Return a literal, perhaps with a minus sign, for the floating point
+   --  number that is nearest to Value, or for the largest one
+      use type Rationals.Rational;
+      Nearest : constant Rationals.Rational :=
+        (if Is_Too_Large (Value)
+         then Rationals.To_Rational (Interpreter.Univ_Real'Last)
+         else Rationals.To_Rational (Rationals.To_Real (abs Value)));
+   begin
+      return Identifier.Make
+        ((if Value < Rationals.Zero then "-" else "")
+         & Ada.Strings.Fixed.Trim
+             (Rationals.Image (Nearest, Fore => 1, Aft => 16, Exp => 3),
+              Ada.Strings.Both), Pos);
+   end Real_Literal_For;
+
+   function Boolean_Symbol (From : Region_Ptr) return Sym_Ptr;
+
+
+   procedure Get_Real_Test
+     (T : Binary.Tree; From : Region_Ptr; Value, Known : out Boolean) is
+   --  Set Known if T is a relation or membership test for static real
+   --  numbers.  Value is its result.
+      use type Rationals.Rational;
+      Left, Right, High : Rationals.Rational;
+      Is_Real : Boolean;
+      Choice : constant Optional_Tree := T.Right_Operand;
+   begin
+      Value := False;
+      Known := False;
+      if T.Operator not in Binary.Relational_Ops | Binary.In_Op
+        | Binary.Not_In_Op
+        or else Is_Null (T.Left_Operand) or else Is_Null (Choice)
+      then
+         return;
+      end if;
+      Get_Number (T.Left_Operand, From, Left, Is_Real, Known);
+      if not Known or else not Is_Real then
+         Known := False;
+         return;
+      end if;
+      if T.Operator in Binary.In_Op | Binary.Not_In_Op
+        and then Tree_Ptr_Of (Choice).all in Binary.Tree
+        and then Binary.Tree (Tree_Ptr_Of (Choice).all).Operator =
+          Binary.Closed_Interval_Op
+      then
+         Get_Number
+           (Binary.Tree (Tree_Ptr_Of (Choice).all).Left_Operand, From, Right,
+            Is_Real, Known);
+         if Known and then Is_Real then
+            Get_Number
+              (Binary.Tree (Tree_Ptr_Of (Choice).all).Right_Operand, From,
+               High, Is_Real, Known);
+         end if;
+         Known := Known and then Is_Real;
+         Value := Known
+           and then (Left >= Right and Left <= High) =
+             (T.Operator = Binary.In_Op);
+         return;
+      end if;
+      Get_Number (Choice, From, Right, Is_Real, Known);
+      if not Known or else not Is_Real then
+         Known := False;
+         return;
+      end if;
+      case T.Operator is
+         when Binary.Equal_Op | Binary.In_Op   => Value := Left = Right;
+         when Binary.NEQ_Op | Binary.Not_In_Op => Value := Left /= Right;
+         when Binary.Less_Op                   => Value := Left < Right;
+         when Binary.LEQ_Op                    => Value := Left <= Right;
+         when Binary.Greater_Op                => Value := Left > Right;
+         when Binary.GEQ_Op                    => Value := Left >= Right;
+         when others                           => Known := False;
+      end case;
+   end Get_Real_Test;
+
+   function Folded
+     (OT : Optional_Tree; From : Region_Ptr; Is_Number : Boolean)
+      return Optional_Tree
+   is
+      use type Rationals.Rational;
+      T : Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+      Value, Divisor : Rationals.Rational;
+      Is_Real, Known, Truth : Boolean;
+   begin
+      if T in Binary.Tree
+        and then Binary.Tree (T).Operator in Binary.Relational_Ops
+          | Binary.In_Op | Binary.Not_In_Op
+      then
+         Get_Real_Test (Binary.Tree (T), From, Truth, Known);
+         return
+           (if Known
+            then Static_Literal
+              (Boolean'Pos (Truth), Boolean_Symbol (From), From,
+               Find_Source_Pos (OT))
+            else Null_Optional_Tree);
+      end if;
+
+      Get_Number (OT, From, Value, Is_Real, Known);
+      if Known and then Is_Real then
+         if Is_Too_Large (Value) and then not Is_Number then
+            Sem_Error
+              (OT, "the value of this expression is too large for a floating "
+               & "point number");
+         end if;
+         return Real_Literal_For (Value, Find_Source_Pos (OT));
+      elsif T in Binary.Tree
+        and then Binary.Tree (T).Operator = Binary.Divide_Op
+      then
+         Get_Number
+           (Binary.Tree (T).Right_Operand, From, Divisor, Is_Real, Known);
+         if Known and then Is_Real and then Divisor = Rationals.Zero then
+            Get_Number
+              (Binary.Tree (T).Left_Operand, From, Value, Is_Real, Known);
+            if Known and then Is_Real then
+               Sem_Error (OT, "division by zero in a static expression");
+               return Real_Literal_For (Value, Find_Source_Pos (OT));
+            end if;
+         end if;
+      end if;
+      return Null_Optional_Tree;
+   end Folded;
+
+   function Is_Large_Number
+     (OT : Optional_Tree; From : Region_Ptr) return Boolean
+   is
+      Value : Rationals.Rational;
+      Is_Real, Known : Boolean;
+   begin
+      Get_Number (OT, From, Value, Is_Real, Known);
+      return Known and then Is_Real and then Is_Too_Large (Value);
+   end Is_Large_Number;
+
+   function Is_Signed_Integer (Sym : Sym_Ptr) return Boolean;
+
+   function Rounded
+     (Operand : Optional_Tree; Target : Sym_Ptr; From : Region_Ptr)
+      return Optional_Tree
+   is
+      Value : Rationals.Rational;
+      Is_Real, Known : Boolean;
+   begin
+      if Is_Signed_Integer (Target) or else Is_Modular (Target) then
+         Get_Number (Operand, From, Value, Is_Real, Known);
+         if Known and then Is_Real then
+            return Real_Literal_For
+              (Rationals.To_Rational (Rationals.To_Integer (Value)),
+               Find_Source_Pos (Operand));
+         end if;
+      end if;
+      return Operand;
+   end Rounded;
 
    function Is_Numeric (Sym : Sym_Ptr) return Boolean is
       Next : Sym_Ptr := Sym;
@@ -15488,6 +15667,20 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Null_Optional_Tree;
    end Chosen_Alternative;
 
+   function Is_Real_Test
+     (T : Binary.Tree; From : Region_Ptr; Value : in out Static_Integer)
+      return Boolean is
+   --  Return True if T is a static test of real numbers, and set Value to the
+   --  position number of its result
+      Truth, Known : Boolean;
+   begin
+      Get_Real_Test (T, From, Truth, Known);
+      if Known then
+         Value := Boolean'Pos (Truth);
+      end if;
+      return Known;
+   end Is_Real_Test;
+
    procedure Get_Position
      (OT : Optional_Tree; Its_Type : Sym_Ptr; From : Region_Ptr;
       Value : out Static_Integer; Known : out Boolean)
@@ -15635,6 +15828,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
             else
                Get_Name;
             end if;
+         elsif T in Binary.Tree
+           and then Is_Real_Test (Binary.Tree (T), From, Value)
+         then
+            Known := True;
          elsif T in Conditional.Tree then
             Get_Position
               (Conditional.Tree (T).Cond, Boolean_Symbol (From), From, Value,

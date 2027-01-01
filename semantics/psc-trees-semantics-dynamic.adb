@@ -25,6 +25,7 @@ with Ada.Text_IO; use Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 
 with PSC.Hash_Tables;
+with PSC.Rationals;
 with PSC.Interpreter;
 with PSC.Interpreter.Builtins;
 with PSC.Object_Access;
@@ -13872,9 +13873,16 @@ package body PSC.Trees.Semantics.Dynamic is
             --  Check whether is a "real" value
             for I in Lit'Range loop
                if Lit (I) = '.' then
-                  --  Found a ".", must be "real"
-                  return Interpreter.From_Univ_Real
-                           (Interpreter.Real_Value (Lit));
+                  --  Found a ".", must be "real".  The attribute 'Value
+                  --  does not always give the nearest number.
+                  begin
+                     return Interpreter.From_Univ_Real
+                       (Rationals.To_Real (Rationals.Value (Lit)));
+                  exception
+                     when Rationals.Invalid_Literal =>
+                        return Interpreter.From_Univ_Real
+                          (Interpreter.Real_Value (Lit));
+                  end;
                end if;
             end loop;
 

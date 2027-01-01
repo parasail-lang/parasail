@@ -1,0 +1,28 @@
+*** exact
+sum: TRUE
+third: TRUE
+power: TRUE
+huge: TRUE
+big: TRUE
+constant: TRUE
+membership: TRUE
+small: TRUE
+user's operator: TRUE
+number declaration: TRUE
+static
+ 0 3-3
+Exit status 0
+*** wrong
+wrong.adb:3:24: Error: division by zero in a static expression:
+wrong.adb:3:24: Info:   1.0 / 0.0
+wrong.adb:4:31: Error: the value of this expression is too large for a floating point number:
+wrong.adb:4:31: Info:   Huge
+wrong.adb:5:36: Error: the value of this expression is too large for a floating point number:
+wrong.adb:5:36: Info:   Huge * 2.0
+wrong.adb:6:22: Error: use of op "+" not resolved:
+wrong.adb:6:22: Info:   1 + 0.5
+wrong.adb:6:22: Error: Unable to resolve type:
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1
