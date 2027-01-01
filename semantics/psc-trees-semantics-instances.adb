@@ -48,6 +48,7 @@ with PSC.Trees.Unary;
 with PSC.Trees.While_Stmt;
 with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Nonreturning;
+with PSC.Trees.Semantics.Slice_Views;
 with PSC.Trees.Semantics.Strict_Ada;
 package body PSC.Trees.Semantics.Instances is
 
@@ -1063,6 +1064,23 @@ package body PSC.Trees.Semantics.Instances is
                   begin
                      for J in 1 .. Lists.Length (Sample) loop
                         Lists.Append (Result, Lists.Nth_Element (Sample, J));
+                     end loop;
+                  end;
+               elsif Not_Null (Binding)
+                 and then Tree_Ptr_Of (Binding).all in Obj_Decl.Tree
+                 and then Obj_Decl.Tree (Tree_Ptr_Of (Binding).all).Is_Ref
+                 and then Slice_Views.Is_Slice
+                   (Obj_Decl.Tree (Tree_Ptr_Of (Binding).all).Obj_Value)
+               then
+                  --  A slice for a formal object of mode "in out"
+                  declare
+                     Decls : constant Lists.List := Slice_Views.Declarations
+                       (Name_Of_Formal (Formal),
+                        Obj_Decl.Tree (Tree_Ptr_Of (Binding).all).Obj_Type,
+                        Obj_Decl.Tree (Tree_Ptr_Of (Binding).all).Obj_Value);
+                  begin
+                     for J in 1 .. Lists.Length (Decls) loop
+                        Lists.Append (Result, Lists.Nth_Element (Decls, J));
                      end loop;
                   end;
                elsif Not_Null (Binding) then

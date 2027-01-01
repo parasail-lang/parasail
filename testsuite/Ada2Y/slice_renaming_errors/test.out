@@ -1,0 +1,24 @@
+*** errors.adb
+errors.adb:6:24: Error: a named number cannot be renamed as an object of a given type, since its type is universal:
+errors.adb:6:24: Info:   N
+errors.adb:7:22: Error: a named number cannot be renamed as an object of a given type, since its type is universal:
+errors.adb:7:22: Info:   K
+errors.adb:7:22: Error: not resolved:
+errors.adb:7:22: Info: operand's type (Univ_Integer<>.)Univ_Integer<> does not match param type (Standard<>.)Float is new # 1 Float<>
+errors.adb:13:25: Error: not resolved:
+errors.adb:13:25: Info:   T1@Whole(T1@First .. T1@Last)
+errors.adb:13:25: Info: operand's type (Standard<>.)String is new # 3 Array_Type<> does not match param type ((Core<>.)Integers<>.)Integer<>
+errors.adb:18:7: Error: LHS not a variable:
+errors.adb:18:7: Info:   S
+errors.adb:24:4: Error: LHS not a variable:
+errors.adb:24:4: Info:   CS
+errors.adb:25:4: Error: LHS not a variable:
+errors.adb:25:4: Info:   CS(3)
+errors.adb:26:4: Error: LHS not a variable:
+errors.adb:26:4: Info:   CS
+errors.adb:27:4: Error: LHS not a variable:
+errors.adb:27:4: Info:   K
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1

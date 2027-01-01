@@ -54,6 +54,8 @@ package PSC.Trees.Obj_Decl is
       Partial_View : Optional_Tree;
       --  In strict Ada, the deferred constant that this one completes, or
       --  null.  It is not analyzed.
+      Is_Renamed_Value : Boolean := False;
+      --  True if a renaming of a value has been turned into a constant
    end record;
 
    function Make

@@ -2824,6 +2824,7 @@ with PSC.Trees.Compound_Stmt;
 with PSC.Trees.Semantics;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
+with PSC.Trees.Semantics.Slice_Views;
 with PSC.Trees.Semantics.Strict_Ada;
 
 package body Ada_Strict_Parser is
@@ -4999,7 +5000,16 @@ package body Ada_Strict_Parser is
       --  A slice has the indices of the array it comes from, so replace
       --  A (1 .. 5) (2 .. 3) by A (2 .. 3), and A (1 .. 5) (2) by A (2).
       --  TBD: Check the bounds of the inner slice
-      if T in Invocation.Tree then
+      if T in Invocation.Tree
+        and then not Is_Slice (LHS)
+        and then Not_Null (Invocation.Tree (T).Prefix)
+        and then Is_Slice (Invocation.Tree (T).Prefix)
+        and then Tree_Of (Invocation.Tree
+          (Tree_Of (Invocation.Tree (T).Prefix)).Prefix) in
+            Identifier.Tree | Selection.Tree
+      then
+         null;  --  See Semantics.Slice_Views.Expand
+      elsif T in Invocation.Tree then
          while Not_Null (Invocation.Tree (T).Prefix)
            and then Is_Slice (Invocation.Tree (T).Prefix)
          loop
@@ -7034,6 +7044,17 @@ package body Ada_Strict_Parser is
            (Qualifiers => (others => False), Operand => Comp_Type),
          Value, Aspects));
 
+   function Make_Renaming
+     (Name, Obj_Type, Value : Optional_Tree) return Optional_Tree is
+     (Obj_Decl.Make
+        (Name => Identifier.Tree (Tree_Of (Name)),
+         Is_Var => False,
+         Is_Const => False,
+         Is_Ref => True,
+         Is_Optional => False,
+         Obj_Type => Obj_Type,
+         Obj_Value => Value));
+
    function Make_Renamings
      (Names : Lists.List; Obj_Type, Value : Optional_Tree)
       return Lists.List is
@@ -7042,15 +7063,18 @@ package body Ada_Strict_Parser is
          Yyerror ("Only one name can be declared by a renaming",
            At_Token => (One_Tree, Lists.Nth_Element (Names, 2)));
       end if;
-      return Lists.Make ((1 => Obj_Decl.Make
-        (Name => Identifier.Tree
-           (Tree_Of (Lists.Nth_Element (Names, 1))),
-         Is_Var => False,
-         Is_Const => False,
-         Is_Ref => True,
-         Is_Optional => False,
-         Obj_Type => Obj_Type,
-         Obj_Value => Value)));
+      if Tree_Of (Value) in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Of (Value)).Prefix)
+        and then Lists.Length (Invocation.Tree (Tree_Of (Value)).Operands) = 1
+        and then Is_Range (Lists.Nth_Element
+          (Invocation.Tree (Tree_Of (Value)).Operands, 1))
+      then
+         return Semantics.Slice_Views.Declarations
+           (Lists.Nth_Element (Names, 1), Obj_Type, Value);
+      end if;
+      return Lists.Make
+        ((1 => Make_Renaming
+                 (Lists.Nth_Element (Names, 1), Obj_Type, Value)));
    end Make_Renamings;
 
    function Make_Exceptions (Names : Lists.List) return Lists.List is

@@ -1034,6 +1034,14 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return True for "subtype S is T'Class", or a subtype of S, and for a
    --  formal type in an instance whose actual type is class-wide
 
+   function Is_Named_Number
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name denotes a named number, RM 3.3.2
+
+   function Is_Variable (Name : Optional_Tree; From : Symbols.Region_Ptr)
+     return Boolean;
+   --  Return True if Name, which denotes an object, can be updated
+
    function Is_Slice_Of_Variable
      (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
    --  Return True for V (Low .. High), if V can be updated

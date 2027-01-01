@@ -4424,6 +4424,27 @@ package A2X.Core.Array_Types is
       Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
       Value : Array_Type)
       --  Implements A (First .. Last) := Value.  Check the length.
+    function "slice_range"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range)
+      return Countable_Ranges(Indexed_By).Countable_Range
+      --  Return Index_Set, or raise Constraint_Error if it is not null and
+      --  not within the bounds of A.  This and the next four are for the
+      --  renaming of a slice of a variable.
+    function "slice_first"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range)
+      return Indexed_By is (Index_Set.First)
+    function "slice_last"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range)
+      return Indexed_By is (Index_Set.Last)
+    function "slice_index"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
+      Index : Indexed_By) return Indexed_By
+      --  Return Index, or raise Constraint_Error if not in Index_Set
+    function "slice_end"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
+      First, Last : Indexed_By) return Indexed_By
+      --  Return Last, or raise Constraint_Error if First .. Last is not null
+      --  and not within Index_Set
     function Range_Length(First, Last : Indexed_By) return Univ_Integer
     function "and"(Left, Right : Array_Type) return Array_Type
     function "or"(Left, Right : Array_Type) return Array_Type
@@ -4791,6 +4812,38 @@ package body A2X.Core.Array_Types is
             A[I] := Slid[I]
         end loop
     end Set_Slice
+
+    function "slice_range"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range)
+      return Countable_Ranges(Indexed_By).Countable_Range is
+        if Index_Set.First <= Index_Set.Last
+          and then (Index_Set.First < A.Bounds.First
+            or else Index_Set.Last > A.Bounds.Last)
+        then
+            "check_failed"("slice is not within the bounds of the array")
+        end if
+        return Index_Set
+    end "slice_range"
+
+    function "slice_index"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
+      Index : Indexed_By) return Indexed_By is
+        if Index < Index_Set.First or else Index > Index_Set.Last then
+            "check_failed"("index is not within the bounds of the slice")
+        end if
+        return Index
+    end "slice_index"
+
+    function "slice_end"(A : Array_Type;
+      Index_Set : Countable_Ranges(Indexed_By).Countable_Range;
+      First, Last : Indexed_By) return Indexed_By is
+        if First <= Last
+          and then (First < Index_Set.First or else Last > Index_Set.Last)
+        then
+            "check_failed"("slice is not within the bounds of the array")
+        end if
+        return Last
+    end "slice_end"
 
     function Range_Length(First, Last : Indexed_By) return Univ_Integer is
         if Last < First then

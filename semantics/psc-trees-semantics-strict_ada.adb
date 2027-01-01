@@ -63,6 +63,7 @@ with PSC.Trees.Unary;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
 with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Static_Functions;
+with PSC.Trees.Semantics.Slice_Views;
 package body PSC.Trees.Semantics.Strict_Ada is
 
    use PSC.Symbols;
@@ -5173,7 +5174,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
       T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
       Sym : Sym_Ptr;
    begin
-      if T in Identifier.Tree then
+      if Slice_Views.Find (Name, From) /= null then
+         return True;
+      elsif T in Identifier.Tree then
          Sym := Lookup_In_Region_Chain (From, Identifier.Tree (T).Str);
       elsif T in Selection.Tree then
          if Extended_Type (Selection.Tree (T).Prefix, From) /= null then
@@ -5236,6 +5239,35 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end;
    end Is_Variable;
+
+   function Is_Named_Number
+     (Name : Optional_Tree; From : Region_Ptr) return Boolean is
+      Sym : Sym_Ptr;
+   begin
+      if Is_Null (Name)
+        or else Tree_Ptr_Of (Name).all not in Identifier.Tree | Selection.Tree
+      then
+         return False;
+      end if;
+      Sym := Name_Symbol (Name, From);
+      if Sym = null or else Is_Null (Sym.Definition)
+        or else Tree_Ptr_Of (Sym.Definition).all not in Obj_Decl.Tree
+        or else not Is_Strict_Ada_Region (Sym.Enclosing_Region)
+        or else (for some C of Sym_Name (Sym) => C = '@')
+      then
+         return False;
+      end if;
+      declare
+         Decl : Obj_Decl.Tree renames
+           Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all);
+      begin
+         return Is_Null (Decl.Obj_Type) and then Not_Null (Decl.Obj_Value)
+           and then
+             (if Decl.Is_Ref
+              then Is_Named_Number (Decl.Obj_Value, Sym.Enclosing_Region)
+              else Decl.Is_Const and then not Decl.Is_Renamed_Value);
+      end;
+   end Is_Named_Number;
 
    function Is_Slice_Of_Variable
      (Name : Optional_Tree; From : Region_Ptr) return Boolean is
@@ -7501,6 +7533,10 @@ package body PSC.Trees.Semantics.Strict_Ada is
                or else Type_Symbol (Iter.Obj_Value, From) /= null))
          then
             return;
+         end if;
+         if Is_Of then
+            Slice_Views.Find_Range (Iter.Obj_Value, From);
+            Slice_Views.Expand_Name (Iter.Obj_Value, From);
          end if;
          Container := Extended_Type (Iter.Obj_Value, From);
          if Is_Of and then Container /= null and then Is_Array (Container)

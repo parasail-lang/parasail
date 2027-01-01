@@ -1,0 +1,17 @@
+*** main.adb
+bcd 2 4 cd
+aXcYef XcY cY
+aYcXef
+acX!ef
+a--!ef
+ok! ok ok
+apl"ef
+ 1 2; 8 9; 1 7; 1 2; 1 2;
+by ACCESS
+abXYZf
+ab++Zf
+apl==f pl=
+index outside the slice
+index outside the slice
+apl==f 2
+Exit status 0

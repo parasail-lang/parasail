@@ -53,6 +53,7 @@ with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
 with PSC.Trees.Semantics.Nonreturning;
+with PSC.Trees.Semantics.Slice_Views;
 with PSC.Trees.Semantics.Static_Functions;
 with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Strict_Ada;
@@ -20337,6 +20338,8 @@ package body PSC.Trees.Semantics.Static is
          end if;
 
          Check_Predicates (Value);
+         Slice_Views.Find_Range (Value, Region);
+         Slice_Views.Expand_Name (Value, Region);
          if Tree_Ptr_Of (Value).all not in Invocation.Tree then
             Lists.Append (New_Actuals, New_Actual);
             return;
@@ -20359,7 +20362,7 @@ package body PSC.Trees.Semantics.Static is
                      Prefix => Identifier.Make
                        ("Set_Slice", Source_Pos => Pos),
                      Operands => Lists.Make
-                       ((Strict_Ada.Unresolved_Copy (Conv.Prefix),
+                       ((Slice_Views.Sliced_Array (Conv.Prefix),
                          Strict_Ada.Unresolved_Copy
                            (Lists.Nth_Element (Conv.Operands, 1)),
                          Copy_Tree (Copy_Name))),
@@ -28289,9 +28292,16 @@ package body PSC.Trees.Semantics.Static is
       end if;
    end Check_Type_Freezing;
 
+   procedure Add_Implicit_Dereference
+     (Name : in out Optional_Tree; Region : Region_Ptr;
+      Is_Prefix : Boolean := False);
+   --  If Name, which has not been visited, denotes an access object, then
+   --  replace it by Name.all
+
    procedure Obj_Decl_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Obj_Decl.Tree) is
       Was_In_Bound_Decl : constant Boolean := In_Bound_Decl;
+      Is_Slice_View : constant Boolean := Slice_Views.Is_View (T);
 
       procedure Add_Check (Test : Optional_Tree) is
       --  Do Test after the initialization of the object
@@ -28317,9 +28327,26 @@ package body PSC.Trees.Semantics.Static is
       end Check_Default;
    begin
       if T.Is_Ref and then Is_Strict (Visitor) then
+         Slice_Views.Find_Range (T.Obj_Value, Visitor.Decl_Region);
+         if Slice_Views.Is_Whole (T) then
+            Add_Implicit_Dereference
+              (T.Obj_Value, Visitor.Decl_Region, Is_Prefix => True);
+         end if;
          Strict_Ada.Mark_View (T.Obj_Value, Visitor.Decl_Region);
       end if;
-      if T.Is_Const and then Is_Strict (Visitor)
+      if T.Is_Ref and then Is_Strict (Visitor)
+        and then Strict_Ada.Is_Named_Number (T.Obj_Value, Visitor.Decl_Region)
+      then
+         if Is_Null (T.Obj_Type) then
+            --  The renaming of a number is a number, RM 8.5.1
+            T.Is_Ref := False;
+            T.Is_Const := True;
+         else
+            Sem_Error
+              (T.Obj_Value, "a named number cannot be renamed as an object of"
+               & " a given type, since its type is universal");
+         end if;
+      elsif T.Is_Const and then Is_Strict (Visitor)
         and then Is_Null (T.Obj_Type) and then Not_Null (T.Obj_Value)
         and then (for all C of Strings.To_String (T.Name.Str) => C /= '@')
       then
@@ -28518,7 +28545,14 @@ package body PSC.Trees.Semantics.Static is
                     and then Denotes_New_Value (T.Obj_Value)
                   then
                      --  A renaming of a value is a constant
-                     if New_Obj.Enclosing_Region.Kind /= Loop_Param_Region_Kind
+                     if Slice_Views.Find (Name, Visitor.Decl_Region) /= null
+                     then
+                        Slice_Views.Add_Alias
+                          (New_Obj,
+                           Slice_Views.Find (Name, Visitor.Decl_Region));
+                     elsif New_Obj.Enclosing_Region.Kind /=
+                         Loop_Param_Region_Kind
+                       and then not Is_Slice_View
                        and then Strict_Ada.Is_Slice_Of_Variable
                          (Name, Visitor.Decl_Region)
                      then
@@ -28529,6 +28563,7 @@ package body PSC.Trees.Semantics.Static is
                      end if;
                      T.Is_Ref := False;
                      T.Is_Const := True;
+                     T.Is_Renamed_Value := True;
                   elsif Is_Strict (Visitor) and then not T.Is_Ref
                     and then Ada.Strings.Fixed.Index
                       (Sym_Name (New_Obj), "@") = 0
@@ -30315,6 +30350,20 @@ package body PSC.Trees.Semantics.Static is
          --  This means that after Inherit_Decl creates a copy of
          --  a declaration, we don't re-lookup identifiers.
          --  (Ditto for module_instantiations, by the way.)
+         if Slice_Views.Any_Views and then Is_Strict (Visitor)
+           and then Visitor.Context in Operand_Or_Agg_Contexts
+         then
+            declare
+               Equiv : Optional_Tree := Optional (T'Access);
+            begin
+               Slice_Views.Expand_Name (Equiv, Visitor.Decl_Region);
+               if Tree_Ptr_Of (Equiv).all in Invocation.Tree then
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  return;
+               end if;
+            end;
+         end if;
          Set_Identifier_Sem_Info
            (Visitor.Decl_Region, Visitor.Context, T,
             Prefix => Null_Optional_Tree, Prefix_Type => null);
@@ -30431,12 +30480,6 @@ package body PSC.Trees.Semantics.Static is
       end if;
       return Null_Optional_Tree;
    end Attribute_Of_Subtype;
-
-   procedure Add_Implicit_Dereference
-     (Name : in out Optional_Tree; Region : Region_Ptr;
-      Is_Prefix : Boolean := False);
-   --  If Name, which has not been visited, denotes an access object, then
-   --  replace it by Name.all
 
    procedure Property_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Property.Tree) is
@@ -31272,6 +31315,35 @@ package body PSC.Trees.Semantics.Static is
          T.LHS := Dereferenced;
          Assign_Stmt_Action (Visitor, T);
          return;
+      end if;
+
+      if Is_Strict (Visitor) then
+         Slice_Views.Find_Range (T.LHS, Visitor.Decl_Region);
+      end if;
+      if T.Assign_Operator = Assign_Op and then Is_Strict (Visitor)
+        and then (Slice_Views.Find (T.LHS, Visitor.Decl_Region) /= null
+                  or else Slice_Views.Is_Slice (T.LHS))
+      then
+         declare
+            Pos : constant Source_Positions.Source_Position :=
+              Find_Source_Pos (T.LHS);
+            Slice : Optional_Tree := T.LHS;
+            Equiv : Optional_Tree;
+         begin
+            Slice_Views.Expand_Name (Slice, Visitor.Decl_Region);
+            Equiv := Invocation.Make
+              (Kind => Invocation.Operation_Call,
+               Prefix => Identifier.Make ("Set_Slice", Pos),
+               Operands => Lists.Make
+                 ((Invocation.Tree (Tree_Ptr_Of (Slice).all).Prefix,
+                   Lists.Nth_Element
+                     (Invocation.Tree (Tree_Ptr_Of (Slice).all).Operands, 1),
+                   T.RHS)),
+               Source_Pos => T.Source_Pos);
+            Visit (Equiv, Visitor);
+            T.Sem_Info := Sem_Info (Equiv);
+            return;
+         end;
       end if;
 
       case T.Assign_Operator is
@@ -33827,6 +33899,12 @@ package body PSC.Trees.Semantics.Static is
              "Set_Slice"
          then
             Add_Slice_Bounds (T);
+            if Slice_Views.Is_Constant
+              (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region)
+            then
+               Sem_Error
+                 (Lists.Nth_Element (T.Operands, 1), "LHS not a variable");
+            end if;
          end if;
 
          if Lists.Length (T.Operands) = 1 and then Is_Strict (Visitor)
@@ -34480,6 +34558,10 @@ package body PSC.Trees.Semantics.Static is
             Put_Line (" (already analyzed)");
          end if;
          return;
+      end if;
+
+      if Is_Strict (Visitor) then
+         Slice_Views.Expand (T, Visitor.Decl_Region);
       end if;
 
       if Is_Strict (Visitor) and then Not_Null (T.Prefix)
@@ -36718,11 +36800,19 @@ package body PSC.Trees.Semantics.Static is
 
       if Is_Strict (Visitor) and then Context not in Operation_Name_Contexts
       then
-         --  P.L, where L is a literal of a type derived in the package P
+         --  P.L, where L is a literal of a type derived in the package P, or
+         --  P.S, where S is a view of a slice
          declare
             Equiv : Optional_Tree :=
               Strict_Ada.Inherited_Literal (T, Visitor.Decl_Region);
          begin
+            if Is_Null (Equiv) and then Slice_Views.Any_Views then
+               Equiv := Optional (T'Access);
+               Slice_Views.Expand_Name (Equiv, Visitor.Decl_Region);
+               if Tree_Ptr_Of (Equiv).all in Selection.Tree then
+                  Equiv := Null_Optional_Tree;
+               end if;
+            end if;
             if Not_Null (Equiv) then
                Visitor.Context := Context;
                Visit (Equiv, Visitor);

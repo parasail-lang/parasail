@@ -66,6 +66,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | Static expression functions in the definitions of types; rules for the aspect `Static` and for named numbers | 6.8, 4.9, 3.3.2 | `rm_6_8_static_functions_plan.md` | `Tests_RM_6_8` | the plan lists illegal uses that are accepted |
 | `'Enum_Rep`, `'Enum_Val`, and the rules for enumeration representation clauses | 13.4 | `rm_13_4_enum_codes_plan.md` | `Tests_RM_13_4` | objects still hold position numbers, also for `Unchecked_Conversion` |
 | The attribute `'Nonblocking` | 9.5 | `rm_13_4_enum_codes_plan.md` | `Tests_RM_9_5` (C950050) | GNAT 16 does not have it |
+| Renaming of a slice of a variable, and of a named number without a type | 8.5.1 | `rm_8_5_1_slice_renaming_plan.md` | `Tests_RM_8_5_1` | not `S renames V (T)` with a subtype T; also as the actual for a formal `in out` object |
 | The conventions `C_Variadic_n` | B.3 | `rm_B_3_c_variadic_plan.md` | `Tests_RM_B_3` | only the rules, since `Import` is not supported |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 
@@ -75,16 +76,15 @@ one subclause.
 ## 2. Remaining, in order
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
-the others keep their numbers, since other notes refer to them. Items 14 to 17, 19 to 21 and 23 are done as well. The order since 2026-12-31: the
+the others keep their numbers, since other notes refer to them. Items 14 to 21 and 23 are done as well. The order since 2026-12-31: the
 range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4;
 objectives, tests and `rm_3_10_access_to_subprogram_plan.md` are ready, and the plan awaits the user's review), 16 (done), the small
-items 15, 17, 19, 20 and 21 (done), and then 18 and 22. An aspect that has
+items 15, 17, 19, 20 and 21 (done), 18 (done), and then 22. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
 | | Feature | RM | Today | Size |
 |---|---|---|---|---|
-| 18 | Renaming of a slice of a variable, and of a named number without a type | 8.5.1 | "Not yet supported"; `K renames N;` is not resolved (`K : constant Integer renames N;` works) | medium |
 | 22 | The rules for preelaborated and pure units, with `Preelaborable_Initialization` and its attribute | 10.2.1 | not checked | medium |
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
