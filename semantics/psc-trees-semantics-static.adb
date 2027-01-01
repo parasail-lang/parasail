@@ -12124,15 +12124,55 @@ package body PSC.Trees.Semantics.Static is
            (Tree_Ptr_Of (Sym.Definition).all).Partial_View);
    end Partial_View;
 
+   function Is_Before (Left, Right : Source_Positions.Source_Position)
+     return Boolean;
+
+   function Precedes_Full_View
+     (Partial : Optional_Tree; Sym : Sym_Ptr; Region : Region_Ptr)
+      return Boolean is
+   --  Region is in the package of the private type Sym.  Return True if it
+   --  belongs to a declaration, such as an expression function or a nested
+   --  package, that is between Partial and the full declaration, where the
+   --  type is still private (RM 7.3.1).  The parser moves the full declaration
+   --  to the visible part, so only the positions in the source tell.
+      Next : Region_Ptr := Region;
+      Is_Within : Boolean := False;
+   begin
+      while Next /= Sym.Enclosing_Region loop
+         if Next = null then
+            return False;  --  In the body of the package
+         end if;
+         if Next.Associated_Symbol /= null then
+            --  The functions for the aspects of Partial have its position.
+            --  What is in the body of a nested unit comes later, or is in
+            --  some other file, even if the unit is declared there.
+            if Is_Before
+                (Next.Associated_Symbol.Source_Pos, Find_Source_Pos (Partial))
+              or else not Is_Before
+                (Next.Associated_Symbol.Source_Pos, Sym.Source_Pos)
+            then
+               return False;
+            end if;
+            Is_Within := True;
+         end if;
+         Next := Next.Enclosing_Region;
+      end loop;
+      return Is_Within;
+   end Precedes_Full_View;
+
    function Is_Hidden_From
      (Of_Type : Type_Sem_Ptr; Region : Region_Ptr) return Boolean is
    --  Return True if Of_Type itself has a full declaration that is not
    --  visible in Region
      (Not_Null (Partial_View (Of_Type))
-      and then not Region_Encloses_Region
-        (Encloser =>
-           Strict_Type_Symbol (Of_Type.U_Base_Type).Enclosing_Region,
-         Enclosed => Region));
+      and then
+        (not Region_Encloses_Region
+           (Encloser =>
+              Strict_Type_Symbol (Of_Type.U_Base_Type).Enclosing_Region,
+            Enclosed => Region)
+         or else Precedes_Full_View
+           (Partial_View (Of_Type), Strict_Type_Symbol (Of_Type.U_Base_Type),
+            Region)));
 
    function Is_Private_In
      (Of_Type : Type_Sem_Ptr; Region : Region_Ptr) return Boolean is
@@ -25204,6 +25244,8 @@ package body PSC.Trees.Semantics.Static is
       end loop;
    end Copy_Deferred_Operations;
 
+   function View_From (R : Region_Ptr) return Region_Ptr;
+
    procedure Analyze_Annotation (T : in out Annotation.Tree) is
       --  Analyze annotation, now that other semantic analysis has been
       --  performed
@@ -25217,7 +25259,9 @@ package body PSC.Trees.Semantics.Static is
             Annotation_Visitor : Sem_Second_Pass_Visitor;
             Saved_Current_Module : constant Module_Sem_Ptr := Current_Module;
             Was_In_Contract : constant Boolean := Strict_Ada.In_Contract;
+            Outer_View : constant Region_Ptr := View_Region;
          begin
+            View_Region := View_From (Annotation_Sem.Nested_Region);
             --  The names in a contract are resolved at the end of the
             --  enclosing list of declarations.
             Strict_Ada.In_Contract :=
@@ -25268,9 +25312,11 @@ package body PSC.Trees.Semantics.Static is
             --  Restore Find_Enclosing_Module fallback
             Current_Module := Saved_Current_Module;
             Strict_Ada.In_Contract := Was_In_Contract;
+            View_Region := Outer_View;
          exception
             when others =>
                Strict_Ada.In_Contract := Was_In_Contract;
+               View_Region := Outer_View;
                raise;
          end;
       end if;
@@ -28244,6 +28290,7 @@ package body PSC.Trees.Semantics.Static is
 
    function Is_Before (Left, Right : Source_Positions.Source_Position)
      return Boolean is
+   --  Return True if both are in one file, and Left comes first
       use type Source_Positions.Line_Number;
       use type Source_Positions.Column_Number;
       use type Strings.U_String_Index;
@@ -37006,8 +37053,15 @@ package body PSC.Trees.Semantics.Static is
          elsif Tree_Ptr_Of (T.Prefix).all in Identifier.Tree
            and then Sym_Name (Identifier.Tree
              (Tree_Ptr_Of (T.Prefix).all)) (1) = '@'
+           and then not
+             (Sym_Name (Identifier.Tree (Tree_Ptr_Of (T.Prefix).all)) = "@V"
+              and then Not_Null (Partial_View (Prefix_Type))
+              and then Precedes_Full_View
+                (Partial_View (Prefix_Type),
+                 Strict_Type_Symbol (Prefix_Type.U_Base_Type), View_Region))
          then
-            --  The front end itself refers to @Ancestor.Comp
+            --  The front end itself refers to @Ancestor.Comp.  But @V.Comp is
+            --  in the Type_Invariant of a type, perhaps of its private view.
             return False;
          end if;
          loop

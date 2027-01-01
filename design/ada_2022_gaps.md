@@ -85,7 +85,8 @@ The user chose these gaps of section 4 to be closed next (2027-01-01):
 * `C + 1` for a value C of an enumeration type is rejected, as is `B + 1` for a Boolean (4.5.3): done 2027-01-01.
 * A call that fits two visible subprograms is reported as ambiguous, also for two renamings (8.4 (11), 8.6): done 2027-01-01.
 * `X'Access` and `X'Unchecked_Access` require that X is aliased (3.10.2 (24)): done 2027-01-01.
-* The components of a private type are not to be visible before its full declaration.
+* The full view of a private type is not visible before its full declaration, for example in an expression function or a
+  precondition (7.3.1, 13.1.1 (11)): done 2027-01-01.
 * Static expressions of type universal_real, and named numbers, are to be exact.
 
 The other gaps of section 4 have no order yet. An aspect that has no effect gives a warning since 2026-12-28; the table in
@@ -217,9 +218,6 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   another package inherits it (found 2026-12-29 with A.18).
 * `List (C) := 1;`, where C is a cursor of `Stable`, gives the message `"Reference" is not visible` without a position, besides
   the right one (found 2026-12-29).
-* Within the visible part of a package, the components of a private type are visible before its full declaration, for
-  example in an expression function or in `Type_Invariant => T.Count = 0`. `Default_Initial_Condition` and
-  `Type_Invariant'Class` have a check of their own.
 
 ## 5. What worked already at the time of the survey
 

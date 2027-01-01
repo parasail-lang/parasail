@@ -1,0 +1,29 @@
+*** hidden.ads
+hidden.ads:4:47: Error: "Count" is not a visible component of @V
+hidden.ads:4:47: Error: "Count" is not visible
+hidden.ads:7:45: Error: "Count" is not a visible component of X
+hidden.ads:7:45: Error: "Count" is not visible
+hidden.ads:12:48: Error: "Count" is not a visible component of X
+hidden.ads:12:48: Error: "Count" is not visible
+hidden.ads:15:45: Error: "Count" is not a visible component of X
+hidden.ads:15:45: Error: "Count" is not visible
+hidden.ads:8:44: Error: use of op ">" not resolved:
+hidden.ads:8:44: Info:   (X > X)
+hidden.ads:9:44: Error: use of X not resolved:
+hidden.ads:9:44: Info:   (X(1))
+ 10 semantic errors found
+---- All done ----
+
+Exit status 1
+*** contract.ads
+contract.ads:3:38: Error: "Count" is not a visible component of X
+contract.ads:3:38: Error: "Count" is not visible
+contract.ads:4:39: Error: "Count" is not a visible component of X
+contract.ads:4:39: Error: "Count" is not visible
+ 4 semantic errors found
+---- All done ----
+
+Exit status 1
+*** generics.adb
+ 9
+Exit status 0
