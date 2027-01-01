@@ -120,6 +120,10 @@ package body PSC.Trees.Semantics.Loop_Rules is
             declare
                Low, High : Long_Long_Integer;
             begin
+               Strict_Ada.Get_Truth (OT, From, Left, Known);
+               if Known then
+                  return Left;
+               end if;
                Strict_Ada.Evaluate
                  (Binary.Tree (T).Left_Operand, From, Low, Known);
                if Known then
@@ -149,7 +153,8 @@ package body PSC.Trees.Semantics.Loop_Rules is
                Known);
          end if;
       end;
-      return False;
+      Strict_Ada.Get_Truth (OT, From, Left, Known);
+      return Left;
    end Static_Boolean;
 
    function Aspect_Item (Op : Operation.Tree; Mark : String)

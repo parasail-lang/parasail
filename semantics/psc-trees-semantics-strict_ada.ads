@@ -25,6 +25,8 @@ with PSC.Trees.For_Loop_Construct;
 with PSC.Trees.Type_Decl;
 with PSC.Trees.Invocation;
 with PSC.Trees.Operation;
+with PSC.Trees.Property;
+with PSC.Trees.Selection;
 
 package PSC.Trees.Semantics.Strict_Ada is
    --  Support for subtypes that know their bounds, in strict Ada.
@@ -235,6 +237,33 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  and its predicates.  Is_Known is False if that is not static, or not
    --  understood.
 
+   procedure Get_Truth
+     (OT : Optional_Tree; From : Symbols.Region_Ptr;
+      Value, Known : out Boolean);
+   --  Set Known if OT is a static Boolean expression.  Value is its value.
+
+   procedure Get_Position
+     (OT : Optional_Tree; Its_Type : Symbols.Sym_Ptr;
+      From : Symbols.Region_Ptr;
+      Value : out Static_Integer; Known : out Boolean);
+   --  Set Known if OT is a static expression of a discrete type.  Value is
+   --  its position number.  Its_Type is the expected type, or null.
+
+   function Literals_Of (Sym : Symbols.Sym_Ptr) return Lists.List;
+   --  Return the literals of an enumeration type declared in strict Ada,
+   --  each with a "#" in front, or an empty list for other types
+
+   function Static_Attribute
+     (T : Property.Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  Return the value of a static Boolean attribute, P'Nonblocking, or a
+   --  null tree if T is something else
+
+   function Inherited_Literal
+     (T : Selection.Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  If T is P.L, where P is a package that does not declare L, and the
+   --  derived enumeration type D in P has the literal L, then return
+   --  P.D'Val (<position of L>), else a null tree
+
    function Static_Literal
      (Position : Static_Integer; Sym : Symbols.Sym_Ptr;
       From : Symbols.Region_Ptr; Pos : Source_Positions.Source_Position)
@@ -246,12 +275,19 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return True if a bound of subtype Sym certainly depends on a variable,
    --  so that the subtype is not static
 
+   function Depends_On_Variable
+     (OT : Optional_Tree; From : Symbols.Region_Ptr; Depth : Natural := 0)
+      return Boolean;
+   --  Return True if the value of OT certainly depends on a variable or
+   --  parameter, so that it is not static
+
    procedure Expand_Local_Numbers
      (Def : Optional_Tree; From : Symbols.Region_Ptr);
    --  If Def is a numeric type like Floats (N).Float, where N is a named
    --  number that is declared in a subprogram or block and not by a literal,
    --  then replace N by its value, since such a number is a local object,
-   --  while type descriptors are made before the program runs.
+   --  while type descriptors are made before the program runs.  Do the same
+   --  for calls of static functions, conditional expressions and so on.
 
    procedure Check_Fixed_Point
      (T : Type_Decl.Tree; From : Symbols.Region_Ptr);

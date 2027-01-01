@@ -1057,6 +1057,8 @@ package body PSC.Trees.Semantics.Globals is
 
    ------------------------ Nonblocking ------------------------
 
+   function Is_Unknown_Formal (Op_Sem : Operation_Sem_Ptr) return Boolean;
+
    function Region_Allows_Blocking
      (From : Region_Ptr; Explicit_Only : Boolean := False) return Boolean;
    --  Return True if the innermost program unit that encloses From, or is
@@ -1220,7 +1222,7 @@ package body PSC.Trees.Semantics.Globals is
                   then
                      return not Aspect_Is_True
                        (Aspect_Value (Aspects_Of (Sym), "nonblocking"),
-                        Sym.Enclosing_Region);
+                        Region);
                   elsif not Explicit_Only
                     and then Not_Null (Aspect_Value (Aspects_Of (Sym), "pure"))
                   then
@@ -1290,6 +1292,43 @@ package body PSC.Trees.Semantics.Globals is
          return Region_Allows_Blocking (Sym.Enclosing_Region);
       end if;
    end Subtype_Allows_Blocking;
+
+   package Open_Lists is new Ada.Containers.Vectors (Positive, Sym_Ptr);
+
+   Open_Prefixes : Open_Lists.Vector;
+   --  The prefixes whose values Get_Nonblocking is computing
+
+   procedure Get_Nonblocking
+     (Prefix : Optional_Tree; From : Region_Ptr; Value, Known : out Boolean)
+   is
+      Sym : constant Sym_Ptr := Strict_Ada.Name_Symbol (Prefix, From);
+   begin
+      Value := True;
+      Known := Sym /= null;
+      if not Known or else Open_Prefixes.Contains (Sym) then
+         --  For "generic with procedure P; package G with Nonblocking =>
+         --  P'Nonblocking" the value of P depends on that of G
+         return;
+      end if;
+      Open_Prefixes.Append (Sym);
+      if Sym.Kind = Type_Sym_Kind then
+         Value := not Subtype_Allows_Blocking (Sym)
+           or else Ada.Strings.Fixed.Tail
+             (Lower (Subtree_Image (Prefix)), 5) = "@base";
+      elsif Op_Of (Sym) /= null then
+         Value := Is_Unknown_Formal (Op_Of (Sym))
+           or else not Allows_Blocking (Op_Of (Sym));
+      elsif Sym.Kind = Module_Sym_Kind and then Sym.Nested_Region /= null then
+         Value := not Region_Allows_Blocking (Sym.Nested_Region);
+      else
+         Known := False;
+      end if;
+      Open_Prefixes.Delete_Last;
+   exception
+      when others =>
+         Open_Prefixes.Clear;
+         raise;
+   end Get_Nonblocking;
 
    function Has_Task (Sym : Sym_Ptr; Depth : Natural := 0) return Boolean is
    --  Return True if an object of the type is or has a task
@@ -3131,7 +3170,13 @@ package body PSC.Trees.Semantics.Globals is
       Known : Boolean := True;
       Ignored : Boolean := False;
    begin
-      if Not_Null (Value) then
+      if Not_Null (Value)
+        and then
+          (From.Kind /= Module_Region_Kind
+           or else Num_Symbols_In_Region (From) > 0)
+         --  The region of a generic unit is empty.  Its instances are
+         --  checked, and at least one is made for the purpose.
+      then
          Ignored := Loop_Rules.Static_Boolean (Value, From, Known);
       end if;
       if not Known then
@@ -3507,7 +3552,8 @@ package body PSC.Trees.Semantics.Globals is
    end Check_Aspects;
 
    procedure Check_Aspects
-     (Aspects : Lists.List; From : Region_Ptr)
+     (Aspects : Lists.List; From : Region_Ptr;
+      Inside : Region_Ptr := null)
    is
       Value : constant Optional_Tree := Aspect_Value (Aspects, "global");
       Ignored : Global_Set;
@@ -3519,7 +3565,8 @@ package body PSC.Trees.Semantics.Globals is
       if not Is_In_Library
         (Find_Source_Pos (Aspect_Value (Aspects, "nonblocking")))
       then
-         Check_Nonblocking_Value (Aspects, From);
+         Check_Nonblocking_Value
+           (Aspects, (if Inside /= null then Inside else From));
       end if;
    end Check_Aspects;
 

@@ -1,0 +1,9 @@
+*** main.adb
+ 1 5 9
+ 9 9
+ 5 9 0
+ 1099511627776'b'
+TRUE
+'A' 1
+Constraint_Error
+Exit status 0

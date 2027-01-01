@@ -1,0 +1,42 @@
+*** errors.adb
+errors.adb:10:23: Error: The codes must be in the order of the enumeration literals (RM 13.4(6)):
+errors.adb:10:23: Info:   5
+errors.adb:12:23: Error: The codes must be in the order of the enumeration literals (RM 13.4(6)):
+errors.adb:12:23: Info:   5
+errors.adb:14:8: Error: There is no code for C (RM 13.4(6)):
+errors.adb:14:8: Info:   function E_5@Enum_Codes()
+  return Standard.Boolean is (#True)
+errors.adb:16:33: Error: There is already a code for B:
+errors.adb:16:33: Info:   B => 6
+errors.adb:18:26: Error: There are more codes than values of the enumeration type (RM 13.4(4)):
+errors.adb:18:26: Info:   4
+errors.adb:22:20: Error: The code of an enumeration literal must be a static integer expression (RM 13.4(6)):
+errors.adb:22:20: Info:   Var
+errors.adb:25:8: Error: Only the representation of an enumeration type can be specified by an aggregate (RM 13.4(5)):
+errors.adb:25:8: Info:   function Int@Enum_Codes()
+  return Standard.Boolean is (#True)
+errors.adb:29:8: Error: "S_10" is not a first subtype (RM 13.4(5)):
+errors.adb:29:8: Info:   function S_10@Enum_Codes()
+  return Standard.Boolean is (#True)
+errors.adb:35:14: Error: use of Standard.Integer'Val not resolved:
+errors.adb:35:14: Info:   Standard.Integer'Val(E_1'Pos(1))
+errors.adb:35:14: Info: operation name Standard.Integer'Val has no interpretation
+errors.adb:35:14: Error: Cannot resolve type of selector:
+errors.adb:35:14: Error: use of general invocation not resolved:
+errors.adb:35:14: Info:   E_1'Enum_Rep(1)
+errors.adb:35:14: Info: operation name Standard.Integer'Pos has no interpretation
+errors.adb:35:14: Info: operand (case Standard.Integer'Val(E_1'Pos(1)) is [0] => 1; [1] => 5; [2] => 9; [ .. ] => 0) has no interpretation
+errors.adb:35:14: Error: Cannot resolve type:
+errors.adb:37:23: Error: The value must be of an integer type:
+errors.adb:37:23: Info:   F
+errors.adb:38:17: Error: there is no attribute "Enum_Rep"
+errors.adb:38:17: Error: @Enum_Rep is not defined in (Standard<>.)Float is new # 1 Float<>:
+errors.adb:38:17: Info:   @Enum_Rep
+errors.adb:38:16: Error: use of Float'Enum_Rep not resolved:
+errors.adb:38:16: Info:   Float'Enum_Rep(F)
+errors.adb:38:16: Info: operation name Float'Enum_Rep has no interpretation
+errors.adb:38:16: Error: Cannot resolve type:
+ 22 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -454,6 +454,9 @@ type_declaration :
           ($6.List,
            (if $5.Def_Kind = Direct_Def and then Is_Operation ($5.Def_Tree)
             then A_Subprogram_Access_Type else A_Type));
+        Check_Variadic
+          ($6.List, (if $5.Def_Kind = Direct_Def then $5.Def_Tree
+                     else Null_Optional_Tree));
         Last_Delta := Null_Optional_Tree;
         if $5.Def_Kind /= Direct_Def or else not Is_Operation ($5.Def_Tree)
         then
@@ -3643,11 +3646,71 @@ package body Ada_Strict_Parser is
    procedure Note_Class_Contract (Pos : PSC.Source_Positions.Source_Position);
    --  Pre'Class or Post'Class is given at Pos
 
+   procedure Check_Variadic (Aspects : Lists.List; Spec : Optional_Tree) is
+   --  Check a convention C_Variadic_n, RM B.3 (60.16/5).  Spec is the
+   --  subprogram or access-to-subprogram type, if it is one.
+      Prefix : constant String := "c_variadic";
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Of (Lists.Nth_Element (Aspects, I)));
+            Name : constant String :=
+              (if Lower (Id_Str (Aspect.Key)) = "convention"
+                 and then Is_Id (Aspect.Referent)
+               then Id_Str (Aspect.Referent) else "");
+            Digits_First : constant Natural :=
+              Name'First + Prefix'Length + 1;
+            Needed : Natural := 0;
+         begin
+            if Name'Length < Prefix'Length
+              or else Lower (Name (Name'First .. Digits_First - 2)) /= Prefix
+            then
+               null;
+            elsif Name'Length not in Prefix'Length + 2 .. Prefix'Length + 5
+              or else Name (Digits_First - 1) /= '_'
+              or else (for some C of Name (Digits_First .. Name'Last) =>
+                         C not in '0' .. '9')
+              or else (Name (Digits_First) = '0'
+                       and then Digits_First < Name'Last)
+            then
+               Complain ("the convention of a variadic function of C must be "
+                         & "C_Variadic_n, where n is the number of its fixed "
+                         & "parameters", Find_Source_Pos (Aspect.Referent));
+            elsif Is_Null (Spec)
+              or else Tree_Of (Qualifier.Unqualified_Tree (Spec)) not in
+                Operation.Tree
+            then
+               Complain ("the convention " & Name & " can only be specified "
+                         & "for a subprogram or an access-to-subprogram type",
+                         Find_Source_Pos (Aspect.Referent));
+            else
+               Needed := Natural'Value (Name (Digits_First .. Name'Last));
+               if Lists.Length (Operation.Tree (Tree_Of
+                 (Qualifier.Unqualified_Tree (Spec))).Operation_Inputs) <
+                   Needed
+               then
+                  Complain ("the convention " & Name & " needs at least"
+                            & Needed'Image & " parameter"
+                            & (if Needed = 1 then "" else "s"),
+                            Find_Source_Pos (Aspect.Referent));
+               end if;
+            end if;
+         end;
+      end loop;
+   end Check_Variadic;
+
    procedure Check_Aspects
      (Aspects : Lists.List; Kind : PSC.Ada_Aspects.Entity_Kind) is
    --  Report the aspects in the specification for an entity that are not
    --  known, RM 13.1.1 (14, 39)
    begin
+      if Kind not in A_Type | A_Subprogram_Access_Type | A_Subprogram
+        | A_Protected_Subprogram
+      then
+         --  The others are checked with their parameters
+         Check_Variadic (Aspects, Null_Optional_Tree);
+      end if;
       for I in 1 .. Lists.Length (Aspects) loop
          declare
             Key : Optional_Tree renames Reference.Tree (Tree_Ptr_Of
@@ -4576,6 +4639,8 @@ package body Ada_Strict_Parser is
                      Outer.Property_Id := Id_Tree ("@Base_Last", Pos);
                   elsif Attr = "@width" then
                      Outer.Property_Id := Id_Tree ("@Base_Width", Pos);
+                  elsif Attr = "@nonblocking" then
+                     Outer.Operand := Base_Mark (Outer.Operand);
                   end if;
                else
                   Resolve_Base (Outer.Operand);
@@ -5761,9 +5826,7 @@ package body Ada_Strict_Parser is
      return Lists.List is
    --  Return the declarations for "for T'Attribute use Value;".  They only
    --  make T'Attribute return the value; the representation of an object
-   --  is always the same.
-   --  TBD: Enumeration representation clauses are accepted but have no
-   --       effect; for 'Small, 'Address and so on see PSC.Ada_Aspects
+   --  is always the same.  For 'Small, 'Address and so on see PSC.Ada_Aspects
       Result : Lists.List;
       T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
    begin
@@ -5815,6 +5878,30 @@ package body Ada_Strict_Parser is
               (Property.Tree (Tree_Ptr_Of
                  (Property.Tree (T).Operand).all).Operand,
                True, Attr (Attr'First + 1 .. Attr'Last), Value, Result);
+         end;
+      elsif Is_Id (Name) and then Tree_Of (Value) in Invocation.Tree
+        and then Invocation.Tree (Tree_Of (Value)).Kind in
+          Invocation.Container_Aggregate | Invocation.Class_Aggregate
+      then
+         --  for T use (...); see PSC.Trees.Semantics.Enum_Codes
+         declare
+            Pos : constant PSC.Source_Positions.Source_Position :=
+              Find_Source_Pos (Name);
+            Func : constant Optional_Tree := Make_Operation
+              (Hidden (Name, "Enum_Codes"), Operation.Function_Operation,
+               Lists.Empty_List, Selection.Make
+                 (Prefix => Id_Tree ("Standard", Pos),
+                  Selector => Id_Tree ("Boolean", Pos)));
+            Op : Operation.Tree renames
+              Operation.Tree (Tree_Ptr_Of (Func).all);
+         begin
+            Op.Is_Def := True;
+            Op.Is_Expression_Function := True;
+            Op.Statements := As_Class_Aggregate
+              ((One_Tree, Id_Tree ("#True", Pos)));
+            Op.Aspects := Lists.Make ((1 => Reference.Make
+              (Key => Id_Tree ("enum_codes", Pos), Referent => Value)));
+            Lists.Append (Result, Func);
          end;
       end if;
       return Result;
@@ -7177,7 +7264,7 @@ package body Ada_Strict_Parser is
            (Lists.Nth_Element (Aspects, I)).all).Key)) in
              "allows_exit" | "parallel_iterator" | "parallel_calls"
                | "global" | "global'class" | "use_formal" | "nonblocking"
-               | "pre" | "post" | "synchronization"
+               | "pre" | "post" | "synchronization" | "static"
            or else Is_No_Return (Lists.Nth_Element (Aspects, I))
          then
             Lists.Append (Result, Lists.Nth_Element (Aspects, I));
@@ -7589,6 +7676,7 @@ package body Ada_Strict_Parser is
      return YYSType is
    begin
       No_Predicate (Aspects);
+      Check_Variadic (Aspects, Spec.Tree);
       Check_Contracts
         (Aspects, Operation.Tree (Tree_Ptr_Of (Spec.Tree).all).Name,
          Is_Function => not Lists.Is_Empty

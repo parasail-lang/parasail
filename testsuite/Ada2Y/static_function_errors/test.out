@@ -1,0 +1,64 @@
+*** errors.adb
+errors.adb:17:11: Error: The value of Static must be static (RM 6.8(3.6/5)):
+errors.adb:17:11: Info:   Static => Yes
+errors.adb:19:11: Error: A static function must be an expression function that is not a completion (RM 6.8(5.1/5)):
+errors.adb:19:11: Info:   Static => #True
+errors.adb:23:11: Error: Static can only be specified for an expression function that is not a completion (RM 6.8(5.2/5)):
+errors.adb:23:11: Info:   Static => #True
+errors.adb:25:11: Error: A static function must be an expression function that is not a completion (RM 6.8(5.1/5)):
+errors.adb:25:11: Info:   Static => #True
+errors.adb:28:11: Error: The expression of a static expression function must be potentially static (RM 6.8(5.3/5)):
+errors.adb:28:11: Info:   Var
+errors.adb:31:7: Error: The expression of a static expression function must be potentially static (RM 6.8(5.3/5)):
+errors.adb:31:7: Info:   Plain
+errors.adb:34:28: Error: A static expression function cannot call itself (RM 6.8(5.4/5)):
+errors.adb:34:28: Info:   F_7
+errors.adb:38:11: Error: A static function can only have parameters of mode "in" (RM 6.8(5.5/5)):
+errors.adb:38:11: Info:   Static => #True
+errors.adb:40:11: Error: A static function can only have parameters of static subtypes (RM 6.8(5.5/5)):
+errors.adb:40:11: Info:   Static => #True
+errors.adb:42:11: Error: A static function can only have parameters of static subtypes (RM 6.8(5.5/5)):
+errors.adb:42:11: Info:   Static => #True
+errors.adb:44:11: Error: A static function must have a result of a static subtype (RM 6.8(5.6/5)):
+errors.adb:44:11: Info:   Static => #True
+errors.adb:47:11: Error: A static function cannot have a precondition or postcondition (RM 6.8(5.7/5)):
+errors.adb:47:11: Info:   Static => #True
+errors.adb:49:11: Error: A static function cannot have a precondition or postcondition (RM 6.8(5.7/5)):
+errors.adb:49:11: Info:   Static => #True
+errors.adb:54:16: Error: Type parameters not compile-time known:
+errors.adb:54:16: Info:   A2X'Core'Integers<1 .. Good(Var)>
+errors.adb:54:16: Info:   Integer<>
+errors.adb:54:9: Error: Type parameters not compile-time known:
+errors.adb:54:9: Info:   T_2 is A2X'Core'Integers<1 .. Good(Var)>'Integer
+errors.adb:55:16: Error: Type parameters not compile-time known:
+errors.adb:55:16: Info:   A2X'Core'Integers<1 .. Plain(1)>
+errors.adb:55:16: Info:   Integer<>
+errors.adb:55:9: Error: Type parameters not compile-time known:
+errors.adb:55:9: Info:   T_3 is A2X'Core'Integers<1 .. Plain(1)>'Integer
+errors.adb:56:16: Error: Type parameters not compile-time known:
+errors.adb:56:16: Info:   A2X'Core'Integers<1 .. F_14(5)>
+errors.adb:56:16: Info:   Integer<>
+errors.adb:56:9: Error: Type parameters not compile-time known:
+errors.adb:56:9: Info:   T_4 is A2X'Core'Integers<1 .. F_14(5)>'Integer
+errors.adb:58:22: Error: The value of a named number must be static (RM 3.3.2(3)):
+errors.adb:58:22: Info:   Plain
+errors.adb:63:12: Error: there is already a choice for 5:
+errors.adb:63:12: Info:   5
+ 24 semantic errors found
+---- All done ----
+
+Exit status 1
+*** numbers.adb
+numbers.adb:13:26: Error: The value of a named number must be static (RM 3.3.2(3)):
+numbers.adb:13:26: Info:   V
+numbers.adb:14:22: Error: The value of a named number must be static (RM 3.3.2(3)):
+numbers.adb:14:22: Info:   C
+numbers.adb:15:22: Error: The value of a named number must be static (RM 3.3.2(3)):
+numbers.adb:15:22: Info:   Plain
+numbers.adb:18:9: Error: there is no choice for red
+numbers.adb:24:12: Error: there is already a choice for green:
+numbers.adb:24:12: Info:   green
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1

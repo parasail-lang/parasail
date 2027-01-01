@@ -1,0 +1,11 @@
+*** errors.adb
+errors.adb:21:25: Error: the convention C_Variadic_3 needs at least 3 parameters
+errors.adb:25:25: Error: the convention C_Variadic_1 needs at least 1 parameter
+errors.adb:28:25: Error: the convention C_Variadic_2 needs at least 2 parameters
+errors.adb:31:25: Error: the convention C_Variadic_0 can only be specified for a subprogram or an access-to-subprogram type
+errors.adb:36:25: Error: the convention C_Variadic_1 can only be specified for a subprogram or an access-to-subprogram type
+errors.adb:39:25: Error: the convention C_Variadic_0 can only be specified for a subprogram or an access-to-subprogram type
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1

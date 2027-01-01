@@ -47,10 +47,13 @@ with Ada.Strings.Hash;
 with PSC.Trees.Semantics.Debug;
 with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Instances;
+with PSC.Trees.Semantics.Enum_Codes;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
+with PSC.Trees.Semantics.Nonreturning;
+with PSC.Trees.Semantics.Static_Functions;
 with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Visitor;
@@ -5166,7 +5169,14 @@ package body PSC.Trees.Semantics.Static is
                         procedure Check_Conv_Str (Conv_Str : String) is
                         --  Check syntax of string given for convention
                         begin
-                           if Conv_Str'Length < 2
+                           if Languages.Language in Languages.Ada_Ish
+                             and then Ada.Strings.Fixed.Head
+                               (Ada.Characters.Handling.To_Lower (Conv_Str),
+                                11) = "c_variadic_"
+                           then
+                              --  RM B.3 (60.15/5)
+                              Op_Sem.Convention := Languages.Convention_C;
+                           elsif Conv_Str'Length < 2
                              or else Conv_Str (Conv_Str'First) /= '#'
                            then
                               --  Don't require the leading '#'
@@ -26086,7 +26096,8 @@ package body PSC.Trees.Semantics.Static is
         and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
         and then T.Is_Interface
       then
-         Globals.Check_Aspects (T.Aspects, Mod_Region);
+         Globals.Check_Aspects
+           (T.Aspects, Mod_Region, Inside => Mod_Sem.Nested_Region);
       end if;
 
       if not Lists.Is_Empty (T.Class_Locals) then
@@ -27304,6 +27315,11 @@ package body PSC.Trees.Semantics.Static is
       then
          Loop_Rules.Check_Aspects (Op_Sem, Visitor.Decl_Region);
          Interface_Rules.Check_Operation (Op_Sem, Visitor.Decl_Region);
+         if PSC.Ada_Aspects.Has_No_Return and then Is_Null (T.Op_Equiv) then
+            Nonreturning.Check_Declaration (Op_Sem, Visitor.Decl_Region);
+         end if;
+         Static_Functions.Check_Declaration (Op_Sem, Visitor.Decl_Region);
+         Enum_Codes.Check_Clause (Op_Sem, Visitor.Decl_Region);
          if Globals.Is_Used then
             Globals.Check_Aspects (Op_Sem, Visitor.Decl_Region);
          end if;
@@ -27595,6 +27611,17 @@ package body PSC.Trees.Semantics.Static is
                         Resolved_Type => Boolean_Type);
                   end;
                end;
+            end if;
+
+            if PSC.Ada_Aspects.Has_No_Return
+              and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+            then
+               Nonreturning.Check_Body (Op_Sem);
+            end if;
+            if Op_Sem.Spec_Sem /= null
+              and then Is_Strict_Ada_Region (Visitor.Decl_Region)
+            then
+               Static_Functions.Check_Completion (Op_Sem);
             end if;
 
             if T.Is_Expression_Function
@@ -28291,6 +28318,12 @@ package body PSC.Trees.Semantics.Static is
    begin
       if T.Is_Ref and then Is_Strict (Visitor) then
          Strict_Ada.Mark_View (T.Obj_Value, Visitor.Decl_Region);
+      end if;
+      if T.Is_Const and then Is_Strict (Visitor)
+        and then Is_Null (T.Obj_Type) and then Not_Null (T.Obj_Value)
+        and then (for all C of Strings.To_String (T.Name.Str) => C /= '@')
+      then
+         Static_Functions.Check_Number (T.Obj_Value, Visitor.Decl_Region);
       end if;
       In_Bound_Decl := T.Sem_Info /= null
         and then Is_Bound_Name
@@ -30681,6 +30714,20 @@ package body PSC.Trees.Semantics.Static is
                Visit (Equiv, Visitor);
                T.Sem_Info := Sem_Info (Equiv);
                return;
+            end;
+         end if;
+
+         if Is_Strict (Visitor) then
+            declare
+               Equiv : Optional_Tree :=
+                 Strict_Ada.Static_Attribute (T, Visitor.Decl_Region);
+            begin
+               if Not_Null (Equiv) then
+                  Visitor.Context := Context;
+                  Visit (Equiv, Visitor);
+                  T.Sem_Info := Sem_Info (Equiv);
+                  return;
+               end if;
             end;
          end if;
 
@@ -33399,7 +33446,18 @@ package body PSC.Trees.Semantics.Static is
                   Visitor.Decl_Region);
                Equiv : Optional_Tree;
             begin
-               if Strict_Ada.Is_Image_Attribute (Id_Str) then
+               if Enum_Codes.Is_Attribute (Id_Str) then
+                  Equiv := Enum_Codes.Equivalent
+                    (Id_Str, Prop.Operand, Lists.Nth_Element (T.Operands, 1),
+                     Visitor.Decl_Region, T.Source_Pos);
+                  if Not_Null (Equiv) then
+                     Visitor.Context := Call_Context;
+                     Visit (Equiv, Visitor);
+                     T.Sem_Info := Sem_Info (Equiv);
+                     Visitor.Context := Call_Context;
+                     return;  ----  all done  ----
+                  end if;
+               elsif Strict_Ada.Is_Image_Attribute (Id_Str) then
                   Equiv :=
                     (if Sym /= null and then Not_Null (Mark)
                      then
@@ -36656,6 +36714,22 @@ package body PSC.Trees.Semantics.Static is
 
       if Debug_Second_Pass then
          Put_Line (" Second pass for selection " & Subtree_Image (T));
+      end if;
+
+      if Is_Strict (Visitor) and then Context not in Operation_Name_Contexts
+      then
+         --  P.L, where L is a literal of a type derived in the package P
+         declare
+            Equiv : Optional_Tree :=
+              Strict_Ada.Inherited_Literal (T, Visitor.Decl_Region);
+         begin
+            if Not_Null (Equiv) then
+               Visitor.Context := Context;
+               Visit (Equiv, Visitor);
+               T.Sem_Info := Sem_Info (Equiv);
+               return;
+            end if;
+         end;
       end if;
 
       if Is_Strict (Visitor) and then Subtree_Image (T.Selector) = "Id@" then

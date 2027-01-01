@@ -47,8 +47,10 @@ package PSC.Trees.Semantics.Globals is
    --  it overrides, and the assertions that apply to it.
 
    procedure Check_Aspects
-     (Aspects : Lists.List; From : Symbols.Region_Ptr);
+     (Aspects : Lists.List; From : Symbols.Region_Ptr;
+      Inside : Symbols.Region_Ptr := null);
    --  Check the aspect Global of a package or an access-to-subprogram type.
+   --  Inside is the region of a package, for the names in Nonblocking.
    --  Nothing but the errors in the aspect itself is checked.
 
    function Implementation_Error
@@ -58,6 +60,14 @@ package PSC.Trees.Semantics.Globals is
    --  a primitive subprogram of the interface Whose.  Return a message if its
    --  aspect Nonblocking (RM 9.5 (54/5)) or Global (RM 6.1.2) does not allow
    --  that, else "".
+
+   procedure Get_Nonblocking
+     (Prefix : Optional_Tree; From : Symbols.Region_Ptr;
+      Value, Known : out Boolean);
+   --  Set Value to Prefix'Nonblocking, where Prefix is a subprogram, subtype,
+   --  package or formal parameter.  Within a generic unit the value is True
+   --  for a formal parameter without the aspect, since the actual parameters
+   --  decide, RM 9.5 (36/5).  Known is False if it is something else.
 
    function Is_Null (Op_Sem : Info.Operation_Sem_Ptr) return Boolean;
    --  Return True if the aspect Global of the subprogram is null, also by

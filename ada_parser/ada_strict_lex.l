@@ -21,7 +21,8 @@
 
 --  These start states determine whether an apostrophe is interpreted
 --  as a "tick" (aka "prime") or as the start of a character literal.
-%START TICK CHARLIT
+--  ATTR means that there was a tick, so "delta" and "digits" are attributes.
+%START TICK CHARLIT ATTR
 
 STRING_LITERAL  (\"([^\"\n]|\"\")*[\"\n])
 
@@ -38,7 +39,8 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 
 %%
 
-  -- Reserved words.  "all" can be followed by a tick, as in X.all'First.
+  -- Reserved words.  "all" can be followed by a tick, as in X.all'First,
+  -- and so can the attributes Delta and Digits, as in T'Digits'Image.
 "abort"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ABORT_kw; }
 "abs"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ABS_kw; }
 "abstract"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ABSTRACT_kw; }
@@ -55,7 +57,9 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 "constant"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return CONSTANT_kw; }
 "declare"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return DECLARE_kw; }
 "delay"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return DELAY_kw; }
+<ATTR>"delta"  { ECHO_L; ENTER (TICK); yylval := Create_Token; return DELTA_kw; }
 "delta"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return DELTA_kw; }
+<ATTR>"digits"  { ECHO_L; ENTER (TICK); yylval := Create_Token; return DIGITS_kw; }
 "digits"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return DIGITS_kw; }
 "do"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return DO_kw; }
 "else"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ELSE_kw; }
@@ -127,7 +131,7 @@ EXPONENT        [e][-+]?{DIGIT_SEQUENCE}
 ".."  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return DOT_DOT; }
 
   -- Single-character delimiters
-<TICK>\'  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return PRIME; }
+<TICK>\'  { ECHO_L; ENTER (ATTR); yylval := Create_Token; return PRIME; }
 "("  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ('('); }
 "["  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ('['); }
 "<"  { ECHO_L; ENTER (CHARLIT); yylval := Create_Token; return ('<'); }
