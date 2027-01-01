@@ -3678,6 +3678,10 @@ package body PSC.Trees.Semantics.Dynamic is
         Interpreter.Null_Object_Locator;
       --  The type, if it is an access-to-subprogram type, whose values are
       --  large objects
+      Check : Optional_Tree;
+      Checked_Object : Object_Sem_Ptr := null;
+      --  The check before the value is copied back, if any.  See
+      --  Static.Find_Copy_Back_Check.
    end record;
 
    package Copied_Param_Vectors is new Ada.Containers.Vectors
@@ -3699,6 +3703,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
    procedure Pass_Copy
      (Visitor : in out Code_Gen_Visitor;
+      Op_Sem : Operation_Sem_Ptr;
       Formal, Actual : Optional_Tree;
       Copy_Area : in out Interpreter.Offset_Within_Area);
    --  Visitor.Lvalue_Location is the location of Actual.  Make a copy of the
@@ -3708,9 +3713,11 @@ package body PSC.Trees.Semantics.Dynamic is
    procedure Copy_Params_Back
      (Visitor : in out Code_Gen_Visitor;
       Num_Before : Natural;
-      Call : Optional_Tree);
+      Call : Optional_Tree;
+      First_Free : Interpreter.Offset_Within_Area);
    --  Assign the copies added to Copied_Params since it had Num_Before
-   --  elements to the actual parameters, and remove them from it
+   --  elements to the actual parameters, and remove them from it.  The words
+   --  from First_Free on can be used for checks.
 
    procedure Emit_Lifetime
      (Visitor : in out Code_Gen_Visitor;
@@ -9366,6 +9373,7 @@ package body PSC.Trees.Semantics.Dynamic is
 
    procedure Pass_Copy
      (Visitor : in out Code_Gen_Visitor;
+      Op_Sem : Operation_Sem_Ptr;
       Formal, Actual : Optional_Tree;
       Copy_Area : in out Interpreter.Offset_Within_Area)
    is
@@ -9401,6 +9409,8 @@ package body PSC.Trees.Semantics.Dynamic is
             Referring_Module => Static.Find_Enclosing_Module_Interface
               (Visitor.Decl_Region))
          else Null_Object_Locator);
+      Check : Optional_Tree;
+      Checked_Object : Object_Sem_Ptr;
    begin
       if Is_Temporary then
          Emit
@@ -9455,8 +9465,23 @@ package body PSC.Trees.Semantics.Dynamic is
              Might_Be_Null => True));
       end if;
 
-      Copied_Params.Append 
-        ((Copy => Copy, Actual => Location, Type_Info => Type_Info));
+      Static.Find_Copy_Back_Check
+        (Formal, Actual,
+         Formal_Region =>
+           (if Op_Sem.Nested_Region /= null then Op_Sem.Nested_Region
+            else Op_Sem.Associated_Symbol.Enclosing_Region),
+         Region => Visitor.Decl_Region,
+         Check => Check, Checked_Object => Checked_Object);
+      if Not_Null (Check) then
+         declare
+            Ignored : Object_Access.Read_Write_Mapping;
+         begin
+            Pre_Cg (Check, Ignored);
+         end;
+      end if;
+      Copied_Params.Append
+        ((Copy => Copy, Actual => Location, Type_Info => Type_Info,
+          Check => Check, Checked_Object => Checked_Object));
       Visitor.Lvalue_Location := Copy;
       Copy_Area := Copy_Area + Slots_Per_Copied_Param;
    end Pass_Copy;
@@ -9464,9 +9489,38 @@ package body PSC.Trees.Semantics.Dynamic is
    procedure Copy_Params_Back
      (Visitor : in out Code_Gen_Visitor;
       Num_Before : Natural;
-      Call : Optional_Tree) is
+      Call : Optional_Tree;
+      First_Free : Interpreter.Offset_Within_Area) is
    begin
       for I in Num_Before + 1 .. Natural (Copied_Params.Length) loop
+         if Not_Null (Copied_Params (I).Check) then
+            declare
+               Param : constant Copied_Param := Copied_Params (I);
+               Offset : constant Interpreter.Offset_Within_Area :=
+                 Visitor.Target_Local_Offset;
+               VM_Info : constant Interpreter.VM_Obj_Id_Type :=
+                 Visitor.Target_VM_Info;
+               Target_Object : constant Interpreter.Object_Locator :=
+                 Visitor.Target_Object;
+               Dest_Name : constant Strings.U_String_Index :=
+                 Visitor.Dest_Name;
+               Is_Lvalue : constant Boolean := Visitor.Is_Lvalue_Context;
+            begin
+               Visitor.Target_Local_Offset := First_Free;
+               Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+               Visitor.Target_Object := Interpreter.Null_Object_Locator;
+               Visitor.Dest_Name := Strings.Null_U_String_Index;
+               Visitor.Is_Lvalue_Context := False;
+               Param.Checked_Object.Info.Obj_Location := Param.Copy;
+               Param.Checked_Object.Info.Obj_Level := Visitor.Current_Level;
+               Emit_Code_For_Resolved_Tree (Param.Check, Visitor);
+               Check_And_Set_Local_Offset (Visitor, Offset);
+               Visitor.Target_VM_Info := VM_Info;
+               Visitor.Target_Object := Target_Object;
+               Visitor.Dest_Name := Dest_Name;
+               Visitor.Is_Lvalue_Context := Is_Lvalue;
+            end;
+         end if;
          if Interpreter."=" (Copied_Params (I).Type_Info,
                              Interpreter.Null_Object_Locator)
          then
@@ -11110,7 +11164,8 @@ package body PSC.Trees.Semantics.Dynamic is
                then
                   if Visitor.Is_Lvalue_Context then
                      Pass_Copy
-                       (Visitor, Lists.Nth_Element (Op_Inputs, I),
+                       (Visitor, Call_Sem.Op_Sem,
+                        Lists.Nth_Element (Op_Inputs, I),
                         Actual_Operand, Copy_Area);
                   end if;
                end if;
@@ -12295,7 +12350,11 @@ package body PSC.Trees.Semantics.Dynamic is
                      end if;
 
                      Copy_Params_Back
-                       (New_Visitor, Num_Copied, Call_Sem.Definition);
+                       (New_Visitor, Num_Copied, Call_Sem.Definition,
+                        First_Free => Call_Target_Offset
+                          + Offset_Within_Area
+                            (Lists.Length (Op_Outputs)
+                             + Lists.Length (Op_Inputs)));
 
                      Release_Operands
                        (New_Visitor, Num_Owned, Call_Sem.Definition);

@@ -89,6 +89,18 @@ private package PSC.Trees.Semantics.Static is
       Processing_Inherited_Decl : Boolean := False);
    --  Apply first pass to Decl
 
+   procedure Find_Copy_Back_Check
+     (Formal, Actual : Optional_Tree;
+      Formal_Region, Region : Symbols.Region_Ptr;
+      Check : out Optional_Tree; Checked_Object : out Object_Sem_Ptr);
+   --  Formal is an "in out" or "out" parameter of an elementary type in strict
+   --  Ada, declared in Formal_Region, and Actual is the variable that is
+   --  passed in a call in Region.  If its subtype has a constraint or a
+   --  predicate that the value of the formal parameter need not satisfy, then
+   --  return an expression in Check that raises an exception if
+   --  Checked_Object, whose location the caller sets, does not satisfy it
+   --  (RM 6.4.1 (17)).  Otherwise return a null tree.
+
    procedure First_Pass_List
      (R : Symbols.Region_Ptr;
       Decl_List : Lists.List;

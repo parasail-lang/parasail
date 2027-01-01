@@ -3081,6 +3081,21 @@ package body PSC.Trees.Semantics.Strict_Ada is
          elsif Is_Dereference (T) then
             Sym := Subtype_Of
               (Lists.Nth_Element (Invocation.Tree (T).Operands, 1), From);
+            if Sym = null then
+               --  Perhaps the result of a function
+               declare
+                  Value : constant Optional_Tree := Resolved_Tree
+                    (Lists.Nth_Element (Invocation.Tree (T).Operands, 1));
+               begin
+                  if Not_Null (Value) and then Sem_Info (Value) /= null
+                    and then Sem_Info (Value).all in
+                      Operand_Semantic_Info'Class
+                    and then Resolved_Type (Value) /= null
+                  then
+                     Sym := Resolved_Type (Value).Associated_Symbol;
+                  end if;
+               end;
+            end if;
             return (if Sym = null then null else Designated_Type (Sym));
          elsif T in Invocation.Tree
            and then Invocation.Tree (T).Kind in Invocation.General_Invocation

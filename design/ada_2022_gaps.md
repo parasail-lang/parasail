@@ -69,7 +69,7 @@ one subclause.
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
 the others keep their numbers, since other notes refer to them. Items 14 and 23 are done as well. The order since 2026-12-31: the
-range check when a function call copies a parameter back, the errors with access-to-subprogram types (both in section 4), 16, the small
+range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4), 16, the small
 items 15, 17, 19, 20 and 21, and then 18 and 22. An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
@@ -108,8 +108,8 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   no other errors, since that check is made when code is generated.
 * `'Access` of a protected subprogram works only for an object at library level or in the same subprogram, a component of one, or
   one that is designated by a constant (3.10.2 (32); C3A0018, C3A0027, C3A0029; 2026-12-31).
-* A call of a function within an expression does not check that the value of an `in out` or `out` parameter satisfies the constraint of the actual parameter when
-  it is copied back (6.4.1 (17)), for example for `Small : Integer range 1 .. 5`. This is checked if the call is a statement.
+* A slice, or a conversion that changes the representation, as in `F (Integer (Fl))`, cannot be the actual for an `in out` or `out` parameter if the call is part of an
+  expression: error "Must be a variable" (6.4.1; found 2026-12-31). It works if the call is a statement.
 * In a body that instances share (`-share`), a parameter of a formal type is passed by reference, even if the actual type is elementary (6.2 (3)).
 * `P.all` for an access-to-subprogram value P cannot be the actual for a formal subprogram, and `=` of a formal private type is not found if the actual type is an
   access-to-subprogram type (found 2026-12-31). Also, `(if C then F'Access else null)` is not accepted for such a type.

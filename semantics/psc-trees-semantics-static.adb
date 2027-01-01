@@ -19933,8 +19933,8 @@ package body PSC.Trees.Semantics.Static is
    --        P (X@Copy);
    --        X := U (X@Copy);
    --     end;
-   --  where U is the subtype of X.  Do the same for a slice of X, and for a
-   --  variable X of a scalar subtype with bounds of its own.
+   --  where U is the subtype of X.  Do the same for a slice of X.  For scalar
+   --  types, see Find_Copy_Back_Check.
    --  If a composite actual has a predicate, then check it after the call.
    --  Check the type invariants of conversions before the call, and those of
    --  an object after its view as an ancestor type was passed.
@@ -20157,129 +20157,6 @@ package body PSC.Trees.Semantics.Static is
            ("X@Copy" & Integer'Image (-Index), Source_Pos => Pos);
          Variable : Optional_Tree;
 
-         function Formal_Subtype return Sym_Ptr is
-           (Strict_Ada.Type_Symbol
-              (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Param_Type,
-               (if Call_Sem.Op_Sem.Nested_Region /= null
-                then Call_Sem.Op_Sem.Nested_Region else Region)));
-
-         function Has_Own_Bounds return Boolean is
-         --  Return True if Value names a variable of a scalar subtype whose
-         --  bounds might be narrower than those of the formal parameter, or
-         --  that has a predicate
-         begin
-            if (Tree_Ptr_Of (Value).all not in Identifier.Tree | Selection.Tree
-                and then not Is_Array_Component (Value))
-              or else Tree_Ptr_Of (Formal).all not in Param_Decl.Tree
-              or else Formal_Subtype = null
-              or else Sym_Name (Formal_Subtype) = "Its_Type"
-              --  A formal type of A2X.Core, as for T'Read
-            then
-               return False;
-            end if;
-            Sym := Strict_Ada.Subtype_Of (Value, Region);
-            return Sym /= null and then Sym /= Formal_Subtype
-              and then Not_Null (Sym.Definition)
-              and then Tree_Ptr_Of (Sym.Definition).all in Type_Decl.Tree
-              and then not Type_Decl.Tree
-                (Tree_Ptr_Of (Sym.Definition).all).Is_New_Type
-              and then Strict_Ada.Is_Scalar (Sym)
-              and then
-                (Strict_Ada.Has_Predicate (Sym, For_Check => True)
-                 or else not Strict_Ada.Have_Same_Bounds
-                   (Sym, Formal_Subtype, Region));
-         end Has_Own_Bounds;
-
-         procedure Fix_Indices is
-         --  Value is a component of an array.  Replace its indices by
-         --  constants, since it is evaluated twice.
-            New_Operands : Lists.List;
-         begin
-            Value := Strict_Ada.Unresolved_Copy (Value);
-            for I in 1 .. Lists.Length
-              (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands)
-            loop
-               declare
-                  Operands : Lists.List renames
-                    Invocation.Tree (Tree_Ptr_Of (Value).all).Operands;
-                  Item : constant Optional_Tree :=
-                    Lists.Nth_Element (Operands, I);
-                  Name : constant Optional_Tree := Identifier.Make
-                    ("X@Index" & Integer'Image (-Index)
-                     & Integer'Image (-I), Source_Pos => Pos);
-                  Index_Sym : Sym_Ptr;
-               begin
-                  if Tree_Ptr_Of (Item).all in Identifier.Tree then
-                     Index_Sym := Lookup_In_Region_Chain
-                       (Region, Identifier.Tree
-                          (Tree_Ptr_Of (Item).all).Str);
-                  end if;
-                  if Tree_Ptr_Of (Item).all not in Identifier.Tree
-                    or else
-                      (Index_Sym /= null
-                       and then Index_Sym.Kind in
-                         Object_Sym_Kind | Param_Sym_Kind)
-                    --  and not a literal
-                  then
-                     Append
-                       (Obj_Decl.Make
-                          (Name => Identifier.Tree (Tree_Ptr_Of (Name).all),
-                           Is_Var => False,
-                           Is_Const => True,
-                           Is_Ref => False,
-                           Is_Optional => False,
-                           Obj_Type => Null_Optional_Tree,
-                           Obj_Value => Item),
-                        To => Decls);
-                     Lists.Append (New_Operands, Copy_Tree (Name));
-                  else
-                     Lists.Append (New_Operands, Item);
-                  end if;
-               end;
-            end loop;
-            Invocation.Tree (Tree_Ptr_Of (Value).all).Operands :=
-              New_Operands;
-         end Fix_Indices;
-
-
-         procedure Copy_Scalar is
-         --  Declare a copy of Value with the subtype of the formal parameter,
-         --  which is assigned to Value afterwards
-         begin
-            Append
-              (Obj_Decl.Make
-                 (Name => Identifier.Tree (Tree_Ptr_Of (Copy_Name).all),
-                  Is_Var => True,
-                  Is_Const => False,
-                  Is_Ref => False,
-                  Is_Optional => False,
-                  Obj_Type => Strict_Ada.Reference_To
-                    (Formal_Subtype, Region, Pos),
-                  Obj_Value =>
-                    (if Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Kind in
-                       Param_Decl.Out_Param | Param_Decl.Ref_Out_Param
-                     then Property.Make
-                       (Operand => Strict_Ada.Reference_To
-                          (Formal_Subtype, Region, Pos),
-                        Property_Id => Identifier.Make
-                          ("@Default", Source_Pos => Pos))
-                     else Strict_Ada.Unresolved_Copy (Value))),
-               To => Decls);
-            if Tree_Ptr_Of (Actual).all in Reference.Tree then
-               Reference.Tree (Tree_Ptr_Of (New_Actual).all).Referent :=
-                 Copy_Tree (Copy_Name);
-               Lists.Append (New_Actuals, New_Actual);
-            else
-               Lists.Append (New_Actuals, Copy_Tree (Copy_Name));
-            end if;
-            Append
-              (Assign_Stmt.Make
-                 (Assign_Stmt.Assign_Op,
-                  LHS => Strict_Ada.Unresolved_Copy (Value),
-                  RHS => Copy_Tree (Copy_Name)),
-               To => Copies);
-         end Copy_Scalar;
-
          procedure Replace_Actual is
          --  Declare the copy, and use it as the actual parameter
             Value_Tree : Invocation.Tree renames
@@ -20343,12 +20220,6 @@ package body PSC.Trees.Semantics.Static is
            or else not Sem_Info_Is_For_Variable (Sem_Ptr (Sem_Info (Formal)))
          then
             Lists.Append (New_Actuals, New_Actual);
-            return;
-         elsif Has_Own_Bounds then
-            if Is_Array_Component (Value) then
-               Fix_Indices;
-            end if;
-            Copy_Scalar;
             return;
          end if;
 
@@ -35891,27 +35762,15 @@ package body PSC.Trees.Semantics.Static is
       Visit_And_Resolve_Expr (T.End_With_Values, Visitor);
    end While_Stmt_Action;
 
-   procedure Add_Presence_Check
-     (Sel_Sem : Selection_Sem_Ptr; Prefix_Type : Type_Sem_Ptr;
-      Region : Region_Ptr; Pos : Source_Positions.Source_Position) is
-   --  If the component belongs to a variant, fill in Presence_Check and
-   --  Checked_Object, which is declared in a region of its own
-      Object_Name : constant String := "V@1";
-      Comp : constant Sym_Ptr := Sel_Sem.Comp_Decl.Associated_Symbol;
-      Comp_Module : constant Module_Sem_Ptr :=
-        Interface_Part (Sel_Sem.Comp_Decl.Originating_Module);
-      Check_Region : Region_Ptr;
-      Check : Optional_Tree;
-      Obj_Sem : Object_Sem_Ptr;
+   procedure Declare_Checked_Object
+     (Name : String; Region : Region_Ptr;
+      Pos : Source_Positions.Source_Position;
+      Obj_Sem : out Object_Sem_Ptr; Check_Region : out Region_Ptr) is
+   --  Declare an object in a region of its own, within Region, to which a
+   --  check can refer.  The caller sets its type, and the dynamic semantics
+   --  its location.
       Obj_Sym : Sym_Ptr;
    begin
-      if Comp = null or else Is_Null (Comp.Definition)
-        or else Tree_Ptr_Of (Comp.Definition).all not in Obj_Decl.Tree
-        or else Is_Null
-          (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Presence)
-      then
-         return;
-      end if;
       Check_Region := new Symbols.Region (Type_Annotation_Region_Kind);
       Assign_Region_Index (Check_Region);
       Check_Region.Enclosing_Region := Region;
@@ -35919,7 +35778,7 @@ package body PSC.Trees.Semantics.Static is
       Obj_Sem := new Object_Semantic_Info;
       Obj_Sym := new Symbols.Symbol'
         (Kind => Object_Sym_Kind,
-         Str => Strings.String_Lookup (Object_Name),
+         Str => Strings.String_Lookup (Name),
          Full_Name => Strings.Null_U_String,
          Source_Pos => Pos,
          Enclosing_Region => Check_Region,
@@ -35927,7 +35786,7 @@ package body PSC.Trees.Semantics.Static is
          Sem_Info => Root_Sem_Ptr (Obj_Sem),
          Definition => Obj_Decl.Make
            (Name => Identifier.Tree (Tree_Ptr_Of (Identifier.Make
-              (Strings.String_Lookup (Object_Name), Pos)).all),
+              (Strings.String_Lookup (Name), Pos)).all),
             Is_Var => False,
             Is_Const => True,
             Is_Ref => False,
@@ -35940,6 +35799,33 @@ package body PSC.Trees.Semantics.Static is
          Import_Clauses => Lists.Empty_List);
       Obj_Sem.Definition := Obj_Sym.Definition;
       Obj_Sem.Associated_Symbol := Obj_Sym;
+      Obj_Sem.Context := Operand_Context;
+      Set_Sem_Info (Obj_Sym.Definition, Root_Sem_Ptr (Obj_Sem));
+      Add_To_Region (Check_Region, Obj_Sym);
+   end Declare_Checked_Object;
+
+   procedure Add_Presence_Check
+     (Sel_Sem : Selection_Sem_Ptr; Prefix_Type : Type_Sem_Ptr;
+      Region : Region_Ptr; Pos : Source_Positions.Source_Position) is
+   --  If the component belongs to a variant, fill in Presence_Check and
+   --  Checked_Object, which is declared in a region of its own
+      Object_Name : constant String := "V@1";
+      Comp : constant Sym_Ptr := Sel_Sem.Comp_Decl.Associated_Symbol;
+      Comp_Module : constant Module_Sem_Ptr :=
+        Interface_Part (Sel_Sem.Comp_Decl.Originating_Module);
+      Check_Region : Region_Ptr;
+      Check : Optional_Tree;
+      Obj_Sem : Object_Sem_Ptr;
+   begin
+      if Comp = null or else Is_Null (Comp.Definition)
+        or else Tree_Ptr_Of (Comp.Definition).all not in Obj_Decl.Tree
+        or else Is_Null
+          (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Presence)
+      then
+         return;
+      end if;
+      Declare_Checked_Object
+        (Object_Name, Region, Pos, Obj_Sem, Check_Region);
       --  Use the part of the prefix that the dynamic semantics selects before
       --  it makes the check
       Obj_Sem.Resolved_Type :=
@@ -35950,9 +35836,6 @@ package body PSC.Trees.Semantics.Static is
              Prefix_Type.Associated_Module.Component_Extension_Level
          then Corresponding_Ancestor_Type (Prefix_Type, Comp_Module)
          else Prefix_Type);
-      Obj_Sem.Context := Operand_Context;
-      Set_Sem_Info (Obj_Sym.Definition, Root_Sem_Ptr (Obj_Sem));
-      Add_To_Region (Check_Region, Obj_Sym);
 
       Check := Strict_Ada.Presence_Check
         (Comp, Object_Name, Check_Region, Pos);
@@ -35962,6 +35845,104 @@ package body PSC.Trees.Semantics.Static is
       Sel_Sem.Presence_Check := Check;
       Sel_Sem.Checked_Object := Obj_Sem;
    end Add_Presence_Check;
+
+   procedure Find_Copy_Back_Check
+     (Formal, Actual : Optional_Tree; Formal_Region, Region : Region_Ptr;
+      Check : out Optional_Tree; Checked_Object : out Object_Sem_Ptr)
+   is
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Actual);
+      Object_Name : constant String := "V@2";
+      Value : Optional_Tree := Actual;
+      Formal_Subtype, Sym : Sym_Ptr;
+      Check_Region : Region_Ptr;
+      Name : Optional_Tree;
+
+      function As_Written (Value : Optional_Tree) return Optional_Tree is
+      --  A (I, J).C has become "var_indexing" ("var_indexing" (A, I), J).C.
+      --  Return the original, which is only used to find the subtype.
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Value).all;
+         Prefix : Optional_Tree;
+         Indices : Lists.List;
+      begin
+         if T in Selection.Tree then
+            Prefix := As_Written (Selection.Tree (T).Prefix);
+            if Prefix = Selection.Tree (T).Prefix then
+               return Value;
+            end if;
+            return Selection.Make
+              (Prefix => Prefix, Selector => Selection.Tree (T).Selector);
+         elsif T not in Invocation.Tree
+           or else Is_Null (Invocation.Tree (T).Prefix)
+           or else Lists.Length (Invocation.Tree (T).Operands) < 2
+           or else Subtree_Image (Invocation.Tree (T).Prefix) not in
+             """var_indexing""" | """indexing"""
+         then
+            return Value;
+         end if;
+         Prefix := As_Written
+           (Lists.Nth_Element (Invocation.Tree (T).Operands, 1));
+         if Tree_Ptr_Of (Prefix).all in Invocation.Tree
+           and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Prefix).all).Prefix)
+           and then Strict_Ada.Subtype_Of (Prefix, Region) = null
+         then
+            --  Not all indices of an array with more than one dimension
+            Indices := Invocation.Tree (Tree_Ptr_Of (Prefix).all).Operands;
+            Prefix := Invocation.Tree (Tree_Ptr_Of (Prefix).all).Prefix;
+         end if;
+         for I in 2 .. Lists.Length (Invocation.Tree (T).Operands) loop
+            Lists.Append
+              (Indices, Lists.Nth_Element (Invocation.Tree (T).Operands, I));
+         end loop;
+         return Invocation.Make
+           (Kind => Invocation.General_Invocation,
+            Prefix => Prefix, Operands => Indices, Source_Pos => Pos);
+      end As_Written;
+   begin
+      Check := Null_Optional_Tree;
+      Checked_Object := null;
+      while Tree_Ptr_Of (Value).all in Reference.Tree loop
+         Value := Reference.Tree (Tree_Ptr_Of (Value).all).Referent;
+      end loop;
+      while Tree_Ptr_Of (Value).all in Invocation.Tree
+        and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+        and then Lists.Length
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands) = 1
+        and then Strict_Ada.Type_Symbol
+          (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix, Region) /= null
+      loop
+         --  A view conversion.  The value must fit the variable itself.
+         Value := Lists.Nth_Element
+           (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands, 1);
+      end loop;
+
+      Value := As_Written (Value);
+      Formal_Subtype := Strict_Ada.Type_Symbol
+        (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Param_Type,
+         Formal_Region);
+      Sym := Strict_Ada.Subtype_Of (Value, Region);
+      if Sym = null or else Formal_Subtype = null or else Sym = Formal_Subtype
+        or else not Strict_Ada.Is_Scalar (Sym)
+        or else
+          (not Strict_Ada.Has_Predicate (Sym, For_Check => True)
+           and then Strict_Ada.Have_Same_Bounds (Sym, Formal_Subtype, Region))
+      then
+         return;
+      end if;
+
+      Declare_Checked_Object
+        (Object_Name, Region, Pos, Checked_Object, Check_Region);
+      Checked_Object.Resolved_Type := Resolved_Type (Resolved_Tree (Actual));
+      Name := Identifier.Make (Object_Name, Pos);
+      Check := Strict_Ada.Checked (Name, Sym, Check_Region);
+      if Check = Name then
+         Check := Null_Optional_Tree;  --  There is no constraint
+         return;
+      end if;
+      Second_Pass
+        (Check_Region, Check, Context => Operand_Context,
+         Resolve_Expr => True);
+   end Find_Copy_Back_Check;
 
    procedure Selection_Action
      (Visitor : in out Sem_Second_Pass_Visitor; T : in out Selection.Tree) is

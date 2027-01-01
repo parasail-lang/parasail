@@ -65,3 +65,53 @@ TRUE
  50 20 6 5y
  50 20 30 5y
  9 8 7 6x!z
+*** function_calls.adb
+ok 4 ok
+v 4 raised
+out 4 raised
+a 2 raised
+idx 5 5 ok
+I 2
+r 1 raised
+q 4 raised
+e 6 ok
+e 6 raised
+GREEN
+GREEN raised
+g 5 raised
+c 77 ok
+c 77 raised
+two 3 raised
+cond 3 raised
+while 5 raised
+nest 5 ok
+nest 5 raised
+f 5 raised
+N 13
+*** kinds_of_actuals.adb
+ 1 raised 1 1
+ 2 raised 1 1
+ 3 raised 1 1
+ 4 raised 1 1
+ 5 raised 1 1
+ 6 raised 1 1
+ 7 raised 1 1
+ 8 raised 1 1
+ 9 raised 1 1
+ 10 raised 1 1
+ 11 raised 1 1
+ 12 raised 1 1
+ 13 raised 1 1
+ 14 raised 1 1
+ 15 raised 1 1
+ 16 raised 1 1
+ 17 raised 1 1
+ 18 raised 1 1
+ 19 raised 1 1
+ 20 raised 1 1
+ 21 raised 1 1
+ 22 raised 1 1
+*** copy_time.adb
+result 4, V = 4
+V = 4
+Constraint_Error

@@ -72,7 +72,12 @@ and the check against the subtype of the actual still has to be at the call.
   another length is a new object (`Assigned_In_Place`, `Is_Strict_Ada` in a type descriptor).
 * Time, interpreted, on a busy computer: a loop that only calls a procedure with one such parameter takes 5 to 10 percent longer, and assignments of records and arrays 2 to 8 percent.
 * Tests: C620050 and C641050 in `ACATS_2Y/Tests_RM_6_2` (both pass with GNAT 16.2.0), and `parameters_by_copy` in Ada2Y. C611053 passes now.
-* Not done: see section 4 of `ada_2022_gaps.md` (range checks for calls within expressions, and shared bodies of generic units).
+* **Check when a value is copied back (6.4.1 (17)).** `Static.Find_Copy_Back_Check` makes the same check as for an assignment to the actual parameter: range, or predicate. The
+  check refers to an object `V@2` in a region of its own, and the dynamic semantics gives it the location of the copy. It is made when code for the call is generated, so for
+  all calls, all kinds of names, and for view conversions such as `P (Integer (D))` too. The block that `With_Copy_Back` made for scalars is gone.
+* Test C641060; C64103B of ACATS 4.2 passes now. GNAT 16.2.0 fails C641060, since it copies the value back after the enclosing procedure call
+  (`GNAT_Issues_RM_6_4_1_Copy_Back.md`).
+* Not done: see section 4 of `ada_2022_gaps.md` (slices and some conversions in calls within expressions, and shared bodies of generic units).
 
 ## 7. Shared bodies of generic units
 
