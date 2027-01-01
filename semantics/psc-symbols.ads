@@ -233,6 +233,12 @@ package PSC.Symbols is
    --  Region has a use clause for the package Clause, which ends with ".*".
    --  Source_Pos is the same for all packages in one use clause.
 
+   function Is_Used_Package
+     (Region, From : Region_Ptr; Pos : Source_Positions.Source_Position)
+      return Boolean;
+   --  Return True if a use clause for the package Region applies at Pos in
+   --  From, and Region does not enclose From
+
    procedure Check_Use_Clause
      (Region : Region_Ptr; Clause : Trees.Optional_Tree;
       Source_Pos : Source_Positions.Source_Position);

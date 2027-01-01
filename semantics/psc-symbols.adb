@@ -1019,6 +1019,27 @@ package body PSC.Symbols is
       end loop;
    end Collect_Used_Packages;
 
+   function Is_Used_Package
+     (Region, From : Region_Ptr; Pos : Source_Positions.Source_Position)
+      return Boolean
+   is
+      use type Used_Vectors.Elem_Index;
+      Old_Position : constant Source_Positions.Source_Position := Use_Position;
+      Old_Clause_Position : constant Source_Positions.Source_Position :=
+        Use_Clause_Position;
+      Packages : Used_Vectors.Vector;
+   begin
+      Use_Position := Pos;
+      Use_Clause_Position := Pos;
+      Collect_Used_Packages
+        (Innermost_Import_Clauses (From), From, Packages);
+      Use_Position := Old_Position;
+      Use_Clause_Position := Old_Clause_Position;
+      return
+        (for some I in 1 .. Used_Vectors.Num_Elements (Packages) =>
+           Used_Vectors.Nth_Element (Packages, I).Syms = Region.Syms);
+   end Is_Used_Package;
+
    function Lookup_In_Used_Packages
      (Str : Strings.U_String; Import_Clauses : Lists.List;
       Orig_Region : Region_Ptr; After : Sym_Ptr) return Sym_Ptr;

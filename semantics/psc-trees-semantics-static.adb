@@ -11829,6 +11829,12 @@ package body PSC.Trees.Semantics.Static is
       function Called (Sem : Sem_Ptr) return Operation_Sem_Ptr is
         (if Sem = null or else Sem.all not in Call_Semantic_Info'Class
          then null else Call_Sem_Ptr (Sem).Op_Sem);
+
+      function Num_Params (Op_Sem : Operation_Sem_Ptr) return Natural is
+        (if Tree_Ptr_Of (Op_Sem.Definition).all in Operation.Tree
+         then Lists.Length (Operation.Tree
+           (Tree_Ptr_Of (Op_Sem.Definition).all).Operation_Inputs)
+         else 0);
    begin
       if Named (Inner_Sem) and then Named (Outer_Sem) then
          --  The names of two subprograms, for an access-to-subprogram type
@@ -11837,6 +11843,14 @@ package body PSC.Trees.Semantics.Static is
            and then Hides
              (Operation_Sem_Ptr (Inner_Sem), Operation_Sem_Ptr (Outer_Sem),
               Same_Profile => True);
+      end if;
+      if Called (Inner_Sem) /= null and then Called (Outer_Sem) /= null
+        and then View_Region /= null
+        and then Is_Strict_Ada_Region (View_Region)
+        and then Num_Params (Called (Inner_Sem)) /=
+          Num_Params (Called (Outer_Sem))
+      then
+         return False;  --  Not homographs
       end if;
       return Hides (Called (Inner_Sem), Called (Outer_Sem),
         Same_Profile =>
@@ -11966,10 +11980,38 @@ package body PSC.Trees.Semantics.Static is
    --  Return True if Left and Right are calls on operations declared in strict
    --  Ada with corresponding parameters, but where that of Right has a type,
    --  that of Left has one derived from it.  So the operation of Right is an
-   --  inherited one, which is hidden by that of Left.
+   --  inherited one, which is hidden by that of Left.  This is not so if the
+   --  corresponding operands are universal: P (3) is ambiguous.
       Num_Derived : Natural := 0;
 
-      function Match (Left_Params, Right_Params : Lists.List) return Boolean is
+      function Is_Universal (Index : Positive) return Boolean is
+      --  Return True if the parameter of Left is converted from a literal or
+      --  another universal value
+         Call : constant Optional_Tree := Without_Selectors (Left);
+      begin
+         if Tree_Ptr_Of (Call).all not in Invocation.Tree
+           or else Lists.Length
+             (Invocation.Tree (Tree_Ptr_Of (Call).all).Operands) < Index
+         then
+            return False;
+         end if;
+         declare
+            Operand : constant Optional_Tree := Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Call).all).Operands, Index);
+         begin
+            return Not_Null (Operand)
+              and then Tree_Ptr_Of (Operand).all in Invocation.Tree
+              and then Not_Null
+                (Invocation.Tree (Tree_Ptr_Of (Operand).all).Prefix)
+              and then Subtree_Image
+                (Invocation.Tree (Tree_Ptr_Of (Operand).all).Prefix) =
+                  """from_univ""";
+         end;
+      end Is_Universal;
+
+      function Match
+        (Left_Params, Right_Params : Lists.List; Are_Inputs : Boolean)
+         return Boolean is
       begin
          if Lists.Length (Left_Params) /= Lists.Length (Right_Params) then
             return False;
@@ -11990,7 +12032,9 @@ package body PSC.Trees.Semantics.Static is
                   if not Has_Parent (Left_Type, Right_Type.U_Base_Type) then
                      return False;
                   end if;
-                  Num_Derived := Num_Derived + 1;
+                  if not Are_Inputs or else not Is_Universal (I) then
+                     Num_Derived := Num_Derived + 1;
+                  end if;
                end if;
             end;
          end loop;
@@ -12020,10 +12064,12 @@ package body PSC.Trees.Semantics.Static is
          end if;
          return Match
              (Operation.Tree (Tree_Ptr_Of (Left_Def).all).Operation_Inputs,
-              Operation.Tree (Tree_Ptr_Of (Right_Def).all).Operation_Inputs)
+              Operation.Tree (Tree_Ptr_Of (Right_Def).all).Operation_Inputs,
+              Are_Inputs => True)
            and then Match
              (Operation.Tree (Tree_Ptr_Of (Left_Def).all).Operation_Outputs,
-              Operation.Tree (Tree_Ptr_Of (Right_Def).all).Operation_Outputs)
+              Operation.Tree (Tree_Ptr_Of (Right_Def).all).Operation_Outputs,
+              Are_Inputs => False)
            and then Num_Derived > 0;
       end;
    end Is_More_Derived;
@@ -12326,6 +12372,37 @@ package body PSC.Trees.Semantics.Static is
           U_Base_Type_Region (Call_Sem_Ptr (Sem).Resolved_Type);
    end Calls_Same_Operation;
 
+   function Are_Used_Renamings (Left, Right : Optional_Tree) return Boolean is
+   --  Return True if Left and Right call the same subprogram of strict Ada by
+   --  two names that are only visible because of use clauses for two
+   --  packages.  Then neither name hides the other (RM 8.4 (11), 8.6).  The
+   --  operators are also found without a use clause, and are not considered.
+
+      function Called (Interp : Optional_Tree) return Operation_Sem_Ptr is
+        (if Calls_Strict (Interp) and then not Calls_Primitive (Interp)
+         then Call_Sem_Ptr (Underlying_Sem_Info (Interp)).Op_Sem else null);
+
+      Left_Op : constant Operation_Sem_Ptr := Called (Left);
+      Right_Op : constant Operation_Sem_Ptr := Called (Right);
+
+      function Is_Used (Op_Sem : Operation_Sem_Ptr) return Boolean is
+        (Symbols.Is_Used_Package
+           (Op_Sem.Associated_Symbol.Enclosing_Region, View_Region,
+            Find_Source_Pos (Left)));
+   begin
+      return View_Region /= null and then Is_Strict_Ada_Region (View_Region)
+        and then Left_Op /= null and then Right_Op /= null
+        and then Left_Op /= Right_Op
+        and then (Left_Op.Equiv_To /= null or else Right_Op.Equiv_To /= null)
+        and then Strings."="
+          (Left_Op.Associated_Symbol.Str, Right_Op.Associated_Symbol.Str)
+        and then Sym_Name (Left_Op.Associated_Symbol) (1) /= '"'
+        and then Left_Op.Associated_Symbol.Enclosing_Region.Syms /=
+          Right_Op.Associated_Symbol.Enclosing_Region.Syms
+        and then Interps_Equivalent (Left, Right)
+        and then Is_Used (Left_Op) and then Is_Used (Right_Op);
+   end Are_Used_Renamings;
+
    function Is_Call_Without_Parameters
      (Interp : Optional_Tree) return Boolean is
      (Not_Null (Interp)
@@ -12359,6 +12436,8 @@ package body PSC.Trees.Semantics.Static is
          else
             return Prefer_Prior;
          end if;
+      elsif Are_Used_Renamings (Prior_Interp, New_Interp) then
+         return Interps_Are_Ambig;
       elsif Interps_Equivalent (Prior_Interp, New_Interp) then
          if Calls_Primitive (New_Interp)
            and then not Calls_Primitive (Prior_Interp)
@@ -19721,6 +19800,9 @@ package body PSC.Trees.Semantics.Static is
 
                      if Resolved_Type = null and then Ambiguity /= null
                        and then Languages.Language in Languages.Ada_Ish
+                       and then not
+                         (Stmt_Context and then View_Region /= null
+                          and then Is_Strict_Ada_Region (View_Region))
                      then
                         --  "F" could be the function or a call of it.
                         --  Without a target type, it is a call.

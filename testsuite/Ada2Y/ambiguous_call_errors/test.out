@@ -1,0 +1,78 @@
+*** derived.adb
+derived.adb:10:4: Error: construct is ambiguous:
+derived.adb:10:4: Info:   P(3)
+derived.adb:10:4: Info: ambiguous call, one target at derived.adb:4:14: is procedure P
+  (X : T) is ...
+
+derived.adb:10:4: Info: ambiguous call, one target at derived.adb:5:14: is procedure P
+  (X : Integer) is ...
+
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
+*** errors.adb
+errors.adb:37:7: Error: construct is ambiguous:
+errors.adb:37:7: Info:   P()
+errors.adb:37:7: Info: ambiguous call, one target at errors.adb:12:17: is procedure P
+  (Z : Integer := 3) is ...
+
+errors.adb:37:7: Info: ambiguous call, one target at errors.adb:34:17: is procedure P() is ...
+
+errors.adb:49:4: Error: construct is ambiguous:
+errors.adb:49:4: Info:   Local()
+errors.adb:49:4: Info: ambiguous call, one target at errors.adb:29:14: is procedure Local() is ...
+
+errors.adb:49:4: Info: ambiguous call, one target at errors.adb:30:14: is procedure Local
+  (X : Integer := 1) is ...
+
+errors.adb:54:7: Error: construct is ambiguous:
+errors.adb:54:7: Info:   P()
+errors.adb:54:7: Info: ambiguous call, one target at errors.adb:12:17: is procedure P
+  (Z : Integer := 3) is ...
+
+errors.adb:54:7: Info: ambiguous call, one target at errors.adb:6:17: is procedure P() is ...
+
+errors.adb:57:7: Error: construct is ambiguous:
+errors.adb:57:7: Info:   Q(1)
+errors.adb:57:7: Info: ambiguous call, one target at errors.adb:13:17: is procedure Q
+  (X : Integer; 
+   Y : Integer := 0) is ...
+
+errors.adb:57:7: Info: ambiguous call, one target at errors.adb:7:17: is procedure Q
+  (X : Integer) is ...
+
+errors.adb:59:7: Error: construct is ambiguous:
+errors.adb:59:7: Info:   Q(X => 1)
+errors.adb:59:7: Info: ambiguous call, one target at errors.adb:13:17: is procedure Q
+  (X : Integer; 
+   Y : Integer := 0) is ...
+
+errors.adb:59:7: Info: ambiguous call, one target at errors.adb:7:17: is procedure Q
+  (X : Integer) is ...
+
+errors.adb:65:7: Error: construct is ambiguous:
+errors.adb:65:7: Info:   Same()
+errors.adb:65:7: Info: ambiguous call, one target at errors.adb:23:17: is procedure Same() is A.Only_A
+errors.adb:65:7: Info: ambiguous call, one target at errors.adb:17:17: is procedure Same() is A.Only_A
+errors.adb:67:7: Error: construct is ambiguous:
+errors.adb:67:7: Info:   Twice(1)
+errors.adb:67:7: Info: ambiguous call, one target at errors.adb:24:17: is procedure Twice
+  (X : Integer) is R1.Twice
+errors.adb:67:7: Info: ambiguous call, one target at errors.adb:18:17: is procedure Twice
+  (X : Integer) is A.Q
+errors.adb:68:12: Error: construct is ambiguous:
+errors.adb:68:12: Info:   Get
+errors.adb:68:12: Info: ambiguous call, one target at errors.adb:19:16: is function Get()
+  return Integer is (1)
+errors.adb:68:12: Info: ambiguous call, one target at errors.adb:25:16: is function Get()
+  return Integer is R1.Get
+errors.adb:75:7: Error: construct is ambiguous:
+errors.adb:75:7: Info:   Only_A()
+errors.adb:75:7: Info: ambiguous call, one target at errors.adb:26:17: is procedure Only_A() is A.Only_A
+errors.adb:75:7: Info: ambiguous call, one target at errors.adb:8:17: is procedure Only_A() is ...
+
+ 9 semantic errors found
+---- All done ----
+
+Exit status 1
