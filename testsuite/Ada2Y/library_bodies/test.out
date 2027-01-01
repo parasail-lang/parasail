@@ -1,0 +1,19 @@
+checked.adb:4:37: Warning: Only input values in postcondition:  {> Times < 5 <}
+ 8
+ 10
+say
+default
+x
+hello
+hello
+ 104
+ 42
+ 7
+ 7
+precondition
+ 1
+ 1
+ 1
+ 1
+ 1
+postcondition

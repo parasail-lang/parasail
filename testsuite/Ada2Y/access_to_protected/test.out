@@ -19,6 +19,8 @@ errors.adb:26:27: Info:   "access_to"(Gate.Pass)
 errors.adb:27:27: Error: does not resolve to Change:
 errors.adb:27:27: Info:   "access_to"(Gate.Open)
 errors.adb:27:23: Info: no interpretations for: lambda () is Gate@Op@open(Gate)
+errors.adb:27:23: Error: The profile of this protected subprogram is not subtype conformant with that of type Change:
+errors.adb:27:23: Info:   Gate.Open
 errors.adb:28:22: Error: 'Access of a protected subprogram is not supported yet, unless the prefix is a protected object declared at library level or in the same subprogram, or a component of one:
 errors.adb:28:22: Info:   Ptr.Add
 errors.adb:28:25: Error: use of "access_to" not resolved:
@@ -27,6 +29,6 @@ errors.adb:33:25: Error: 'Access of a protected subprogram is not supported yet,
 errors.adb:33:25: Info:   C10.Add
 errors.adb:33:28: Error: use of "access_to" not resolved:
 errors.adb:33:28: Info:   "access_to"(C10.Add)
- 8 semantic errors found
+ 9 semantic errors found
 ---- All done ----
 

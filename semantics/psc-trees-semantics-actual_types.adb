@@ -849,9 +849,17 @@ package body PSC.Trees.Semantics.Actual_Types is
       Left  := Qualifier.Unqualified_Tree (Mark);
       Right := Qualifier.Unqualified_Tree (Def);
       if Tree_Ptr_Of (Left).all in Operation.Tree
+        and then Tree_Ptr_Of (Right).all in Operation.Tree
+      then
+         --  Anonymous access-to-subprogram types
+         return Is_Not_Null (Mark) = Is_Not_Null (Def)
+           and then Are_Subtype_Conformant
+             (Operation.Tree (Tree_Ptr_Of (Left).all), From,
+              Operation.Tree (Tree_Ptr_Of (Right).all), Def_From);
+      elsif Tree_Ptr_Of (Left).all in Operation.Tree
         or else Tree_Ptr_Of (Right).all in Operation.Tree
       then
-         return True;  --  TBD: Anonymous access-to-subprogram types
+         return True;
       elsif Not_Null (Interface_Rules.Designated_Mark (Left))
         or else Not_Null (Interface_Rules.Designated_Mark (Right))
       then
@@ -873,15 +881,16 @@ package body PSC.Trees.Semantics.Actual_Types is
             elsif L_Class_Wide or else R_Class_Wide
             then L_Class_Wide = R_Class_Wide
               and then Strict_Ada.Have_Same_Type (L, R)
-            else Match_Statically (L, R, Mark_Extra, Def_Extra));
+            else Match_Statically (L, R, Mark_Extra, Def_Extra)
+              and then
+                (Is_Not_Null (Mark) or else Excludes_Null (L)) =
+                  (Is_Not_Null (Def) or else Excludes_Null (R)));
       end;
    end Marks_Match;
 
    function Are_Subtype_Conformant
      (Left : Operation.Tree; Left_From : Region_Ptr;
       Right : Operation.Tree; Right_From : Region_Ptr) return Boolean is
-   --  Return True unless it is certain that the profiles are not subtype
-   --  conformant, RM 6.3.1 (17/3)
       function All_Match (Left, Right : Lists.List) return Boolean is
         (Lists.Length (Left) = Lists.Length (Right)
          and then

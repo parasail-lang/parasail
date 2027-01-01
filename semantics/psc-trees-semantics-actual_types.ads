@@ -16,6 +16,7 @@
 ------------------------------------------------------------------------------
 
 with PSC.Symbols;
+with PSC.Trees.Operation;
 with PSC.Trees.Type_Decl;
 package PSC.Trees.Semantics.Actual_Types is
    --  Legality rules of strict Ada for the actual type that an instance of a
@@ -60,5 +61,12 @@ package PSC.Trees.Semantics.Actual_Types is
    function Place_Of (From : Symbols.Region_Ptr) return Symbols.Region_Ptr;
    --  Return the region where the instance is that declares the actual types
    --  in region From, or From itself in the sample of a generic unit
+
+   function Are_Subtype_Conformant
+     (Left : Operation.Tree; Left_From : Symbols.Region_Ptr;
+      Right : Operation.Tree; Right_From : Symbols.Region_Ptr) return Boolean;
+   --  Return True unless it is certain that the profiles are not subtype
+   --  conformant, RM 6.3.1 (17/3).  Each is in its region.  The calling
+   --  conventions are not compared.
 
 end PSC.Trees.Semantics.Actual_Types;

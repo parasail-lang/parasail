@@ -982,9 +982,54 @@ package body PSC.Trees.Semantics.Library_Units is
          end loop;
       end Check_Use_Clauses;
 
+      procedure Add_Declaration (Index : Positive) is
+      --  The unit is a subprogram body that is also the declaration of the
+      --  subprogram, RM 10.1.4 (4).  Add a declaration for the other units,
+      --  since bodies are analyzed after all declarations.
+         Info : Unit_Info := Units (Index);
+         Its_Body : Operation.Tree renames
+           Operation.Tree (Tree_Ptr_Of (Info.Unit).all);
+         Decl : Operation.Tree := Its_Body;
+      begin
+         Decl.Statements := Null_Optional_Tree;
+         Decl.Is_Def := False;
+         Info.Unit := Copy_Tree (Optional (Decl));
+         Operation.Tree (Tree_Ptr_Of (Info.Unit).all).Import_Clauses :=
+           Its_Body.Import_Clauses;
+         Operation.Tree (Tree_Ptr_Of (Info.Unit).all).Aspects :=
+           Its_Body.Aspects;
+         Info.Is_Interface_Like := True;
+         Its_Body.Preconditions := Null_Optional_Tree;
+         Its_Body.Postconditions := Null_Optional_Tree;
+         Units.Append (Info);
+      end Add_Declaration;
+
    begin  --  Take_Needed_Units
       Identifier.Make_Hook := null;
       Pending_Ids.Clear;
+
+      for I in 1 .. Units.Last_Index loop
+         if Units (I).Needed and then not Units (I).Taken
+           and then Units (I).Is_Strict_Ada
+           and then not Units (I).Is_Interface_Like
+           and then not Units (I).Is_Module
+           and then not Units (I).Name.Is_Empty
+           and then not Lists.Is_Empty (Operation.Tree
+             (Tree_Ptr_Of (Units (I).Unit).all).Operation_Inputs)
+           and then
+             (for all Other of Units =>
+                not Other.Needed or else not Other.Is_Interface_Like
+                or else Other.Name /= Units (I).Name)
+           and then
+             (for some Other of Units =>
+                Other.Needed and then Other.Name /= Units (I).Name
+                and then
+                  (for some Import of Other.Imports =>
+                     Import = Units (I).Name))
+         then
+            Add_Declaration (I);
+         end if;
+      end loop;
 
       for U of Units loop
          if Is_Users (U) then

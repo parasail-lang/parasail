@@ -5820,6 +5820,107 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Call (Reference_To_All (Op), Actuals, Pos);
    end Concurrent_Call;
 
+   procedure Add_Parameters
+     (Op : Sym_Ptr; First : Positive; Inputs, Args : in out Lists.List;
+      Pos : Position) is
+   --  Add parameters for a lambda expression that calls Op to Inputs, and
+   --  their names to Args, starting with parameter First
+      Op_Tree : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
+   begin
+      for I in First .. Lists.Length (Op_Tree.Operation_Inputs) loop
+         declare
+            Input : Param_Decl.Tree renames Param_Decl.Tree (Tree_Ptr_Of
+              (Lists.Nth_Element (Op_Tree.Operation_Inputs, I)).all);
+            Param : constant String := "@Param" & Ada.Strings.Fixed.Trim
+              (I'Image, Ada.Strings.Left);
+         begin
+            Lists.Append (Inputs, Param_Decl.Make
+              (Name => Id (Param, Pos),
+               Kind => Input.Kind,
+               Locking => Param_Decl.Not_Locked,
+               Is_Optional => False,
+               Param_Type => Null_Optional_Tree,
+               Param_Default => Null_Optional_Tree));
+            Lists.Append (Args, Id (Param, Pos));
+         end;
+      end loop;
+   end Add_Parameters;
+
+   function Forwarder (Call : Optional_Tree; Inputs : Lists.List)
+     return Optional_Tree is
+   --  Return a lambda expression with the given parameters
+     (Operation.Make
+        (Name => Null_Optional_Tree,
+         Operation_Kind => Operation.Lambda_Operation,
+         Operation_Inputs => Inputs,
+         Operation_Outputs => Lists.Empty_List,
+         Global_Read_List => Lists.Empty_List,
+         Global_Update_List => Lists.Empty_List,
+         Preconditions => Null_Optional_Tree,
+         Postconditions => Null_Optional_Tree,
+         Is_Abstract => False,
+         Is_Optional => False,
+         Is_Def => True,
+         Statements => Call));
+
+   function Inherited_Access
+     (Name : Optional_Tree; From : Region_Ptr) return Optional_Tree
+   is
+      T : Trees.Tree'Class renames Tree_Ptr_Of (Name).all;
+      Pos : constant Position := Find_Source_Pos (Name);
+      Op, Pkg : Sym_Ptr;
+      Region : Region_Ptr := From;
+      Inputs, Args : Lists.List;
+
+      function Inherited_In (Region : Region_Ptr; Op_Name : String)
+        return Sym_Ptr is
+      --  Return the operation that a type extension in Region inherits
+         Result : Sym_Ptr;
+      begin
+         for I in 1 .. Num_Symbols_In_Region (Region) loop
+            declare
+               Sym : constant Sym_Ptr := Nth_Symbol_In_Region (Region, I);
+            begin
+               if Sym.Kind = Type_Sym_Kind and then Is_Tagged (Sym)
+                 and then Record_Parent (Sym) /= null
+                 and then Record_Parent (Sym).Kind = Type_Sym_Kind
+               then
+                  for Index in 1 .. 5 loop
+                     Result := Primitive_Named (Op_Name, Sym, Index, Index);
+                     if Result /= null then
+                        return Result;
+                     end if;
+                  end loop;
+               end if;
+            end;
+         end loop;
+         return null;
+      end Inherited_In;
+   begin
+      if T in Identifier.Tree then
+         while Region /= null and then Op = null loop
+            Op := Inherited_In
+              (Region, Strings.To_String (Identifier.Tree (T).Str));
+            Region := Region.Enclosing_Region;
+         end loop;
+      elsif T in Selection.Tree and then Is_Expanded_Name (Name) then
+         Pkg := Name_Symbol (Selection.Tree (T).Prefix, From);
+         if Pkg /= null and then Pkg.Kind = Module_Sym_Kind
+           and then Pkg.Nested_Region /= null
+         then
+            Op := Inherited_In
+              (Pkg.Nested_Region, Strings.To_String (Identifier.Tree
+                 (Tree_Ptr_Of (Selection.Tree (T).Selector).all).Str));
+         end if;
+      end if;
+      if Op = null then
+         return Null_Optional_Tree;
+      end if;
+      Add_Parameters (Op, 1, Inputs, Args, Pos);
+      return Forwarder (Call (Unresolved_Copy (Name), Args, Pos), Inputs);
+   end Inherited_Access;
+
    function Protected_Access
      (Name : Optional_Tree; From : Region_Ptr) return Optional_Tree is
       Pos : constant Position := Find_Source_Pos (Name);
@@ -5932,42 +6033,9 @@ package body PSC.Trees.Semantics.Strict_Ada is
             & "level or in the same subprogram, or a component of one");
          return Null_Optional_Tree;
       end if;
-      declare
-         Op_Tree : Operation.Tree renames
-           Operation.Tree (Tree_Ptr_Of (Op.Definition).all);
-      begin
-         for I in 2 .. Lists.Length (Op_Tree.Operation_Inputs) loop
-            declare
-               Input : Param_Decl.Tree renames Param_Decl.Tree (Tree_Ptr_Of
-                 (Lists.Nth_Element (Op_Tree.Operation_Inputs, I)).all);
-               Param : constant String := "@Param" & Ada.Strings.Fixed.Trim
-                 (I'Image, Ada.Strings.Left);
-            begin
-               Lists.Append (Inputs, Param_Decl.Make
-                 (Name => Id (Param, Pos),
-                  Kind => Input.Kind,
-                  Locking => Param_Decl.Not_Locked,
-                  Is_Optional => False,
-                  Param_Type => Null_Optional_Tree,
-                  Param_Default => Null_Optional_Tree));
-               Lists.Append (Args, Id (Param, Pos));
-            end;
-         end loop;
-      end;
-      return Result : constant Optional_Tree := Operation.Make
-        (Name => Null_Optional_Tree,
-         Operation_Kind => Operation.Lambda_Operation,
-         Operation_Inputs => Inputs,
-         Operation_Outputs => Lists.Empty_List,
-         Global_Read_List => Lists.Empty_List,
-         Global_Update_List => Lists.Empty_List,
-         Preconditions => Null_Optional_Tree,
-         Postconditions => Null_Optional_Tree,
-         Is_Abstract => False,
-         Is_Optional => False,
-         Is_Def => True,
-         Statements => Concurrent_Call
-           (Unresolved_Copy (Name), Args, From, Pos))
+      Add_Parameters (Op, 2, Inputs, Args, Pos);
+      return Result : constant Optional_Tree := Forwarder
+        (Concurrent_Call (Unresolved_Copy (Name), Args, From, Pos), Inputs)
       do
          Operation.Tree (Tree_Ptr_Of (Result).all).Is_Protected_Access := True;
          Operation.Tree (Tree_Ptr_Of (Result).all).Is_Independent :=

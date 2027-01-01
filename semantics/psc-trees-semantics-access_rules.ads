@@ -1,0 +1,46 @@
+------------------------------------------------------------------------------
+--                              P A R A S A I L                             --
+--                                                                          --
+--                     Copyright (C) 2012-2026, AdaCore                     --
+--                                                                          --
+-- This is free software;  you can redistribute it  and/or modify it  under --
+-- terms of the  GNU General Public License as published  by the Free Soft- --
+-- ware  Foundation;  either version 3,  or (at your option) any later ver- --
+-- sion.  This software is distributed in the hope  that it will be useful, --
+-- but WITHOUT ANY WARRANTY;  without even the implied warranty of MERCHAN- --
+-- TABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public --
+-- License for  more details.  You should have  received  a copy of the GNU --
+-- General  Public  License  distributed  with  this  software;   see  file --
+-- COPYING3.  If not, go to http://www.gnu.org/licenses for a complete copy --
+-- of the license.                                                          --
+------------------------------------------------------------------------------
+
+with PSC.Symbols;
+with PSC.Trees.Semantics.Info;
+private package PSC.Trees.Semantics.Access_Rules is
+
+   --  Legality rules of strict Ada for values of access-to-subprogram types:
+   --  for P'Access (RM 3.10.2 (32/5)), and for conversions, also implicit
+   --  ones (RM 4.6 (24.24/6))
+
+   use PSC.Trees.Semantics.Info;
+
+   procedure Note_Access (Prefix : Optional_Tree);
+   --  Prefix is the prefix of an attribute Access that denotes a subprogram,
+   --  but not a protected one.  The name of a subprogram is its access value,
+   --  so this is how Check_Resolved knows which names to check.
+
+   function Is_Access (Prefix : Optional_Tree) return Boolean;
+   --  Return True if Note_Access got this prefix
+
+   procedure Note_Protected_Access
+     (Value, Name : Optional_Tree; From : Symbols.Region_Ptr);
+   --  Value is a lambda expression that stands for Name'Access, where Name
+   --  denotes a protected subprogram
+
+   procedure Check_Resolved
+     (Expr : Optional_Tree; Target : Type_Sem_Ptr; From : Symbols.Region_Ptr);
+   --  Check an expression in region From that has been resolved, and what is
+   --  in it.  Target is the type that is expected, or null if not known.
+
+end PSC.Trees.Semantics.Access_Rules;

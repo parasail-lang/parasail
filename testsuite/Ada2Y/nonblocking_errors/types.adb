@@ -53,8 +53,8 @@ procedure Types is
       type Box is record
          C : T;
       end record;
-      procedure Call;
-      function Ref return Free_Action is (P'Access);
+      procedure Call;  procedure Own is null;
+      function Ref return Free_Action is (Own'Access);
    end G;
    package body G is
       procedure Call is

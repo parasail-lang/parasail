@@ -70,6 +70,7 @@ Features that are older than Ada 2022, which the survey found missing:
 | The conventions `C_Variadic_n` | B.3 | `rm_B_3_c_variadic_plan.md` | `Tests_RM_B_3` | only the rules, since `Import` is not supported |
 | Streams in memory: `Ada.Streams.Storage`, `.Bounded`, `.Unbounded` | 13.13.1 | `rm_13_13_1_memory_streams_plan.md` | `Tests_RM_13_13_1` | with all contracts of the RM; a bounded one has at most 65533 elements in the interpreter |
 | Preelaborated and pure units, `Preelaborable_Initialization` and its attribute | 10.2.1 | `rm_10_2_1_preelaboration_plan.md` | `Tests_RM_10_2_1` | the plan lists the rules that are not checked, among them some of AI22-0051-2 |
+| Access-to-subprogram types: different types, comparison, null exclusions, conversions, conformance and accessibility; `'Access` of inherited operations and of operators | 3.10, 3.10.2, 4.5.2, 4.6, 8.5.4 | `rm_3_10_access_to_subprogram_plan.md` | `Tests_RM_3_10` | conventions are ignored; no accessibility checks at run time, nor for access-to-object types; the plan lists other limits |
 
 Plans without a subclause in their name were written before that naming was agreed, or do not concern
 one subclause.
@@ -78,13 +79,12 @@ one subclause.
 
 The order of 1 to 13 is the user's (2026-12-28). Items 1 to 13 are done and have moved to section 1;
 the others keep their numbers, since other notes refer to them. Items 14 to 23 are done as well. The order since 2026-12-31: the
-range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (in section 4;
-objectives, tests and `rm_3_10_access_to_subprogram_plan.md` are ready, and the plan awaits the user's review), 16 (done), the small
+range check when a function call copies a parameter back (done), the errors with access-to-subprogram types (done 2027-01-01), 16 (done), the small
 items 15, 17, 19, 20 and 21 (done), 18 and 22 (done). An aspect that has
 no effect gives a warning since 2026-12-28; the table in `semantics/psc-ada_aspects.adb` shows all
 of them.
 
-Nothing on this list is left but the errors with access-to-subprogram types.
+Nothing on this list is left.
 
 GNAT for comparison: builds use 15.1.2. Newer ones, only for checking tests again, are 16.1.0
 (`~/.local/share/alire/toolchains/gnat-aarch64-darwin-16.1.0-1`) and a prerelease of 16.2.0
@@ -112,31 +112,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * A slice, or a conversion that changes the representation, as in `F (Integer (Fl))`, cannot be the actual for an `in out` or `out` parameter if the call is part of an
   expression: error "Must be a variable" (6.4.1; found 2026-12-31). It works if the call is a statement.
 * In a body that instances share (`-share`), a parameter of a formal type is passed by reference, even if the actual type is elementary (6.2 (3)).
-* `P.all` for an access-to-subprogram value P cannot be the actual for a formal subprogram, and `=` of a formal private type is not found if the actual type is an
-  access-to-subprogram type (found 2026-12-31). Also, `(if C then F'Access else null)` is not accepted for such a type.
-* Access-to-subprogram types with the same profile are not told apart: a value of one is accepted where another is expected, overloading on them is a
-  conflict, and the name of an unprotected subprogram is accepted for an access-to-protected type (3.10.2 (32); found 2026-12-31).
-* `=` and `/=` of two access-to-subprogram values are not supported, only a comparison with `null` (4.5.2; found 2026-12-31).
-* The null exclusion of an access-to-subprogram subtype is checked only for parameters, not in assignments, conversions and
-  qualified expressions (3.10; found 2026-12-31).
-* `'Access` of a formal subprogram, and a renaming-as-body of one, are not rejected (6.3.1 (17/3); found 2026-12-31).
-* `T'Class (X) := E` for a variable X of type T raises no `Constraint_Error` if the tag of E is not that of T. X gets the components that it
-  has in common with E (5.2 (10); found 2026-12-31). The check is made for other class-wide targets.
-* `'Access` of a library subprogram Q that is not in a package gives an internal error, if Q has parameters and a separate declaration. If it
-  has only a body, then a call of Q from another unit is rejected ("not resolved"); it works without parameters (10.1.4; found 2026-12-31).
-* `(if B then P'Access else Q'Access)` for subprograms P and Q is rejected ("does not resolve", 4.5.7; found 2026-12-31).
-* C452A01 of the ACATS fails: equality of some types of the library, such as `Exception_Id`, does not compose.
-* CXC7004 (task attributes) is no longer rejected, but does not finish (found 2026-12-29).
-* `Overlaps_Storage` and `Has_Same_Storage` do not recognize an object and a part of it.
-* `pragma Import` and the aspect `Import` are rejected as not supported.
-* Pragmas that are not known, or that have no effect, are ignored silently.
-* Components that an extension inherits, by their simple name in an invariant or a
-  predicate (`T.C` works).
-* A renaming of, or a loop over, a component that depends on the discriminant of an object that can
-  change it is accepted (8.5.1, 5.5.2; found 2026-12-29).
-* `O.X'Size` raises no exception if O does not have the component X (4.1.3).
-* `subtype S is Integer range F (X)'Range` and `A : Vec (F (X)'Range)` call F twice (3.6.2). See
-  `rm_7_6_1_finalization_of_prefixes_plan.md`, section 8.
+* A renaming-as-body of a formal subprogram is not rejected (6.3.1 (17/3); found 2026-12-31).
 * `return Item (P.all);`, where P designates an extension of Item and Item is the result type, gives a value that
   is not equal to the original one (3.9, 6.5; CC50A01; found 2026-12-29).
 * `R'Digits'Image` and `F'Delta'Image` are syntax errors, since the lexical analyzer takes the second

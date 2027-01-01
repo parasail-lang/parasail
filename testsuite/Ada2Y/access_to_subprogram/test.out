@@ -130,6 +130,18 @@ ferry 11
 ferry
 *** higher_order.adb
  12 14
+*** inherited_and_operators.adb
+square 5
+ 49
+ 9
+ 5
+ 12
+ 9
+ 3
+ 11
+ 3
+pressed 1
+pressed 2
 *** library_subprograms.adb
  1
  3

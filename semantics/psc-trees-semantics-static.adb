@@ -49,6 +49,7 @@ with PSC.Trees.Semantics.Dynamic;
 with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Enum_Codes;
 with PSC.Trees.Semantics.Globals;
+with PSC.Trees.Semantics.Access_Rules;
 with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Loop_Rules;
@@ -13961,6 +13962,25 @@ package body PSC.Trees.Semantics.Static is
               (Assoc_Type_Region => null, Opnd_Interp => Opnd);
          end if;
       end if;
+      if Not_Null (Result) and then Param_Type /= null
+        and then Param_Type.Func_Type_Op_Sem /= null
+        and then Sem_Info (Result) /= null
+        and then Sem_Info (Result).all in Sym_Reference_Info
+        and then Underlying_Sem_Info (Result).all in Operation_Semantic_Info
+        and then Access_Rules.Is_Access (Result)
+      then
+         --  Remember the type of P'Access, for the checks when all is resolved
+         declare
+            Typed : constant Sym_Ref_Ptr := new Sym_Reference_Info'
+              (Sym_Reference_Info (Sem_Info (Result).all));
+         begin
+            Result := Copy_Resolved_Tree (Result);
+            Typed.Resolved_Type := Param_Type;
+            Typed.Resolved_Interp := Null_Optional_Tree;
+            Typed.Definition := Result;
+            Set_Sem_Info (Result, Root_Sem_Ptr (Typed));
+         end;
+      end if;
       Chosen_Interp := Result;
       if Not_Null (Result) and then Sem_Info (Result).Ambiguity /= null then
          --  Nested ambiguity; make sure Ambiguity is non-null
@@ -16482,6 +16502,18 @@ package body PSC.Trees.Semantics.Static is
          --  and whether it has desired signature.  If so,
          --  set Chosen_Interp if null, or set Ambiguity non-null.
          Interp_Sem : constant Sem_Ptr := Underlying_Op_Sem_Info (Interp);
+
+         function Is_Strict (Sem : Sem_Ptr) return Boolean is
+           (Sem /= null and then Sem.Associated_Symbol /= null
+            and then Is_Strict_Ada_Region
+              (Sem.Associated_Symbol.Enclosing_Region));
+
+         function Is_Internal (Inner, Other : Sem_Ptr) return Boolean is
+         --  Return True if Other is an operation of a module of aaa.a2i,
+         --  such as Put of Integer, whose name has no meaning in strict Ada
+         --  unless it is that of a predefined operator, and Inner is not
+           (Is_Strict (Sem_Ptr (Signature)) and then Is_Strict (Inner)
+            and then not Is_Strict (Other));
       begin
          if Interp_Sem /= null
            and then Interp_Sem.all in Operation_Semantic_Info
@@ -16520,10 +16552,16 @@ package body PSC.Trees.Semantics.Static is
                   Operation_Sem_Ptr (Interp_Sem), Same_Profile => True)
                then
                   null;
-               elsif Hides
-                 (Operation_Sem_Ptr (Interp_Sem),
-                  Operation_Sem_Ptr (Underlying_Op_Sem_Info (Chosen_Interp)),
-                  Same_Profile => True)
+               elsif Is_Internal
+                 (Underlying_Op_Sem_Info (Chosen_Interp), Interp_Sem)
+               then
+                  null;
+               elsif Is_Internal
+                 (Interp_Sem, Underlying_Op_Sem_Info (Chosen_Interp))
+                 or else Hides
+                   (Operation_Sem_Ptr (Interp_Sem),
+                    Operation_Sem_Ptr (Underlying_Op_Sem_Info (Chosen_Interp)),
+                    Same_Profile => True)
                then
                   Chosen_Interp := Interp;
                   Chosen_Assoc_Type_Region := Assoc_Type_Region;
@@ -19832,6 +19870,12 @@ package body PSC.Trees.Semantics.Static is
                    then Type_Image (Target)
                    else Sym_Name (Strict_Type_Symbol (Target))) &
                   " is expected (RM 3.9.2(9/1))");
+            end if;
+            if Not_Null (Expr_Opnd_Sem.Resolved_Interp)
+              and then Expr_Opnd_Sem.Ambiguity = null
+              and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+            then
+               Access_Rules.Check_Resolved (Expr, Target, Visitor.Decl_Region);
             end if;
             if Not_Null (Expr_Opnd_Sem.Resolved_Interp)
               and then Expr_Opnd_Sem.Ambiguity = null
@@ -26538,7 +26582,8 @@ package body PSC.Trees.Semantics.Static is
       begin
          if T.Sem_Info = null
            and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
-           and then Operation."=" (T.Operation_Kind, Operation.Lambda_Operation)
+           and then T.Operation_Kind in Operation.Lambda_Operation
+             | Operation.Operation_Type_Specifier
          then
             First_Pass (Visitor.Decl_Region, Op);
          end if;
@@ -33998,15 +34043,33 @@ package body PSC.Trees.Semantics.Static is
                     or else Is_Local_Subprogram (Name, Visitor.Decl_Region)
                   then
                      --  The name of a subprogram is its access value
+                     Access_Rules.Note_Access (Name);
+                     Visitor.Context :=
+                       (if Sym /= null and then Sym_Name (Sym) (1) = '"'
+                          and then Tree_Ptr_Of (Name).all in Identifier.Tree
+                        then Op_Context else Call_Operand_Context);
+                     --  The name of an operator is not a string literal
+                     Visit (Name, Visitor);
+                     T.Sem_Info := Sem_Info (Name);
+                     Visitor.Context := Call_Context;
+                     return;  ----  all done  ----
+                  end if;
+                  Name := Strict_Ada.Inherited_Access
+                    (Name, Visitor.Decl_Region);
+                  if Not_Null (Name) then
                      Visitor.Context := Call_Operand_Context;
+                     First_Pass (Visitor.Decl_Region, Name);
                      Visit (Name, Visitor);
                      T.Sem_Info := Sem_Info (Name);
                      Visitor.Context := Call_Context;
                      return;  ----  all done  ----
                   end if;
                   Name := Strict_Ada.Protected_Access
-                    (Name, Visitor.Decl_Region);
+                    (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region);
                   if Not_Null (Name) then
+                     Access_Rules.Note_Protected_Access
+                       (Name, Lists.Nth_Element (T.Operands, 1),
+                        Visitor.Decl_Region);
                      Visitor.Context := Call_Operand_Context;
                      First_Pass (Visitor.Decl_Region, Name);
                      Visit (Name, Visitor);

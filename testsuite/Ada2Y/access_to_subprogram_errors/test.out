@@ -1,3 +1,94 @@
+*** accessibility.adb
+accessibility.adb:12:31: Error: The type of the operand has a deeper level than the expected type (RM 4.6 (24.25/6)):
+accessibility.adb:12:31: Info:   C
+accessibility.adb:15:18: Error: The type of the operand has a deeper level than type Proc (RM 4.6 (24.25/6)):
+accessibility.adb:15:18: Info:   C
+accessibility.adb:16:12: Error: The type of the operand has a deeper level than type Proc (RM 4.6 (24.25/6)):
+accessibility.adb:16:12: Info:   (if A2X'Core'Attributes'Access_Check(C is null) then C else C)
+accessibility.adb:29:14: Error: Inner is declared at a deeper level than type Proc (RM 3.10.2 (32/5)):
+accessibility.adb:29:14: Info:   Inner
+accessibility.adb:52:12: Error: Inner is declared at a deeper level than type Proc (RM 3.10.2 (32/5)):
+accessibility.adb:52:12: Info:   Inner
+accessibility.adb:53:12: Error: Inner is declared at a deeper level than the expected type (RM 3.10.2 (32/5)):
+accessibility.adb:53:12: Info:   Inner
+accessibility.adb:54:12: Error: Inner is declared at a deeper level than type Derived (RM 3.10.2 (32/5)):
+accessibility.adb:54:12: Info:   Inner
+accessibility.adb:55:12: Error: Inner is declared at a deeper level than type In_Package (RM 3.10.2 (32/5)):
+accessibility.adb:55:12: Info:   Inner
+accessibility.adb:56:14: Error: Inner is declared at a deeper level than the expected type (RM 3.10.2 (32/5)):
+accessibility.adb:56:14: Info:   Inner
+accessibility.adb:57:18: Error: Inner is declared at a deeper level than the expected type (RM 3.10.2 (32/5)):
+accessibility.adb:57:18: Info:   Inner
+accessibility.adb:58:16: Error: The protected object is declared at a deeper level than type Prot (RM 3.10.2 (32/5)):
+accessibility.adb:58:16: Info:   Obj.S
+accessibility.adb:61:18: Error: The type of the operand has a deeper level than type Proc (RM 4.6 (24.25/6)):
+accessibility.adb:61:18: Info:   L
+accessibility.adb:69:15: Error: In_Block is declared at a deeper level than type Local (RM 3.10.2 (32/5)):
+accessibility.adb:69:15: Info:   In_Block
+ 13 semantic errors found
+---- All done ----
+
+Exit status 1
+*** conformance.adb
+conformance.adb:23:16: Error: The profile of Narrow is not subtype conformant with that of type Func:
+conformance.adb:23:16: Info:   Narrow
+conformance.adb:34:22: Error: The profile of Narrow is not subtype conformant with that of type Func:
+conformance.adb:34:22: Info:   Narrow
+conformance.adb:35:47: Error: The profile of Narrow is not subtype conformant with that of the expected type:
+conformance.adb:35:47: Info:   Narrow
+conformance.adb:44:15: Error: The profile of Set_Positive is not subtype conformant with that of type Prot:
+conformance.adb:44:15: Info:   Set_Positive
+conformance.adb:46:15: Error: The attribute Access is not allowed for Local, whose convention is Intrinsic (RM 3.10.2 (32/5)):
+conformance.adb:46:15: Info:   Local
+conformance.adb:47:15: Error: Set is a protected subprogram, but type Proc is not an access-to-protected-subprogram type:
+conformance.adb:47:15: Info:   Set
+conformance.adb:68:9: Error: The profile of Narrow_Result is not subtype conformant with that of type Func:
+conformance.adb:68:9: Info:   Narrow_Result
+conformance.adb:69:15: Error: not resolved:
+conformance.adb:69:15: Info:   "access_to"(Change)
+conformance.adb:69:9: Info: missing operand in aggregate for in out X : Integer
+conformance.adb:69:9: Info: operation procedure Change
+  (in out X : Integer)
+ is
+  null;
+end Change does not match expected func type Proc
+conformance.adb:69:15: Error: Cannot resolve type:
+conformance.adb:70:16: Error: does not resolve to Proc:
+conformance.adb:70:16: Info:   "access_to"(Obj.Set)
+conformance.adb:70:13: Info: no interpretations for: lambda (@Param2) is Obj@Op@set(Obj, @Param2)
+conformance.adb:70:16: Error: Cannot resolve type:
+conformance.adb:71:13: Error: The profile of this protected subprogram is not subtype conformant with that of type Prot:
+conformance.adb:71:13: Info:   Obj.Set_Positive
+conformance.adb:72:9: Error: Put must be a protected subprogram, since type Prot is an access-to-protected-subprogram type:
+conformance.adb:72:9: Info:   Put
+conformance.adb:73:15: Error: A value of type Proc cannot be converted to type Prot, since only one of them is for protected subprograms:
+conformance.adb:73:15: Info:   P
+conformance.adb:74:9: Error: The attribute Access is not allowed for Plus, whose convention is Intrinsic (RM 3.10.2 (32/5)):
+conformance.adb:74:9: Info:   Plus
+conformance.adb:75:9: Error: The attribute Access is not allowed for First, whose convention is Intrinsic (RM 3.10.2 (32/5)):
+conformance.adb:75:9: Info:   First
+conformance.adb:76:9: Error: The attribute Access is not allowed for green, whose convention is Intrinsic (RM 3.10.2 (32/5)):
+conformance.adb:76:9: Info:   green
+conformance.adb:77:27: Error: The profile of Narrow is not subtype conformant with that of type Func:
+conformance.adb:77:27: Info:   Narrow
+conformance.adb:78:15: Error: The profile of Narrow is not subtype conformant with that of type Func:
+conformance.adb:78:15: Info:   Narrow
+conformance.adb:79:11: Error: The profile of Narrow is not subtype conformant with that of type Func:
+conformance.adb:79:11: Info:   Narrow
+conformance.adb:84:9: Error: The profile of Narrow is not subtype conformant with that of the expected type:
+conformance.adb:84:9: Info:   Narrow
+conformance.adb:85:9: Error: The profile of the type of the operand is not subtype conformant with that of the expected type:
+conformance.adb:85:9: Info:   L
+conformance.adb:86:9: Error: The profile of type Func is not subtype conformant with that of the expected type:
+conformance.adb:86:9: Info:   F
+conformance.adb:64:12: Error: The attribute Access is not allowed here for Own, since type Proc is not declared in this generic unit (RM 3.10.2 (32/5)):
+conformance.adb:64:12: Info:   Own
+conformance.adb:65:12: Error: The attribute Access is not allowed for Formal, a formal subprogram (RM 6.3.1 (17/3)):
+conformance.adb:65:12: Info:   Formal
+ 25 semantic errors found
+---- All done ----
+
+Exit status 1
 *** distinct_types.adb
 distinct_types.adb:28:17: Error: not resolved:
 distinct_types.adb:28:17: Info:   B

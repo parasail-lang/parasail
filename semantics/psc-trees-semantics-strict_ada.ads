@@ -830,6 +830,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Its_Type is the ancestor of Sym that it belongs to, if it is not Sym
    --  or a subtype.
 
+   function Inherited_Access
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Optional_Tree;
+   --  If Name denotes an operation that a type extension inherits, then return
+   --  a lambda expression that is the value of Name'Access, else a null tree
+
    function Primitive_Named
      (Name : String; Its_Type : Symbols.Sym_Ptr; Index : Positive;
       Count : Natural; Key : Optional_Tree := Null_Optional_Tree;

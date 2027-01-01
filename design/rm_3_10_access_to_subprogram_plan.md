@@ -122,3 +122,23 @@ Each with a commit, all Ada2Y and ACATS_2Y tests, and a sample of the ACATS.
 * *Known limits:* the message for `X : not null T := B`, with `B` of another type, is about an internal operation. `F (X)` of the kind above is not recognized if another `F` with parameters is declared in
   the same region.
 * Two errors of GNAT: `GNAT_Issues_Access_To_Subprogram_Types_Mixed.md`.
+
+**Steps 5 and 6, conformance and accessibility**, done 2027-01-01. B3A0040 and B3A0041 pass. The rules are in `PSC.Trees.Semantics.Access_Rules`.
+
+* They are checked when an expression has been resolved (`Check_Resolved`, called by `Resolve_Expression`), for all parts of it. The name of a subprogram is its access value, so `Note_Access` records, by position,
+  which names are prefixes of `'Access`. `Find_Interp_Of_Type` copies such a name and records the expected type in the copy, since it was known only for the whole expression.
+* *Conformance:* `P'Access` and conversions, also implicit ones, need a subtype conformant profile (`Actual_Types.Are_Subtype_Conformant`), now also with regard to null exclusions of the parameters' subtypes.
+  `'Access` is not allowed for formal subprograms, for enumeration literals and predefined operators, also renamed ones, nor for a subprogram that is local to a protected body. A protected subprogram needs
+  an access-to-protected-subprogram type, and the other way around.
+* *Accessibility:* a level is the number of bodies (not of packages) and blocks around a declaration, and is taken from the regions of the symbols. A derived type has the level of its ancestor, an access parameter a
+  level deeper than any other, and a protected subprogram that of the object. In a generic body the type must be declared in the generic unit, too. Bodies of instances are not checked again.
+* `'Access` works now for an operation that a type extension inherits (`Inherited_Access` makes a lambda expression that calls it), and for an operator declared by the user.
+* Two older errors are corrected: an internal error for a discriminant of an anonymous access-to-subprogram type, and `procedure P (X : Integer) renames Put`, which was ambiguous with an internal operation of `aaa.a2i`.
+* *Known limits:* the aspect and the pragma `Convention` are ignored, so a difference in convention is not an error. Neither is `'Access` of a function that is completed by renaming a predefined operator, nor
+  a difference between two subtypes with the same constraint that is not static. There is no accessibility check at run time, which would be needed in the body of an instance for a formal access type.
+* Errors of GNAT: eight illegal uses that it accepts, a legal one that it rejects, and a bug box, see `GNAT_Issues_Access_To_Subprogram_Conformance.md`.
+
+**Step 7, library subprograms**, done 2027-01-01. Not only `'Access`, but any call failed for a library subprogram with parameters that has only a body, since bodies are analyzed after all declarations.
+
+* `Take_Needed_Units` in `PSC.Trees.Semantics.Library_Units` adds a declaration for such a body if another unit names it in a with clause (RM 10.1.4 (4)). The contract moves to the declaration.
+* The topic `library_bodies` of Ada2Y tests this.
