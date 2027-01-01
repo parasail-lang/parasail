@@ -1123,6 +1123,12 @@ package PSC.Trees.Semantics.Info is
 
    --------------- Utility operations on Sem info --------------
 
+   function Same_Nested_Type (Type1, Type2 : Type_Sem_Ptr) return Boolean;
+   --  Return True if both are the same type of an instance of a module that
+   --  was made twice with the same actual types, such as
+   --  Access_Values<T>'Access_Type.  This happens in strict Ada if T was
+   --  incomplete the first time, and had no U_Type.
+
    function Types_Match
      (Type1, Type2 : Type_Sem_Ptr; Allow_Ancestor_Poly : Boolean := False)
      return Boolean;

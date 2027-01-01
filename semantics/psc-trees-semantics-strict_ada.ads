@@ -1014,6 +1014,10 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return True if Name denotes a function that has parameters, but all of
    --  them have defaults
 
+   function Is_Parameterless_Function (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if Sym is a function, and it and the operations with the
+   --  same name in the same declarative region have no parameters
+
    function Until_Call
      (Date : Optional_Tree; From : Symbols.Region_Ptr; Pos : Position)
       return Optional_Tree;

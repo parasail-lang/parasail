@@ -109,3 +109,16 @@ Each with a commit, all Ada2Y and ACATS_2Y tests, and a sample of the ACATS.
   the constant. So `F` is evaluated once (8.5.4 (8.1)) and null raises Constraint_Error there.
 * The new type is a named one with the same profile as that of `F`: step 4 must go on allowing this.
 * GNAT stops with a bug box if `F` is a function call (`renames Get.all`), see `GNAT_Issues_Renamed_Dereference_Of_Call.md`.
+
+**Step 4, different types**, done 2027-01-01. C3A0040 and C3A0042 pass. Each declaration of a type gets its number (`Is_New_Type` in `ada_strict.y`, `Type_Decl_Action`), so overloading works as well.
+
+* Anonymous types have no number and match by profile. They accept any type with the same profile (RM 8.6 (25.2/3)); the other way a conversion is needed, which GNAT does not demand. `P.all'Access` has
+  the type that the context expects, and so has the body of a loop with a procedural iterator, which is a lambda expression (`Has_No_Own_Type`).
+* `Substitute_Actuals` must leave a numbered type alone, except one that is inherited by a derived type (`Originating_Type`).
+* A tree that is analyzed twice must be as it was in the source: `Unresolved_Copy` restores the prefix of `Pkg.Op (...)` from `Expanded_Name`, a new component of `Invocation.Tree`.
+* A profile that mentions `access T` while `T` is incomplete made a second instance of `Access_Values` for it, and the two did not match. `Same_Nested_Type` compares them by their actual types.
+* Two older gaps, for all types: `P.F`, with `F` inherited without parameters by a type derived in the same package, and `F (X)`, where `F` has no parameters and returns an access-to-subprogram value.
+* Messages now give the name of such a type, not its profile.
+* *Known limits:* the message for `X : not null T := B`, with `B` of another type, is about an internal operation. `F (X)` of the kind above is not recognized if another `F` with parameters is declared in
+  the same region.
+* Two errors of GNAT: `GNAT_Issues_Access_To_Subprogram_Types_Mixed.md`.

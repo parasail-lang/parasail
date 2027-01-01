@@ -1,0 +1,60 @@
+*** distinct_types.adb
+distinct_types.adb:28:17: Error: not resolved:
+distinct_types.adb:28:17: Info:   B
+distinct_types.adb:28:17: Info: operand's type Second does not match param type First
+distinct_types.adb:29:27: Error: not resolved:
+distinct_types.adb:29:27: Info:   A
+distinct_types.adb:29:27: Info: operand's type First does not match param type Second
+distinct_types.adb:31:32: Error: not resolved:
+distinct_types.adb:31:32: Info:   (A)
+distinct_types.adb:31:33: Info: operand's type First does not match param type Second
+distinct_types.adb:38:9: Error: not resolved:
+distinct_types.adb:38:9: Info:   B
+distinct_types.adb:38:9: Info: operand's type Second does not match param type First
+distinct_types.adb:39:9: Error: not resolved:
+distinct_types.adb:39:9: Info:   D
+distinct_types.adb:39:9: Info: operand's type Derived does not match param type First
+distinct_types.adb:40:9: Error: not resolved:
+distinct_types.adb:40:9: Info:   A
+distinct_types.adb:40:9: Info: operand's type First does not match param type Derived
+distinct_types.adb:41:9: Error: not resolved:
+distinct_types.adb:41:9: Info:   G
+distinct_types.adb:41:9: Info: operand's type First does not match param type Second
+distinct_types.adb:41:9: Info: operation function G()
+  return First is ("access_to"(Twice)) does not match expected func type Second
+distinct_types.adb:41:9: Error: Cannot resolve type:
+distinct_types.adb:42:4: Error: use of P not resolved:
+distinct_types.adb:42:4: Info:   P(B)
+distinct_types.adb:42:7: Info: operand's type Second does not match param type First
+distinct_types.adb:42:7: Info: operand B does not match F : First
+distinct_types.adb:43:4: Error: construct is ambiguous:
+distinct_types.adb:43:4: Info:   Q("access_to"(Twice))
+distinct_types.adb:43:4: Info: ambiguous call, one target at distinct_types.adb:18:14: is procedure Q
+  (F : First) is ...
+
+distinct_types.adb:43:4: Info: ambiguous call, one target at distinct_types.adb:19:14: is procedure Q
+  (F : Second) is ...
+
+distinct_types.adb:44:11: Error: not resolved:
+distinct_types.adb:44:11: Info:   B
+distinct_types.adb:44:11: Info: operand's type Second does not match param type First
+distinct_types.adb:45:9: Error: does not resolve to Rec is record ...:
+distinct_types.adb:45:9: Info:   (F => B)
+distinct_types.adb:45:15: Info: operand's type Second does not match param type First
+distinct_types.adb:45:10: Info: operand F => B does not match var F : First
+distinct_types.adb:45:9: Error: Cannot resolve type:
+distinct_types.adb:46:13: Error: not resolved:
+distinct_types.adb:46:13: Info:   B
+distinct_types.adb:46:13: Info: operand's type Second does not match param type First
+distinct_types.adb:47:9: Error: Cannot be interpreted as a literal of type (Core<>.)A2X'Core'Operation_Values<@Type>:
+distinct_types.adb:47:9: Info:   "compare"
+distinct_types.adb:47:9: Error: use of op "=" not resolved:
+distinct_types.adb:47:9: Info:   A = B
+distinct_types.adb:50:10: Error: does not resolve to First:
+distinct_types.adb:50:10: Info:   (if A is null then B else A)
+distinct_types.adb:50:10: Info: no interpretations for: (if A is null then B else A)
+distinct_types.adb:50:10: Error: Cannot resolve type:
+ 18 semantic errors found
+---- All done ----
+
+Exit status 1

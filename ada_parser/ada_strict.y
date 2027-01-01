@@ -4473,8 +4473,7 @@ package body Ada_Strict_Parser is
      return Optional_Tree is
      (Type_Decl.Make
         (Name => Name,
-         Is_New_Type => Tree_Ptr_Of (Definition).all not in Operation.Tree,
-         --  Access-to-subprogram types are matched by their profile
+         Is_New_Type => True,
          Type_Definition => Definition));
 
    function Constrain (Type_Mark, Bounds : Optional_Tree)

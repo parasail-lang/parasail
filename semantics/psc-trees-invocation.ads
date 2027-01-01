@@ -51,6 +51,9 @@ package PSC.Trees.Invocation is
       Is_View : Boolean := False;
       --  True for a conversion that is used as a variable, or might be, so it
       --  cannot be replaced by the call of a function that does a check
+      Expanded_Name : Optional_Tree;
+      --  The name Pkg.Op that was given in strict Ada, if the semantic phase
+      --  has replaced it by Op.  This is not an operand.
    end record;
 
    function Make

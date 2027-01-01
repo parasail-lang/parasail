@@ -9,14 +9,14 @@ null
  13
  14
 *** errors.adb
-errors.adb:25:26: Error: does not resolve to func (By : Integer):
+errors.adb:25:26: Error: does not resolve to Plain:
 errors.adb:25:26: Info:   "access_to"(Total.Add)
 errors.adb:25:23: Info: no interpretations for: lambda (@Param2) is !!3(Total, @Param2)
 errors.adb:26:23: Error: An entry does not have the attribute Access:
 errors.adb:26:23: Info:   Gate.Pass
 errors.adb:26:27: Error: use of "access_to" not resolved:
 errors.adb:26:27: Info:   "access_to"(Gate.Pass)
-errors.adb:27:27: Error: does not resolve to func (By : Integer):
+errors.adb:27:27: Error: does not resolve to Change:
 errors.adb:27:27: Info:   "access_to"(Gate.Open)
 errors.adb:27:23: Info: no interpretations for: lambda () is Gate@Op@open(Gate)
 errors.adb:28:22: Error: 'Access of a protected subprogram is not supported yet, unless the prefix is a protected object declared at library level or in the same subprogram, or a component of one:

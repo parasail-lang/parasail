@@ -6185,6 +6185,24 @@ package body PSC.Trees.Semantics.Strict_Ada is
       return Found;
    end Has_Only_Defaults;
 
+   function Is_Parameterless_Function (Sym : Sym_Ptr) return Boolean is
+      Next : Sym_Ptr := Sym;
+   begin
+      while Next /= null loop
+         if Next.Kind /= Operation_Sym_Kind or else Is_Null (Next.Definition)
+           or else Tree_Ptr_Of (Next.Definition).all not in Operation.Tree
+           or else Lists.Is_Empty (Operation.Tree
+             (Tree_Ptr_Of (Next.Definition).all).Operation_Outputs)
+           or else not Lists.Is_Empty (Operation.Tree
+             (Tree_Ptr_Of (Next.Definition).all).Operation_Inputs)
+         then
+            return False;
+         end if;
+         Next := Next_Homonym_In_Region (Next);
+      end loop;
+      return Sym /= null;
+   end Is_Parameterless_Function;
+
    function Until_Call
      (Date : Optional_Tree; From : Region_Ptr; Pos : Position)
       return Optional_Tree
@@ -9781,6 +9799,13 @@ package body PSC.Trees.Semantics.Strict_Ada is
               | Qualified_Name.Tree | Reference.Tree | Conditional.Tree
             then
                T.Sem_Info := null;
+               if T in Invocation.Tree
+                 and then Not_Null (Invocation.Tree (T).Expanded_Name)
+               then
+                  Invocation.Tree (T).Prefix :=
+                    Copy_Tree (Invocation.Tree (T).Expanded_Name);
+                  Invocation.Tree (T).Expanded_Name := Null_Optional_Tree;
+               end if;
                for I in 1 .. Num_Operands (T) loop
                   Clear (Nth_Operand (T, I));
                end loop;

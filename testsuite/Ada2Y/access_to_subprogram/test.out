@@ -65,6 +65,23 @@ Hello
 TRUETRUE
  9 10
 CE
+*** distinct_types.adb
+First Second Derived First
+First Second Derived
+ 15
+ 10
+ 15
+ 18 18
+ 12
+FALSE TRUE TRUE
+ 2 3
+ 12 15
+ 14 21 21 14
+Hello
+Hello
+ 3
+Cell 4
+ 16 24
 *** hiding.adb
 local 1
 visible 2

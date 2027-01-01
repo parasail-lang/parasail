@@ -102,6 +102,44 @@ package body PSC.Trees.Semantics.Info is
       end if;
    end Type_Is_Parameterized;
 
+   function Same_Nested_Type (Type1, Type2 : Type_Sem_Ptr) return Boolean is
+      function No_Actuals (T : Type_Sem_Ptr) return Boolean is
+        (T.Actual_Sem_Infos = null or else T.Actual_Sem_Infos'Length = 0);
+
+      function Same_Actual (Actual1, Actual2 : Sem_Ptr) return Boolean is
+        (Actual1 = Actual2
+         or else
+           (Actual1 /= null and then Actual2 /= null
+            and then Actual1.all in Type_Semantic_Info'Class
+            and then Actual2.all in Type_Semantic_Info'Class
+            and then Type_Sem_Ptr (Actual1).U_Base_Type /= null
+            and then Type_Sem_Ptr (Actual1).U_Base_Type =
+              Type_Sem_Ptr (Actual2).U_Base_Type));
+
+      Instance1 : constant Type_Sem_Ptr := Type1.Enclosing_Type;
+      Instance2 : constant Type_Sem_Ptr := Type2.Enclosing_Type;
+   begin
+      return Languages.Language in Languages.Ada_Ish
+        and then Type1.Associated_Module /= null
+        and then Type1.Associated_Module = Type2.Associated_Module
+        and then Type1.New_Type_Counter = Anonymous_Type_Indicator
+        and then Type2.New_Type_Counter = Anonymous_Type_Indicator
+        and then Type1.Is_Polymorphic = Type2.Is_Polymorphic
+        and then Instance1 /= null and then Instance2 /= null
+        and then Instance1.Associated_Module = Instance2.Associated_Module
+        and then Instance1.New_Type_Counter = Anonymous_Type_Indicator
+        and then Instance2.New_Type_Counter = Anonymous_Type_Indicator
+        and then No_Actuals (Type1) and then No_Actuals (Type2)
+        and then Instance1.Actual_Sem_Infos /= null
+        and then Instance2.Actual_Sem_Infos /= null
+        and then Instance1.Actual_Sem_Infos'Length =
+          Instance2.Actual_Sem_Infos'Length
+        and then
+          (for all I in Instance1.Actual_Sem_Infos'Range =>
+             Same_Actual (Instance1.Actual_Sem_Infos (I),
+                          Instance2.Actual_Sem_Infos (I)));
+   end Same_Nested_Type;
+
    function Types_Match
      (Type1, Type2 : Type_Sem_Ptr; Allow_Ancestor_Poly : Boolean := False)
      return Boolean is
@@ -132,6 +170,8 @@ package body PSC.Trees.Semantics.Info is
         and then Type1.External_View.U_Base_Type =
            Type2.External_View.U_Base_Type
       then
+         return True;
+      elsif Same_Nested_Type (Type1, Type2) then
          return True;
       else
          if Debug_Types then
@@ -1145,6 +1185,11 @@ package body PSC.Trees.Semantics.Info is
 
       if Expr_Type = null then
          return "null type";
+      elsif Expr_Type.New_Type_Counter > 0
+        and then Expr_Type.Func_Type_Op_Sem /= null
+      then
+         --  A named access-to-subprogram type of strict Ada
+         return Type_Prefix (Parens => True) & New_Type_Name (Expr_Type);
       elsif Expr_Type.New_Type_Counter > 0
         and then Expr_Type.U_Base_Structure /= null
       then

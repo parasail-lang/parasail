@@ -10488,8 +10488,47 @@ package body PSC.Trees.Semantics.Static is
       return Chosen_Interp;
    end Create_Func_Type_Interp;
 
+   function Is_Internal_Call
+     (OT : Optional_Tree; Op_Name : String) return Boolean;
+   --  Return True if OT is a call of the operation with one operand whose
+   --  name is Op_Name in quotes
+
    function Calls_Strict (Interp : Optional_Tree) return Boolean;
    --  Return True if Interp is a call on an operation declared in strict Ada
+
+   function Is_Inherited_Function
+     (Interps : Interpretations.Interp_Tree; Target_Type : Type_Sem_Ptr)
+      return Boolean is
+   --  Return True if Target_Type is a derived type of strict Ada, and one of
+   --  Interps, those of the prefix of a call, is a function that is declared
+   --  in the same package
+      Result : Boolean := False;
+
+      procedure Check_One
+        (Assoc_Type_Region : Type_Region_Ptr; Interp : Optional_Tree) is
+         pragma Unreferenced (Assoc_Type_Region);
+         Sem : constant Sem_Ptr := Underlying_Op_Sem_Info (Interp);
+      begin
+         if Sem /= null and then Sem.all in Operation_Semantic_Info'Class
+           and then Sem.Associated_Symbol /= null
+           and then Sem.Associated_Symbol.Enclosing_Region =
+             Target_Type.U_Base_Type.Associated_Symbol.Enclosing_Region
+         then
+            Result := True;
+         end if;
+      end Check_One;
+
+      procedure Check_All is new Interpretations.Iterate_Interps (Check_One);
+   begin
+      if Languages.Language in Languages.Ada_Ish
+        and then Target_Type.U_Base_Type /= null
+        and then Target_Type.U_Base_Type.Associated_Symbol /= null
+        and then Is_Derived_From_Strict (Target_Type)
+      then
+         Check_All (Interps);
+      end if;
+      return Result;
+   end Is_Inherited_Function;
 
    procedure Add_Targeted_Interps
      (Operand : Optional_Tree; Target_Type : Type_Sem_Ptr;
@@ -10551,6 +10590,23 @@ package body PSC.Trees.Semantics.Static is
 
          begin
             if Op_Sem /= null
+              and then Op_Sem.all in Operand_Semantic_Info'Class
+              and then Op_Desig_Tree in Selection.Tree
+              and then Type_Region /= null
+              and then Is_Inherited_Function
+                (Operand_Sem_Ptr (Op_Sem).Interps, Target_Type)
+            then
+               --  The call P.F, where F is inherited by a derived type of P
+               Add_Operation_Interps
+                 (Operand_Sem_Ptr (Op_Sem).Interps, Type_Region,
+                  Identifier.Tree (Tree_Ptr_Of (Selection.Tree
+                    (Op_Desig_Tree).Selector).all).Str,
+                  Find_Source_Pos (Operation_Designator),
+                  Operation_Filter => Constructors_Only,
+                  Add_Call_Interps_To =>
+                    Call_Sem_Ptr (Opnd_Sem).Equiv_Invocation);
+
+            elsif Op_Sem /= null
               and then Op_Sem.all in Operand_Semantic_Info'Class
               and then Op_Desig_Tree in Identifier.Tree
               and then Type_Region /= null
@@ -13645,6 +13701,21 @@ package body PSC.Trees.Semantics.Static is
       procedure Check_Ref_Calls is new Interpretations.Iterate_Interps
         (Check_One_Ref_Call);
 
+      function Has_No_Own_Type (Value : Optional_Tree) return Boolean is
+      --  Return True for the attribute Access, and for a lambda expression,
+      --  which was made by the front end
+        (if Invocation.Is_Parenthesized_Expression (Value)
+           and then Is_Null (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+         then Has_No_Own_Type
+           (Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (Value).all).Operands, 1))
+         else Is_Internal_Call (Value, "access_to")
+           or else
+             (Tree_Ptr_Of (Value).all in Operation.Tree
+              and then Operation."="
+                (Operation.Tree (Tree_Ptr_Of (Value).all).Operation_Kind,
+                 Operation.Lambda_Operation)));
+
       procedure Check_One_Access_Conv
         (Assoc_Type_Region : Type_Region_Ptr; Opnd_Interp : Optional_Tree) is
          --  Check whether given Interp is of an access type that can be
@@ -13656,7 +13727,23 @@ package body PSC.Trees.Semantics.Static is
          Opnd_Type : constant Type_Sem_Ptr := Resolved_Type (Opnd_Interp);
          Resolved, Converted : Optional_Tree;
       begin
-         if Is_Access_Type (Opnd_Type) and then Is_Null (Result)
+         if Opnd_Type /= null and then Param_Type.Func_Type_Op_Sem /= null
+           and then Opnd_Type.Func_Type_Op_Sem /= null
+         then
+            --  Any access-to-subprogram type with this profile will do for
+            --  an anonymous one, RM 8.6 (26/3).  The type of P.all'Access is
+            --  determined by the context.
+            if Is_Null (Result)
+              and then
+                (Param_Type.U_Base_Type.New_Type_Counter =
+                   Anonymous_Type_Indicator
+                 or else Has_No_Own_Type (Opnd))
+              and then Signatures_And_Modes_Match
+                (Param_Type.Func_Type_Op_Sem, Opnd_Type.Func_Type_Op_Sem)
+            then
+               Result := Opnd_Interp;
+            end if;
+         elsif Is_Access_Type (Opnd_Type) and then Is_Null (Result)
            and then
              (Is_Anonymous_Access (Param_Type)
               or else
@@ -13854,7 +13941,11 @@ package body PSC.Trees.Semantics.Static is
             end if;
          end if;
       end if;
-      if Is_Null (Result) and then Is_Access_Type (Param_Type)
+      if Is_Null (Result)
+        and then
+          (Is_Access_Type (Param_Type)
+           or else (Param_Type /= null
+                    and then Param_Type.Func_Type_Op_Sem /= null))
         and then Opnd_Sem /= null
         and then Opnd_Sem.all in Operand_Semantic_Info'Class
       then
@@ -14689,6 +14780,17 @@ package body PSC.Trees.Semantics.Static is
          --  entered in the table of base types, which compares it with
          --  the types in the table, and that might get here again.
          return Param_Type;
+
+      elsif Param_Type.Func_Type_Op_Sem /= null
+        and then Param_Type.New_Type_Counter /= Anonymous_Type_Indicator
+      then
+         --  A named access-to-subprogram type of strict Ada
+         return
+           (if Assoc_Type_Region /= null
+              and then Is_Derived_From_Strict (Originating_Type)
+              and then Has_Parent (Originating_Type, Param_Type.U_Base_Type)
+            then Originating_Type
+            else Param_Type);
 
       elsif Param_Type.Func_Type_Op_Sem /= null then
          --  We have a func type; substitute into parameter types
@@ -23614,7 +23716,18 @@ package body PSC.Trees.Semantics.Static is
                end if;
 
                if Param1_Is_Var /= Param2_Is_Var
-                 or else Param1_Is_By_Ref /= Param2_Is_By_Ref
+                 or else
+                   (Param1_Is_By_Ref /= Param2_Is_By_Ref
+                    and then not
+                      (Param_Decl."="
+                         (Param_Decl.Tree (Param1).Kind,
+                          Param_Decl.Tree (Param2).Kind)
+                       and then Param_Sem1.Associated_Symbol /= null
+                       and then Symbols.Is_Strict_Ada_Region
+                         (Param_Sem1.Associated_Symbol.Enclosing_Region)
+                       and then Types_Match (Param_Type1, Param_Type2)))
+                       --  It was not known yet for one of them, since the
+                       --  designated type is incomplete
                then
                   --  Different modes
                   if Diagnose then
@@ -23765,6 +23878,11 @@ package body PSC.Trees.Semantics.Static is
                        Param2_Base_Type.U_Base_Type
                      then
                         --  Base types match after substitution
+                        return True;
+                     elsif Same_Nested_Type
+                       (Param1_Base_Type.U_Base_Type,
+                        Param2_Base_Type.U_Base_Type)
+                     then
                         return True;
                      elsif Param1_Adjusted_Base = Param2_Adjusted_Base then
                         --  "new" was allowed, and adjusted base types match.
@@ -29177,10 +29295,6 @@ package body PSC.Trees.Semantics.Static is
             if not T.Is_New_Type
               or else Type_Def_Has_New_Module (T.Type_Definition)
               or else Type_Sem.Is_Formal_Type
-              or else (Def_Sem.Func_Type_Op_Sem /= null
-                       and then Is_Strict (Visitor))
-              --  The operation types of the engine, which represent
-              --  access-to-subprogram types, differ only by their profiles
             then
                --  Everything comes from Def_Sem
                if Type_Sem.Is_Formal_Type /= Def_Sem.Is_Formal_Type then
@@ -32196,6 +32310,16 @@ package body PSC.Trees.Semantics.Static is
         and then Sem_Info (Name_Copy).all in Operand_Semantic_Info'Class
       then
          Check_All_Interps (Operand_Sem_Ptr (Sem_Info (Name_Copy)).Interps);
+         if Result = null and then Sem_Info (Name_Copy).all in
+           Operand_Semantic_Info
+           and then Operand_Sem_Ptr (Sem_Info (Name_Copy)).Resolved_Type /=
+             null
+           and then Operand_Sem_Ptr (Sem_Info (Name_Copy)).Resolved_Type
+             .Func_Type_Op_Sem /= null
+         then
+            --  A qualified expression T'(P'Access)
+            Result := Operand_Sem_Ptr (Sem_Info (Name_Copy)).Resolved_Type;
+         end if;
       end if;
       return Result;
    end Value_Type;
@@ -32296,8 +32420,6 @@ package body PSC.Trees.Semantics.Static is
 
    function Is_Internal_Call
      (OT : Optional_Tree; Op_Name : String) return Boolean is
-   --  Return True if OT is a call of the operation with one operand whose
-   --  name is Op_Name in quotes
      (Not_Null (OT) and then Tree_Ptr_Of (OT).all in Invocation.Tree
       and then Not_Null (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix)
       and then Tree_Ptr_Of
@@ -33722,6 +33844,7 @@ package body PSC.Trees.Semantics.Static is
                then
                   Expanded_Name := T.Prefix;
                end if;
+               T.Expanded_Name := T.Prefix;
                T.Prefix := Copy_Tree
                  (Selection.Tree (Tree_Ptr_Of (T.Prefix).all).Selector);
             end if;
@@ -33893,6 +34016,18 @@ package body PSC.Trees.Semantics.Static is
                   end if;
                end;
             end if;
+            if not Lists.Is_Empty (T.Operands)
+              and then Tree_Ptr_Of (T.Prefix).all in
+                Identifier.Tree | Selection.Tree
+              and then Strict_Ada.Is_Parameterless_Function
+                (Strict_Ada.Name_Symbol (T.Prefix, Visitor.Decl_Region))
+              and then Denotes_Subprogram_Value
+                (Called_If_Function (T.Prefix, Visitor.Decl_Region),
+                 Visitor.Decl_Region)
+            then
+               --  F (X) means F.all (X), where F has no parameters
+               T.Prefix := Called_If_Function (T.Prefix, Visitor.Decl_Region);
+            end if;
             if Is_Subprogram_Value (T.Prefix, Visitor.Decl_Region)
               or else
                 (PSC.Ada_Aspects.Has_Access_Contracts
@@ -33924,6 +34059,13 @@ package body PSC.Trees.Semantics.Static is
                T.Kind := Operation_Call;
                Visitor.Context := Operand_Context;
                Visit (T.Prefix, Visitor);
+               if Invocation.Is_Parenthesized_Expression (T.Prefix) then
+                  --  A qualified expression, whose value is called
+                  Set_Sem_Info
+                    (T.Prefix, Sem_Info (Lists.Nth_Element
+                       (Invocation.Tree (Tree_Ptr_Of (T.Prefix).all).Operands,
+                        1)));
+               end if;
                Second_Pass_List
                  (Visitor.Decl_Region, T.Operands,
                   Context => Call_Operand_Context);
@@ -34845,7 +34987,20 @@ package body PSC.Trees.Semantics.Static is
                            Resolve_Expression (Visitor, Expr, Expr_Type,
                                                Allow_Ancestor_Poly => True);
                         end if;
-                        if Info.Target_Result_Type (Expr) /= null then
+                        if Info.Target_Result_Type (Expr) /= null
+                          or else
+                            (Is_Strict (Visitor) and then Expr_Type /= null
+                             and then Expr_Type.Func_Type_Op_Sem /= null
+                             and then Sem_Info (Expr) /= null
+                             and then Sem_Info (Expr).all in
+                               Operand_Semantic_Info'Class
+                             and then Not_Null (Operand_Sem_Ptr
+                               (Sem_Info (Expr)).Resolved_Interp)
+                             and then Resolved_Type (Operand_Sem_Ptr
+                               (Sem_Info (Expr)).Resolved_Interp) = null)
+                             --  The value can be an attribute, which has no
+                             --  type of its own
+                        then
                            --  Create a new sem info
                            --  that preserves a separate node
                            --  for the parenthesized expression,
@@ -37027,8 +37182,14 @@ package body PSC.Trees.Semantics.Static is
               or else
                 (Strict_Ada.Is_Inherited_Operation
                    (Optional (T'Access), Visitor.Decl_Region)
-                 and then Strict_Ada.Name_Symbol
-                   (Optional (T'Access), Visitor.Decl_Region) = null))
+                 and then
+                   (Strict_Ada.Name_Symbol
+                      (Optional (T'Access), Visitor.Decl_Region) = null
+                    or else
+                      (Context in Operand_Or_Agg_Contexts
+                       and then Strict_Ada.Is_Parameterless_Function
+                         (Strict_Ada.Name_Symbol
+                            (Optional (T'Access), Visitor.Decl_Region))))))
          then
             --  Pkg.F means Pkg.F (<defaults>), and a function without
             --  parameters that is inherited is resolved like other calls
