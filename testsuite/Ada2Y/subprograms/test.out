@@ -23,6 +23,11 @@ Exit status 0
  9
  9
 Exit status 0
+*** enclosing_homonym.adb
+outer 1 2 3
+inner 1 2
+outer 1 2 1
+Exit status 0
 *** enclosing_prefix.adb
  7
  7

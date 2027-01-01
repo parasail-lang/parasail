@@ -64,3 +64,9 @@ number declaration, where all operators are predefined.
 
 Implemented as described. The names of named numbers need no attention, as the object already has the
 nearest value, except for those that are too large for a floating point number. C490050 passes.
+
+Found by the full ACATS run, and corrected on 2027-01-01:
+
+* `-0.0` is left to the run time. It is the usual way to write a negative zero (CXG2006, CXG2016), and GNAT keeps the sign, too.
+* An operator declared by the user in an exponent, `2.0 ** (3 + 1)`, prevents folding, even in a comparison and even if it renames
+  another operator of Standard (C87B35C). `Calls_User` finds such operators.

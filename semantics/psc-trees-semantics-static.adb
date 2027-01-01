@@ -29893,8 +29893,15 @@ package body PSC.Trees.Semantics.Static is
    --  have to be predefined.  They are in a test, where those of root_real
    --  are preferred, RM 8.6 (29).
 
-      function Calls_User (Part : Optional_Tree) return Boolean is
-      --  Return True if an operator in Part was declared by the user
+      Result : constant Optional_Tree :=
+        (if Context not in Operand_Or_Agg_Contexts then Null_Optional_Tree
+         else Strict_Ada.Folded (OT, Region, Is_Number => In_Number_Decl));
+
+      function Calls_User
+        (Part : Optional_Tree; Only_Exponents : Boolean) return Boolean is
+      --  Return True if an operator in Part was declared by the user.  If
+      --  Only_Exponents is True, only look at operators in exponents, which
+      --  are of type Integer, so that root_integer is not preferred.
          T : Trees.Tree'Class renames Tree_Ptr_Of (Part).all;
 
          function Is_User_Operator
@@ -29920,6 +29927,15 @@ package body PSC.Trees.Semantics.Static is
                then
                   --  Not one of the library
                   Result := True;
+               elsif Sem /= null and then Sem.all in Call_Semantic_Info'Class
+                 and then Call_Sem_Ptr (Sem).Op_Sem /= null
+                 and then Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol /= null
+                 and then Strings.To_String (Name) /= """/="""
+                 and then not Strings."="
+                   (Call_Sem_Ptr (Sem).Op_Sem.Associated_Symbol.Str, Name)
+               then
+                  --  Another one of the library, renamed by the user
+                  Result := True;
                end if;
             end Check_Interp;
 
@@ -29939,7 +29955,7 @@ package body PSC.Trees.Semantics.Static is
       begin
          if T in Binary.Tree then
             return
-              (not Binary.Tree (T).Is_Predefined
+              (not Binary.Tree (T).Is_Predefined and then not Only_Exponents
                and then Is_User_Operator
                  ((if Binary.Tree (T).Operator in Binary.Relational_Ops
                    then Strings.String_Lookup
@@ -29957,31 +29973,53 @@ package body PSC.Trees.Semantics.Static is
                   Lists.Make
                     ((Binary.Tree (T).Left_Operand,
                       Binary.Tree (T).Right_Operand))))
-              or else Calls_User (Binary.Tree (T).Left_Operand)
-              or else Calls_User (Binary.Tree (T).Right_Operand);
+              or else Calls_User
+                (Binary.Tree (T).Left_Operand, Only_Exponents)
+              or else Calls_User
+                (Binary.Tree (T).Right_Operand,
+                 Only_Exponents
+                   and then Binary.Tree (T).Operator not in Binary.Power_Op);
          elsif T in Unary.Tree then
-            return Is_User_Operator
+            return
+              (not Only_Exponents
+               and then Is_User_Operator
                 (Unary.Unary_Operator_Designator (Unary.Tree (T).Operator),
-                 Lists.Make ((1 => Unary.Tree (T).Operand)))
-              or else Calls_User (Unary.Tree (T).Operand);
-         elsif Invocation.Is_Parenthesized_Expression (Part) then
+                 Lists.Make ((1 => Unary.Tree (T).Operand))))
+              or else Calls_User (Unary.Tree (T).Operand, Only_Exponents);
+         elsif T in Invocation.Tree
+           and then Lists.Length (Invocation.Tree (T).Operands) = 1
+         then
+            --  In parentheses, or an exponent that the parser has marked
             return Calls_User
-              (Lists.Nth_Element (Invocation.Tree (T).Operands, 1));
+              (Lists.Nth_Element (Invocation.Tree (T).Operands, 1),
+               Only_Exponents);
          end if;
          return False;
       end Calls_User;
 
-      Result : constant Optional_Tree :=
-        (if Context not in Operand_Or_Agg_Contexts then Null_Optional_Tree
-         else Strict_Ada.Folded (OT, Region, Is_Number => In_Number_Decl));
+      function Is_Negative_Zero return Boolean is
+      --  Return True for -0.0.  The value is not folded, since it is the way
+      --  to write a negative zero, as in GNAT.
+         Value : constant Optional_Tree := Strict_Ada.In_Parentheses (OT);
+      begin
+         return Tree_Ptr_Of (Value).all in Unary.Tree
+           and then Unary.Tree (Tree_Ptr_Of (Value).all).Operator in
+             Unary.Minus_Op
+           and then (for all C of Subtree_Image (Result) =>
+                       C in '0' | '.' | 'E' | '+');
+      end Is_Negative_Zero;
+
    begin
       return
         (if Not_Null (Result) and then not In_Number_Decl
            and then
-             (Tree_Ptr_Of (OT).all not in Binary.Tree
-              or else Binary.Tree (Tree_Ptr_Of (OT).all).Operator not in
-                Binary.Relational_Ops | Binary.In_Op | Binary.Not_In_Op)
-           and then Calls_User (OT)
+             (Is_Negative_Zero
+              or else Calls_User
+                (OT,
+                 Only_Exponents =>
+                   Tree_Ptr_Of (OT).all in Binary.Tree
+                   and then Binary.Tree (Tree_Ptr_Of (OT).all).Operator in
+                     Binary.Relational_Ops | Binary.In_Op | Binary.Not_In_Op))
          then Null_Optional_Tree else Result);
    end Exact_Value;
 
@@ -37575,8 +37613,16 @@ package body PSC.Trees.Semantics.Static is
                  and then Lookup_In_Region (Region, Selector_Str) /= null
                then
                   declare
+                     Selected : constant Sym_Ptr :=
+                       Lookup_In_Region (Region, Selector_Str);
                      Equiv : Optional_Tree := Identifier.Make
-                       (Str => Selector_Str, Source_Pos => Id_Tree.Source_Pos);
+                       (Str =>
+                          (if Selected.Kind = Operation_Sym_Kind
+                             and then Next_Homonym_In_Region (Selected) = null
+                           then Symbols.Direct_Name (Selected)
+                           --  Not one declared further out
+                           else Selector_Str),
+                        Source_Pos => Id_Tree.Source_Pos);
                      Orig_Region : constant Region_Ptr := Visitor.Decl_Region;
                      Outer_View : constant Region_Ptr := View_Region;
                   begin

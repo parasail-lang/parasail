@@ -12,6 +12,11 @@ number declaration: TRUE
 static
  0 3-3
 Exit status 0
+*** user_operators
+ 8.00000000000000E+00 8.00000000000000E+00TRUE
+-0.00000000000000E+00
+TRUE
+Exit status 0
 *** wrong
 wrong.adb:3:24: Error: division by zero in a static expression:
 wrong.adb:3:24: Info:   1.0 / 0.0

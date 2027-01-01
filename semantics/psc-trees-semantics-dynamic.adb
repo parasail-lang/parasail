@@ -14023,6 +14023,13 @@ package body PSC.Trees.Semantics.Dynamic is
                   --  Found a ".", must be "real".  The attribute 'Value
                   --  does not always give the nearest number.
                   begin
+                     if Lit (Lit'First) = '-'
+                       and then (for all C of Lit => C in '-' | '0' | '.')
+                     then
+                        --  A negative zero
+                        return Interpreter.From_Univ_Real
+                          (Interpreter.Real_Value (Lit));
+                     end if;
                      return Interpreter.From_Univ_Real
                        (Rationals.To_Real (Rationals.Value (Lit)));
                   exception
