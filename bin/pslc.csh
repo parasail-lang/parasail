@@ -62,7 +62,7 @@ set sequential = 0
 set psli_flags = ""
 
 # llc (ll -> .s) flags
-set llc_flags = "-asm-verbose -O=0"
+set llc_flags = "-relocation-model=pic -asm-verbose -O=0"
 
 # whether or not to link with Ada
 set link = 1
@@ -107,7 +107,7 @@ while ("$1" != "--")
       case "-O":
          # set optimization level
          set pslc_flags = ($pslc_flags "-O$2")
-         set llc_flags = "-asm-verbose -O=$2"
+         set llc_flags = "-relocation-model=pic -asm-verbose -O=$2"
          set optim = "$2"
          shift
          breaksw
