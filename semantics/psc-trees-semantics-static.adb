@@ -8216,6 +8216,18 @@ package body PSC.Trees.Semantics.Static is
                        and then Is_Private_Here (Type_Sem_Ptr (Type_Region))
                      then
                         Use_Interp := False;
+                     elsif Use_Interp
+                       and then not In_Full_View and then View_Region /= null
+                       and then Is_Strict_Ada_Region (View_Region)
+                       and then Strings.To_String (Operation_Name) in
+                         """+""" | """-"""
+                       and then Originating_Region.Associated_Symbol /= null
+                       and then Sym_Name (Originating_Region.Associated_Symbol)
+                         in "Enum" | "Boolean"
+                       and then not Is_Strict_Ada_Region (Originating_Region)
+                     then
+                        --  Only the library has these for enumeration types
+                        Use_Interp := False;
                      elsif Use_Interp and then Comparison = Equality
                        and then Strings.To_String (Operation_Name) =
                          """=?"""

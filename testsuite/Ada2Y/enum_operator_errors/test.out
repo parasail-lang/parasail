@@ -1,0 +1,54 @@
+*** errors.adb
+errors.adb:26:35: Error: use of op "+" not resolved:
+errors.adb:26:35: Info:   C + 1
+errors.adb:29:11: Error: use of op "+" not resolved:
+errors.adb:29:11: Info:   C + 1
+errors.adb:29:11: Error: Cannot resolve type:
+errors.adb:30:11: Error: use of op "+" not resolved:
+errors.adb:30:11: Info:   1 + C
+errors.adb:30:11: Error: Cannot resolve type:
+errors.adb:31:11: Error: use of op "-" not resolved:
+errors.adb:31:11: Info:   C - 1
+errors.adb:31:11: Error: Cannot resolve type:
+errors.adb:32:13: Error: use of op "+" not resolved:
+errors.adb:32:13: Info:   red + N
+errors.adb:32:13: Error: Cannot resolve type:
+errors.adb:33:14: Error: use of op "-" not resolved:
+errors.adb:33:14: Info:   blue - C
+errors.adb:33:9: Info: operand's type Color is new # 7 Enum<> does not match param type ((Core<>.)Integers<>.)Integer<>
+errors.adb:33:9: Info: identifier blue is not defined
+errors.adb:33:9: Info: operand blue does not match Left : Integer
+errors.adb:33:14: Error: Cannot resolve type:
+errors.adb:34:11: Error: use of op "+" not resolved:
+errors.adb:34:11: Info:   S + 1
+errors.adb:34:11: Error: Cannot resolve type:
+errors.adb:35:11: Error: use of Warm'"check_range" not resolved:
+errors.adb:35:11: Info:   Warm'"check_range"(W + 1, Warm@First, Warm@Last)
+errors.adb:35:11: Info: operation name "indexing" has no interpretation
+errors.adb:35:11: Error: Cannot resolve type:
+errors.adb:36:11: Error: use of op "+" not resolved:
+errors.adb:36:11: Info:   B + 1
+errors.adb:36:11: Error: Cannot resolve type:
+errors.adb:37:11: Error: use of op "-" not resolved:
+errors.adb:37:11: Info:   B - False
+errors.adb:37:9: Info: operand's type (Boolean<>.)Boolean<> does not match param type ((Core<>.)Integers<>.)Integer<>
+errors.adb:37:9: Info: operand B does not match Left : Integer
+errors.adb:37:11: Error: Cannot resolve type:
+errors.adb:38:11: Error: use of op "+" not resolved:
+errors.adb:38:11: Info:   K + 1
+errors.adb:38:11: Error: Cannot resolve type:
+errors.adb:39:4: Error: use of V not resolved:
+errors.adb:39:4: Info:   V(C + 1)
+errors.adb:40:13: Error: use of op "=" not resolved:
+errors.adb:40:13: Info:   C + 1 = green
+errors.adb:43:15: Error: use of op ".." not resolved:
+errors.adb:43:15: Info:   Color::(C) .. (C + 1)
+errors.adb:43:8: Error: Unable to resolve type of loop variable:
+errors.adb:43:8: Info:   I in Color::(C) .. (C + 1) forward
+errors.adb:47:11: Error: use of op "-" not resolved:
+errors.adb:47:11: Info:   D - 1
+errors.adb:47:11: Error: Cannot resolve type:
+ 27 semantic errors found
+---- All done ----
+
+Exit status 1
