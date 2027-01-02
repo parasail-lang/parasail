@@ -351,6 +351,18 @@ Found on the way, and corrected:
   value is converted, and its length checked. Test: `records/dependent_components`. GNAT has an error of its own there (`GNAT_Issues_RM_3_8_Component_Constraints.md`).
 * A discriminant has to appear alone in the constraint of a component, and cannot constrain a scalar type (3.8 (12/3)). Test: `record_errors`.
 
+**Step 8** (2027-01-02): the full ACATS with step 7 lost six tests that the samples had not contained. All of them pass again:
+
+* C37312A, C38002A: the constraint of a component, copied into an aggregate for the conversion of its value (see step 7), has names that are not visible there, such as
+  a generic formal type. They are now references to the declarations. A component of an access type is not converted. Test: `records/dependent_generic`.
+* C46041A: the test for an empty array in `A'First (2)` uses the bounds of the array instead of its length, which fails for some types (section 4 of
+  `ada_2022_gaps.md`).
+* C52103G, C52103Q: `X (13 .. 12) := ""` for an array indexed by `Integer` raised an exception, as `Integer'First` has no predecessor. The bounds of the literal come
+  from the target. A literal never raises this exception now, though 4.2 (11) wants it where there is no target. Test: `arrays/null_arrays`.
+* CDD2001: a hidden parameter for a *controlling* formal of a tagged type with discriminants cannot work, since the operation can override one of a type without
+  discriminants, and the caller does not know which one it calls. A formal parameter of a specific tagged type counts as constrained anyway, unless the
+  aspect is specified, so it has no hidden parameter without the aspect. Test: `streams/stream_parameters`.
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by

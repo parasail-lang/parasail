@@ -429,6 +429,9 @@ package body PSC.Trees.Semantics.Unconstrained is
    --  passes its other parameters on to another subprogram, or 0
      (if Op.Is_Import then Position_Of_Input (Op, "Count@") else 0);
 
+   function Of_Parameter
+     (Param : Param_Decl.Tree; From : Region_Ptr) return Specified;
+
    function Is_Hidden_Input
      (Op : Operation.Tree; Input : Optional_Tree) return Boolean is
    --  Return True if there is a hidden parameter for the formal parameter
@@ -474,7 +477,13 @@ package body PSC.Trees.Semantics.Unconstrained is
               or else Strict_Ada.Is_Class_Wide_Subtype (Its_Subtype)
               or else
                 (Strict_Ada.Has_Discriminants (Its_Subtype)
-                 and then not Strict_Ada.Is_Constrained (Its_Subtype)));
+                 and then not Strict_Ada.Is_Constrained (Its_Subtype)
+                 and then (not Strict_Ada.Is_Tagged (Its_Subtype)
+                           or else Of_Parameter (Param, Region) /= Nothing)));
+         --  A parameter of a specific tagged type counts as constrained, as
+         --  in Ada 2022.  If it is a controlling one, then the operation can
+         --  override one of a type without discriminants, and a call of that
+         --  has no hidden parameter.
       end;
    end Is_Hidden_Input;
 

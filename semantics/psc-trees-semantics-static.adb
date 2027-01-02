@@ -19208,7 +19208,7 @@ package body PSC.Trees.Semantics.Static is
                   I := I + (if Literal (I) = '\' then 2 else 1);
                end loop;
                Result := Strict_Ada.Array_Aggregate
-                 (Sym, Chars, Region, Pos, Problem);
+                 (Sym, Chars, Region, Pos, Problem, Is_Literal => True);
                if Not_Null (Result) then
                   Second_Pass (Region, Result, Context => Operand_Context);
                   if Sem_Info (Result) = null
@@ -34119,13 +34119,17 @@ package body PSC.Trees.Semantics.Static is
                      if Array_Sym /= null then
                         declare
                            Test : constant Optional_Tree := Binary.Make
-                             (Binary.Equal_Op,
+                             (Binary.Less_Op,
                               Property.Make
                                 (Operand => Copy_Tree (Equiv),
                                  Property_Id => Identifier.Make
-                                   ("@Length", Pos),
+                                   ("@Last", Pos),
                                  Source_Pos => Pos),
-                              Identifier.Make ("0", Pos),
+                              Property.Make
+                                (Operand => Copy_Tree (Equiv),
+                                 Property_Id => Identifier.Make
+                                   ("@First", Pos),
+                                 Source_Pos => Pos),
                               Source_Pos => Pos, Is_Predefined => True);
                         begin
                            Is_Empty :=

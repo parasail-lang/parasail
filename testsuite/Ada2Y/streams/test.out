@@ -75,6 +75,11 @@ p
 mode error
 FALSE
 Exit status 0
+*** stream_parameters.adb
+ 42
+hello
+TRUE
+Exit status 0
 *** text_streams_io.adb
 to standard output
 Number: 12345

@@ -82,6 +82,14 @@ Exit status 0
  2 1
  1
 Exit status 0
+*** null_arrays.adb
+QUINC
+TRUE
+ 2 3
+ 0
+ 0
+ 0
+Exit status 0
 *** strings.adb
 Hello! 12
 Hello, there

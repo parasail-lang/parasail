@@ -1900,7 +1900,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
       From : Region_Ptr; Pos : Position;
       Problem : in out Aggregate_Problem;
       Bounds_Sym : Sym_Ptr := null; Dimension : Positive := 1;
-      Constraint : Lists.List := Lists.Empty_List)
+      Constraint : Lists.List := Lists.Empty_List;
+      Is_Literal : Boolean := False)
       return Optional_Tree is
       Bounds_From : constant Sym_Ptr :=
         (if Bounds_Sym = null then Sym else Bounds_Sym);
@@ -2617,25 +2618,33 @@ package body PSC.Trees.Semantics.Strict_Ada is
                             Lists.Make ((1 => Attribute ("First"))), Pos),
                       Pos),
                    Id ("null", Pos))), Pos));
+
+         Has_Pred : constant Optional_Tree := Binary.Make
+           (Binary.Greater_Op,
+            (if Is_Signed
+             then Call (Attribute ("Pos"),
+                        Lists.Make ((1 => Attribute ("First"))), Pos)
+             else Attribute ("First")),
+            (if Is_Signed
+             then Property.Make
+               (Operand => Standard_Integer (Pos),
+                Property_Id => Id ("@First", Pos), Source_Pos => Pos)
+             else Attribute ("Base_First")),
+            Source_Pos => Pos, Is_Predefined => True);
       begin
+         --  The bounds of a literal can come from the target, which is not
+         --  known here, so there is no exception for a literal.
          return Conditional.Make
            (Source_Pos => Pos,
             Kind => Conditional.If_Expr,
-            Cond => Require
-              (Binary.Make
-                 (Binary.Greater_Op,
-                  (if Is_Signed
-                   then Call (Attribute ("Pos"),
-                              Lists.Make ((1 => Attribute ("First"))), Pos)
-                   else Attribute ("First")),
-                  (if Is_Signed
-                   then Property.Make
-                     (Operand => Standard_Integer (Pos),
-                      Property_Id => Id ("@First", Pos), Source_Pos => Pos)
-                   else Attribute ("Base_First")),
-                  Source_Pos => Pos, Is_Predefined => True), From, Pos),
+            Cond =>
+              (if Is_Literal then Has_Pred else Require (Has_Pred, From, Pos)),
             Then_Part => Empty,
-            Else_Part => Empty);
+            Else_Part =>
+              (if Is_Literal
+               then Call
+                 (Member (Sym, """[]""", From, Pos), Lists.Empty_List, Pos)
+               else Empty));
       end Empty_Array;
 
    begin  --  Array_Aggregate
@@ -9839,6 +9848,34 @@ package body PSC.Trees.Semantics.Strict_Ada is
          return Null_Optional_Tree;
       end Default_From_Init;
 
+      procedure Make_Visible (OT : in out Optional_Tree; Region : Region_Ptr)
+      is
+      --  Replace the names in OT, a constraint from Region, by references
+      --  that can be resolved where the aggregate is
+         Found : Sym_Ptr;
+         Opnd : Optional_Tree;
+      begin
+         if Is_Null (OT) then
+            return;
+         elsif Tree_Ptr_Of (OT).all in Identifier.Tree then
+            Found := Lookup_In_Region_Chain
+              (Region, Identifier.Tree (Tree_Ptr_Of (OT).all).Str);
+            if Found /= null
+              and then Index_Of (Sym_Name (Found)) = 0
+            then
+               OT := Reference_To (Found, From, Find_Source_Pos (OT));
+            end if;
+         else
+            for I in First_Name_Operand (Tree_Ptr_Of (OT).all) ..
+                     Last_Name_Operand (Tree_Ptr_Of (OT).all)
+            loop
+               Opnd := Nth_Operand (Tree_Ptr_Of (OT).all, I);
+               Make_Visible (Opnd, Region);
+               Set_Nth_Operand (Tree_Ptr_Of (OT).all, I, Opnd);
+            end loop;
+         end if;
+      end Make_Visible;
+
       function Component_Value
         (Comp : Sym_Ptr; Value : Optional_Tree; Copy : Boolean)
          return Optional_Tree is
@@ -9890,7 +9927,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Equiv := Unresolved_Copy (Value);
             Invocation.Tree (Tree_Ptr_Of (Equiv).all).Prefix :=
               Reference_To (Comp_Type, From, Pos);
-         elsif Comp_Type /= null
+         elsif Comp_Type /= null and then Designated_Type (Comp_Type) = null
            and then
              (Agg.Is_Written
               or else
@@ -9917,6 +9954,7 @@ package body PSC.Trees.Semantics.Strict_Ada is
                  (Obj_Decl.Tree
                     (Tree_Ptr_Of (Comp.Definition).all).Constraint);
             begin
+               Make_Visible (Constrained, Comp.Enclosing_Region);
                Replace_Discriminants (Constrained);
                Invocation.Tree (Tree_Ptr_Of (Constrained).all).Prefix :=
                  Reference_To (Comp_Type, From, Pos);
@@ -10145,7 +10183,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Pos);
       end Object_Bound;
    begin
-      if not Has_Others (Agg)
+      if not
+        (Has_Others (Agg)
+         or else
+           (Lists.Is_Empty (Invocation.Tree (Tree_Ptr_Of (Agg).all).Operands)
+            and then Row_Type (Sym, 2) = Row_Type (Sym, 1)))
+               --  The bounds of "" and [] come from the target
         or else Not_Null (Bound (Sym, "First", 1, Sym.Enclosing_Region, Pos))
       then
          return Null_Optional_Tree;

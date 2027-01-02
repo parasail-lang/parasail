@@ -32,6 +32,12 @@ wrong length
 wrong discriminant
  1 3 3 5 abc 6 9
 Exit status 0
+*** dependent_generic.adb
+TRUE
+ 1 5
+abc
+wrong length
+Exit status 0
 *** private_components.adb
  3 7
  7 3 7

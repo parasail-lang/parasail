@@ -1,7 +1,6 @@
 *** syntax_rules
 syntax_rules.adb:5:18: Error: the range of a fixed point type is missing
 syntax_rules.adb:6:33: Error: "<>" is needed for all of the indexes or for none
-syntax_rules.adb:7:11: Error: an array of an unconstrained type needs an initial value
 syntax_rules.adb:8:25: Error: an "out" parameter cannot have a default
 syntax_rules.adb:9:31: Error: a constraint is not allowed here
 syntax_rules.adb:10:14: Error: not an operator that can be declared
@@ -14,6 +13,7 @@ syntax_rules.adb:38:4: Error: the handler for "others" must be the last one
 syntax_rules.adb:34:4: Error: duplicate label
 syntax_rules.adb:36:4: Error: "raise" without a name is only allowed in an exception handler
 syntax_rules.adb:35:4: Error: "terminate" is only allowed in a select statement
+syntax_rules.adb:7:4: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada2Y is required
  15 semantic errors found
 ---- All done ----
 

@@ -234,6 +234,11 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * In an extension aggregate, the ancestor part has to be of the immediate parent type: `Circle'(Controlled with 7, 8)` is rejected (4.3.2; found 2027-01-01).
 * `K.Put'Access` for an operation that is inherited by a type derived in the same package as its parent does not match a profile with the derived type
   (3.4 (17 to 22), 3.10.2 (32); found 2027-01-01).
+* An array without components that is converted to a constrained subtype keeps its own bounds: after `subtype S is String (13 .. 12);`, `S'("")'First` is not
+  13, nor is `X.A'First` for a component of S (4.6 (37 to 39); found 2027-01-02). Only the declaration of an object gets this right.
+* `U (X)'Length` for a multidimensional array raises `Constraint_Error` if the type U is used only in this conversion; also `Y'Length` for a formal
+  parameter of U. `'First`, `'Last` and `'Range` work. The cause is the type of a row in the type descriptor, which denotes the instance of `Basic_Arrays`
+  and not its type `Basic_Array` (found 2027-01-02).
 
 ## 5. What worked already at the time of the survey
 

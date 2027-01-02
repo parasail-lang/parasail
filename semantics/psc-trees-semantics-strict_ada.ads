@@ -689,11 +689,13 @@ package PSC.Trees.Semantics.Strict_Ada is
       From : Symbols.Region_Ptr; Pos : Position;
       Problem : in out Aggregate_Problem;
       Bounds_Sym : Symbols.Sym_Ptr := null; Dimension : Positive := 1;
-      Constraint : Lists.List := Lists.Empty_List)
+      Constraint : Lists.List := Lists.Empty_List;
+      Is_Literal : Boolean := False)
       return Optional_Tree;
    --  Return an expression that computes an array aggregate of type Sym.
    --  Return a null tree and set Problem if a rule is violated.  Return a
    --  null tree if there is an "others" but no bounds.
+   --  Is_Literal is True for the characters of a string literal.
 
    function Designated_Type (Sym : Symbols.Sym_Ptr) return Symbols.Sym_Ptr;
    --  Return the symbol of the designated type of access type Sym, or null
