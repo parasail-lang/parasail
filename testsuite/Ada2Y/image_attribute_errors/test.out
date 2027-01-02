@@ -5,7 +5,7 @@ profiles.adb:19:30: Error: Put_Image must denote a procedure with an "in out" pa
 profiles.adb:25:27: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Func
 profiles.adb:36:34: Error: the prefix of an image attribute must not be of a universal real type:
 profiles.adb:36:34: Info:   Rate'Image
- 2 semantic errors found
+ 5 semantic errors found
 ---- All done ----
 
 Exit status 1
@@ -19,7 +19,7 @@ types.adb:14:27: Info:   Put_Text(Buffer, Arg)
 types.adb:14:27: Info: operation name "indexing" has no interpretation
 types.adb:14:27: Error: Put_Image must denote a procedure with an "in out" parameter of type Ada.Strings.Text_Buffers.Root_Buffer_Type'Class and an "in" parameter of type Text
 types.adb:17:24: Error: "Put_Missing" is not visible
- 3 semantic errors found
+ 5 semantic errors found
 ---- All done ----
 
 Exit status 1

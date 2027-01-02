@@ -4,7 +4,10 @@ aspects.adb:11:11: Error: String_Literal must denote a function with a parameter
 aspects.adb:15:11: Error: Integer_Literal cannot be specified for a numeric type
 aspects.adb:19:11: Error: String_Literal cannot be specified for a string type
 aspects.adb:23:11: Error: Integer_Literal cannot be specified for a numeric type
-Exit status 0
+ 5 semantic errors found
+---- All done ----
+
+Exit status 1
 *** uses.adb
 uses.adb:10:15: Error: not resolved:
 uses.adb:10:15: Info:   1.0

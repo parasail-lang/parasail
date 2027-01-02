@@ -10292,6 +10292,8 @@ package body PSC.Interpreter is
                   Raising_Excep => True);
             end;
          end if;
+         --  This thread goes on without the exception
+         Server_Info_Array (Server_Index).Cur_Excep := Null_Virtual_Address;
       end Note_Exception_In_Thread;
 
       procedure Execute_Compiled_Code_Immediately
@@ -22879,7 +22881,13 @@ package body PSC.Interpreter is
          end if;
       end Failure_Message;
 
+      Has_Failed : Boolean;
    begin
+      Finalization.Take_Failure (Context.Server_Index, Has_Failed);
+      if Has_Failed then
+         Raise_Predefined_Exception
+           (Context, Program_Failure, "Finalize raised an exception");
+      end if;
       Raise_Predefined_Exception
         (Context, Kind,
          Failure_Message (Ada.Exceptions.Exception_Message (E)));

@@ -12,7 +12,7 @@ aspects.adb:21:46: Error: The keys of New_Indexed and Assign_Indexed must have t
 aspects.adb:23:37: Error: Aggregate cannot be specified for an array type
 aspects.adb:25:58: Error: Add_Unnamed must denote exactly one subprogram, but there are several called Add that fit
 aspects.adb:27:58: Error: Add_Unnamed cannot denote a subprogram with an "aliased" parameter
- 3 semantic errors found
+ 13 semantic errors found
 ---- All done ----
 
 Exit status 1

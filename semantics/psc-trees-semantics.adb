@@ -1239,7 +1239,9 @@ package body PSC.Trees.Semantics is
          Ada.Text_IO.Put_Line ("Done with Second pass.");
       end if;
 
-      Sem_Error_Count := Sem_Error_Count + Ada_Issues.Take_Errors;
+      Sem_Error_Count := Sem_Error_Count + Ada_Issues.Take_Errors
+        + Num_Legality_Errors;
+      Num_Legality_Errors := 0;
       if Sem_Error_Count + Num_Syntax_Errors > Num_Late_Errors then
          Static.Check_Generic_Units;
       end if;

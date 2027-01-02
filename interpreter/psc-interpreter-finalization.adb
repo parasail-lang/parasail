@@ -417,6 +417,8 @@ package body PSC.Interpreter.Finalization is
       procedure Call_For_Self;
 
       procedure Call_For_Self is
+         Excep : constant Word_Type := Current_Exception (Context.Server_Index);
+         --  The exception being propagated, if any
       begin
          if not Is_Controlled (Type_Desc) then
             return;
@@ -444,7 +446,9 @@ package body PSC.Interpreter.Finalization is
          end if;
          State.Count := State.Count + 1;
       exception
-         when others => State.Failed := True;
+         when others =>
+            State.Failed := True;
+            Set_Current_Exception (Context.Server_Index, Excep);
       end Call_For_Self;
 
       Num_Parts  : Natural := 0;
@@ -514,6 +518,17 @@ package body PSC.Interpreter.Finalization is
       end if;
    end Finalize_Object;
 
+   Replace_Failure : array (Thread_Server_Index) of Boolean :=
+     (others => False);
+   --  See Take_Failure
+
+   procedure Take_Failure
+     (Server_Index : Thread_Server_Index; Has_Failed : out Boolean) is
+   begin
+      Has_Failed := Replace_Failure (Server_Index);
+      Replace_Failure (Server_Index) := False;
+   end Take_Failure;
+
    procedure Clean_Up
      (Context : in out Exec_Context;
       Object  : Word_Ptr := null;
@@ -527,7 +542,11 @@ package body PSC.Interpreter.Finalization is
       Was_Pending  : constant Boolean := Abort_Pending (Me);
       State        : Walk_State := (Skip => Skip, others => <>);
       Failed       : aliased Boolean := False;
+      Replace      : Boolean;
+      --  An inner frame has failed already
    begin
+      --  The finalization can handle failed checks of its own
+      Take_Failure (Me, Replace);
       --  Finalization is not aborted, and can use handlers
       if Was_Aborting then
          Is_Aborting (Me) := False;
@@ -541,6 +560,7 @@ package body PSC.Interpreter.Finalization is
          Failed := State.Failed;
       end if;
       Set_Current_Exception (Me, Excep);
+      Replace_Failure (Me) := Replace;
       if not Failed then
          null;
       elsif Has_Failed /= null then
@@ -554,6 +574,8 @@ package body PSC.Interpreter.Finalization is
                --  The caller goes on with the propagation
                null;
          end;
+      elsif not Was_Aborting then
+         Replace_Failure (Me) := True;
       end if;
       if Was_Aborting then
          Is_Aborting (Me) := True;

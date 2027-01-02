@@ -157,5 +157,6 @@ About finalization:
   of the frame was often still there.
 - *A `Finalize` that fails replaces the exception* that is being propagated by `Program_Error`
   (RM 7.6.1 (19)). `Clean_Up` does this, or tells the interpreter's `Execute` to do it if that has not
-  raised the exception of the program yet. An abort goes on as it was. If nobody handles the
+  raised the exception of the program yet. In compiled code a failed check is an exception of the run-time, which `Raise_Failure_In_Program`
+  turns into one of the program later; it asks `Finalization.Take_Failure` whether `Program_Error` has to replace it. An abort goes on as it was. If nobody handles the
   exception, both are reported.

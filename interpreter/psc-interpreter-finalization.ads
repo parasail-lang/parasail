@@ -95,6 +95,12 @@ private package PSC.Interpreter.Finalization is
    --  An exception has left compiled frames, whose objects do not exist any
    --  more.  Remove the entries above the given height from the stack.
 
+   procedure Take_Failure
+     (Server_Index : Thread_Server_Index; Has_Failed : out Boolean);
+   --  Return True if Clean_Up has to replace an exception that is not an
+   --  occurrence of the program yet, but a failed check of compiled code.
+   --  Raise_Failure_In_Program calls this when it creates the occurrence.
+
    procedure Clean_Up
      (Context : in out Exec_Context;
       Object  : Word_Ptr := null;

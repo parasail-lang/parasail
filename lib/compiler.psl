@@ -3930,7 +3930,7 @@ class PSC::Translate is
                   ["#uns_negate"] =>
                      Unary_Op("sub i64 0,");
                   ["#real_negate"] =>
-                     Unary_Op("fsub double 0.0,",
+                     Unary_Op("fsub double -0.0,",
                         Type => "double");
                   ["#bit_not"] =>
                      //  llvm doesn't have 'not'

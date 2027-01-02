@@ -80,7 +80,7 @@ Known limits:
 * A subunit's use clause has no effect on the profile of the subprogram, since the profile comes from the stub.
 * The position counts only within a file: a name in a stub's parent that is before the clause, but in another file, sees it.
 * Operators and primitive operations: section 5.
-* BA2013A still misses one of two errors: `PROC;` is ambiguous if there is also a `PROC (Z : INTEGER := 3)`. B84006A misses one of five: two renamings of the same
+* (Corrected on 2027-01-01, 96d08f0.) BA2013A missed one of two errors: `PROC;` is ambiguous if there is also a `PROC (Z : INTEGER := 3)`. B84006A missed one of five: two renamings of the same
   subprogram are ambiguous.
 
 Two more points came out of the full ACATS run (C41309A, CE3905C):

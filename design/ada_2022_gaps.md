@@ -96,6 +96,9 @@ The user chose these gaps of section 4 to be closed next (2027-01-01):
 * A name such as `Proc.T`, with the enclosing subprogram as its prefix, now keeps the bounds and defaults of the
   type (4.1.3 (4)): they used to be ignored. Done 2027-01-01.
 
+Plans for features of Ada 202Y, nothing implemented: AI22-0148-3 (`rm_3_3_unconstrained_objects_plan.md`, reviewed by the user
+2027-01-01) and AI22-0152-1 (`rm_3_2_2_optional_objects_plan.md`, questions still open).
+
 The other gaps of section 4 have no order yet. An aspect that has no effect gives a warning since 2026-12-28; the table in
 `semantics/psc-ada_aspects.adb` shows all of them.
 
