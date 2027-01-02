@@ -232,14 +232,12 @@ Answered by the user on 2027-01-01:
 6. Limited objects and AI22-0164-4 (P9): wait until the ARG has discussed the problems.
 7. An array of String is definite: an array subtype is indefinite only if its component subtype has no implicit initial value (P10).
 8. `P.all` for a general access type: as in Ada 2022 (P12, section 3.2).
-
-Open:
-
-9. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
-10. **P11, P13 and P16**: implement the wording suggested in the problems file before the ARG has decided?
+9. P11, P13 and P16: the wording suggested in the problems file is implemented before the ARG has decided:
     * P11: reject the renaming of `X.Name (3)` and `X.Name'Access` if Name is a component with `Constrained => True` and X a
       nonlimited variable;
     * P13: the run-time check for an actual that is not known to be constrained (the user asked for a dynamic rule, 2027-01-01);
     * P16: an actual subtype with `Constrained => False` does not match a formal array type that says nothing.
 
-    I recommend all three, as the alternative is a dangling reference.
+Open:
+
+10. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
