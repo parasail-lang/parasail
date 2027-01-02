@@ -96,8 +96,9 @@ The user chose these gaps of section 4 to be closed next (2027-01-01):
 * A name such as `Proc.T`, with the enclosing subprogram as its prefix, now keeps the bounds and defaults of the
   type (4.1.3 (4)): they used to be ignored. Done 2027-01-01.
 
-Plans for features of Ada 202Y, nothing implemented: AI22-0148-3 (`rm_3_3_unconstrained_objects_plan.md`, reviewed by the user
-2027-01-01) and AI22-0152-1 (`rm_3_2_2_optional_objects_plan.md`, questions still open).
+Features of Ada 202Y: AI22-0148-3, unconstrained objects and the aspect `Constrained`, is done since 2027-01-02, all eight steps of
+`rm_3_3_unconstrained_objects_plan.md`, which also says what is left out. For AI22-0152-1 there is only a plan
+(`rm_3_2_2_optional_objects_plan.md`); its questions are still open.
 
 The other gaps of section 4 have no order yet. An aspect that has no effect gives a warning since 2026-12-28; the table in
 `semantics/psc-ada_aspects.adb` shows all of them.
@@ -239,6 +240,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `U (X)'Length` for a multidimensional array raises `Constraint_Error` if the type U is used only in this conversion; also `Y'Length` for a formal
   parameter of U. `'First`, `'Last` and `'Range` work. The cause is the type of a row in the type descriptor, which denotes the instance of `Basic_Arrays`
   and not its type `Basic_Array` (found 2027-01-02).
+* `Ada.Exceptions` has no `Exception_Occurrence_Access`, nor the function `Save_Occurrence` (11.4.1 (2); CB41003, CB41004; found 2027-01-02).
 
 ## 5. What worked already at the time of the survey
 

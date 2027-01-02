@@ -363,6 +363,13 @@ Found on the way, and corrected:
   discriminants, and the caller does not know which one it calls. A formal parameter of a specific tagged type counts as constrained anyway, unless the
   aspect is specified, so it has no hidden parameter without the aspect. Test: `streams/stream_parameters`.
 
+Two more errors were found by looking at the failures that are not on the lists:
+
+* `O : Exception_Occurrence;` was rejected, since this subtype is class-wide in our library (topic `run_time_lib` of Ada202x). `Exception_Occurrence` and
+  `Exception_Id` count as definite now. Test: `exceptions/occurrences`.
+* C37208B, which never passed: an assignment to a renaming, or to a generic formal object, was not checked against the constraint of the object if the subtype
+  in the renaming has none, and the discriminants have defaults. See `Unconstrained.Renames_Constrained`. Test: `records/renamed_constrained`.
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by

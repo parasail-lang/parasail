@@ -32363,7 +32363,9 @@ package body PSC.Trees.Semantics.Static is
                               Visitor.Decl_Region,
                               Is_Needed => Unconstrained.Constrained_Aspect
                                 (Original_LHS, Visitor.Decl_Region)
-                                  .Is_Pinned,
+                                  .Is_Pinned
+                                or else Unconstrained.Renames_Constrained
+                                  (Original_LHS, Visitor.Decl_Region),
                               Depends_On_Object =>
                                 Depends_On_Object (Original_LHS));
                         end if;

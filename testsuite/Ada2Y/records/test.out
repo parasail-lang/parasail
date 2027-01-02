@@ -55,3 +55,12 @@ CIRCLE 300
 NOTHING 0 4
 not a square
 Exit status 0
+*** renamed_constrained.adb
+X 3 1 constrained
+Y 7 2
+Fixed 3 1 constrained
+Free 7 2
+Element 3 1 constrained
+ 5
+R2 is constrained
+Exit status 0

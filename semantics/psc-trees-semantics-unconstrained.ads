@@ -132,6 +132,12 @@ package PSC.Trees.Semantics.Unconstrained is
    --  If Sym is an access subtype with a constraint, then check that the
    --  designated objects are constrained, RM 3.6.1 (5)
 
+   function Renames_Constrained
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name denotes the renaming of a constrained object with
+   --  discriminants, or a formal object whose actual is one.  The nominal
+   --  subtype in the renaming might have no constraint, RM 8.5.1 (6).
+
    procedure Check_Part
      (Name : Optional_Tree; From : Symbols.Region_Ptr; For_Access : Boolean;
       In_Generic_Body : Boolean;

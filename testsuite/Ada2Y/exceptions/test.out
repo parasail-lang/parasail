@@ -23,6 +23,13 @@ end
 raised by a declaration
 HANDLERS.TOO_BIG
 Exit status 0
+*** occurrences.adb
+ 1: number 1
+ 2: number 2
+number 2
+OCCURRENCES.ERROR
+again number 2
+Exit status 0
 *** raise_in_handler.adb
 handler of Assigned
 Assigned 1

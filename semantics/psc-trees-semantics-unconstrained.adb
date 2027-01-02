@@ -33,6 +33,7 @@ with PSC.Trees.Qualifier;
 with PSC.Trees.Selection;
 with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
+with PSC.Trees.Semantics.Static;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
@@ -48,13 +49,28 @@ package body PSC.Trees.Semantics.Unconstrained is
       and then Strict_Ada.Find (Sym, "Constraint") = null);
    --  T@Constraint is for an index constraint with the name of a subtype
 
+   function Is_Exception_Occurrence (Sym : Sym_Ptr) return Boolean is
+   --  Return True for Ada.Exceptions.Exception_Occurrence and Exception_Id.
+   --  They are class-wide only in our implementation: for the user they are
+   --  definite types.
+      use type Type_Sem_Ptr, Module_Sem_Ptr;
+   begin
+      return Static.Exception_Type /= null
+        and then Sym.Sem_Info /= null
+        and then Sym.Sem_Info.all in Type_Semantic_Info'Class
+        and then Type_Sem_Ptr (Sym.Sem_Info).Associated_Module =
+          Static.Exception_Type.Associated_Module;
+   end Is_Exception_Occurrence;
+
    function Is_Definite_Subtype
      (Sym : Sym_Ptr; Place : Region_Ptr; Depth : Natural := 0)
       return Boolean is
    --  Do the work of Is_Definite for the subtype Sym, seen from Place
       Comp : Sym_Ptr;
    begin
-      if Sym = null or else Depth > Max_Depth then
+      if Sym = null or else Depth > Max_Depth
+        or else Is_Exception_Occurrence (Sym)
+      then
          return True;
       elsif Strict_Ada.Is_Class_Wide_Subtype (Sym)
         or else Actual_Types.Has_Unknown_Discriminants (Sym, Place)
@@ -1131,6 +1147,39 @@ package body PSC.Trees.Semantics.Unconstrained is
    function Constrained_Aspect
      (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is
      (Aspect_Of (Name, From, 0));
+
+   function Renames_Constrained
+     (Name : Optional_Tree; From : Region_Ptr) return Boolean
+   is
+      Target : Optional_Tree := Name;
+      Region : Region_Ptr := From;
+      Sym    : Sym_Ptr;
+      Is_Renamed : Boolean := False;
+   begin
+      for I in 1 .. Max_Depth loop
+         exit when Is_Null (Target)
+           or else Tree_Ptr_Of (Target).all not in
+             Identifier.Tree | Selection.Tree;
+         Sym := Strict_Ada.Name_Symbol (Target, Region);
+         exit when Sym = null or else Is_Null (Sym.Definition)
+           or else Tree_Ptr_Of (Sym.Definition).all not in Obj_Decl.Tree
+           or else not Obj_Decl.Tree
+             (Tree_Ptr_Of (Sym.Definition).all).Is_Ref
+           or else Is_Null
+             (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value);
+         Is_Renamed := True;
+         Target :=
+           Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value;
+         Region := Sym.Enclosing_Region;
+      end loop;
+      return Is_Renamed
+        and then
+          (Is_Definite_By_Constraint (Strict_Ada.Subtype_Of (Target, Region))
+           or else
+             (Tree_Ptr_Of (Target).all in Selection.Tree
+              and then Constrained_Aspect (Target, Region).Value = Is_True));
+              --  Perhaps a component with a constraint of its own
+   end Renames_Constrained;
 
    procedure Check_Part
      (Name : Optional_Tree; From : Region_Ptr; For_Access : Boolean;
