@@ -90,7 +90,11 @@ I recommend (a2). Nothing may be executed between the instruction and the call, 
 body that needs the word copies it into a local variable first. It needs the word only if it assigns to
 the parameter as a whole, uses `'Constrained`, or passes it on.
 
-*If the formal has the aspect or a constraint*, its body does not look at the word.
+*If the formal has a constraint or `Constrained => True`*, its body does not look at the word.
+
+*If the formal has `Constrained => False`*, a call is illegal if the actual is known to be constrained. Otherwise the body begins with a check
+that the bit is False, and raises `Constraint_Error` (P13). This covers actuals that are formal parameters or dereferences, and calls in generic
+bodies through a formal subprogram, with no work for the caller. The check comes before the declarations of the body, so that no handler of the body sees the exception.
 
 *A dereference* mostly needs nothing at run time, since the aspect belongs to the access type (paragraph E). The exception is `Of_Object`:
 by P12 of the problems, a general access type to a type like `Msg (Len : Small := 0)` can designate both an unconstrained variable and a
@@ -135,10 +139,11 @@ different tags, need nothing new. Assignment to an element of a class-wide subty
 
 ### 3.6 `'Access`
 
-Both subtypes have to match statically without regard to the aspect. If they are unconstrained, the value of `Constrained_Aspect`
-for the prefix has to equal that of the access type, wherever each of them comes from (P5). So `S'Access` is illegal for `S : aliased String;` and an
-access type that says nothing. For an aliased formal parameter (`Of_Actual`) a run-time check compares the hidden parameter with the aspect
-of the access type, and raises `Program_Error`, as an accessibility check does; the AI does not say which exception.
+An aspect in the declaration of an object, a component or a parameter defines a new subtype, which is the nominal subtype of the entity, as a
+constraint does. So static matching (4.9.1) compares it wherever it is needed: for `'Access`, overriding, subprogram bodies, and
+access-to-subprogram types. If the subtypes match and are unconstrained, then both the view and the dereference have to be constrained by their
+initial values, or neither (P5). So `S'Access` is illegal for `S : aliased String;` and an access type that says nothing. For an aliased formal parameter (`Of_Actual`) a run-time check compares the hidden parameter with the aspect
+of the access type, and raises `Constraint_Error`, as for P13.
 
 ### 3.7 Without the feature
 
@@ -192,11 +197,11 @@ Each step ends with the tests that it makes pass, notes and a commit.
    `T@Is_Constrained`, and the rules where it can be given. Components with True: 3.3-D3. Tests: B330002, C330003, B331001, C331001,
    C372001 (1 to 3).
 4. **Access types.** Tests: C330004, B361001, B3A2019, C372001 (4), and `'Access` for an aspect on the object.
-5. **Parameters and formal objects.** Tests: B641004, C641004, BC40004, CC40002, C372001 (5).
+5. **Parameters and formal objects.** The check of P13, and `'Constrained` for arrays and class-wide types (3.7.2 (2)). Tests: B641004, C641004, BC40004, CC40002, C372001 (5).
 6. **Tags.** Assignment to a class-wide object that is not constrained changes its tag. The component accessibility checks in
    5.2 (10), for default values (3.3.1 (13)), and in record and array aggregates. Tests: C520001, C431005, and new ones for
    3.3.1-6, 3.3.1-7 and 4.3.3-1.
-7. **Renaming and matching.** 8.5.1 (5/5), 4.9.1 (2/5), P11 and P13. Tests: B851008, B491001.
+7. **Renaming and matching.** 8.5.1 (5/5), 4.9.1 (2/5), P11 and P16. Tests: B851008, B491001.
 8. **The end.** Ada2Y tests of the warnings with each flag, all ACATS, the suites, compiled code, notes.
 
 The tests have to be corrected before the steps that they belong to: the array types of B360002 that become legal (step 1), and new cases for the objectives with a
@@ -231,10 +236,10 @@ Answered by the user on 2027-01-01:
 Open:
 
 9. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
-10. **P11 and P13**, after the explanations now in the problems file:
+10. **P11, P13 and P16**: implement the wording suggested in the problems file before the ARG has decided?
     * P11: reject the renaming of `X.Name (3)` and `X.Name'Access` if Name is a component with `Constrained => True` and X a
       nonlimited variable;
-    * P13: take the aspect of a parameter as part of its nominal subtype, so that static matching compares it, and check
-      generic formal subprograms at the instantiation.
+    * P13: the run-time check for an actual that is not known to be constrained (the user asked for a dynamic rule, 2027-01-01);
+    * P16: an actual subtype with `Constrained => False` does not match a formal array type that says nothing.
 
-    I recommend both, before the ARG has decided, as the alternative is a dangling reference.
+    I recommend all three, as the alternative is a dangling reference.
