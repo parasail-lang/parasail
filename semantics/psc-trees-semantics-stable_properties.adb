@@ -899,6 +899,7 @@ package body PSC.Trees.Semantics.Stable_Properties is
                Op.Op_Equiv := Null_Optional_Tree;
                Op.Indicator := Operation.Unspecified;
                Op.Aspects := Lists.Empty_List;
+               Op.Entry_Check := Null_Optional_Tree;
                Op.Preconditions := Null_Optional_Tree;
                Op.Postconditions := Null_Optional_Tree;
                Op.Has_Class_Contracts := False;

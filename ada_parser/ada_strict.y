@@ -1040,7 +1040,8 @@ parameter :
            $5.Tree := Null_Optional_Tree;
         end if;
         $$ := (One_List, Make_Parameters
-                 ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
+                 ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree,
+                  $6.List));
     }
   ;
 
@@ -1295,7 +1296,8 @@ formal_item :
         Check_Aspects ($6.List, A_Formal_Object);
         Check_Formal_Object ($2.Source_Pos, $3.Param_Kind, $4.Tree, $5.Tree);
         $$ := (One_List, Make_Parameters
-                 ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree));
+                 ($1.List, $3.Param_Kind, Mark_Of ($4.Tree), $5.Tree,
+                  $6.List));
     }
   | TYPE_kw id opt_discriminants IS_kw formal_type opt_type_default
       opt_aspects ';' {
@@ -5209,7 +5211,8 @@ package body Ada_Strict_Parser is
 
    function Make_Parameters
      (Names : Lists.List; Kind : Param_Decl.Param_Kind;
-      Param_Type, Default : Optional_Tree) return Lists.List is
+      Param_Type, Default : Optional_Tree;
+      Aspects : Lists.List := Lists.Empty_List) return Lists.List is
       Result : Lists.List;
    begin
       for I in 1 .. Lists.Length (Names) loop
@@ -5217,6 +5220,8 @@ package body Ada_Strict_Parser is
            (Lists.Nth_Element (Names, I), Kind,
             Copy_If_Not_First (Param_Type, I),
             Copy_If_Not_First (Default, I)));
+         Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element (Result, I)).all)
+           .Constrained_Aspect := Constrained_Value (Aspects);
       end loop;
       return Result;
    end Make_Parameters;

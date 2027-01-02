@@ -768,14 +768,22 @@ package body PSC.Trees.Semantics.Instances is
                Value := Deep_Copy (Param.Param_Default);
             end if;
             if Not_Null (Value) then
-               return Obj_Decl.Make
+               return Result : constant Optional_Tree := Obj_Decl.Make
                  (Name => Identifier.Tree (Tree_Ptr_Of (Param.Name).all),
                   Is_Var => False,
                   Is_Const => not Is_Var,
                   Is_Ref => Is_Var,
                   Is_Optional => False,
                   Obj_Type => Deep_Copy (Param.Param_Type),
-                  Obj_Value => Value);
+                  Obj_Value => Value)
+               do
+                  if Is_Var then
+                     Obj_Decl.Tree (Tree_Ptr_Of (Result).all)
+                       .Is_Generic_Formal := True;
+                     Obj_Decl.Tree (Tree_Ptr_Of (Result).all)
+                       .Constrained_Aspect := Param.Constrained_Aspect;
+                  end if;
+               end return;
             end if;
          end;
 
@@ -912,6 +920,9 @@ package body PSC.Trees.Semantics.Instances is
             Obj_Decl.Tree
               (Tree_Ptr_Of (Lists.Nth_Element (Result, 1)).all)
                 .Is_Generic_Formal := True;
+            Obj_Decl.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Result, 1)).all)
+                .Constrained_Aspect := Param.Constrained_Aspect;
          end;
 
       elsif T in Operation.Tree then

@@ -76,3 +76,25 @@ n12m
 longer text
 defgh
 Exit status 0
+*** formal_aspects.adb
+abc!FALSE
+FALSE
+abc!!FALSE
+abc!!?FALSE
+TRUE
+kept abc!!?
+TRUE
+constrained abc
+TRUE
+ 7
+!FALSE
+U !
+ok abc
+Server abc!!?fe
+Guard abc!!?fe 1
+not for Server
+not for Guard
+abc!!?fe 1logFALSE
+xyzTRUE
+B is xyz
+Exit status 0

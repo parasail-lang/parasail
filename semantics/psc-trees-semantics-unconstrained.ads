@@ -17,6 +17,7 @@
 
 with PSC.Symbols;
 with PSC.Trees.Obj_Decl;
+with PSC.Trees.Param_Decl;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
 package PSC.Trees.Semantics.Unconstrained is
    --  Indefinite subtypes, and objects of strict Ada whose bounds,
@@ -61,6 +62,27 @@ package PSC.Trees.Semantics.Unconstrained is
    --  T declares an object, a component or T@Is_Constrained.  If it has the
    --  aspect Constrained, then check the rules for it, RM 3.3 (23.1, 23.2).
 
+   procedure Check_Parameter
+     (T : Param_Decl.Tree; From : Symbols.Region_Ptr; Is_Limited : Boolean);
+   --  Likewise, for the formal parameter T of a subprogram or entry,
+   --  RM 6.4.1 (5.5)
+
+   procedure Check_Formal_Object
+     (T : Obj_Decl.Tree; From : Symbols.Region_Ptr);
+   --  If T is a formal object of mode "in out" in an instance, then check that
+   --  the aspect Constrained of the actual object fits, RM 12.4 (8.4)
+
+   procedure Check_Call (Expr : Optional_Tree; From : Symbols.Region_Ptr);
+   --  Expr has been resolved.  If it is a call, then complain if an actual
+   --  parameter is known to be constrained though the aspect Constrained of
+   --  the formal is False, RM 6.4.1 (5.5).
+
+   function Entry_Test (Op_Sem : Operation_Sem_Ptr) return Optional_Tree;
+   --  Return an expression, which has not been analyzed, that raises
+   --  Constraint_Error if the actual for a formal parameter of Op_Sem for
+   --  which Constrained is False is constrained.  Otherwise its value is
+   --  True.  Return a null tree if there is no such parameter.
+
    procedure Check_Array_Type
      (Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr);
    --  Note the use of an indefinite subtype for the components
@@ -90,6 +112,12 @@ package PSC.Trees.Semantics.Unconstrained is
    --  the value is in the hidden parameter for Formal.  Of_Object means that
    --  the object has a mark if it is constrained: it is designated by a value
    --  of a general access type, and its discriminants have defaults.
+
+   function Aspect_Of_Actual
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Object_Aspect;
+   --  Return the aspect of the actual parameter for the formal parameter Name,
+   --  which has a hidden parameter.  If the aspect is given for Name, then
+   --  Constrained_Aspect does not look at the actual.
 
    procedure Check_Access
      (Expr : Optional_Tree; Target : Type_Sem_Ptr; From : Symbols.Region_Ptr;

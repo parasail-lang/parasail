@@ -1289,6 +1289,8 @@ package body PSC.Trees.Semantics.Dynamic is
       if Checking_Preconditions then
          Pre_Cg_List (T.Operation_Inputs, Read_Write,
                       Annotation_Mode => Precondition_Mode);
+         Pre_Cg (T.Entry_Check, Read_Write,
+                 Annotation_Mode => Precondition_Mode);
          Pre_Cg (T.Preconditions, Read_Write,
                  Annotation_Mode => Precondition_Mode);
       end if;
@@ -1551,6 +1553,7 @@ package body PSC.Trees.Semantics.Dynamic is
          end if;
 
          Op_Sem.Num_Nested_Blocks := Num_Nested_Blocks (T.Statements) +
+           Num_Nested_Blocks (T.Entry_Check) +
            Num_Nested_Blocks (T.Preconditions) +
            Num_Nested_Blocks (T.Postconditions) +
            Combine_Operand_Blocks (T.Operation_Inputs) +
@@ -10806,15 +10809,19 @@ package body PSC.Trees.Semantics.Dynamic is
 
    procedure Emit_Constrained
      (Visitor : in out Code_Gen_Visitor; Name : Optional_Tree;
-      Address : Interpreter.Object_Locator := Interpreter.Null_Object_Locator)
+      Address : Interpreter.Object_Locator := Interpreter.Null_Object_Locator;
+      Is_Actual : Boolean := False)
    is
    --  Load the attribute Constrained of the object Name in strict Ada, and bump
    --  Visitor.Target_Local_Offset.  Address is a word with the address of the
-   --  object, if this has been evaluated.
+   --  object, if this has been evaluated.  If Is_Actual, then Name is a formal
+   --  parameter, and the aspect is that of the actual.
       use Interpreter;
       use all type Unconstrained.Aspect_Value;
       Aspect : constant Unconstrained.Object_Aspect :=
-        Unconstrained.Constrained_Aspect (Name, Visitor.Decl_Region);
+        (if Is_Actual
+         then Unconstrained.Aspect_Of_Actual (Name, Visitor.Decl_Region)
+         else Unconstrained.Constrained_Aspect (Name, Visitor.Decl_Region));
       Destination : constant Object_Locator :=
         (Local_Area, Visitor.Target_Local_Offset, Visitor.Target_VM_Info);
       Pos : constant Source_Positions.Source_Position :=
@@ -18225,6 +18232,8 @@ package body PSC.Trees.Semantics.Dynamic is
                   if Checking_Preconditions then
                      Code_Gen_List (Cg_Visitor, T.Operation_Inputs,
                        Annotation_Mode => Precondition_Mode);
+                     Code_Gen (Cg_Visitor, T.Entry_Check,
+                       Annotation_Mode => Precondition_Mode);
                      Code_Gen (Cg_Visitor, T.Preconditions,
                        Annotation_Mode => Precondition_Mode);
                   end if;
@@ -19877,10 +19886,14 @@ package body PSC.Trees.Semantics.Dynamic is
            " does not denote an object");
       elsif T.Sem_Info.all in Computation_Semantic_Info
         and then Sym_Name (Identifier.Tree
-          (Tree_Ptr_Of (T.Property_Id).all)) = "@Constrained"
+          (Tree_Ptr_Of (T.Property_Id).all)) in
+            "@Constrained" | "@Constrained_Actual"
       then
          --  This is for a formal parameter of strict Ada
-         Emit_Constrained (Visitor, T.Operand);
+         Emit_Constrained
+           (Visitor, T.Operand,
+            Is_Actual => Sym_Name (Identifier.Tree
+              (Tree_Ptr_Of (T.Property_Id).all)) = "@Constrained_Actual");
       elsif Is_Old_Value (T) then
          --  This is on entry; see Emit_Entry_Temp_Initializations
          Emit_Code_For_Resolved_Tree (T.Operand, Visitor);

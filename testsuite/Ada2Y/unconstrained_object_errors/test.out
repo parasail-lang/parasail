@@ -20,6 +20,22 @@ aspect_mistakes.adb:45:23: Error: V is not constrained, but the objects that Kep
 ---- All done ----
 
 Exit status 1
+*** a2xi formal_mistakes.adb -all-errors -allow-status arg
+formal_mistakes.adb:10:38: Error: the aspect Constrained cannot be specified for a parameter of mode "in"
+formal_mistakes.adb:12:43: Error: the aspect Constrained can only be specified for a composite subtype
+formal_mistakes.adb:14:41: Error: the aspect Constrained cannot be False for a constrained subtype
+formal_mistakes.adb:40:32: Error: K is constrained, but the aspect Constrained of X is False (RM 12.4 (8.4))
+formal_mistakes.adb:43:29: Error: F is not constrained, but the aspect Constrained of X is True (RM 12.4 (8.4))
+formal_mistakes.adb:53:10: Error: K is constrained, but the aspect Constrained of S is False (RM 6.4.1 (5.5))
+formal_mistakes.adb:54:10: Error: F(1 .. 1) is constrained, but the aspect Constrained of S is False (RM 6.4.1 (5.5))
+formal_mistakes.adb:56:12: Error: P.B is constrained, but the aspect Constrained of S is False (RM 6.4.1 (5.5))
+formal_mistakes.adb:58:20: Error: K is constrained, but the aspect Constrained of S is False (RM 6.4.1 (5.5))
+formal_mistakes.adb:62:14: Error: K is constrained, but the aspect Constrained of To is False (RM 6.4.1 (5.5))
+formal_mistakes.adb:63:15: Error: K is constrained, but the aspect Constrained of To is False (RM 6.4.1 (5.5))
+ 11 semantic errors found
+---- All done ----
+
+Exit status 1
 *** a2xi indefinite.adb -all-errors -allow-status arg
 indefinite.adb:40:18: Error: a constant of an unconstrained type needs a value
 indefinite.adb:32:9: Error: an object of an indefinite subtype needs a constraint or an initial value

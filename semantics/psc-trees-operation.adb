@@ -115,6 +115,7 @@ package body PSC.Trees.Operation is
                       Is_Queued => Is_Queued,
                       Is_Def => Is_Def,
                       Has_Invariant_Checks => False,
+                      Entry_Check => Null_Optional_Tree,
                       Has_Class_Contracts => False,
                       Post_Is_Ignored => False,
                       Class_Post_Is_Ignored => False,

@@ -19,6 +19,7 @@ with Ada.Strings.Fixed;
 
 with PSC.Ada_Issues;
 with PSC.Strings;
+with PSC.Trees.Binary;
 with PSC.Trees.Identifier;
 with PSC.Trees.Invocation;
 with PSC.Trees.Iterator;
@@ -27,12 +28,14 @@ with PSC.Trees.Operation;
 with PSC.Trees.Param_Decl;
 with PSC.Trees.Property;
 with PSC.Trees.Qualified_Name;
+with PSC.Trees.Reference;
 with PSC.Trees.Qualifier;
 with PSC.Trees.Selection;
 with PSC.Trees.Semantics.Actual_Types;
 with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Type_Decl;
+with PSC.Trees.Unary;
 package body PSC.Trees.Semantics.Unconstrained is
    use Symbols;
 
@@ -187,6 +190,74 @@ package body PSC.Trees.Semantics.Unconstrained is
          then Result else null);
    end Owner;
 
+   procedure Check_Value
+     (Aspect : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
+      Is_Class, Is_Limited : Boolean) is
+   --  Check the value Aspect that is given for a subtype Sym, or for an object
+   --  of this subtype
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Aspect);
+      Value, Known : Boolean;
+   begin
+      Strict_Ada.Get_Truth (Aspect, From, Value, Known);
+      if not Known
+        or else
+          (Tree_Ptr_Of (Aspect).all in Identifier.Tree
+           and then Subtree_Image (Aspect) (1) in '0' .. '9')
+      then
+         Sem_Error
+           ("the aspect Constrained needs a static value of type Boolean",
+            Pos);
+      elsif Value or else Strict_Ada.Designated_Type (Sym) /= null then
+         null;
+      elsif not Is_Class and then Is_Constrained_Subtype (Sym, From) then
+         Sem_Error
+           ("the aspect Constrained cannot be False for a constrained subtype",
+            Pos);
+      elsif Is_Limited then
+         Sem_Error
+           ("the aspect Constrained cannot be False for a limited type", Pos);
+      elsif not Is_Class and then Has_Access_Discriminants (Sym) then
+         Sem_Error
+           ("the aspect Constrained cannot be False for a type with access "
+            & "discriminants", Pos);
+      end if;
+   end Check_Value;
+
+   procedure Check_Parameter
+     (T : Param_Decl.Tree; From : Region_Ptr; Is_Limited : Boolean)
+   is
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos
+          (if Is_Null (T.Constrained_Aspect) then T.Param_Type
+           else T.Constrained_Aspect);
+      Sym : Sym_Ptr;
+      Is_Class : Boolean;
+   begin
+      if Is_Null (T.Constrained_Aspect) or else Is_In_Instance (From) then
+         return;
+      elsif not Param_Decl.Param_Is_Var (T.Kind) then
+         Sem_Error
+           ("the aspect Constrained cannot be specified for a parameter of "
+            & "mode ""in""", Pos);
+         return;
+      end if;
+      Sym := Strict_Ada.Type_Symbol (T.Param_Type, From);
+      if Sym = null then
+         return;
+      end if;
+      Is_Class := Is_Class_Wide (T.Param_Type)
+        or else Strict_Ada.Is_Class_Wide_Subtype (Sym);
+      if not Is_Class and then not Is_Composite (Sym) then
+         Sem_Error
+           ("the aspect Constrained can only be specified for a composite "
+            & "subtype", Pos);
+      else
+         Check_Value
+           (T.Constrained_Aspect, Sym, From, Is_Class, Is_Limited);
+      end if;
+   end Check_Parameter;
+
    procedure Check_Aspect
      (T : Obj_Decl.Tree; From : Region_Ptr; Is_Limited : Boolean)
    is
@@ -195,7 +266,6 @@ package body PSC.Trees.Semantics.Unconstrained is
          else Find_Source_Pos (T.Constrained_Aspect));
       Sym : Sym_Ptr;
       Is_Class : Boolean := False;
-      Value, Known : Boolean;
    begin
       if Is_Null (T.Constrained_Aspect) or else Is_In_Instance (From) then
          return;
@@ -225,29 +295,7 @@ package body PSC.Trees.Semantics.Unconstrained is
             & "subtype", Pos);
          return;
       end if;
-      Strict_Ada.Get_Truth (T.Constrained_Aspect, From, Value, Known);
-      if not Known
-        or else
-          (Tree_Ptr_Of (T.Constrained_Aspect).all in Identifier.Tree
-           and then Subtree_Image (T.Constrained_Aspect) (1) in '0' .. '9')
-      then
-         Sem_Error
-           ("the aspect Constrained needs a static value of type Boolean",
-            Pos);
-      elsif Value or else Strict_Ada.Designated_Type (Sym) /= null then
-         null;
-      elsif not Is_Class and then Is_Constrained_Subtype (Sym, From) then
-         Sem_Error
-           ("the aspect Constrained cannot be False for a constrained subtype",
-            Pos);
-      elsif Is_Limited then
-         Sem_Error
-           ("the aspect Constrained cannot be False for a limited type", Pos);
-      elsif not Is_Class and then Has_Access_Discriminants (Sym) then
-         Sem_Error
-           ("the aspect Constrained cannot be False for a type with access "
-            & "discriminants", Pos);
-      end if;
+      Check_Value (T.Constrained_Aspect, Sym, From, Is_Class, Is_Limited);
    end Check_Aspect;
 
    procedure Check_Variable
@@ -388,6 +436,9 @@ package body PSC.Trees.Semantics.Unconstrained is
    begin
       if Tree_Ptr_Of (Input).all not in Param_Decl.Tree
         or else Name_Of (Input) = "Self@"
+        or else Is_Null
+          (Param_Decl.Tree (Tree_Ptr_Of (Input).all).Param_Type)
+          --  A lambda expression that has not been resolved yet
         or else (Op.Is_Import and then Count_Position (Op) = 0)
       then
          return False;
@@ -510,6 +561,23 @@ package body PSC.Trees.Semantics.Unconstrained is
         + Num_Hidden_Parameters
             (Operation_Of (Formal), Before => Input_Number (Formal)) + 1;
    end Hidden_Position;
+
+   function Of_Parameter
+     (Param : Param_Decl.Tree; From : Region_Ptr) return Specified is
+   --  Return the value that is specified for the formal parameter, or else
+   --  for its nominal subtype
+     (if Given_Value (Param.Constrained_Aspect, From) /= Nothing
+      then Given_Value (Param.Constrained_Aspect, From)
+      elsif Is_Class_Wide (Param.Param_Type) then Nothing
+      else Of_Type (Strict_Ada.Type_Symbol (Param.Param_Type, From)));
+
+   function Of_Formal_Object
+     (T : Obj_Decl.Tree; From : Region_Ptr) return Specified is
+   --  Likewise, for a generic formal object
+     (if Given_Value (T.Constrained_Aspect, From) /= Nothing
+      then Given_Value (T.Constrained_Aspect, From)
+      elsif Is_Class_Wide (T.Obj_Type) then Nothing
+      else Of_Type (Strict_Ada.Type_Symbol (T.Obj_Type, From)));
 
    function Can_Change (Sym : Sym_Ptr) return Boolean is
    --  Return True if an assignment can change the discriminants of a variable
@@ -826,7 +894,14 @@ package body PSC.Trees.Semantics.Unconstrained is
               (Iterator.Tree (Tree_Ptr_Of (Obj.Definition).all),
                Obj.Enclosing_Region);
          elsif Obj /= null and then Is_Hidden_Formal (Obj) then
-            return (Of_Formal, Obj, Is_Pinned => False);
+            return
+              (case Of_Parameter
+                 (Param_Decl.Tree (Tree_Ptr_Of (Obj.Definition).all),
+                  Obj.Enclosing_Region)
+               is
+                 when Yes     => Pinned,
+                 when No      => Never,
+                 when Nothing => (Of_Formal, Obj, Is_Pinned => False));
          elsif Obj = null or else Is_Null (Obj.Definition)
            or else Tree_Ptr_Of (Obj.Definition).all not in Obj_Decl.Tree
          then
@@ -849,10 +924,16 @@ package body PSC.Trees.Semantics.Unconstrained is
             elsif Decl.Is_Ref then
                return
                  (if Is_Null (Decl.Obj_Value) then Always
+                  elsif Decl.Is_Generic_Formal
+                    and then Of_Formal_Object
+                      (Decl, Obj.Enclosing_Region) = Yes
+                  then Pinned
                   else Aspect_Of
                     (Decl.Obj_Value, Obj.Enclosing_Region, Depth + 1));
-            elsif Decl.Is_Generic_Formal and then Is_Unconstrained_Array
-              (Its_Subtype)
+            elsif Decl.Is_Generic_Formal
+              and then Is_Unconstrained_Array (Its_Subtype)
+              and then Of_Formal_Object
+                (Decl, Obj.Enclosing_Region) = Nothing
             then
                --  The actual might be constrained
                return Always;
@@ -984,5 +1065,175 @@ package body PSC.Trees.Semantics.Unconstrained is
    function Constrained_Aspect
      (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is
      (Aspect_Of (Name, From, 0));
+
+   function Aspect_Of_Actual
+     (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is
+     (Of_Formal, Strict_Ada.Name_Symbol (Name, From), Is_Pinned => False);
+
+   procedure Check_Match
+     (Formal : Specified; Name : String; Actual : Optional_Tree;
+      From : Region_Ptr; Is_Object : Boolean) is
+   --  Complain if the aspect of Actual is known and contradicts Formal, which
+   --  is that of a formal parameter or object called Name.  Only a formal
+   --  object that has to be constrained cannot have an actual that is not.
+      Value : constant Aspect_Value :=
+        (if Formal = Nothing then Of_Formal
+         else Constrained_Aspect (Actual, From).Value);
+      Image : constant String := Subtree_Image (Actual);
+      Actual_Name : constant String :=
+        Image ((if Image (Image'First) = '!' then Image'First + 1
+                else Image'First) .. Image'Last);
+      --  The actual parameters of an instance are marked with "!"
+   begin
+      if Formal = No and then Value = Is_True
+        and then Ada.Strings.Fixed.Index (Image, "X@Copy") = 0
+        --  The error was reported for the original of the copy
+      then
+         Sem_Error
+           (Actual_Name & " is constrained, but the aspect "
+            & "Constrained of " & Name & " is False ("
+            & (if Is_Object then "RM 12.4 (8.4))" else "RM 6.4.1 (5.5))"),
+            Find_Source_Pos (Actual));
+      elsif Is_Object and then Formal = Yes and then Value = Is_False then
+         Sem_Error
+           (Actual_Name & " is not constrained, but the aspect "
+            & "Constrained of " & Name & " is True (RM 12.4 (8.4))",
+            Find_Source_Pos (Actual));
+      end if;
+   end Check_Match;
+
+   procedure Check_Formal_Object (T : Obj_Decl.Tree; From : Region_Ptr) is
+   begin
+      if T.Is_Generic_Formal and then T.Is_Ref and then Not_Null (T.Obj_Value)
+      then
+         Check_Match
+           (Of_Formal_Object (T, From), Strings.To_String (T.Name.Str),
+            T.Obj_Value, From, Is_Object => True);
+      end if;
+   end Check_Formal_Object;
+
+   procedure Check_Call (Expr : Optional_Tree; From : Region_Ptr) is
+      Info : constant Sem_Ptr :=
+        (if Is_Null (Resolved_Tree (Expr)) then null
+         else Underlying_Sem_Info (Resolved_Tree (Expr)));
+      Callee : Operation_Sem_Ptr;
+      Call, Actual, Formal : Optional_Tree;
+   begin
+      if Info = null or else Info.all not in Call_Semantic_Info'Class
+        or else Is_In_Instance (From) or else Sem_Info (Expr) = null
+      then
+         return;
+      end if;
+      Callee := Call_Sem_Ptr (Info).Op_Sem;
+      Call := Sem_Ptr (Sem_Info (Expr)).Definition;
+      if Is_Null (Call) or else Tree_Ptr_Of (Call).all not in Invocation.Tree
+      then
+         Call := Expr;
+      end if;
+      if Tree_Ptr_Of (Call).all not in Invocation.Tree
+        or else Callee = null or else Is_Null (Callee.Definition)
+        or else Num_Hidden_Parameters (Callee) = 0
+      then
+         return;
+      end if;
+      declare
+         Actuals : Lists.List renames
+           Invocation.Tree (Tree_Ptr_Of (Call).all).Operands;
+         Inputs : Lists.List renames Operation.Tree
+           (Tree_Ptr_Of (Declaration_Of (Callee)).all).Operation_Inputs;
+      begin
+         for I in 1 .. Lists.Length (Actuals) loop
+            Actual := Lists.Nth_Element (Actuals, I);
+            Formal := Null_Optional_Tree;
+            for J in 1 .. Lists.Length (Inputs) loop
+               if Not_Null (Actual)
+                 and then Tree_Ptr_Of (Lists.Nth_Element (Inputs, J)).all in
+                   Param_Decl.Tree
+                 and then
+                   (if Tree_Ptr_Of (Actual).all in Reference.Tree
+                    then Subtree_Image
+                        (Param_Decl.Tree (Tree_Ptr_Of (Lists.Nth_Element
+                           (Inputs, J)).all).Name) = Subtree_Image
+                        (Reference.Tree (Tree_Ptr_Of (Actual).all).Key)
+                    else I = J)
+               then
+                  Formal := Lists.Nth_Element (Inputs, J);
+                  if Has_Hidden_Parameter (Callee, J) then
+                     Check_Match
+                       (Of_Parameter
+                          (Param_Decl.Tree (Tree_Ptr_Of (Formal).all),
+                           Param_Sem_Ptr (Sem_Info (Formal))
+                             .Associated_Symbol.Enclosing_Region),
+                        Subtree_Image
+                          (Param_Decl.Tree (Tree_Ptr_Of (Formal).all).Name),
+                        (if Tree_Ptr_Of (Actual).all in Reference.Tree
+                         then Reference.Tree
+                           (Tree_Ptr_Of (Actual).all).Referent
+                         else Actual),
+                        From, Is_Object => False);
+                  end if;
+               end if;
+            end loop;
+         end loop;
+      end;
+   end Check_Call;
+
+   function Entry_Test (Op_Sem : Operation_Sem_Ptr) return Optional_Tree is
+      Op : Operation.Tree renames
+        Operation.Tree (Tree_Ptr_Of (Op_Sem.Definition).all);
+      Pos : Source_Positions.Source_Position;
+      Result : Optional_Tree;
+
+      function Its_Type return Optional_Tree is
+        (Selection.Make
+           (Prefix => Identifier.Make ("Standard", Pos),
+            Selector => Identifier.Make ("Boolean", Pos)));
+
+      function Its_False return Optional_Tree is
+        (Strict_Ada.Qualified
+           (Its_Type, Identifier.Make ("#False", Pos), Pos));
+
+      Test : Optional_Tree;
+   begin
+      for I in 1 .. Lists.Length (Op.Operation_Inputs) loop
+         if Has_Hidden_Parameter (Op_Sem, I) then
+            declare
+               Param : Param_Decl.Tree renames Param_Decl.Tree
+                 (Tree_Ptr_Of (Lists.Nth_Element
+                    (Op.Operation_Inputs, I)).all);
+            begin
+               if Of_Parameter
+                 (Param, Param_Sem_Ptr (Param.Sem_Info)
+                    .Associated_Symbol.Enclosing_Region) = No
+               then
+                  Pos := Find_Source_Pos (Param.Name);
+                  Test := Unary.Make
+                    (Operator => Unary.Not_Op,
+                     Operand => Invocation.Make
+                       (Kind => Invocation.Operation_Call,
+                        Prefix => Qualified_Name.Make
+                          (Prefix => Its_Type,
+                           Id => Identifier.Make ("""check_range""", Pos)),
+                        Operands => Lists.Make
+                          ((Property.Make
+                              (Operand => Copy_Tree (Param.Name),
+                               Property_Id => Identifier.Make
+                                 ("@Constrained_Actual", Pos),
+                               Source_Pos => Pos),
+                            Its_False, Its_False)),
+                        Source_Pos => Pos));
+                  Result :=
+                    (if Is_Null (Result) then Test
+                     else Binary.Make
+                       (Operator => Binary.And_Then_Op,
+                        Left_Operand => Result,
+                        Right_Operand => Test,
+                        Source_Pos => Pos));
+               end if;
+            end;
+         end if;
+      end loop;
+      return Result;
+   end Entry_Test;
 
 end PSC.Trees.Semantics.Unconstrained;

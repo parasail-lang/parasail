@@ -82,7 +82,7 @@ package body PSC.Ada_Aspects is
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
       (U ("Constant_Indexing"), U ("Tc"), U ("T"),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),
-      (U ("Constrained"), U ("TSOCPV"), U ("TSOC"),
+      (U ("Constrained"), U ("TSOCPV"), U ("TSOCPV"),
        Is_Boolean => True, Is_Harmless => False, Is_Needed => False),
       (U ("Constructor_Extension"), U ("Tc"), U (""),
        Is_Boolean => False, Is_Harmless => False, Is_Needed => False),

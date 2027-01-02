@@ -65,7 +65,8 @@ package body PSC.Trees.Param_Decl is
                       In_Region => In_Region,
                       Param_Type => Param_Type,
                       Param_Default => Param_Default,
-                      Is_Implicit_Module_Param => Is_Implicit_Module_Param));
+                      Is_Implicit_Module_Param => Is_Implicit_Module_Param,
+                      Constrained_Aspect => Null_Optional_Tree));
    end Make;
 
    function Num_Operands (T : Tree) return Natural is

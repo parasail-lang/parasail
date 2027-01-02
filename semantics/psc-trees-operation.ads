@@ -88,6 +88,10 @@ package PSC.Trees.Operation is
       Is_Expression_Function : Boolean := False;
       Has_Invariant_Checks : Boolean := False;
       --  True if PSC.Trees.Semantics.Strict_Ada.Boundary_Test has given a test
+      Entry_Check : Optional_Tree := Null_Optional_Tree;
+      --  In strict Ada, an annotation that is evaluated before the
+      --  preconditions.  It raises Constraint_Error if an actual parameter is
+      --  constrained, but its formal parameter must not be.
       Has_Class_Contracts : Boolean := False;
       --  True if the class-wide preconditions and postconditions that apply
       --  to the operation have been added

@@ -304,6 +304,21 @@ access type designates. What was learned:
   designate an uninitialized `String` variable.
 * An index or discriminant constraint for an access type whose designated objects are not constrained is an error (3.6.1 (5)).
 
+**Step 5** (2027-01-01) is done: formal parameters and generic formal objects. Tests: `formal_aspects` in `unconstrained_objects`,
+`formal_mistakes` in `unconstrained_object_errors`, and B641004, C641004 (with a new case for 6.4.1-9), BC40004, CC40002, C372001 (5).
+
+* `Param_Decl.Tree` has the field `Constrained_Aspect`, too. In the body, the aspect decides: True or False. Without one the hidden
+  parameter does, as before. The aspect of the nominal subtype of a formal counts like one on the formal.
+* `Check_Call` compares the aspect of the formal with that of the actual, if both are known (6.4.1 (5.5)).
+* For a formal with `Constrained => False` whose actual is only known at run time, the check is made *at the start of the called subprogram*, as it has the
+  hidden parameter. It is the annotation `Entry_Check` of `Operation.Tree`, evaluated before the preconditions. It is a field of its own, since
+  the preconditions of a body would conflict with those of its declaration. The caller gets the `Constraint_Error`, also that of an entry.
+* `X'Constrained_Actual`, an internal attribute, is the hidden parameter of X, whatever aspect X has.
+* *Generic formal objects.* The rules are checked in the instance. If the actual is itself a formal parameter without the aspect, then nothing is checked there:
+  with True the instance treats it as constrained; with False the instance treats it like the actual, so that a wrong assignment raises `Constraint_Error`.
+* The lambda expression that stands for the access value of an inherited or protected subprogram has parameters without a type until it is
+  resolved. They have no hidden parameters yet.
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by

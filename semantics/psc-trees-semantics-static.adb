@@ -20027,6 +20027,7 @@ package body PSC.Trees.Semantics.Static is
                declare
                   Check : Optional_Tree;
                begin
+                  Unconstrained.Check_Call (Expr, Visitor.Decl_Region);
                   Unconstrained.Check_Access
                     (Expr, Target, Visitor.Decl_Region, Check);
                   if Not_Null (Check) then
@@ -27306,6 +27307,23 @@ package body PSC.Trees.Semantics.Static is
          end if;
       end if;
 
+      if T.Is_Def and then not T.Is_Import and then Is_Null (T.Op_Equiv)
+        and then Is_Null (T.Entry_Check)
+        and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+        and then Unconstrained.Num_Hidden_Parameters (Op_Sem) > 0
+      then
+         declare
+            Test : constant Optional_Tree := Unconstrained.Entry_Test (Op_Sem);
+         begin
+            if Not_Null (Test) then
+               Add_Test (Test, Op_Region, T.Entry_Check);
+            end if;
+         end;
+      end if;
+      Second_Pass
+        (Op_Region, T.Entry_Check, Context => Operation_Input_Context,
+         Mode => Visitor.Mode, Decl_For_Annotations => Op_Sem.Definition);
+
       --  Process pre & postconditions
       Second_Pass
         (Op_Region, T.Preconditions, Context => Operation_Input_Context,
@@ -29052,6 +29070,7 @@ package body PSC.Trees.Semantics.Static is
                   else Is_Limited_Here
                     (Object_Sem_Ptr (T.Sem_Info).Resolved_Type)));
          end if;
+         Unconstrained.Check_Formal_Object (T, Visitor.Decl_Region);
          if T.Sem_Info /= null and then not T.Is_Ref
            and then Not_Null (T.Obj_Type)
            and then Object_Sem_Ptr (T.Sem_Info).Originating_Module /= null
@@ -29110,6 +29129,13 @@ package body PSC.Trees.Semantics.Static is
 
          --  There is no ambiguity, so initialize the Resolved_Interp.
          Param_Sem.Resolved_Interp := Param_Sem.Definition;
+
+         if Not_Null (T.Constrained_Aspect) then
+            Unconstrained.Check_Parameter
+              (T, Visitor.Decl_Region,
+               Is_Limited => Param_Sem.Resolved_Type /= null
+                 and then Is_Limited_Here (Param_Sem.Resolved_Type));
+         end if;
 
          if Context = Operation_Output_Context then
             Param_Sem.Is_Operation_Output := True;
@@ -31497,8 +31523,11 @@ package body PSC.Trees.Semantics.Static is
             end;
          end if;
 
-         if Id_Str = "@Constrained" and then Is_Strict (Visitor) then
-            if Unconstrained.Constrained_Aspect
+         if Id_Str in "@Constrained" | "@Constrained_Actual"
+           and then Is_Strict (Visitor)
+         then
+            if Id_Str = "@Constrained_Actual"
+              or else Unconstrained.Constrained_Aspect
               (T.Operand, Visitor.Decl_Region).Value in
                 Unconstrained.Of_Formal | Unconstrained.Of_Object
             then

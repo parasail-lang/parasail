@@ -66,6 +66,9 @@ package PSC.Trees.Param_Decl is
                                        --  optional
       Param_Default : Optional_Tree;
       Is_Implicit_Module_Param : Boolean := False;
+      Constrained_Aspect : Optional_Tree := Null_Optional_Tree;
+      --  The value given for the aspect Constrained in strict Ada, if any.
+      --  This is not an operand.
    end record;
 
    function Make
