@@ -370,6 +370,9 @@ Two more errors were found by looking at the failures that are not on the lists:
 * C37208B, which never passed: an assignment to a renaming, or to a generic formal object, was not checked against the constraint of the object if the subtype
   in the renaming has none, and the discriminants have defaults. See `Unconstrained.Renames_Constrained`. Test: `records/renamed_constrained`.
 
+With these corrections (e1ebdc5), the full ACATS, the six language suites and compiled code give only known failures; see section 6 of `ada_2022_gaps.md`.
+The compiler program had to be built again (`a2xc.csh -i -O2 -b3`), since it contains the front end. This completes the plan.
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by

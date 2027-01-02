@@ -241,6 +241,7 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
   parameter of U. `'First`, `'Last` and `'Range` work. The cause is the type of a row in the type descriptor, which denotes the instance of `Basic_Arrays`
   and not its type `Basic_Array` (found 2027-01-02).
 * `Ada.Exceptions` has no `Exception_Occurrence_Access`, nor the function `Save_Occurrence` (11.4.1 (2); CB41003, CB41004; found 2027-01-02).
+* CXD8002 prints PASSED, but the program does not end; also before the work on AI22-0148-3 (found 2027-01-02).
 
 ## 5. What worked already at the time of the survey
 
@@ -250,15 +251,14 @@ and blocks; procedural iterators; `Global`; renaming without a type; `'Image` of
 an object of a scalar type; `'Index` in the contract of an entry; aspects of
 parameters; `Discrete_Random.Random` with bounds.
 
-## 6. Results on 2027-01-01 (after the work on access-to-subprogram types)
+## 6. Results on 2027-01-02 (after the work on unconstrained objects, AI22-0148-3)
 
 | Check | Result |
 |---|---|
-| Ada2Y | all 121 topics pass |
-| ACATS 4.2 | 2455 tests pass, and all on the lists `expected_pass_42*.txt`, which have 9 more than before: B3A2006, B3A2009, C3A0005, C3A0007, C3A0010, C3A0030, C460013, C851002 and CXF2A02. Five tests that depend on timing only passed when run again: CXC6003, CXG2008, CXG2012, CXG2014, CXG2015 |
-| ACATS_2Y | 171 tests pass, among them the five new ones of `Tests_RM_3_10`, and CXA5021 when run alone, since it reaches the time limit on a busy machine. Most of the others need features of Ada 202Y that are not implemented |
-| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and `core_clock`, `for_loop` and `simp_loop`, which depend on timing |
-| Compiled code | being repeated; the last complete run, with 0ceba03, gave 392 the same, 142 skipped and 2 that differ as expected |
+| Ada2Y | all 131 topics pass |
+| ACATS 4.2 | all tests on the lists `expected_pass_42*.txt` pass, which have 22 more than before. Eight that depend on timing passed only when run again: C761007, C94020A, CXC6003, CXD2008, CXG2008, CXG2012, CXG2014, CXG2015 |
+| ACATS_2Y | all tests that passed before, and the executable ones of `Tests_AI22-0148-3`; its B tests report the expected errors. Most of the others need features of Ada 202Y that are not implemented |
+| The other languages | only the known failures: ParaSail 10, Ada202x 23, Sparkel 3, Javallel 0, Parython 1 (`parse_tree`), and `for_loop`, which depends on timing |
+| Compiled code | 437 programs the same, 158 skipped, and 2 that differ as expected: `command_line/show_arguments` (the name of the program) and `tasks/overflow_with_task` (no stack check in compiled code) |
 
-The full ACATS and the other languages ran with the code of a3eed92, and the rest with that of 2c82ff0, which differs only for
-`'Unrestricted_Access`; the topic `language` of Ada202x, which needs it, was run again.
+All of this is for the code of e1ebdc5.
