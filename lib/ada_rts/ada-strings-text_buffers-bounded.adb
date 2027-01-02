@@ -11,13 +11,15 @@ package body Ada.Strings.Text_Buffers.Bounded is
    procedure Add
      (Buffer : in out Buffer_Type; Item : in Wide_Wide_String)
    is
-      Used : constant Natural := Natural (Buffer.Length);
-      Room : constant Natural := Natural (Buffer.Max_Characters) - Used;
-      Size : constant Natural := Natural'Min (Item'Length, Room);
+      Room : constant Text_Buffer_Count :=
+        Buffer.Max_Characters - Buffer.Length;
+      Size : constant Text_Buffer_Count :=
+        Text_Buffer_Count'Min (Item'Length, Room);
    begin
-      Buffer.Data (Used + 1 .. Used + Size) :=
-        Item (Item'First .. Item'First + (Size - 1));
-      Buffer.Length := Text_Buffer_Count (Used + Size);
+      Buffer.Data (Buffer.Length + 1 .. Buffer.Length + Size) :=
+        Character_Array
+          (Item (Item'First .. Item'First + (Natural (Size) - 1)));
+      Buffer.Length := Buffer.Length + Size;
       if Item'Length > Room then
          Buffer.Truncated := True;
       end if;
@@ -41,7 +43,7 @@ package body Ada.Strings.Text_Buffers.Bounded is
    function Take (Buffer : in out Buffer_Type) return Wide_Wide_String is
    --  Return the text, and make Buffer empty
       Result : constant Wide_Wide_String :=
-        Buffer.Data (1 .. Natural (Buffer.Length));
+        Wide_Wide_String (Buffer.Data (1 .. Buffer.Length));
    begin
       Buffer.Length := 0;
       Buffer.Truncated := False;

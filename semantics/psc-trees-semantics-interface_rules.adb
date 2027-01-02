@@ -33,6 +33,7 @@ with PSC.Trees.Qualifier;
 with PSC.Trees.Reference;
 with PSC.Trees.Selection;
 with PSC.Trees.Semantics.Actual_Types;
+with PSC.Trees.Semantics.Unconstrained;
 with PSC.Trees.Semantics.Globals;
 with PSC.Trees.Semantics.Instances;
 with PSC.Trees.Semantics.Strict_Ada;
@@ -680,7 +681,10 @@ package body PSC.Trees.Semantics.Interface_Rules is
             Result := Match'Min (Result, Compare_Types
               (Strict_Ada.Param_Type (Old_Param), Old_From,
                Strict_Ada.Param_Type (New_Param), From, Ancestor, Its_Type));
-            if Mode_Of (Old_Param) /= Mode_Of (New_Param) then
+            if Mode_Of (Old_Param) /= Mode_Of (New_Param)
+              or else not Unconstrained.Params_Match
+                (Old_Param, Old_From, New_Param, From)
+            then
                Result := Match'Min (Result, Type_Conformant);
             end if;
          end;

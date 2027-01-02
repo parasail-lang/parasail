@@ -31,12 +31,15 @@ is
 
 private
 
+   type Character_Array is
+     array (Text_Buffer_Count range <>) of Wide_Wide_Character;
+
    type Buffer_Type (Max_Characters : Text_Buffer_Count) is
      new Root_Buffer_Type with
    record
       Length    : Text_Buffer_Count := 0;
       Truncated : Boolean := False;
-      Data      : Wide_Wide_String (1 .. Positive'Base (Max_Characters));
+      Data      : Character_Array (1 .. Max_Characters);
    end record;
 
    overriding procedure Put

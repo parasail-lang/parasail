@@ -229,6 +229,12 @@ user says so. What GNAT does wrong is in the `GNAT_Issues_*.md` files of the ACA
 * `List (C) := 1;`, where C is a cursor of `Stable`, gives the message `"Reference" is not visible` without a position, besides
   the right one (found 2026-12-29).
 
+* A derived type with new discriminants that constrain the parent, `type D (B : Integer) is new R (B);`, is rejected with `"B" is not visible` if it is not
+  tagged. If it is tagged, then an aggregate wants the discriminants of the parent, too (3.7 (13 to 15), 3.4 (11), 4.3.1; B3A2015; found 2027-01-01).
+* In an extension aggregate, the ancestor part has to be of the immediate parent type: `Circle'(Controlled with 7, 8)` is rejected (4.3.2; found 2027-01-01).
+* `K.Put'Access` for an operation that is inherited by a type derived in the same package as its parent does not match a profile with the derived type
+  (3.4 (17 to 22), 3.10.2 (32); found 2027-01-01).
+
 ## 5. What worked already at the time of the survey
 
 `@`; `[...]` for arrays, also empty; `for I in` components; `'Reduce` over arrays

@@ -62,6 +62,7 @@ with PSC.Trees.Type_Decl;
 with PSC.Trees.Unary;
 with PSC.Trees.While_Stmt;
 
+with PSC.Trees.Semantics.Access_Rules;
 with PSC.Trees.Semantics.Debug; use PSC.Trees.Semantics.Debug;
 
 with PSC.Trees.Semantics.Strict_Ada;
@@ -6243,6 +6244,9 @@ package body PSC.Trees.Semantics.Dynamic is
       Type_Desc.Is_Abstract := Assoc_Module.Is_Abstract;
       Type_Desc.Is_Tagged :=
         Static.Interface_Part (Assoc_Module).Is_Tagged;
+      if Type_Desc.Is_Tagged then
+         Type_Desc.Master_Level := Access_Rules.Level_Of (Assoc_Module);
+      end if;
       Type_Desc.Is_Strict_Ada := Assoc_Module.Associated_Symbol /= null
         and then Assoc_Module.Associated_Symbol.Enclosing_Region /= null
         and then Symbols.Is_Strict_Ada_Region
@@ -7919,6 +7923,7 @@ package body PSC.Trees.Semantics.Dynamic is
                Num_Interface_Op_Maps => 0,
                Interface_Op_Maps => null,
                Is_Tagged => False,
+               Master_Level => 0,
                Is_Strict_Ada => False,
                Equality_Op => 0,
                Controlled_Ops => (others => 0),
@@ -9255,7 +9260,7 @@ package body PSC.Trees.Semantics.Dynamic is
           Scope =>
             (if Action in Register_Object | Register_Temp | Finalize_Scope
                | Start_Object | Register_Part | Register_Result
-               | Register_Collection
+               | Register_Collection | Check_Tag_Or_Level | Check_Level
              then Scope else 0)));
       if Action in Register_Object | Register_Temp | Register_Collection then
          Num_Registrations := Num_Registrations + 1;
@@ -9306,6 +9311,64 @@ package body PSC.Trees.Semantics.Dynamic is
              Might_Be_Null => True));
       end if;
    end Copy_To_Variable;
+
+   function Is_Class_Wide_In_Ada (T : Type_Sem_Ptr) return Boolean is
+   --  Return True for a class-wide type of strict Ada.  This is False for
+   --  Exception_Id, which is polymorphic in the core library, where each
+   --  exception has its own type.
+     (T /= null and then T.Is_Polymorphic
+      and then T.Associated_Module /= null
+      and then Symbols.Is_Strict_Ada_Region
+        (T.Associated_Module.Nested_Region));
+
+   procedure Emit_Component_Check
+     (Visitor : in out Code_Gen_Visitor;
+      Value : Interpreter.Object_Locator;
+      Its_Type : Type_Sem_Ptr;
+      Level : Natural;
+      Source_Pos : Source_Positions.Source_Position;
+      Is_New : Boolean := True) is
+   --  Emit the component accessibility check, RM 3.3.1 (13), for Value, which
+   --  is class-wide, or an array with such elements.  Level is that of the
+   --  enclosing type.  If Is_New, then no one is responsible yet for
+   --  finalizing Value.
+      use Interpreter;
+      Must_Register : constant Boolean :=
+        Is_New and then Static.Has_Controlled_Part (Its_Type);
+      Location : Object_Locator := Value;
+   begin
+      Copy_To_Variable (Visitor, Location, Its_Type, Source_Pos);
+      if Must_Register then
+         Emit_Lifetime (Visitor, Register_Part, Location, Source_Pos);
+      end if;
+      Emit_Lifetime
+        (Visitor, Check_Level, Location, Source_Pos,
+         Scope => Scope_Number (Level));
+      if Must_Register then
+         Emit_Lifetime (Visitor, Release_Object, Location, Source_Pos);
+      end if;
+   end Emit_Component_Check;
+
+   function Needs_Component_Check
+     (Comp_Type : Type_Sem_Ptr; From : Symbols.Region_Ptr) return Boolean is
+   --  Return True if a component of type Comp_Type of an aggregate in region
+   --  From needs the component accessibility check
+     (Symbols.Is_Strict_Ada_Region (From)
+      and then Is_Class_Wide_In_Ada (Comp_Type)
+      and then Comp_Type.Known_To_Be_Assignable);
+
+   function Has_Class_Wide_Elements (T : Type_Sem_Ptr) return Boolean is
+   --  Return True for an array type of strict Ada whose component subtype is
+   --  class-wide
+      Sym : constant Symbols.Sym_Ptr :=
+        (if T = null then null else T.Associated_Symbol);
+   begin
+      return Sym /= null and then Sym.Enclosing_Region /= null
+        and then Symbols.Is_Strict_Ada_Region (Sym.Enclosing_Region)
+        and then Strict_Ada.Is_Array (Sym)
+        and then Strict_Ada.Is_Class_Wide_Subtype
+          (Strict_Ada.Find (Strict_Ada.Row_Type (Sym, 100), "Comp"));
+   end Has_Class_Wide_Elements;
 
    procedure Start_Scope
      (State : out Scope_State; Is_Own_Scope : Boolean := True)
@@ -12954,6 +13017,24 @@ package body PSC.Trees.Semantics.Dynamic is
             Is_Started : constant Boolean :=
               Static.Has_Controlled_Part (Agg_Sem.Resolved_Type)
                 and then Needs_Start (Agg_Sem, Lists.Length (Operands));
+
+            Is_In_Extend : constant Boolean := Name_Has_Suffix
+              (Static.Find_Enclosing_Operation (Agg_Sem.Decl_Region),
+               "@Extend");
+
+            function Level_Of_Component (Index : Positive) return Natural is
+            --  Return the level of the type where the component was
+            --  originally defined
+               Origin : Module_Sem_Ptr := Assoc_Module;
+            begin
+               while Origin.Parent_Module /= null
+                 and then Index <=
+                   Static.Num_Components (Origin.Parent_Module)
+               loop
+                  Origin := Origin.Parent_Module;
+               end loop;
+               return Access_Rules.Level_Of (Origin);
+            end Level_Of_Component;
          begin
             if not New_Obj_VM_Info.Is_Var then
                New_Obj_VM_Info :=
@@ -13079,6 +13160,17 @@ package body PSC.Trees.Semantics.Dynamic is
                      Emit_Code_For_Resolved_Tree
                        (Actual_Operand,
                         New_Visitor);
+                     if Needs_Component_Check
+                       (Only_Comp_Sem.Resolved_Type, Agg_Sem.Decl_Region)
+                     then
+                        Emit_Component_Check
+                          (New_Visitor,
+                           (Local_Area, New_Obj_Offset, New_Obj_VM_Info),
+                           Only_Comp_Sem.Resolved_Type,
+                           Level_Of_Component (1),
+                           Find_Source_Pos (Actual_Operand),
+                           Is_New => not Is_In_Extend);
+                     end if;
                   end if;
 
                   if not Only_Comp_Is_By_Ref
@@ -13277,6 +13369,21 @@ package body PSC.Trees.Semantics.Dynamic is
                         end;
 
                      else
+                        if Needs_Component_Check
+                          (Operand_Sem_Ptr (Comp_Sem).Resolved_Type,
+                           Agg_Sem.Decl_Region)
+                        then
+                           Emit_Component_Check
+                             (New_Visitor,
+                              (Local_Area,
+                               New_Visitor.Target_Local_Offset - 1,
+                               Comp_Val_VM_Info),
+                              Operand_Sem_Ptr (Comp_Sem).Resolved_Type,
+                              Level_Of_Component (I),
+                              Find_Source_Pos (Actual_Operand),
+                              Is_New => not Is_In_Extend);
+                        end if;
+
                         --  Now actually store (copy of) value into component
                         Emit
                           (New_Visitor,
@@ -16640,13 +16747,54 @@ package body PSC.Trees.Semantics.Dynamic is
       RHS_VM_Info : constant VM_Obj_Id_Type := Assign_VM_Obj_Id (Visitor);
       RHS_Copy : Object_Locator;
       Is_Class_Wide : constant Boolean :=
-        LHS_Type.Is_Polymorphic
-          and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
-          and then LHS_Type.Associated_Module /= null
-          and then Symbols.Is_Strict_Ada_Region
-            (LHS_Type.Associated_Module.Nested_Region);
-      --  This is False for Exception_Id, which is polymorphic in the core
-      --  library, where each exception has its own type
+        Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+          and then Is_Class_Wide_In_Ada (LHS_Type);
+
+      procedure Emit_Tag_Check is
+      --  Emit the checks of the tag of RHS_Copy, RM 5.2 (10)
+         use all type Unconstrained.Aspect_Value;
+         Pos : constant Source_Positions.Source_Position :=
+           Find_Source_Pos (LHS);
+         Aspect : constant Unconstrained.Object_Aspect :=
+           Unconstrained.Constrained_Aspect (LHS, Visitor.Decl_Region);
+         If_Instr, Skip_Instr : Code_Length_Type;
+
+         procedure Check (Action : Lifetime_Action) is
+         begin
+            Emit_Lifetime (Visitor, Note_Tag, RHS_Copy, Pos);
+            Emit_Lifetime
+              (Visitor, Action, LHS_Location, Pos,
+               Scope => Scope_Number
+                 (Access_Rules.Level_Of (LHS_Type.Associated_Module)));
+         end Check;
+      begin
+         if Aspect.Value not in Of_Formal | Of_Object then
+            Check
+              (if Aspect.Value = Is_True then Check_Tag
+               else Check_Tag_Or_Level);
+            return;
+         end if;
+         Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+         Emit_Constrained (Visitor, LHS);
+         Visitor.Target_Local_Offset := Visitor.Target_Local_Offset - 1;
+         Emit
+           (Visitor,
+            (If_Op,
+             Source_Pos => Pos,
+             If_Source => (Local_Area, Visitor.Target_Local_Offset,
+                           Visitor.Target_VM_Info),
+             If_Condition => Boolean_Is_True,
+             Skip_If_False => 0));  --  filled in below
+         If_Instr := Visitor.Num_Instrs;
+         Check (Check_Tag);
+         Emit (Visitor, (Skip_Op, Source_Pos => Pos, Skip_Count => 0));
+         Skip_Instr := Visitor.Num_Instrs;
+         Visitor.Current_Code.Instrs (If_Instr).Skip_If_False :=
+           Skip_Instr - If_Instr;
+         Check (Check_Tag_Or_Level);
+         Visitor.Current_Code.Instrs (Skip_Instr).Skip_Count :=
+           Visitor.Num_Instrs - Skip_Instr;
+      end Emit_Tag_Check;
    begin
       --  Allocate space for finalizable temps, if any
       if Num_Temps > 0 then
@@ -16821,10 +16969,7 @@ package body PSC.Trees.Semantics.Dynamic is
                     (Visitor, Register_Part, RHS_Copy, Find_Source_Pos (LHS));
                end if;
                if Is_Class_Wide then
-                  Emit_Lifetime
-                    (Visitor, Note_Tag, RHS_Copy, Find_Source_Pos (LHS));
-                  Emit_Lifetime
-                    (Visitor, Check_Tag, LHS_Location, Find_Source_Pos (LHS));
+                  Emit_Tag_Check;
                end if;
 
                if Static.Has_Controlled_Part (LHS_Type) then
@@ -20429,7 +20574,30 @@ package body PSC.Trees.Semantics.Dynamic is
                   Put_Line ("Call_Sem.Op_Sem.Definition: " &
                     Subtree_Image (Call_Sem.Op_Sem.Definition));
                end if;
-               Emit_Call (Visitor, Call_Sem, T.Operands);
+               declare
+                  Result_VM_Info : constant VM_Obj_Id_Type :=
+                    Visitor.Target_VM_Info;
+                  Needs_Check : constant Boolean :=
+                    Array_Operation_Name (Call_Sem.Op_Sem) in
+                      """create""" | """put_range""" | """fill_range"""
+                        | "Put_One" | "Put_Nth"
+                    and then not Visitor.Gen_Parallel_Invocations_Only
+                    and then not Visitor.Is_Lvalue_Context
+                    and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
+                    and then Has_Class_Wide_Elements (Call_Sem.Resolved_Type);
+                  --  These operations make the value of an array aggregate
+               begin
+                  Emit_Call (Visitor, Call_Sem, T.Operands);
+                  if Needs_Check then
+                     Emit_Component_Check
+                       (Visitor,
+                        (Local_Area, Visitor.Target_Local_Offset - 1,
+                         Result_VM_Info),
+                        Call_Sem.Resolved_Type,
+                        Access_Rules.Level_Of_First (Call_Sem.Resolved_Type),
+                        Find_Source_Pos (T));
+                  end if;
+               end;
             end;
          when Container_Indexing =>
             null;

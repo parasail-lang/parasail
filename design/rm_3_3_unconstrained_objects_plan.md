@@ -319,6 +319,38 @@ access type designates. What was learned:
 * The lambda expression that stands for the access value of an inherited or protected subprogram has parameters without a type until it is
   resolved. They have no hidden parameters yet.
 
+**Step 6** (2027-01-01) is done: tags and accessibility. Tests: `tag_changes` and `component_levels` in `unconstrained_objects`,
+`specific_assignment` in `class_wide_errors`, and C520001, C431005, C331003 (3.3.1-6), C433012 (4.3.3-1).
+
+* *Tags.* The assignment to a class-wide object that is not constrained replaces the whole object: the old one is finalized, and the new one adjusted. A
+  constrained one raises `Constraint_Error` if the tags differ, before anything is changed.
+* *Levels.* A type descriptor has the field `Master_Level`, the level of the master that elaborated the type. The instruction for lifetimes has two new actions,
+  `Check_Level` and `Check_Tag_Or_Level`. The checks are made for class-wide components, also of arrays, in aggregates, for default values, and in
+  assignments to the component. Type descriptors are streamed, so the compiler program has to be rebuilt (see CLAUDE.md).
+* An error was missing: the value assigned to a class-wide variable has to be class-wide (5.2 (5/3)).
+* `(X, others => <>)` for a record with one remaining component was taken for `(X)`, a parenthesized expression, and was rejected.
+* Not done: the checks of access discriminants (5.2-5, 5.2-6, 3.3.1-7; see P7), and the check of the tag of a function result, 6.5 (8), for
+  which `Master_Level` is now there.
+
+**Step 7** (2027-01-01) is done: renaming, `'Access`, and static matching. Tests: `part_mistakes` and `match_mistakes` in `unconstrained_object_errors`,
+`formal_object_access` in `unconstrained_objects`, and B851008, B491001. ACATS B851005, B851006 and B851007 test the rule of Ada 2022.
+
+* `Unconstrained.Check_Part` walks the name from the outside. It reports a part that depends on a discriminant, a part of an array, and a part that the root type
+  does not have in a view conversion of a class-wide object, if the object around it is not known to be constrained; and for `'Access` a component with
+  `Constrained => True` of a nonlimited variable (P11). So these rules of Ada 2022, which were not enforced at all, now are.
+* A formal parameter of an array or class-wide type without the aspect counts as known to be constrained here, or `C : Character renames S (1)` would be
+  illegal in existing programs. The AI leaves this open: see P17 of the problems.
+* The aspect is compared between a declaration and its body, in overriding, in access-to-subprogram types, and for generic actuals (4.9.1 (2/5)); the actual for
+  a formal array type cannot have `Constrained => False` unless the formal has it (P16). The aspect is not yet accepted *for* a formal type.
+* `X'Access` for a formal object X without the aspect is checked at run time in the instance, as the generic unit does not know the actual object.
+* Not done: 5.5.2 (6.1/6), which applies the rule to `for E of X.Comp` as well; and the recheck in the specification of an instance with an access type as actual (one line of B851007).
+
+Found on the way, and corrected:
+
+* A component whose bounds depend on a discriminant kept the bounds of its value in an aggregate: `(D => 2, S => Text (5 .. 6))` for `S : String (1 .. D)`. Now the
+  value is converted, and its length checked. Test: `records/dependent_components`. GNAT has an error of its own there (`GNAT_Issues_RM_3_8_Component_Constraints.md`).
+* A discriminant has to appear alone in the constraint of a component, and cannot constrain a scalar type (3.8 (12/3)). Test: `record_errors`.
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by

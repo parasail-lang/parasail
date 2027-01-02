@@ -24698,6 +24698,16 @@ package body PSC.Trees.Semantics.Static is
       end if;
 
       if Interface_Op /= null then
+         if Complain_If_Different
+           and then Symbols.Is_Strict_Ada_Region (Orig_Region)
+           and then not Is_In_Instance (Orig_Region)
+           and then Interface_Op.Definition /= Op_Sem.Definition
+         then
+            Unconstrained.Check_Conformance
+              (Op_Sem.Definition, Interface_Op.Definition,
+               Op_Sem.Associated_Symbol.Enclosing_Region,
+               Interface_Op.Enclosing_Region);
+         end if;
          if Complain_If_Different then
             if not Signatures_And_Modes_Match
                 (Operation_Sem_Ptr (Interface_Op.Sem_Info), Op_Sem,
@@ -28968,6 +28978,29 @@ package body PSC.Trees.Semantics.Static is
                declare
                   Name : constant Optional_Tree := T.Obj_Value;
                begin
+                  if T.Is_Ref and then Is_Strict (Visitor)
+                    and then not T.Is_Generic_Formal
+                    and then not Slice_Views.Is_View (T)
+                    and then
+                      (Slice_Views.Is_Whole (T)
+                       or else Ada.Strings.Fixed.Index
+                         (Strings.To_String (T.Name.Str), "@") = 0)
+                       --  Otherwise it is generated, for 'Image or 'Old
+                  then
+                     Unconstrained.Check_Part
+                       ((if Slice_Views.Is_Whole (T)
+                         then Invocation.Make
+                           (Kind => Invocation.General_Invocation,
+                            Prefix => Name,
+                            Operands => Lists.Make ((1 => Name)),
+                            Source_Pos => Find_Source_Pos (Name))
+                         else Name),
+                        Visitor.Decl_Region,
+                        For_Access => False,
+                        In_Generic_Body => Access_Rules.Is_In_Generic_Body
+                          (Visitor.Decl_Region),
+                        Is_Limited => Is_Limited_Here'Access);
+                  end if;
                   Resolve_Expression
                     (Visitor, T.Obj_Value, Obj_Sem.Resolved_Type);
 
@@ -32005,6 +32038,30 @@ package body PSC.Trees.Semantics.Static is
            (Target, Visitor.Decl_Region).Value in
              Unconstrained.Of_Formal | Unconstrained.Of_Object);
 
+      procedure Check_Class_Wide_Value is
+      --  Complain if the target is class-wide but the value is of a specific
+      --  type.  A call of a function can be tag indeterminate, RM 5.2 (5/3).
+         LHS_Type : constant Type_Sem_Ptr :=
+           Resolved_Type (Resolved_Tree (T.LHS));
+         Value : constant Optional_Tree := Resolved_Tree (T.RHS);
+      begin
+         if LHS_Type /= null and then LHS_Type.Is_Polymorphic
+           and then Strict_Type_Symbol (LHS_Type) /= null
+           and then Strict_Ada.Is_Tagged (Strict_Type_Symbol (LHS_Type))
+           and then Not_Null (Value) and then Sem_Info (Value) /= null
+           and then Sem_Info (Value).all in Operand_Semantic_Info'Class
+           and then Sem_Info (Value).all not in Call_Semantic_Info'Class
+           and then Resolved_Type (Value) /= null
+           and then not Resolved_Type (Value).Is_Polymorphic
+           and then Tree_Ptr_Of (Value).all not in Conditional.Tree'Class
+             | Case_Construct.Tree'Class
+         then
+            Sem_Error
+              (T.RHS, "a class-wide expression is needed here, since the "
+               & "target is class-wide (RM 5.2 (5/3))");
+         end if;
+      end Check_Class_Wide_Value;
+
       procedure Slide_For_Assignment is
       --  An assignment to an array keeps the bounds of the target
          LHS_Type : constant Type_Sem_Ptr :=
@@ -32319,6 +32376,11 @@ package body PSC.Trees.Semantics.Static is
                          .Resolved_Type = null
                      then
                         Sem_Error (T.RHS, "Cannot resolve type");
+                     end if;
+                     if Is_Strict (Visitor) and then T.Is_Written
+                       and then not To_Class
+                     then
+                        Check_Class_Wide_Value;
                      end if;
                   else
                      --  Some prior semantic error
@@ -34713,6 +34775,17 @@ package body PSC.Trees.Semantics.Static is
                   end if;
                   Access_Rules.Check_Aliased
                     (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region);
+                  if Access_Rules.Is_Checked_Object
+                    (Lists.Nth_Element (T.Operands, 1), Visitor.Decl_Region)
+                  then
+                     Unconstrained.Check_Part
+                       (Lists.Nth_Element (T.Operands, 1),
+                        Visitor.Decl_Region,
+                        For_Access => True,
+                        In_Generic_Body => Access_Rules.Is_In_Generic_Body
+                          (Visitor.Decl_Region),
+                        Is_Limited => Is_Limited_Here'Access);
+                  end if;
                end;
             end if;
             if not Lists.Is_Empty (T.Operands)

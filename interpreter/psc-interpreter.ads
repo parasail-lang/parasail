@@ -249,7 +249,7 @@ package PSC.Interpreter is
      (Initialize_Object, Adjust_Object, Finalize_Object,
       Register_Object, Register_Temp, Register_Global, Finalize_Scope,
       Start_Object, Register_Part, Release_Object, Register_Result,
-      Adjust_Target, Note_Tag, Check_Tag,
+      Adjust_Target, Note_Tag, Check_Tag, Check_Tag_Or_Level, Check_Level,
       Register_Collection, Note_Collection,
       Mark_Constrained, Fetch_Constrained);
    --  What a Lifetime_Op does with a controlled object in strict Ada:
@@ -276,6 +276,14 @@ package PSC.Interpreter is
    --  Note_Tag and Check_Tag are used, one directly after the other, for the
    --    value and the target of an assignment to a class-wide object.  The
    --    second one raises Constraint_Error if the tags differ (RM 5.2 (10)).
+   --  Check_Tag_Or_Level is used instead of Check_Tag if the target is not
+   --    constrained.  It raises Program_Error if the tags differ and the new
+   --    one is that of a type with a deeper level than Scope, which is here
+   --    the level of the type of the target.
+   --  Check_Level raises Program_Error if the object, or an element of it if
+   --    it is an array, is class-wide and its tag is that of a type with a
+   --    deeper level than Scope.  This is the component accessibility check
+   --    for a component of a type with that level (RM 3.3.1 (13)).
    --  Register_Collection is used at the declaration of an access type within
    --    a subprogram or block.  The "object" is just a word that identifies
    --    the collection of the type.  The objects allocated for the type are
@@ -2735,6 +2743,9 @@ package PSC.Interpreter is
 
             Is_Tagged              : Boolean := False;
             --  True for a tagged type of strict Ada
+            Master_Level           : Natural := 0;
+            --  The number of masters, other than packages, that enclose the
+            --  declaration of the type
             Is_Strict_Ada          : Boolean := False;
             --  True for a record or private type declared in strict Ada,
             --  whose objects stay where they are when they are assigned to

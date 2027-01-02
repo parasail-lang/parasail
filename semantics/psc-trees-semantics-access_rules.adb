@@ -201,7 +201,7 @@ package body PSC.Trees.Semantics.Access_Rules is
       end;
    end Is_Result;
 
-   function Level_Of (T : Type_Sem_Ptr) return Natural is
+   function Level_Of_Access (T : Type_Sem_Ptr) return Natural is
    --  Return the level of an access type.  That of a parameter is deeper than
    --  any other, RM 3.10.2 (13.1/2).
       Region : Region_Ptr;
@@ -219,7 +219,15 @@ package body PSC.Trees.Semantics.Access_Rules is
          elsif Is_Result (T, Region.Associated_Symbol)
          then Level_Of (Region)
          else Natural'Last);
-   end Level_Of;
+   end Level_Of_Access;
+
+   function Level_Of (Its_Module : Module_Sem_Ptr) return Natural is
+     (if Its_Module = null then 0
+      else Level_Of (Its_Module.Associated_Symbol));
+
+   function Level_Of_First (Its_Type : Type_Sem_Ptr) return Natural is
+     (if Its_Type = null or else Its_Type.Associated_Symbol = null then 0
+      else Level_Of (Ancestor (Its_Type)));
 
    function Renamed (Op_Sem : Operation_Sem_Ptr) return Operation_Sem_Ptr is
    --  Return the subprogram that Op_Sem renames, or Op_Sem itself.  A view
@@ -327,11 +335,14 @@ package body PSC.Trees.Semantics.Access_Rules is
                if Decl.Is_Aliased or else Decl.Is_Renamed_Value then
                   return True;
                elsif Decl.Is_Ref then
-                  return (T.Is_Formal_Param and then Is_Tagged)
+                  return
+                    ((T.Is_Formal_Param or else Decl.Is_Generic_Formal)
+                     and then Is_Tagged)
                     or else Is_Aliased_View
                       (Decl.Obj_Value, Sym.Enclosing_Region, Depth + 1);
                end if;
-               return T.Is_Formal_Param and then Is_Tagged;
+               return (T.Is_Formal_Param or else Decl.Is_Generic_Formal)
+                 and then Is_Tagged;
             end;
          elsif T in Param_Decl.Tree then
             return Param_Decl.Tree (T).Kind in Param_Decl.Ref_Param_Kinds
@@ -436,6 +447,11 @@ package body PSC.Trees.Semantics.Access_Rules is
            & " is not aliased (RM 3.10.2 (24))");
       end if;
    end Check_Aliased;
+
+   function Is_Checked_Object
+     (Prefix : Optional_Tree; From : Region_Ptr) return Boolean is
+     (Attributes.Contains (Key (Prefix))
+      and then Is_Aliased_View (Prefix, From));
 
    procedure Note_Protected_Access
      (Value, Name : Optional_Tree; From : Symbols.Region_Ptr)
@@ -546,6 +562,9 @@ package body PSC.Trees.Semantics.Access_Rules is
       end loop;
       return null;
    end Generic_Body;
+
+   function Is_In_Generic_Body (From : Region_Ptr) return Boolean is
+     (Generic_Body (From) /= null);
 
    function Is_Within (Sym : Sym_Ptr; Unit : Region_Ptr) return Boolean is
    --  Return True if Sym is declared within the generic unit whose body has
@@ -715,7 +734,7 @@ package body PSC.Trees.Semantics.Access_Rules is
       elsif not Is_Formal (T)
         and then not Is_In_Instance_Body (From)
         and then Level_Of (Renamed (Op_Sem).Associated_Symbol)
-          - (if Part = Visible_Part then 1 else 0) > Level_Of (T)
+          - (if Part = Visible_Part then 1 else 0) > Level_Of_Access (T)
       then
          Report
            (Prefix, Name & " is declared at a deeper level than "
@@ -751,7 +770,7 @@ package body PSC.Trees.Semantics.Access_Rules is
             & " is not subtype conformant with that of " & Target_Name);
       elsif T /= null and then not Is_Formal (T) and then not Is_Formal (Given)
         and then not Is_In_Instance_Body (From)
-        and then Level_Of (Given) > Level_Of (T)
+        and then Level_Of_Access (Given) > Level_Of_Access (T)
       then
          Report
            (Value, "The type of the operand has a deeper level than "
@@ -938,7 +957,8 @@ package body PSC.Trees.Semantics.Access_Rules is
                "The profile of this protected subprogram is not "
                & "subtype conformant with that of " & Type_Name (Target));
          elsif not Is_Formal (Target) and then not Is_In_Instance_Body (From)
-           and then Protected_Values (Key (Resolved)).Level > Level_Of (Target)
+           and then Protected_Values (Key (Resolved)).Level >
+            Level_Of_Access (Target)
          then
             Report
               (Protected_Values (Key (Resolved)).Name,

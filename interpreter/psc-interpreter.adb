@@ -2573,6 +2573,37 @@ package body PSC.Interpreter is
       end;
    end Assigned_In_Place;
 
+   function Changes_Tag (Old_Value, New_Value : Word_Type) return Boolean;
+   --  Return True if both are class-wide objects of strict Ada, but with
+   --  different tags
+
+   function Changes_Tag (Old_Value, New_Value : Word_Type) return Boolean is
+      function Tag_Of (Value : Word_Type) return Non_Op_Map_Type_Ptr;
+      --  Return the specific type of a class-wide object, or null
+
+      function Tag_Of (Value : Word_Type) return Non_Op_Map_Type_Ptr is
+         Its_Type : constant Non_Op_Map_Type_Ptr :=
+           Skip_Over_Op_Map (Large_Obj_Type_Desc (Value));
+      begin
+         return
+           (if not Its_Type.Is_Polymorphic
+              or else not Skip_Over_Op_Map
+                (Its_Type.Components (1).Type_Desc).Is_Tagged
+            then null
+            else Skip_Over_Op_Map (Its_Type.Components (1).Type_Desc));
+      end Tag_Of;
+   begin
+      return Strict_Ada_Checks
+        and then not Is_Special_Large_Value (Old_Value)
+        and then not Is_Special_Large_Value (New_Value)
+        and then not Is_Large_Null (Old_Value)
+        and then not Is_Large_Null (New_Value)
+        and then not Stg_Rgn_Of_Large_Obj (Old_Value).Is_Constant_Stg_Rgn
+        and then Tag_Of (Old_Value) /= null
+        and then Tag_Of (New_Value) /= null
+        and then Tag_Of (Old_Value) /= Tag_Of (New_Value);
+   end Changes_Tag;
+
    -----------------
    -- Assign_Word --
    -----------------
@@ -2587,8 +2618,51 @@ package body PSC.Interpreter is
          declare
             Old_Value : constant Word_Type := --  Retrieve old value
               Fetch_Word (Destination, 0);
+
+            procedure Deallocate_New_Value;
+            --  The components of the new value have been moved
+
+            procedure Deallocate_New_Value is
+            begin
+               if not Large_Obj_On_Stack (New_Value)
+                 and then Large_Obj_Lock_Obj (New_Value) = 0
+                 and then not
+                   Stg_Rgn_Of_Large_Obj (New_Value).Is_Constant_Stg_Rgn
+               then
+                  Deallocate_From_Stg_Rgn
+                    (Stg_Rgn_Of_Large_Obj (New_Value), New_Value,
+                     Context.Server_Index);
+               end if;
+            end Deallocate_New_Value;
          begin
             Check_Is_Large (New_Value);
+
+            if Changes_Tag (Old_Value, New_Value) then
+               --  Keep the class-wide object, since a formal parameter can
+               --  refer to it, but replace the specific object in it
+               declare
+                  Part      : constant Word_Ptr :=
+                    Virtual_To_Physical_Address
+                      (Old_Value + Large_Obj_Header_Size);
+                  Old_Part  : constant Word_Type := Part.all;
+                  New_Part  : constant Word_Type :=
+                    Content_Of_Virtual_Address
+                      (New_Value + Large_Obj_Header_Size);
+                  Part_Type : constant Type_Descriptor_Ptr := Skip_Over_Op_Map
+                    (Large_Obj_Type_Desc (Old_Value)).Components (1).Type_Desc;
+               begin
+                  Part.all :=
+                    (if Large_Obj_On_Stack (New_Part)
+                     then Shallow_Copy_Large_Obj (Context, New_Part)
+                     else New_Part);
+                  Large_Obj_Header_Ops.Set_Large_Obj_Type_Info
+                    (Old_Value, Large_Obj_Type_Info (New_Value));
+                  Release_Large_Obj (Part_Type, Old_Part,
+                    Server_Index => Context.Server_Index);
+               end;
+               Deallocate_New_Value;
+               return;
+            end if;
 
             if Assigned_In_Place (Old_Value, New_Value) then
                if Skip_Over_Op_Map (Large_Obj_Type_Desc (New_Value)).Type_Kind
@@ -2645,16 +2719,7 @@ package body PSC.Interpreter is
                   end;
                end loop;
 
-               --  The components of the new value have been moved
-               if not Large_Obj_On_Stack (New_Value)
-                 and then Large_Obj_Lock_Obj (New_Value) = 0
-                 and then not
-                   Stg_Rgn_Of_Large_Obj (New_Value).Is_Constant_Stg_Rgn
-               then
-                  Deallocate_From_Stg_Rgn
-                    (Stg_Rgn_Of_Large_Obj (New_Value), New_Value,
-                     Context.Server_Index);
-               end if;
+               Deallocate_New_Value;
                return;
             end if;
 

@@ -1,0 +1,10 @@
+*** alone.adb
+alone.adb:7:24: Error: the discriminant D has to appear alone in a constraint (RM 3.8 (12/3))
+alone.adb:8:25: Error: the discriminant D has to appear alone in a constraint (RM 3.8 (12/3))
+alone.adb:10:15: Error: the discriminant D has to appear alone in a constraint (RM 3.8 (12/3))
+alone.adb:12:30: Error: the discriminant D cannot be used in the constraint of a scalar type (RM 3.8 (12/3))
+alone.adb:13:33: Error: the discriminant D has to appear alone in a constraint (RM 3.8 (12/3))
+ 8 semantic errors found
+---- All done ----
+
+Exit status 1

@@ -80,6 +80,40 @@ indefinite_actuals.adb:30:23: Error: an allocator for an indefinite subtype need
 ---- All done ----
 
 Exit status 1
+*** a2xi part_mistakes.adb -all-errors -allow-status arg
+part_mistakes.adb:39:30: Error: the renaming is not allowed, since it is of a part of the array X.Name, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:40:30: Error: the renaming is not allowed, since it is of a part of the array X.Other, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:45:30: Error: the renaming is not allowed, since it is of a part of the array P.all.Other, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:47:28: Error: the renaming is not allowed, since it is of a part of the array Z(1), which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:49:25: Error: the renaming is not allowed, since it is of a part of the array Z(1), which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:50:26: Error: the renaming is not allowed, since it is of a part of the array F, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:52:37: Error: the renaming is not allowed, since it is of a part, which the root type does not have, of V, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:56:39: Error: the renaming is not allowed, since it is of a part, which the root type does not have, of X.S, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:58:28: Error: the renaming is not allowed, since it is of a part of the array R19, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:60:22: Error: the attribute Access is not allowed for a part of the array F, which is not known to be constrained (RM 3.10.2 (26/3))
+part_mistakes.adb:62:24: Error: the attribute Access is not allowed for a part of the array X.Set, which is not known to be constrained (RM 3.10.2 (26/3))
+part_mistakes.adb:63:32: Error: the attribute Access is not allowed for a part, which the root type does not have, of V, which is not known to be constrained (RM 3.10.2 (26/3))
+part_mistakes.adb:65:23: Error: the attribute Access is not allowed for the component X.Name, which is not known to be constrained (RM 3.10.2 (26/3))
+part_mistakes.adb:82:33: Error: the renaming is not allowed, since it is of a part of the array S, which is not known to be constrained (RM 8.5.1 (5/5))
+part_mistakes.adb:83:43: Error: the renaming is not allowed, since it is of a part, which the root type does not have, of C, which is not known to be constrained (RM 8.5.1 (5/5))
+ 15 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi match_mistakes.adb -all-errors -allow-status arg
+match_mistakes.adb:8:29: Error: the aspect Constrained of parameter X is not the same as in the declaration of the subprogram (RM 4.9.1 (2/5), 6.3.1 (18/3))
+match_mistakes.adb:17:29: Error: the aspect Constrained of parameter X is not the same as in the declaration of the subprogram (RM 4.9.1 (2/5), 6.3.1 (18/3))
+match_mistakes.adb:20:25: Error: the aspect Constrained of parameter X is not the same as in the declaration of the subprogram (RM 4.9.1 (2/5), 6.3.1 (18/3))
+match_mistakes.adb:25:23: Error: The profile of P2 is not subtype conformant with that of type Plain_Proc:
+match_mistakes.adb:25:23: Info:   P2
+match_mistakes.adb:35:28: Error: Set overrides an inherited subprogram, but the modes or subtypes of the parameters are not the same:
+match_mistakes.adb:35:28: Info:   Set
+match_mistakes.adb:62:27: Error: the aspect Constrained of the actual type for Vector cannot be False, since it is not specified for the formal type (RM 12.5.3):
+match_mistakes.adb:62:27: Info:   !Flexible
+ 6 semantic errors found
+---- All done ----
+
+Exit status 1
 *** a2xi uses.adb
 uses.adb:5:8: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
 uses.adb:5:8: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
@@ -100,3 +134,40 @@ uses.adb:5:8: Error: an unconstrained object, or the aspect Constrained, (AI22-0
 ---- All done ----
 
 Exit status 1
+*** a2xi more_uses.adb -all-ai-uses
+more_uses.adb:4:36: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:4:36: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+more_uses.adb:6:35: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:8:35: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:10:29: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:12:42: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:18:35: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:8:14: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+abcdef abcdef xdef abc
+Exit status 0
+*** a2xi more_uses.adb -all-ai-uses -require-status ada22
+more_uses.adb:4:36: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+more_uses.adb:6:35: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+more_uses.adb:8:35: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+more_uses.adb:10:29: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+more_uses.adb:12:42: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+more_uses.adb:18:35: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+more_uses.adb:8:14: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+ 7 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi more_uses.adb -all-ai-uses -require-status arg
+more_uses.adb:4:36: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:4:36: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+more_uses.adb:6:35: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:8:35: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:10:29: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:12:42: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:18:35: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+more_uses.adb:8:14: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+abcdef abcdef xdef abc
+Exit status 0
+*** a2xi more_uses.adb -all-ai-uses -allow-status arg
+abcdef abcdef xdef abc
+Exit status 0

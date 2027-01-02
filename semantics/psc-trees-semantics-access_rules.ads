@@ -25,6 +25,14 @@ package PSC.Trees.Semantics.Access_Rules is
 
    use PSC.Trees.Semantics.Info;
 
+   function Level_Of (Its_Module : Module_Sem_Ptr) return Natural;
+   --  Return the number of masters, other than packages, that enclose the
+   --  declaration of the composite type that Its_Module implements
+
+   function Level_Of_First (Its_Type : Type_Sem_Ptr) return Natural;
+   --  Likewise, for the type from which Its_Type is derived, directly or not,
+   --  or for Its_Type itself
+
    procedure Note_Unrestricted_Access (Prefix : Optional_Tree);
    --  Called by the parser for the prefix of GNAT's Unrestricted_Access, which
    --  the rules do not concern
@@ -32,9 +40,18 @@ package PSC.Trees.Semantics.Access_Rules is
    procedure Note_Attribute (Prefix : Optional_Tree);
    --  Called by the parser for the prefix of Access or Unchecked_Access
 
+   function Is_In_Generic_Body (From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if From is in the body of a generic unit, which is being
+   --  analyzed itself
+
    procedure Check_Aliased (Prefix : Optional_Tree; From : Symbols.Region_Ptr);
    --  Complain if Prefix is that of one of these attributes and does not
    --  denote an aliased view of an object, RM 3.10.2 (9/4, 24)
+
+   function Is_Checked_Object
+     (Prefix : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Prefix is that of one of these attributes, and
+   --  Check_Aliased had no complaint
 
    procedure Note_Access (Prefix : Optional_Tree);
    --  Prefix is the prefix of an attribute Access that denotes a subprogram,

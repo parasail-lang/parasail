@@ -641,7 +641,10 @@ package body PSC.Trees.Semantics.Unconstrained is
    --  Return True for an access type without "all" or "constant"
      (Not_Null (Access_Definition (Sym))
       and then not Qualified_Name.Tree
-        (Tree_Ptr_Of (Access_Definition (Sym)).all).Is_Aliased);
+        (Tree_Ptr_Of (Access_Definition (Sym)).all).Is_Aliased
+      and then Ada.Strings.Fixed.Index
+        (Subtree_Image (Access_Definition (Sym)),
+         "Access_Constant_Values") = 0);
 
    Always : constant Object_Aspect := (Is_True, null, Is_Pinned => False);
    Never  : constant Object_Aspect := (Is_False, null, Is_Pinned => False);
@@ -752,6 +755,67 @@ package body PSC.Trees.Semantics.Unconstrained is
       Designated : Sym_Ptr;
       Object : Optional_Tree;
       Given : Specified;
+
+      function Is_Renaming (Obj : Optional_Tree) return Boolean is
+      --  Return True for a renaming, which a formal object of mode "in out"
+      --  is in an instance.  The generic unit does not know the aspect of the
+      --  actual object, so the check is made at run time.
+         Sym : constant Sym_Ptr :=
+           (if Tree_Ptr_Of (Obj).all in Identifier.Tree
+            then Strict_Ada.Name_Symbol (Obj, From) else null);
+      begin
+         return Sym /= null and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+           and then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Ref;
+      end Is_Renaming;
+
+      function Is_Unspecified_Formal (Obj : Optional_Tree) return Boolean is
+      --  Return True for a formal object without the aspect, in the generic
+      --  unit itself
+         Sym : constant Sym_Ptr :=
+           (if Tree_Ptr_Of (Obj).all in Identifier.Tree
+            then Strict_Ada.Name_Symbol (Obj, From) else null);
+      begin
+         return Sym /= null and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+           and then Obj_Decl.Tree
+             (Tree_Ptr_Of (Sym.Definition).all).Is_Generic_Formal
+           and then not Obj_Decl.Tree
+             (Tree_Ptr_Of (Sym.Definition).all).Is_Ref
+           and then Of_Formal_Object
+             (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all),
+              Sym.Enclosing_Region) = Nothing;
+      end Is_Unspecified_Formal;
+
+      function Its_Type return Optional_Tree is
+        (Selection.Make
+           (Prefix => Identifier.Make ("Standard", Find_Source_Pos (Object)),
+            Selector =>
+              Identifier.Make ("Boolean", Find_Source_Pos (Object))));
+
+      function Boolean_Value (B : Boolean) return Optional_Tree is
+        (Strict_Ada.Qualified
+           (Its_Type, Identifier.Make
+              ((if B then "#True" else "#False"), Find_Source_Pos (Object)),
+            Find_Source_Pos (Object)));
+
+      function Check_Of (Is_Constrained : Optional_Tree)
+        return Optional_Tree is
+      --  Return a call that raises Constraint_Error if the value of
+      --  Is_Constrained is not that for the access type
+        (if Sem_Info (Resolved) = null
+           or else Sem_Info (Resolved).all not in Call_Semantic_Info'Class
+         then Null_Optional_Tree
+         else Invocation.Make
+           (Kind => Invocation.Operation_Call,
+            Prefix => Qualified_Name.Make
+              (Prefix => Its_Type,
+               Id => Identifier.Make
+                 ("""check_range""", Find_Source_Pos (Object))),
+            Operands => Lists.Make
+              ((Is_Constrained, Boolean_Value (Given /= No),
+                Boolean_Value (Given /= No))),
+            Source_Pos => Find_Source_Pos (Object)));
    begin
       Check := Null_Optional_Tree;
       if Access_Type = null or else Is_Null (Resolved)
@@ -760,7 +824,6 @@ package body PSC.Trees.Semantics.Unconstrained is
         or else Subtree_Image
           (Invocation.Tree (Tree_Ptr_Of (Resolved).all).Prefix) not in
             """access_to""" | "Access_Values::""access_to"""
-        or else Is_In_Instance (From)
       then
          return;
       end if;
@@ -779,57 +842,44 @@ package body PSC.Trees.Semantics.Unconstrained is
       end if;
       Object := Lists.Nth_Element
         (Invocation.Tree (Tree_Ptr_Of (Resolved).all).Operands, 1);
+      if Is_In_Instance (From) and then not Is_Renaming (Object) then
+         return;
+      elsif Is_Unspecified_Formal (Object) then
+         return;  --  This is checked in an instance
+      end if;
       case Constrained_Aspect (Object, From).Value is
          when Is_True =>
             if Given = No then
-               Sem_Error
-                 (Subtree_Image (Object) & " is constrained, but the objects "
-                  & "that " & Sym_Name (Access_Type) & " designates are not "
-                  & "(RM 3.10.2 (27.1))", Find_Source_Pos (Object));
+               if Is_In_Instance (From) then
+                  Check := Check_Of (Boolean_Value (True));
+               else
+                  Sem_Error
+                    (Subtree_Image (Object) & " is constrained, but the "
+                     & "objects that " & Sym_Name (Access_Type)
+                     & " designates are not (RM 3.10.2 (27.1))",
+                     Find_Source_Pos (Object));
+               end if;
             end if;
          when Is_False =>
             if Given /= No then
-               Sem_Error
-                 (Subtree_Image (Object) & " is not constrained, but the "
-                  & "objects that " & Sym_Name (Access_Type)
-                  & " designates are (RM 3.10.2 (27.1))",
-                  Find_Source_Pos (Object));
+               if Is_In_Instance (From) then
+                  Check := Check_Of (Boolean_Value (False));
+               else
+                  Sem_Error
+                    (Subtree_Image (Object) & " is not constrained, but the "
+                     & "objects that " & Sym_Name (Access_Type)
+                     & " designates are (RM 3.10.2 (27.1))",
+                     Find_Source_Pos (Object));
+               end if;
             end if;
          when Of_Formal | Of_Object =>
             --  Only known at run time: check the value of Object'Constrained
-            if Sem_Info (Resolved) /= null
-              and then Sem_Info (Resolved).all in Call_Semantic_Info'Class
-            then
-               declare
-                  Pos : constant Source_Positions.Source_Position :=
-                    Find_Source_Pos (Object);
-
-                  function Its_Type return Optional_Tree is
-                    (Selection.Make
-                       (Prefix => Identifier.Make ("Standard", Pos),
-                        Selector => Identifier.Make ("Boolean", Pos)));
-
-                  function Wanted return Optional_Tree is
-                    (Strict_Ada.Qualified
-                       (Its_Type, Identifier.Make
-                          ((if Given = No then "#False" else "#True"), Pos),
-                        Pos));
-               begin
-                  Check := Invocation.Make
-                    (Kind => Invocation.Operation_Call,
-                     Prefix => Qualified_Name.Make
-                       (Prefix => Its_Type,
-                        Id => Identifier.Make ("""check_range""", Pos)),
-                     Operands => Lists.Make
-                       ((Property.Make
-                           (Operand => Strict_Ada.Unresolved_Copy (Object),
-                            Property_Id =>
-                              Identifier.Make ("@Constrained", Pos),
-                            Source_Pos => Pos),
-                         Wanted, Wanted)),
-                     Source_Pos => Pos);
-               end;
-            end if;
+            Check := Check_Of
+              (Property.Make
+                 (Operand => Strict_Ada.Unresolved_Copy (Object),
+                  Property_Id => Identifier.Make
+                    ("@Constrained", Find_Source_Pos (Object)),
+                  Source_Pos => Find_Source_Pos (Object)));
       end case;
    end Check_Access;
 
@@ -860,6 +910,7 @@ package body PSC.Trees.Semantics.Unconstrained is
         (if Of_Type (Sym) = Yes then Pinned
          elsif Of_Type (Sym) = No then Never
          elsif Is_Unconstrained_Array (Sym) or else Can_Change (Sym)
+           or else (Sym /= null and then Strict_Ada.Is_Class_Wide_Subtype (Sym))
            or else
              (Strict_Ada.Has_Discriminants (Sym)
               and then not Strict_Ada.Is_Constrained (Sym)
@@ -931,7 +982,12 @@ package body PSC.Trees.Semantics.Unconstrained is
                   else Aspect_Of
                     (Decl.Obj_Value, Obj.Enclosing_Region, Depth + 1));
             elsif Decl.Is_Generic_Formal
-              and then Is_Unconstrained_Array (Its_Subtype)
+              and then
+                (Is_Unconstrained_Array (Its_Subtype)
+                 or else Is_Class_Wide (Decl.Obj_Type)
+                 or else
+                   (Strict_Ada.Has_Discriminants (Its_Subtype)
+                    and then not Can_Change (Its_Subtype)))
               and then Of_Formal_Object
                 (Decl, Obj.Enclosing_Region) = Nothing
             then
@@ -955,6 +1011,7 @@ package body PSC.Trees.Semantics.Unconstrained is
             elsif Is_Component (Obj) then
                return
                  (if Not_Null (Decl.Constraint) then Always
+                  elsif Is_Class_Wide (Decl.Obj_Type) then Never
                   else Of_Subtype (Its_Subtype));
             elsif Decl.Starts_Empty then
                return Never;
@@ -1065,6 +1122,375 @@ package body PSC.Trees.Semantics.Unconstrained is
    function Constrained_Aspect
      (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is
      (Aspect_Of (Name, From, 0));
+
+   procedure Check_Part
+     (Name : Optional_Tree; From : Region_Ptr; For_Access : Boolean;
+      In_Generic_Body : Boolean;
+      Is_Limited : not null access function
+        (Of_Type : Type_Sem_Ptr) return Boolean)
+   is
+      Done : Boolean := False;
+      --  True if there was something to report
+
+      function Designated_By_Value
+        (Value : Optional_Tree; From : Region_Ptr := Check_Part.From)
+         return Sym_Ptr is
+      --  Return the designated subtype if Value is an access value, else null
+         Its_Type : constant Sym_Ptr := Strict_Ada.Extended_Type (Value, From);
+      begin
+         return
+           (if Its_Type /= null then Strict_Ada.Designated_Type (Its_Type)
+            else Strict_Ada.Extended_Type   --  An anonymous access type
+              (Invocation.Make
+                 (Kind => Invocation.Operation_Call,
+                  Prefix => Identifier.Make
+                    ("""deref""", Find_Source_Pos (Value)),
+                  Operands => Lists.Make ((1 => Value)),
+                  Source_Pos => Find_Source_Pos (Value)), From));
+      end Designated_By_Value;
+
+      function Is_Access
+        (Obj : Optional_Tree; From : Region_Ptr := Check_Part.From)
+         return Boolean is
+        (Designated_By_Value (Obj, From) /= null);
+      --  Return True if there is an implicit dereference of Obj
+
+      function Is_Conversion (Obj : Optional_Tree) return Boolean is
+        (Tree_Ptr_Of (Obj).all in Invocation.Tree
+         and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Obj).all).Prefix)
+         and then Lists.Length
+           (Invocation.Tree (Tree_Ptr_Of (Obj).all).Operands) = 1
+         and then Strict_Ada.Type_Symbol
+           (Invocation.Tree (Tree_Ptr_Of (Obj).all).Prefix, From) /= null);
+      --  Return True for a view conversion or qualified expression
+
+      function Formal_Class (Sym : Sym_Ptr) return Type_Decl.Formal_Class is
+        (if In_Generic_Body and then Sym /= null
+           and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Type_Decl.Tree
+         then Type_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Info.Class
+         else Type_Decl.Not_Formal);
+
+      function Is_Formal_Derived (Sym : Sym_Ptr) return Boolean is
+        (Type_Decl."=" (Formal_Class (Sym), Type_Decl.Formal_Derived)
+         and then not Strict_Ada.Is_Tagged (Sym));
+      --  The actual type can have defaults for its discriminants
+
+      function Is_Limited_Object
+        (Obj : Optional_Tree; From : Region_Ptr := Check_Part.From)
+         return Boolean is
+         Its_Type : constant Sym_Ptr := Strict_Ada.Extended_Type (Obj, From);
+      begin
+         return Its_Type /= null and then Its_Type.Sem_Info /= null
+           and then Its_Type.Sem_Info.all in Type_Semantic_Info'Class
+           and then Is_Limited (Type_Sem_Ptr (Its_Type.Sem_Info));
+      end Is_Limited_Object;
+
+      function Is_Part_Of_Nonlimited
+        (Obj : Optional_Tree; From : Region_Ptr := Check_Part.From)
+         return Boolean is
+      --  Return True if Obj is a component of an object that can be assigned
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Obj).all;
+         Sym : constant Sym_Ptr :=
+           (if T in Identifier.Tree
+            then Strict_Ada.Name_Symbol (Obj, From) else null);
+         Whole : constant Optional_Tree :=
+           (if T in Selection.Tree
+              and then Strict_Ada.Extended_Type
+                (Selection.Tree (T).Prefix, From) /= null
+            then Selection.Tree (T).Prefix
+            elsif T in Invocation.Tree and then not Is_Dereference (Obj)
+              and then Not_Null (Invocation.Tree (T).Prefix)
+              and then Strict_Ada.Type_Symbol
+                (Invocation.Tree (T).Prefix, From) = null
+            then Invocation.Tree (T).Prefix
+            else Null_Optional_Tree);
+      begin
+         if Sym /= null and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+           and then Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Is_Ref
+           and then Not_Null
+             (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value)
+         then
+            --  A renaming
+            return Is_Part_Of_Nonlimited
+              (Obj_Decl.Tree (Tree_Ptr_Of (Sym.Definition).all).Obj_Value,
+               Sym.Enclosing_Region);
+         end if;
+         return Not_Null (Whole)
+           and then (Is_Access (Whole, From)
+                     or else Strict_Ada.Is_Variable (Whole, From))
+           and then
+             ((not Is_Limited_Object (Whole, From)
+               and then not
+                 (Is_Access (Whole, From)
+                  and then Strict_Ada.Designates_Constant (Whole, From)))
+              or else
+                (not Is_Access (Whole, From)
+                 and then Is_Part_Of_Nonlimited (Whole, From)));
+      end Is_Part_Of_Nonlimited;
+
+      function Is_Formal_Object (Obj : Optional_Tree) return Boolean is
+      --  Return True for a formal object of mode "in out"
+         Sym : constant Sym_Ptr :=
+           (if Tree_Ptr_Of (Obj).all in Identifier.Tree
+            then Strict_Ada.Name_Symbol (Obj, From) else null);
+      begin
+         return Sym /= null and then Not_Null (Sym.Definition)
+           and then Tree_Ptr_Of (Sym.Definition).all in Obj_Decl.Tree
+           and then Obj_Decl.Tree
+             (Tree_Ptr_Of (Sym.Definition).all).Is_Generic_Formal;
+      end Is_Formal_Object;
+
+      function Is_Known (Obj : Optional_Tree; Is_Array : Boolean := False)
+        return Boolean
+      is
+      --  Return True if Obj, or Obj.all if Obj is an access value, is known to
+      --  be constrained.  Is_Array is True for an array or a class-wide
+      --  object.  If one of these, or an object of a type with discriminants
+      --  but without defaults, is a formal parameter without the aspect, then
+      --  it is allowed as in Ada 2022.
+         T : Trees.Tree'Class renames Tree_Ptr_Of (Obj).all;
+         Is_Implicit : constant Boolean :=
+           not Is_Dereference (Obj) and then Is_Access (Obj);
+         Access_Value : constant Optional_Tree :=
+           (if Is_Implicit then Obj
+            elsif Is_Dereference (Obj)
+            then Lists.Nth_Element (Invocation.Tree (T).Operands, 1)
+            else Null_Optional_Tree);
+         Access_Type, Designated : Sym_Ptr;
+         Aspect : Object_Aspect;
+      begin
+         if Is_Conversion (Obj) then
+            return Is_Definite_By_Constraint
+              (Strict_Ada.Type_Symbol (Invocation.Tree (T).Prefix, From))
+              or else Is_Known
+                (Lists.Nth_Element (Invocation.Tree (T).Operands, 1),
+                 Is_Array);
+         elsif Not_Null (Access_Value) then
+            Access_Type := Strict_Ada.Extended_Type (Access_Value, From);
+            Designated := Designated_By_Value (Access_Value);
+            if Designated = null or else Is_Definite_By_Constraint (Designated)
+              or else
+                (not Is_Array
+                 and then Designated.Sem_Info /= null
+                 and then Designated.Sem_Info.all in
+                   Type_Semantic_Info'Class
+                 and then Is_Limited (Type_Sem_Ptr (Designated.Sem_Info)))
+            then
+               return True;
+            elsif Is_Formal_Derived (Designated) then
+               return False;
+            end if;
+            case Of_Designated (Access_Type, Designated) is
+               when Yes => return True;
+               when No  => return False;
+               when Nothing =>
+                  return Is_Array or else not Can_Change (Designated)
+                    or else
+                      (Is_Pool_Specific (Access_Type)
+                       and then not Type_Decl."="
+                         (Formal_Class (Access_Type), Type_Decl.Formal_Access)
+                       and then not Has_Constrained_Partial_View
+                         (Designated));
+            end case;
+         elsif not Strict_Ada.Is_Variable (Obj, From)
+           or else (not Is_Array and then Is_Limited_Object (Obj))
+         then
+            return True;
+         elsif not Is_Array
+           and then Is_Formal_Derived (Strict_Ada.Extended_Type (Obj, From))
+         then
+            return False;
+         elsif Is_Formal_Object (Obj) then
+            return
+              (case Of_Formal_Object
+                 (Obj_Decl.Tree (Tree_Ptr_Of (Strict_Ada.Name_Symbol
+                    (Obj, From).Definition).all),
+                  Strict_Ada.Name_Symbol (Obj, From).Enclosing_Region)
+               is
+                 when Yes => True,
+                 when No  => False,
+                 when Nothing => Is_Array
+                   or else not Can_Change (Strict_Ada.Declared_Type
+                     (Strict_Ada.Extended_Type (Obj, From))));
+                 --  The constraint of its named subtype does not count
+         end if;
+         Aspect := Constrained_Aspect (Obj, From);
+         return
+           (case Aspect.Value is
+              when Is_True => not Aspect.Is_Pinned
+                or else not Is_Part_Of_Nonlimited (Obj),
+              when Is_False | Of_Object => False,
+              when Of_Formal => Is_Array
+                or else not Can_Change (Strict_Ada.Extended_Type (Obj, From)));
+                --  As in Ada 2022
+      end Is_Known;
+
+      function Image (OT : Optional_Tree) return String is
+         Result : constant String := Subtree_Image (OT);
+      begin
+         if Tree_Ptr_Of (OT).all in Selection.Tree then
+            return Image (Selection.Tree (Tree_Ptr_Of (OT).all).Prefix) & "."
+              & Subtree_Image (Selection.Tree (Tree_Ptr_Of (OT).all).Selector);
+         elsif Is_Dereference (OT) then
+            return Image (Lists.Nth_Element
+              (Invocation.Tree (Tree_Ptr_Of (OT).all).Operands, 1)) & ".all";
+         end if;
+         return
+           (if Result'Length > 0 and then Result (Result'First) = '!'
+            then Result (Result'First + 1 .. Result'Last) else Result);
+      end Image;
+
+      procedure Report (What : String; Obj : Optional_Tree) is
+      begin
+         Done := True;
+         Sem_Error
+           ((if For_Access then "the attribute Access is not allowed for "
+             else "the renaming is not allowed, since it is of ")
+            & What & " " & Image (Obj) & ", which is not known to be "
+            & "constrained (RM "
+            & (if For_Access then "3.10.2 (26/3))" else "8.5.1 (5/5))"),
+            Find_Source_Pos (Name));
+      end Report;
+
+      procedure Look_At (Part : Optional_Tree) is
+      --  Check whether Part can vanish
+         Comp, Whole_Type : Sym_Ptr;
+         Prefix : Optional_Tree;
+      begin
+         if Is_Null (Part) or else Done then
+            return;
+         elsif Tree_Ptr_Of (Part).all in Selection.Tree then
+            Prefix := Selection.Tree (Tree_Ptr_Of (Part).all).Prefix;
+            Whole_Type :=
+              (if Is_Access (Prefix) then Designated_By_Value (Prefix)
+               else Strict_Ada.Extended_Type (Prefix, From));
+            if Whole_Type = null then
+               return;  --  The name of a package
+            end if;
+            Comp := Strict_Ada.Component
+              (Whole_Type, Selection.Tree (Tree_Ptr_Of (Part).all).Selector);
+            if Comp /= null and then Not_Null (Comp.Definition)
+              and then Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
+              and then
+                (Not_Null (Obj_Decl.Tree
+                   (Tree_Ptr_Of (Comp.Definition).all).Presence)
+                 or else Not_Null (Obj_Decl.Tree
+                   (Tree_Ptr_Of (Comp.Definition).all).Constraint))
+              and then not Is_Known (Prefix)
+            then
+               Report ("a part that depends on a discriminant of", Prefix);
+               return;
+            end if;
+            if Is_Conversion (Prefix)
+              and then Strict_Ada.Is_Tagged (Whole_Type)
+            then
+               declare
+                  Object : constant Optional_Tree := Lists.Nth_Element
+                    (Invocation.Tree (Tree_Ptr_Of (Prefix).all).Operands, 1);
+                  Root : constant Sym_Ptr :=
+                    Strict_Ada.Extended_Type (Object, From);
+               begin
+                  if Root /= null
+                    and then Strict_Ada.Component
+                      (Root, Selection.Tree
+                         (Tree_Ptr_Of (Part).all).Selector) = null
+                    and then not Is_Known (Object, Is_Array => True)
+                  then
+                     Report ("a part, which the root type does not have, of",
+                             Object);
+                     return;
+                  end if;
+               end;
+            end if;
+         elsif Tree_Ptr_Of (Part).all in Invocation.Tree
+           and then Not_Null (Invocation.Tree (Tree_Ptr_Of (Part).all).Prefix)
+           and then not Is_Dereference (Part)
+         then
+            if Is_Conversion (Part) then
+               Look_At (Lists.Nth_Element
+                 (Invocation.Tree (Tree_Ptr_Of (Part).all).Operands, 1));
+               return;
+            end if;
+            Prefix := Invocation.Tree (Tree_Ptr_Of (Part).all).Prefix;
+            Whole_Type :=
+              (if Is_Access (Prefix) then Designated_By_Value (Prefix)
+               else Strict_Ada.Extended_Type (Prefix, From));
+            if Whole_Type = null then
+               return;
+            elsif not Strict_Ada.Is_Array (Whole_Type) then
+               return;
+            elsif not Is_Known (Prefix, Is_Array => True) then
+               Report ("a part of the array", Prefix);
+               return;
+            end if;
+         else
+            return;
+         end if;
+         if not Is_Access (Prefix) then
+            Look_At (Prefix);
+         end if;
+      end Look_At;
+   begin
+      if Is_Null (Name) or else Is_In_Instance (From) then
+         return;
+      end if;
+      Look_At (Name);
+      if For_Access and then not Done
+        and then Tree_Ptr_Of (Name).all in Selection.Tree | Invocation.Tree
+        and then Constrained_Aspect (Name, From) = Pinned
+        and then not Is_Dereference (Name)
+        and then Is_Part_Of_Nonlimited (Name)
+      then
+         Report ("the component", Name);
+      end if;
+   end Check_Part;
+
+   function Params_Match
+     (Left : Optional_Tree; Left_From : Region_Ptr;
+      Right : Optional_Tree; Right_From : Region_Ptr) return Boolean is
+     (Is_Null (Left) or else Is_Null (Right)
+      or else Tree_Ptr_Of (Left).all not in Param_Decl.Tree
+      or else Tree_Ptr_Of (Right).all not in Param_Decl.Tree
+      or else Of_Parameter
+        (Param_Decl.Tree (Tree_Ptr_Of (Left).all), Left_From) =
+          Of_Parameter
+            (Param_Decl.Tree (Tree_Ptr_Of (Right).all), Right_From));
+
+   procedure Check_Conformance
+     (Its_Body, Spec : Optional_Tree; From, Spec_From : Region_Ptr)
+   is
+      Left : Lists.List renames Operation.Tree
+        (Tree_Ptr_Of (Its_Body).all).Operation_Inputs;
+      Right : Lists.List renames Operation.Tree
+        (Tree_Ptr_Of (Spec).all).Operation_Inputs;
+   begin
+      if Lists.Length (Left) = Lists.Length (Right) then
+         for I in 1 .. Lists.Length (Left) loop
+            if not Params_Match
+              (Lists.Nth_Element (Left, I), From,
+               Lists.Nth_Element (Right, I), Spec_From)
+            then
+               Sem_Error
+                 ("the aspect Constrained of parameter "
+                  & Subtree_Image (Param_Decl.Tree (Tree_Ptr_Of
+                      (Lists.Nth_Element (Left, I)).all).Name)
+                  & " is not the same as in the declaration of the "
+                  & "subprogram (RM 4.9.1 (2/5), 6.3.1 (18/3))",
+                  Find_Source_Pos (Param_Decl.Tree (Tree_Ptr_Of
+                    (Lists.Nth_Element (Left, I)).all).Param_Type));
+               return;
+            end if;
+         end loop;
+      end if;
+   end Check_Conformance;
+
+   function Same_Aspect (Left, Right : Sym_Ptr) return Boolean is
+     (Of_Type (Left) = Of_Type (Right));
+
+   function Is_Flexible (Sym : Sym_Ptr) return Boolean is
+     (Of_Type (Sym) = No);
 
    function Aspect_Of_Actual
      (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is

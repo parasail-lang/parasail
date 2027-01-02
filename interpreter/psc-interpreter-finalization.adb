@@ -877,6 +877,44 @@ package body PSC.Interpreter.Finalization is
            (Object_Type.Components (1).Type_Desc));
    end Tag_Of;
 
+   function Has_Deeper_Tag
+     (Value : Word_Type; Level : Scope_Number) return Boolean is
+   --  Return True if Value is class-wide, or an array with such an element,
+   --  and has the tag of a type with a level deeper than Level
+      Type_Desc : Non_Op_Map_Type_Ptr;
+
+      function Is_Deeper_Part
+        (Offset : Offset_Within_Area) return Boolean is
+        (Has_Deeper_Tag
+           (Virtual_To_Physical_Address (Value + Offset).all, Level));
+   begin
+      if Value = 0 or else Is_Special_Large_Value (Value)
+        or else Is_Large_Null (Value)
+      then
+         return False;
+      end if;
+      Type_Desc := Type_Descriptor_Ops.Skip_Over_Op_Map
+        (Large_Obj_Type_Desc (Value));
+      if Type_Desc.Is_Polymorphic then
+         return Scope_Number (Type_Descriptor_Ops.Skip_Over_Op_Map
+           (Type_Desc.Components (1).Type_Desc).Master_Level) > Level;
+      elsif Type_Desc.Type_Kind = Basic_Array_Kind then
+         return
+           (for some I in 1 .. Offset_Within_Area
+              (Virtual_To_Physical_Address
+                 (Value + Large_Obj_Header_Size).all) =>
+              Is_Deeper_Part (Large_Obj_Header_Size + I));
+      end if;
+      --  The array itself is in a component
+      return not Type_Desc.Is_Tagged
+        and then
+          (for some I in 1 .. Type_Desc.Num_Components =>
+             not Type_Desc.Components (I).Is_By_Ref
+             and then not Is_Small (Type_Desc.Components (I).Type_Desc)
+             and then Is_Deeper_Part
+               (Large_Obj_Header_Size + Offset_Within_Area (I) - 1));
+   end Has_Deeper_Tag;
+
    procedure Mark_Constrained (Value : Word_Type) is
    begin
       if not Is_Special_Large_Value (Value)
@@ -992,7 +1030,12 @@ package body PSC.Interpreter.Finalization is
             Noted_Collection (Context.Server_Index) := Object;
          when Note_Tag =>
             Noted_Tag (Context.Server_Index) := Tag_Of (Object);
-         when Check_Tag =>
+         when Check_Level =>
+            if Has_Deeper_Tag (Object.all, Scope) then
+               Raise_Predefined_Exception
+                 (Context, Program_Failure, "accessibility check failed");
+            end if;
+         when Check_Tag | Check_Tag_Or_Level =>
             declare
                Target : constant Non_Op_Map_Type_Ptr := Tag_Of (Object);
                Value  : Non_Op_Map_Type_Ptr renames
@@ -1000,7 +1043,15 @@ package body PSC.Interpreter.Finalization is
             begin
                if Target /= null and then Value /= null
                  and then Target /= Value
+                 and then
+                   (Action = Check_Tag
+                    or else Scope_Number (Value.Master_Level) > Scope)
                then
+                  if Action = Check_Tag_Or_Level then
+                     Raise_Predefined_Exception
+                       (Context, Program_Failure,
+                        "accessibility check failed");
+                  end if;
                   Raise_Predefined_Exception
                     (Context, Constraint_Failure, "tag check failed");
                end if;

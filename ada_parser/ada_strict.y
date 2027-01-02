@@ -5568,6 +5568,90 @@ package body Ada_Strict_Parser is
       end;
    end Depends_On_Discriminant;
 
+   procedure Check_Discriminant_Use (Indication : Optional_Tree) is
+   --  A discriminant has to appear alone in the constraint of a component,
+   --  and it cannot constrain a scalar type (RM 3.8 (12/3)).
+
+      function Inner_Use (OT : Optional_Tree) return Optional_Tree is
+      --  Return the first use of a discriminant as a direct name in OT, if any
+         Result : Optional_Tree;
+      begin
+         if Is_Null (OT) then
+            return Null_Optional_Tree;
+         end if;
+         declare
+            T : PSC.Trees.Tree'Class renames Tree_Ptr_Of (OT).all;
+         begin
+            if T in Identifier.Tree then
+               return
+                 (if Depends_On_Discriminant (OT) then OT
+                  else Null_Optional_Tree);
+            elsif T in Selection.Tree then
+               return Inner_Use (Selection.Tree (T).Prefix);
+            elsif T in Reference.Tree then
+               return Inner_Use (Reference.Tree (T).Referent);
+            end if;
+            for I in 1 .. Num_Operands (T) loop
+               Result := Inner_Use (Nth_Operand (T, I));
+               exit when Not_Null (Result);
+            end loop;
+            return Result;
+         end;
+      end Inner_Use;
+
+      procedure Check (Value : Optional_Tree) is
+      --  Value is a bound, or the value of a discriminant
+         Found : Optional_Tree;
+      begin
+         if Not_Null (Value)
+           and then Tree_Ptr_Of (Value).all not in Identifier.Tree
+         then
+            Found := Inner_Use (Value);
+            if Not_Null (Found) then
+               Complain
+                 ("the discriminant " & Id_Str (Found)
+                  & " has to appear alone in a constraint (RM 3.8 (12/3))",
+                  Find_Source_Pos (Found));
+            end if;
+         end if;
+      end Check;
+
+      Found : Optional_Tree;
+   begin
+      if not Is_Composite_Constraint (Indication) then
+         Found := Inner_Use (Constraint_Of (Indication));
+         if Not_Null (Found) then
+            Complain
+              ("the discriminant " & Id_Str (Found)
+               & " cannot be used in the constraint of a scalar type "
+               & "(RM 3.8 (12/3))", Find_Source_Pos (Found));
+         end if;
+         return;
+      end if;
+      declare
+         Operands : Lists.List renames
+           Invocation.Tree (Tree_Ptr_Of (Indication).all).Operands;
+         Item : Optional_Tree;
+      begin
+         for I in 1 .. Lists.Length (Operands) loop
+            Item := Lists.Nth_Element (Operands, I);
+            if Tree_Ptr_Of (Item).all in Reference.Tree then
+               Item := Reference.Tree (Tree_Ptr_Of (Item).all).Referent;
+            end if;
+            if Not_Null (Item) and then Tree_Ptr_Of (Item).all in Binary.Tree
+              and then Binary."="
+                (Binary.Tree (Tree_Ptr_Of (Item).all).Operator,
+                 Binary.Closed_Interval_Op)
+            then
+               Check (Binary.Tree (Tree_Ptr_Of (Item).all).Left_Operand);
+               Check (Binary.Tree (Tree_Ptr_Of (Item).all).Right_Operand);
+            else
+               Check (Item);
+            end if;
+         end loop;
+      end;
+   end Check_Discriminant_Use;
+
    function Constrained_Aggregate (Indication, Value : Optional_Tree)
      return Optional_Tree is
    --  Return T (...)'(Value), where T (...) is Indication.
@@ -5583,6 +5667,7 @@ package body Ada_Strict_Parser is
       Aspects : Lists.List) return Lists.List is
    begin
       if Depends_On_Discriminant (Constraint_Of (Indication)) then
+         Check_Discriminant_Use (Indication);
          --  Only T@Init knows the values of the discriminants, so it applies
          --  the constraint.
          return Result : constant Lists.List := Make_Components
@@ -6455,7 +6540,13 @@ package body Ada_Strict_Parser is
             begin
                Lists.Append (Params, Make_Parameter
                  (Comp_Name, Param_Decl.Default_Param,
-                  Copy_Tree (Qualifier.Unqualified_Tree (Comp.Obj_Type)),
+                  (if Qualifier.Qualifiers (Comp.Obj_Type)
+                     (Qualifier.Is_Polymorphic)
+                   then Qualifier.Qualify
+                     ((Qualifier.Is_Polymorphic => True, others => False),
+                      Copy_Tree (Qualifier.Unqualified_Tree (Comp.Obj_Type)))
+                   else Copy_Tree
+                     (Qualifier.Unqualified_Tree (Comp.Obj_Type))),
                   (if not Lists.Is_Empty (Discriminants)
                    then Null_Optional_Tree
                    elsif Not_Null (Comp.Obj_Value)

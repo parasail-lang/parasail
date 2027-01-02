@@ -33,3 +33,12 @@ others_too.adb:23:11: Info:   (C)
 ---- All done ----
 
 Exit status 1
+*** specific_assignment.adb
+specific_assignment.adb:14:9: Error: a class-wide expression is needed here, since the target is class-wide (RM 5.2 (5/3)):
+specific_assignment.adb:14:9: Info:   C
+specific_assignment.adb:15:16: Error: a class-wide expression is needed here, since the target is class-wide (RM 5.2 (5/3)):
+specific_assignment.adb:15:16: Info:   Circle::(Id => 3)
+ 2 semantic errors found
+---- All done ----
+
+Exit status 1

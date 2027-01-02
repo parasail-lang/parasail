@@ -54,6 +54,38 @@ abc,ab
 freekept
 kept
 Exit status 0
+*** component_levels.adb
+alarm
+record: no exception
+one component: no exception
+extension: no exception
+ancestor: no exception
+variant: no exception
+inner type: no exception
+inherited component: no exception
+box: no exception
+default: 0
+default variant: 0
+array: 3
+named array: 3
+iterated: 3
+matrix: 3
+local event
+record: Program_Error
+one component: Program_Error
+extension: Program_Error
+ancestor: Program_Error
+variant: Program_Error
+inner type: no exception
+inherited component: Program_Error
+box: Program_Error
+default: Program_Error
+default variant: Program_Error
+array: Program_Error
+named array: Program_Error
+iterated: Program_Error
+matrix: Program_Error
+Exit status 0
 *** components.adb
 ,,unknown,--,none
 George,Washington,Mt Vernon,--,abc
@@ -97,4 +129,90 @@ not for Guard
 abc!!?fe 1logFALSE
 xyzTRUE
 B is xyz
+Exit status 0
+*** formal_object_access.adb
+A: constrained 2
+A: cannot be changed
+B: not constrained
+B: changed 7
+FALSE TRUE
+Exit status 0
+*** tag_changes.adb
+  adjust 10
+  adjust 20
+V
+  finalize shape 10
+  adjust 7
+circle
+Set (V)
+  constrained FALSE
+  finalize circle 7
+  adjust 20
+  now shape
+Reset (V)
+  constrained FALSE
+  finalize shape 20
+  adjust 7
+  now circle
+  finalize circle 7
+  adjust 50
+  finalize shape 50
+shape
+Set (W)
+  constrained TRUE
+  Constraint_Error, still shape
+Set (Circle)
+  constrained TRUE
+  Constraint_Error, still circle
+Set (P.A)
+  constrained FALSE
+  finalize shape 1
+  adjust 7
+  now circle
+Star
+  constrained FALSE
+  Program_Error, still circle
+Set (L (1))
+  constrained FALSE
+  finalize shape 10
+  adjust 7
+  now circle
+  finalize circle 7
+  adjust 7
+  finalize shape 20
+  adjust 7
+circle FALSE
+aggregate
+  adjust 7
+  adjust 30
+  finalize shape 30
+  finalize circle 7
+Program_Error circle
+array aggregate
+  adjust 7
+  adjust 30
+  finalize shape 30
+  finalize circle 7
+Program_Error circle
+record
+  adjust 20
+  adjust 7
+  finalize shape 2
+  finalize circle 7
+shape circle
+end
+  finalize circle 7
+  finalize circle 7
+  finalize shape 30
+  finalize circle 7
+  finalize shape 20
+  finalize shape 20
+  finalize shape 50
+lamp 40
+motor 1 2
+motor 1 2
+lamp 100 motor 1 2 new lamp
+motor 1 2
+lamp 100
+  finalize circle 7
 Exit status 0

@@ -9890,16 +9890,28 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Equiv := Unresolved_Copy (Value);
             Invocation.Tree (Tree_Ptr_Of (Equiv).all).Prefix :=
               Reference_To (Comp_Type, From, Pos);
-         elsif Comp_Type /= null and then Is_Array (Comp_Type)
-           and then Is_Aggregate (Value)
-           and then Is_Null
-             (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
-           and then Has_Others (Value)
+         elsif Comp_Type /= null
+           and then
+             (Agg.Is_Written
+              or else
+                (Is_Array (Comp_Type) and then Is_Aggregate (Value)
+                 and then Is_Null
+                   (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+                 and then Has_Others (Value)))
+              --  T@Init applies the constraints itself
+           and then not
+             (Tree_Ptr_Of (Value).all in Invocation.Tree
+              and then Not_Null
+                (Invocation.Tree (Tree_Ptr_Of (Value).all).Prefix)
+              and then Tree_Ptr_Of (Invocation.Tree
+                (Tree_Ptr_Of (Value).all).Prefix).all in Invocation.Tree)
+                 --  This has been done already
            and then Tree_Ptr_Of (Comp.Definition).all in Obj_Decl.Tree
            and then Not_Null
              (Obj_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all).Constraint)
          then
-            --  The bounds depend on the discriminants
+            --  The bounds or discriminants depend on the discriminants.  The
+            --  value has to fit, and the bounds of an array are converted.
             declare
                Constrained : Optional_Tree := Unresolved_Copy
                  (Obj_Decl.Tree
@@ -10054,6 +10066,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
             end if;
          end;
       end loop;
+      if Changed and then Lists.Length (Operands) = 1
+        and then Tree_Ptr_Of (Lists.Nth_Element (Operands, 1)).all not in
+          Reference.Tree
+        and then Nth_Present (1) > 0
+      then
+         --  (X, others => <>) is not the parenthesized expression (X)
+         Operands := Lists.Make ((1 => Reference.Make
+           (Key => Identifier.Make
+              (Nth_Component (Sym, Nth_Present (1)).Str, Pos),
+            Referent => Lists.Nth_Element (Operands, 1))));
+      end if;
       if Changed then
          --  The operands might have been visited already
          for I in 1 .. Lists.Length (Operands) loop

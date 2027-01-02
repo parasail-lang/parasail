@@ -132,6 +132,36 @@ package PSC.Trees.Semantics.Unconstrained is
    --  If Sym is an access subtype with a constraint, then check that the
    --  designated objects are constrained, RM 3.6.1 (5)
 
+   procedure Check_Part
+     (Name : Optional_Tree; From : Symbols.Region_Ptr; For_Access : Boolean;
+      In_Generic_Body : Boolean;
+      Is_Limited : not null access function
+        (Of_Type : Type_Sem_Ptr) return Boolean);
+   --  Name is renamed, or is the prefix of 'Access if For_Access.  Complain if
+   --  an assignment to an object that encloses it could make it vanish,
+   --  RM 8.5.1 (5/5), 3.10.2 (26/3): if it is a part that depends on a
+   --  discriminant, a part of an array, or a part of a view conversion, and
+   --  the object is not known to be constrained.  Is_Limited tells whether a
+   --  type is limited.  In_Generic_Body is True in the body of a generic unit,
+   --  not of an instance, where the worst is assumed for formal types.
+
+   function Params_Match
+     (Left : Optional_Tree; Left_From : Symbols.Region_Ptr;
+      Right : Optional_Tree; Right_From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if the aspect Constrained is the same for the nominal
+   --  subtypes of two formal parameters, RM 4.9.1 (2/5)
+
+   procedure Check_Conformance
+     (Its_Body, Spec : Optional_Tree; From, Spec_From : Symbols.Region_Ptr);
+   --  Complain if this is not so for a parameter of the subprogram Its_Body,
+   --  which completes Spec, RM 6.3.1 (18/3)
+
+   function Same_Aspect (Left, Right : Symbols.Sym_Ptr) return Boolean;
+   --  Likewise, for two subtypes
+
+   function Is_Flexible (Sym : Symbols.Sym_Ptr) return Boolean;
+   --  Return True if the aspect Constrained is False for the subtype Sym
+
    function Needs_Mark (Its_Type : Type_Sem_Ptr) return Boolean;
    --  Return True if objects of the given type that are constrained need the
    --  mark when an access value designates them

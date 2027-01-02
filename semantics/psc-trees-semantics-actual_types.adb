@@ -798,6 +798,8 @@ package body PSC.Trees.Semantics.Actual_Types is
               Constraint_Of (R, Right_Extra);
          begin
             return (On_Left = None) = (On_Right = None)
+              and then (On_Left /= None
+                        or else Unconstrained.Same_Aspect (L, R))
               and then
                 (On_Left /= Kept or else On_Right /= Kept
                  or else not Strict_Ada.Is_Array (L)
@@ -898,7 +900,10 @@ package body PSC.Trees.Semantics.Actual_Types is
                 (Strict_Ada.Param_Type (Lists.Nth_Element (Left, I)),
                  Left_From,
                  Strict_Ada.Param_Type (Lists.Nth_Element (Right, I)),
-                 Right_From)));
+                 Right_From)
+              and then Unconstrained.Params_Match
+                (Lists.Nth_Element (Left, I), Left_From,
+                 Lists.Nth_Element (Right, I), Right_From)));
    begin
       return All_Match (Left.Operation_Inputs, Right.Operation_Inputs)
         and then All_Match (Left.Operation_Outputs, Right.Operation_Outputs)
@@ -946,6 +951,15 @@ package body PSC.Trees.Semantics.Actual_Types is
             & (if Is_Constrained
                then " must be constrained, since the formal type is"
                else " cannot be constrained, since the formal type is not"));
+         return;
+      elsif not Is_Constrained and then Unconstrained.Is_Flexible (Sym)
+        and then not Has_Constant (Formal, "@Is_Constrained")
+      then
+         --  The generic body relies on this, RM 3.3 (23.12)
+         Sem_Error
+           (T.Type_Definition, "the aspect Constrained of " & What (T)
+            & " cannot be False, since it is not specified for the formal "
+            & "type (RM 12.5.3)");
          return;
       end if;
       for I in 1 .. Wanted loop
