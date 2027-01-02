@@ -1079,6 +1079,10 @@ package PSC.Trees.Semantics.Info is
       Is_Prefixed : Boolean := False;
       --  True for obj.operation(...)
 
+      Access_Check : Optional_Tree := Null_Optional_Tree;
+      --  For X'Access in strict Ada, a call to evaluate before, or null.  See
+      --  PSC.Trees.Semantics.Unconstrained.Check_Access.
+
       Generic_Param_Map : Param_Mapping_Ptr := null;
       --  This records extra mappings from "generic" types to
       --  actual types.

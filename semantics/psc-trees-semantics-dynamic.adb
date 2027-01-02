@@ -2505,6 +2505,16 @@ package body PSC.Trees.Semantics.Dynamic is
             Comp_Sem.Num_Finalizable_Temps :=
               Combine_Operand_Temps (T.Operands);
 
+            if Comp_Sem.all in Call_Semantic_Info'Class
+              and then Not_Null (Call_Sem_Ptr (Comp_Sem).Access_Check)
+            then
+               declare
+                  Ignored : Object_Access.Read_Write_Mapping;
+               begin
+                  Pre_Cg (Call_Sem_Ptr (Comp_Sem).Access_Check, Ignored);
+               end;
+            end if;
+
             for I in 1 .. Num_Outputs loop
                declare
                   Output_Tree : Trees.Tree'Class renames
@@ -10960,6 +10970,21 @@ package body PSC.Trees.Semantics.Dynamic is
             end if;
          end if;
       end if;
+      if Not_Null (Call_Sem.Access_Check) then
+         --  Evaluate it where the parameters will be
+         declare
+            Orig_Offset : constant Offset_Within_Area :=
+              Visitor.Target_Local_Offset;
+         begin
+            Visitor.Target_Object := Null_Object_Locator;
+            Visitor.Dest_Name := Strings.Null_U_String_Index;
+            Visitor.Target_VM_Info := Assign_VM_Obj_Id (Visitor);
+            Emit_Code_For_Resolved_Tree (Call_Sem.Access_Check, Visitor);
+            Visitor.Target_Local_Offset := Orig_Offset;
+            Visitor.Target_VM_Info := Param_VM_Info;
+         end;
+      end if;
+
       --  Leave room for outputs
       --  Initialize "large" outputs to (large) null.
       --  TBD: Not obvious what we should do for "ref" outputs.

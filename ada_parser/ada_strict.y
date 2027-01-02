@@ -3803,6 +3803,9 @@ package body Ada_Strict_Parser is
                      Complain ("the aspect """ & Mark & """ cannot be "
                                & "specified for " & Image (Kind), Pos);
                   when Fine =>
+                     if Lower (Mark) = "constrained" then
+                        PSC.Ada_Issues.Log_Use ("AI22-0148-3", Pos);
+                     end if;
                      if Lower (Mark) = "parallel_calls"
                        and then Kind in A_Type | A_Subprogram_Access_Type
                          | A_Task | A_Protected_Unit | A_Formal_Type
@@ -4200,6 +4203,22 @@ package body Ada_Strict_Parser is
 
    function Aspect_Entities (Name : Optional_Tree; Aspects : Lists.List)
      return Lists.List;
+
+   function Constrained_Value (Aspects : Lists.List) return Optional_Tree is
+   --  Return the value given for the aspect Constrained, or a null tree
+   begin
+      for I in 1 .. Lists.Length (Aspects) loop
+         declare
+            Aspect : Reference.Tree renames Reference.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Aspects, I)).all);
+         begin
+            if Lower (Id_Str (Aspect.Key)) = "constrained" then
+               return Copy_Tree (Aspect.Referent);
+            end if;
+         end;
+      end loop;
+      return Null_Optional_Tree;
+   end Constrained_Value;
 
    function Make_Pragma (Name : YYSType; Args : Lists.List)
      return Lists.List is
@@ -4832,6 +4851,27 @@ package body Ada_Strict_Parser is
          Obj_Value => Value));
    end Declare_Constant;
 
+   procedure Declare_Constrained
+     (Name : Optional_Tree; Aspects : Lists.List; To : in out Lists.List) is
+   --  If the aspect Constrained is given for the subtype Name, then declare
+   --  Name@Is_Constrained.  The semantic phase evaluates it.
+      Value : constant Optional_Tree := Constrained_Value (Aspects);
+      Pos   : constant PSC.Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+   begin
+      if Not_Null (Value) then
+         Declare_Constant
+           (Hidden (Name, "Is_Constrained"),
+            Selection.Make
+              (Prefix => Id_Tree ("Standard", Pos),
+               Selector => Id_Tree ("Boolean", Pos)),
+            Id_Tree ("#True", Pos), To);
+         Obj_Decl.Tree (Tree_Ptr_Of
+           (Lists.Nth_Element (To, Lists.Length (To))).all)
+             .Constrained_Aspect := Value;
+      end if;
+   end Declare_Constrained;
+
    procedure Declare_Bounds
      (Name, Its_Type, Rng : Optional_Tree; Suffix : String;
       To : in out Lists.List; To_New_Type : Boolean := False) is
@@ -4975,6 +5015,7 @@ package body Ada_Strict_Parser is
       if Is_Composite_Constraint (Indication) then
          Declare_Fits (Name, To);
       end if;
+      Declare_Constrained (Name, Aspects, To);
       Declare_Predicates (Name, Aspects, To);
    end Declare_Subtype;
 
@@ -6872,6 +6913,8 @@ package body Ada_Strict_Parser is
                   end if;
                   Lists.Append (Result, Func);
                end;
+            elsif Mark = "constrained" then
+               Declare_Constrained (Name, Aspects, Result);
             elsif Mark = "iterator_element" then
                Lists.Append (Result, Type_Decl.Make
                  (Name => Hidden (Name, "Iterator_Element"),
@@ -7187,6 +7230,8 @@ package body Ada_Strict_Parser is
          begin
             Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Is_Aliased :=
               Flags.Is_Aliased;
+            Obj_Decl.Tree (Tree_Ptr_Of (Decl).all).Constrained_Aspect :=
+              Constrained_Value (Aspects);
             --  TBD: The aspects are shared
             Annotation.Add_Annotation (Decl, Aspects);
             Lists.Append (Result, Decl);
@@ -11608,6 +11653,18 @@ package body Ada_Strict_Parser is
                         Obj.Name.Source_Pos))),
                      Obj.Obj_Type, Obj.Obj_Value, Lists.Empty_List);
                begin
+                  for J in 1 .. Lists.Length (Comp) loop
+                     if Tree_Ptr_Of (Lists.Nth_Element (Comp, J)).all in
+                       Obj_Decl.Tree
+                     then
+                        Obj_Decl.Tree
+                          (Tree_Ptr_Of (Lists.Nth_Element (Comp, J)).all)
+                            .Constrained_Aspect := Obj.Constrained_Aspect;
+                        Obj_Decl.Tree
+                          (Tree_Ptr_Of (Lists.Nth_Element (Comp, J)).all)
+                            .Is_Aliased := Obj.Is_Aliased;
+                     end if;
+                  end loop;
                   Append_List (Components, Comp);
                   Append_List (Init_Values, Copy_List (Comp));
                end;

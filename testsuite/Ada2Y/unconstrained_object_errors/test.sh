@@ -6,7 +6,7 @@ run() {
   a2xi -ai-status AI22-0148-3=arg "$@" -run
   echo "Exit status $?"
 }
-for unit in indefinite*.adb; do
+for unit in aspect_*.adb indefinite*.adb; do
   run $unit -all-errors -allow-status arg
 done
 run uses.adb

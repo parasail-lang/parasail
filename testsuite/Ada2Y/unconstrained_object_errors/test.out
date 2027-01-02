@@ -1,3 +1,25 @@
+*** a2xi aspect_mistakes.adb -all-errors -allow-status arg
+aspect_mistakes.adb:10:42: Error: the aspect Constrained needs a static value of type Boolean
+aspect_mistakes.adb:11:8: Error: an object of an indefinite subtype needs an initial value
+aspect_mistakes.adb:12:43: Error: the aspect Constrained cannot be False for a constrained subtype
+aspect_mistakes.adb:13:41: Error: the aspect Constrained can only be specified for a composite subtype
+aspect_mistakes.adb:14:43: Error: the aspect Constrained cannot be False for a constrained subtype
+aspect_mistakes.adb:15:45: Error: the aspect Constrained can only be specified for a composite subtype
+aspect_mistakes.adb:18:26: Error: the aspect Constrained cannot be specified for an access-to-constant type
+aspect_mistakes.adb:20:26: Error: the aspect Constrained cannot be False if the designated subtype is constrained
+aspect_mistakes.adb:22:26: Error: the aspect Constrained needs a composite designated subtype
+aspect_mistakes.adb:24:47: Error: the aspect Constrained cannot be specified for a derived access type or an access subtype
+aspect_mistakes.adb:25:44: Error: the aspect Constrained cannot be specified for a derived access type or an access subtype
+aspect_mistakes.adb:26:12: Error: a constraint is not allowed here, since the objects that Free designates are not constrained (RM 3.6.1 (5))
+aspect_mistakes.adb:40:18: Error: Y is constrained, but the objects that Free designates are not (RM 3.10.2 (27.1))
+aspect_mistakes.adb:41:18: Error: X is not constrained, but the objects that Plain designates are (RM 3.10.2 (27.1))
+aspect_mistakes.adb:42:19: Error: X is not constrained, but the objects that Viewer designates are (RM 3.10.2 (27.1))
+aspect_mistakes.adb:44:23: Error: W is constrained, but the objects that Free_Sized designates are not (RM 3.10.2 (27.1))
+aspect_mistakes.adb:45:23: Error: V is not constrained, but the objects that Kept_Sized designates are (RM 3.10.2 (27.1))
+ 17 semantic errors found
+---- All done ----
+
+Exit status 1
 *** a2xi indefinite.adb -all-errors -allow-status arg
 indefinite.adb:40:18: Error: a constant of an unconstrained type needs a value
 indefinite.adb:32:9: Error: an object of an indefinite subtype needs a constraint or an initial value

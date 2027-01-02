@@ -52,6 +52,15 @@ package PSC.Trees.Semantics.Unconstrained is
      (T : Obj_Decl.Tree; From : Symbols.Region_Ptr; Is_Limited : Boolean);
    --  Likewise, for a component of a record or protected type
 
+   function Owner (T : Obj_Decl.Tree; From : Symbols.Region_Ptr)
+     return Symbols.Sym_Ptr;
+   --  If T declares T@Is_Constrained, then return the subtype T, else null
+
+   procedure Check_Aspect
+     (T : Obj_Decl.Tree; From : Symbols.Region_Ptr; Is_Limited : Boolean);
+   --  T declares an object, a component or T@Is_Constrained.  If it has the
+   --  aspect Constrained, then check the rules for it, RM 3.3 (23.1, 23.2).
+
    procedure Check_Array_Type
      (Sym : Symbols.Sym_Ptr; From : Symbols.Region_Ptr);
    --  Note the use of an indefinite subtype for the components
@@ -68,6 +77,9 @@ package PSC.Trees.Semantics.Unconstrained is
       Value  : Aspect_Value;
       Formal : Symbols.Sym_Ptr;
       --  A formal parameter, if Value is Of_Formal, otherwise null
+      Is_Pinned : Boolean := False;
+      --  True if Value is Is_True though the discriminants have defaults: the
+      --  initial value of the object, or its default, is its constraint
    end record;
 
    function Constrained_Aspect
@@ -79,11 +91,18 @@ package PSC.Trees.Semantics.Unconstrained is
    --  the object has a mark if it is constrained: it is designated by a value
    --  of a general access type, and its discriminants have defaults.
 
-   function Is_Allocated
-     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
-   --  Return True if Name is a dereference of a pool-specific access type
-   --  that designates a type with defaults for its discriminants, and the
-   --  object is constrained by its initial value, RM 4.8 (6/3)
+   procedure Check_Access
+     (Expr : Optional_Tree; Target : Type_Sem_Ptr; From : Symbols.Region_Ptr;
+      Check : out Optional_Tree);
+   --  Expr has been resolved.  If it is X'Access, then check that the aspect
+   --  Constrained of X is that of the objects that a value of type Target
+   --  designates, RM 3.10.2 (27.1).  If this is only known at run time, then
+   --  set Check to a call that raises Constraint_Error if it is not so, else
+   --  to a null tree.
+
+   procedure Check_Access_Constraint (Sym : Symbols.Sym_Ptr);
+   --  If Sym is an access subtype with a constraint, then check that the
+   --  designated objects are constrained, RM 3.6.1 (5)
 
    function Needs_Mark (Its_Type : Type_Sem_Ptr) return Boolean;
    --  Return True if objects of the given type that are constrained need the

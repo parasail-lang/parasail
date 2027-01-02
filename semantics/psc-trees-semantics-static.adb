@@ -20024,6 +20024,19 @@ package body PSC.Trees.Semantics.Static is
               and then Symbols.Is_Strict_Ada_Region (Visitor.Decl_Region)
             then
                Access_Rules.Check_Resolved (Expr, Target, Visitor.Decl_Region);
+               declare
+                  Check : Optional_Tree;
+               begin
+                  Unconstrained.Check_Access
+                    (Expr, Target, Visitor.Decl_Region, Check);
+                  if Not_Null (Check) then
+                     Second_Pass
+                       (Visitor.Decl_Region, Check,
+                        Context => Operand_Context, Resolve_Expr => True);
+                     Call_Sem_Ptr (Sem_Info (Resolved_Tree (Expr)))
+                       .Access_Check := Check;
+                  end if;
+               end;
             end if;
             if Not_Null (Expr_Opnd_Sem.Resolved_Interp)
               and then Expr_Opnd_Sem.Ambiguity = null
@@ -29029,6 +29042,16 @@ package body PSC.Trees.Semantics.Static is
              else Visitor.Decl_Region));
          --  The name of the parent of an extension means something else
          --  within the extension
+         if Not_Null (T.Constrained_Aspect) and then T.Sem_Info /= null then
+            Unconstrained.Check_Aspect
+              (T, Visitor.Decl_Region,
+               Is_Limited =>
+                 (if Unconstrained.Owner (T, Visitor.Decl_Region) /= null
+                  then Is_Limited_Here (Type_Sem_Ptr (Unconstrained.Owner
+                    (T, Visitor.Decl_Region).Sem_Info))
+                  else Is_Limited_Here
+                    (Object_Sem_Ptr (T.Sem_Info).Resolved_Type)));
+         end if;
          if T.Sem_Info /= null and then not T.Is_Ref
            and then Not_Null (T.Obj_Type)
            and then Object_Sem_Ptr (T.Sem_Info).Originating_Module /= null
@@ -29624,6 +29647,12 @@ package body PSC.Trees.Semantics.Static is
          Declared_Arrays.Append (Type_Sem.Associated_Symbol);
          Unconstrained.Check_Array_Type
            (Type_Sem.Associated_Symbol, Visitor.Decl_Region);
+      end if;
+      if not T.Is_New_Type and then Is_Strict (Visitor)
+        and then Visitor.Mode in Analyze_Exprs
+        and then Type_Sem.Associated_Symbol /= null
+      then
+         Unconstrained.Check_Access_Constraint (Type_Sem.Associated_Symbol);
       end if;
 
       if T.Is_New_Type and then PSC.Ada_Aspects.Has_Access_Contracts
@@ -31517,17 +31546,13 @@ package body PSC.Trees.Semantics.Static is
                return;
             end if;
             declare
-               Sym : constant Sym_Ptr :=
-                 Strict_Ada.Subtype_Of (T.Operand, Visitor.Decl_Region);
                Equiv : Optional_Tree := Strict_Ada.Qualified
                  (Selection.Make
                     (Prefix => Identifier.Make ("Standard", T.Source_Pos),
                      Selector => Identifier.Make ("Boolean", T.Source_Pos)),
                   Identifier.Make
-                    ((if Strict_Ada.Is_Constrained (Sym)
-                        or else not Strict_Ada.Has_Default_Discriminants (Sym)
-                        or else Strict_Ada.Is_Constant_Object
-                          (T.Operand, Visitor.Decl_Region)
+                    ((if Strict_Ada.Is_Constant_Object
+                           (T.Operand, Visitor.Decl_Region)
                         or else Unconstrained."="
                           (Unconstrained.Constrained_Aspect
                              (T.Operand, Visitor.Decl_Region).Value,
@@ -32250,8 +32275,9 @@ package body PSC.Trees.Semantics.Static is
                                else Strict_Ada.Subtype_Of
                                  (Original_LHS, Visitor.Decl_Region)),
                               Visitor.Decl_Region,
-                              Is_Needed => Unconstrained.Is_Allocated
-                                (Original_LHS, Visitor.Decl_Region),
+                              Is_Needed => Unconstrained.Constrained_Aspect
+                                (Original_LHS, Visitor.Decl_Region)
+                                  .Is_Pinned,
                               Depends_On_Object =>
                                 Depends_On_Object (Original_LHS));
                         end if;

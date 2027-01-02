@@ -61,6 +61,10 @@ package PSC.Trees.Obj_Decl is
       Starts_Empty : Boolean := False;
       --  True for a variable of strict Ada that is an unconstrained array
       --  and has no initial value; see PSC.Trees.Semantics.Unconstrained
+      Constrained_Aspect : Optional_Tree;
+      --  The value given for the aspect Constrained in strict Ada, or null.
+      --  For a subtype it is that of the hidden constant T@Is_Constrained.
+      --  It is not one of the operands.
       Is_Generic_Formal : Boolean := False;
       --  True for a formal object, in the sample instance of a generic unit
    end record;

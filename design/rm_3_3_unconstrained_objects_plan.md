@@ -277,6 +277,33 @@ access type designates. What was learned:
   so for every call.
 * Known limit: in `F (X).all := ...` the prefix is evaluated more than once if there is a check, as it was before for arrays.
 
+**Step 3** (2027-01-01) is done: the aspect for variables, components, subtypes and types. Tests: `aspect_values` in
+`testsuite/Ada2Y/unconstrained_objects`, `aspect_mistakes` in `unconstrained_object_errors`, and C330003, B330002, C331001, B331001.
+
+* The value of the aspect is kept in the new field `Constrained_Aspect` of `Obj_Decl.Tree`. For a type or subtype `T` the parser declares a hidden
+  constant `T@Is_Constrained` that has the field. `Check_Aspect` evaluates it, once per declaration, and requires a static value.
+* `Of_Type` looks for the aspect of a subtype, and follows the parents up to one with a constraint. An aspect of the object itself comes first.
+* `Is_Pinned` in `Object_Aspect` tells an object that is constrained by its value, not by its subtype, so that an assignment to it
+  has to be checked. This is so for every type with the aspect, also tagged ones, which takes care of the open point in step 2.
+* The component with `Constrained => True` needs no more: an assignment to the enclosing record does not look at the aspect of components.
+* The parser builds the record of a protected unit from copies of the declarations of its components. They lost the aspect, and also the
+  word `aliased`, so that `'Access` of an aliased component was an error since 2fa349d. Both are kept now.
+* Known limit, older than this: if the full type of a private type with unknown discriminants is an unconstrained array type, then an assignment
+  outside of the package does not check the length, and changes it. `T` looks definite there, and the client does not know about the bounds.
+
+**Step 4** (2027-01-01) is done: access types. Tests: `access_types` in `unconstrained_objects`, `aspect_mistakes`, and C330004, B3A2019, B361001.
+
+* `Of_Dereference` follows 3.3 (23.6): the aspect of the access type, of the designated subtype, or else the rules of Ada 2022, where the
+  designated object of a general access type can have a mark (P12).
+* `Check_Access` is called where an expression is resolved, since it needs the expected type. The type of `X'Access` is not known before. It compares the
+  two aspects. For a formal parameter or a dereference that is only known at run time; there the call for `'Access` gets an `Access_Check`, a call of
+  `"check_range"` for `X'Constrained` that the code generator puts before the evaluation of the operands. It raises `Constraint_Error`.
+* There is no check if the designated type has discriminants with defaults and no aspect applies: a value of such a general access type can designate both
+  kinds of objects.
+* Nothing changes for programs without unconstrained objects. For those with them, a value of a plain `access all String` cannot
+  designate an uninitialized `String` variable.
+* An index or discriminant constraint for an access type whose designated objects are not constrained is an error (3.6.1 (5)).
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by

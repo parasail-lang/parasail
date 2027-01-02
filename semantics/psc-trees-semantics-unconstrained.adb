@@ -25,6 +25,7 @@ with PSC.Trees.Iterator;
 with PSC.Trees.Lists;
 with PSC.Trees.Operation;
 with PSC.Trees.Param_Decl;
+with PSC.Trees.Property;
 with PSC.Trees.Qualified_Name;
 with PSC.Trees.Qualifier;
 with PSC.Trees.Selection;
@@ -99,6 +100,156 @@ package body PSC.Trees.Semantics.Unconstrained is
       and then (Actual_Types.Place_Of (From) /= From
                 or else Is_In_Instance (From.Enclosing_Region)));
 
+   type Specified is (Nothing, Yes, No);
+
+   function Given_Value (Aspect : Optional_Tree; From : Region_Ptr)
+     return Specified is
+   --  Return the value that Aspect, which can be null, has in the region From
+      Value, Known : Boolean;
+   begin
+      if Is_Null (Aspect) then
+         return Nothing;
+      end if;
+      Strict_Ada.Get_Truth (Aspect, From, Value, Known);
+      return (if not Known then Nothing elsif Value then Yes else No);
+   end Given_Value;
+
+   function Of_Type (Sym : Sym_Ptr) return Specified is
+   --  Return the value specified for the subtype Sym, or the one that it
+   --  inherits, unless it has a constraint
+      Next   : Sym_Ptr := Sym;
+      Aspect : Sym_Ptr;
+   begin
+      for I in 1 .. Max_Depth loop
+         exit when Next = null or else Next.Enclosing_Region = null;
+         Aspect := Strict_Ada.Hidden (Next, "Is_Constrained");
+         if Aspect /= null and then Not_Null (Aspect.Definition) then
+            return Given_Value
+              (Obj_Decl.Tree (Tree_Ptr_Of (Aspect.Definition).all)
+                 .Constrained_Aspect, Next.Enclosing_Region);
+         end if;
+         exit when Strict_Ada.Hidden (Next, "First_1") /= null
+           or else Strict_Ada.Hidden (Next, "Constraint") /= null;
+         Next := Strict_Ada.Parent (Next);
+      end loop;
+      return Nothing;
+   end Of_Type;
+
+   function Has_Access_Discriminants (Sym : Sym_Ptr) return Boolean is
+      List : constant Lists.List := Actual_Types.Discriminants_Of (Sym);
+      Is_Access : Boolean := False;
+   begin
+      for I in 1 .. Lists.Length (List) loop
+         if Tree_Ptr_Of (Lists.Nth_Element (List, I)).all in Param_Decl.Tree
+         then
+            Is_Access := Is_Access
+              or else Strict_Ada.Designated_By
+                (Param_Decl.Tree (Tree_Ptr_Of
+                   (Lists.Nth_Element (List, I)).all).Param_Type,
+                 Sym.Enclosing_Region) /= null;
+         end if;
+      end loop;
+      return Is_Access;
+   end Has_Access_Discriminants;
+
+   function Is_Composite (Sym : Sym_Ptr) return Boolean is
+     (Sym /= null
+      and then
+        (Strict_Ada.Is_Class_Wide_Subtype (Sym)
+         or else Strict_Ada.Is_Array (Sym)
+         or else Strict_Ada.Is_Record (Sym)
+         or else Strict_Ada.Has_Discriminants (Sym)));
+
+   function Is_Constrained_Subtype (Sym : Sym_Ptr; From : Region_Ptr)
+     return Boolean is
+   --  Return True if the composite subtype Sym is constrained
+     (not Strict_Ada.Is_Class_Wide_Subtype (Sym)
+      and then not Is_Unconstrained_Array (Sym)
+      and then not Actual_Types.Has_Unknown_Discriminants (Sym, From)
+      and then Strict_Ada.Is_Constrained (Sym));
+
+   procedure Check_Access_Aspect
+     (T : Obj_Decl.Tree; Sym : Sym_Ptr; From : Region_Ptr);
+
+   function Owner (T : Obj_Decl.Tree; From : Region_Ptr) return Sym_Ptr is
+      Name : constant String := Strings.To_String (T.Name.Str);
+      At_Mark : constant Natural :=
+        Ada.Strings.Fixed.Index (Name, "@Is_Constrained");
+      Result : constant Sym_Ptr :=
+        (if At_Mark = 0 then null
+         else Lookup_In_Region
+           (From, Strings.String_Lookup (Name (Name'First .. At_Mark - 1))));
+   begin
+      return
+        (if Result /= null and then Result.Kind = Type_Sym_Kind
+           and then Result.Sem_Info /= null
+           and then Result.Sem_Info.all in Type_Semantic_Info'Class
+         then Result else null);
+   end Owner;
+
+   procedure Check_Aspect
+     (T : Obj_Decl.Tree; From : Region_Ptr; Is_Limited : Boolean)
+   is
+      Pos : constant Source_Positions.Source_Position :=
+        (if Is_Null (T.Constrained_Aspect) then T.Name.Source_Pos
+         else Find_Source_Pos (T.Constrained_Aspect));
+      Sym : Sym_Ptr;
+      Is_Class : Boolean := False;
+      Value, Known : Boolean;
+   begin
+      if Is_Null (T.Constrained_Aspect) or else Is_In_Instance (From) then
+         return;
+      elsif Is_Hidden (Strings.To_String (T.Name.Str)) then
+         Sym := Owner (T, From);
+      else
+         Sym := Strict_Ada.Type_Symbol (T.Obj_Type, From);
+         Is_Class := Is_Class_Wide (T.Obj_Type);
+         if T.Is_Const then
+            Sem_Error
+              ("the aspect Constrained cannot be specified for a constant",
+               Pos);
+            return;
+         end if;
+      end if;
+      if Sym = null then
+         return;
+      end if;
+      Is_Class := Is_Class or else Strict_Ada.Is_Class_Wide_Subtype (Sym);
+      if Strict_Ada.Designated_Type (Sym) /= null
+        and then Owner (T, From) /= null
+      then
+         Check_Access_Aspect (T, Sym, From);
+      elsif not Is_Class and then not Is_Composite (Sym) then
+         Sem_Error
+           ("the aspect Constrained can only be specified for a composite "
+            & "subtype", Pos);
+         return;
+      end if;
+      Strict_Ada.Get_Truth (T.Constrained_Aspect, From, Value, Known);
+      if not Known
+        or else
+          (Tree_Ptr_Of (T.Constrained_Aspect).all in Identifier.Tree
+           and then Subtree_Image (T.Constrained_Aspect) (1) in '0' .. '9')
+      then
+         Sem_Error
+           ("the aspect Constrained needs a static value of type Boolean",
+            Pos);
+      elsif Value or else Strict_Ada.Designated_Type (Sym) /= null then
+         null;
+      elsif not Is_Class and then Is_Constrained_Subtype (Sym, From) then
+         Sem_Error
+           ("the aspect Constrained cannot be False for a constrained subtype",
+            Pos);
+      elsif Is_Limited then
+         Sem_Error
+           ("the aspect Constrained cannot be False for a limited type", Pos);
+      elsif not Is_Class and then Has_Access_Discriminants (Sym) then
+         Sem_Error
+           ("the aspect Constrained cannot be False for a type with access "
+            & "discriminants", Pos);
+      end if;
+   end Check_Aspect;
+
    procedure Check_Variable
      (T : in out Obj_Decl.Tree; From : Region_Ptr; Is_Limited : Boolean) is
    begin
@@ -107,7 +258,12 @@ package body PSC.Trees.Semantics.Unconstrained is
         or else Is_Definite (T.Obj_Type, From)
       then
          return;
-      elsif Has_Initial_Value (T.Obj_Type, From, Is_Limited) then
+      elsif Has_Initial_Value (T.Obj_Type, From, Is_Limited)
+        and then
+          (if Given_Value (T.Constrained_Aspect, From) /= Nothing
+           then Given_Value (T.Constrained_Aspect, From) = No
+           else Of_Type (Strict_Ada.Type_Symbol (T.Obj_Type, From)) /= Yes)
+      then
          T.Starts_Empty := True;
          Ada_Issues.Log_Use (AI_Name, Find_Source_Pos (T.Obj_Type));
       elsif not Is_In_Instance (From) then
@@ -419,8 +575,18 @@ package body PSC.Trees.Semantics.Unconstrained is
       and then not Qualified_Name.Tree
         (Tree_Ptr_Of (Access_Definition (Sym)).all).Is_Aliased);
 
-   Always : constant Object_Aspect := (Is_True, null);
-   Never  : constant Object_Aspect := (Is_False, null);
+   Always : constant Object_Aspect := (Is_True, null, Is_Pinned => False);
+   Never  : constant Object_Aspect := (Is_False, null, Is_Pinned => False);
+   Pinned : constant Object_Aspect := (Is_True, null, Is_Pinned => True);
+
+   function Is_Definite_By_Constraint (Sym : Sym_Ptr) return Boolean is
+   --  Return True for a constrained subtype of an array type, or of a type
+   --  with discriminants
+     (Sym /= null
+      and then
+        (if Strict_Ada.Is_Array (Sym) then not Is_Unconstrained_Array (Sym)
+         else Strict_Ada.Has_Discriminants (Sym)
+           and then Strict_Ada.Is_Constrained (Sym)));
 
    function Is_Dereference (Name : Optional_Tree) return Boolean is
    --  Return True if Name is P.all, which the parser represents as "deref" (P)
@@ -429,11 +595,26 @@ package body PSC.Trees.Semantics.Unconstrained is
       and then Subtree_Image
         (Invocation.Tree (Tree_Ptr_Of (Name).all).Prefix) = """deref""");
 
-   function Changeable_Type
-     (Name : Optional_Tree; From : Region_Ptr) return Sym_Ptr is
-   --  Return the designated type if Name is a dereference and this type has
-   --  discriminants with defaults and is not constrained, or else null.  Also
-   --  return null if the access type is an access-to-constant type.
+   function Designates_Class (Access_Type : Sym_Ptr) return Boolean is
+   --  Return True if the designated subtype is class-wide
+      Def : constant Optional_Tree := Access_Definition (Access_Type);
+   begin
+      return Not_Null (Def)
+        and then Is_Class_Wide (Lists.Nth_Element
+          (Invocation.Tree (Tree_Ptr_Of (Qualified_Name.Tree
+             (Tree_Ptr_Of (Def).all).Prefix).all).Operands, 1));
+   end Designates_Class;
+
+   function Of_Designated
+     (Access_Type, Designated : Sym_Ptr) return Specified is
+   --  Return the value of the aspect that is specified for Access_Type, which
+   --  is null if it is anonymous, or else for the designated subtype
+     (if Of_Type (Access_Type) /= Nothing then Of_Type (Access_Type)
+      else Of_Type (Designated));
+
+   function Of_Dereference
+     (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is
+   --  Return the aspect of the dereference Name, RM 3.3 (23.6)
       Operand : constant Optional_Tree := Lists.Nth_Element
         (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1);
       Access_Type : constant Sym_Ptr := Strict_Ada.Extended_Type
@@ -443,33 +624,164 @@ package body PSC.Trees.Semantics.Unconstrained is
          else Strict_Ada.Designated_Type (Access_Type));
          --  The type of Operand is null if it is anonymous
    begin
-      return
-        (if not Can_Change (Designated)
-           or else Strict_Ada.Designates_Constant (Operand, From)
-         then null
-         else Designated);
-   end Changeable_Type;
-
-   function Of_Dereference
-     (Name : Optional_Tree; From : Region_Ptr) return Object_Aspect is
-   --  Return the aspect of the dereference Name
-      Designated : constant Sym_Ptr := Changeable_Type (Name, From);
-   begin
-      return
-        (if Designated = null then Always
-         elsif Has_Constrained_Partial_View (Designated) then Never
-         elsif Is_Pool_Specific (Strict_Ada.Extended_Type
-           (Lists.Nth_Element
-              (Invocation.Tree (Tree_Ptr_Of (Name).all).Operands, 1), From))
-         then Always
-         else (Of_Object, null));
+      if Designated = null
+        or else Strict_Ada.Designates_Constant (Operand, From)
+        or else Is_Definite_By_Constraint (Designated)
+      then
+         return Always;
+      end if;
+      case Of_Designated (Access_Type, Designated) is
+         when Yes => return Pinned;
+         when No  => return Never;
+         when Nothing =>
+            return
+              (if not Can_Change (Designated) then Always
+               elsif Has_Constrained_Partial_View (Designated) then Never
+               elsif Is_Pool_Specific (Access_Type) then Pinned
+               else (Of_Object, null, Is_Pinned => False));
+      end case;
    end Of_Dereference;
 
-   function Is_Allocated
-     (Name : Optional_Tree; From : Region_Ptr) return Boolean is
-     (Is_Dereference (Name)
-      and then Changeable_Type (Name, From) /= null
-      and then Of_Dereference (Name, From) = Always);
+   procedure Check_Access_Aspect
+     (T : Obj_Decl.Tree; Sym : Sym_Ptr; From : Region_Ptr) is
+   --  Check the aspect of the access type Sym
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (T.Constrained_Aspect);
+      Designated : constant Sym_Ptr := Strict_Ada.Designated_Type (Sym);
+   begin
+      if Strict_Ada.Parent (Sym) /= null then
+         Sem_Error
+           ("the aspect Constrained cannot be specified for a derived access "
+            & "type or an access subtype", Pos);
+      elsif Ada.Strings.Fixed.Index
+        (Subtree_Image (Access_Definition (Sym)), "Access_Constant_Values") > 0
+      then
+         Sem_Error
+           ("the aspect Constrained cannot be specified for an "
+            & "access-to-constant type", Pos);
+      elsif Designates_Class (Sym) then
+         null;
+      elsif not Is_Composite (Designated) then
+         Sem_Error
+           ("the aspect Constrained needs a composite designated subtype",
+            Pos);
+      elsif Given_Value (T.Constrained_Aspect, From) = No
+        and then Is_Constrained_Subtype (Designated, From)
+      then
+         Sem_Error
+           ("the aspect Constrained cannot be False if the designated subtype "
+            & "is constrained", Pos);
+      end if;
+   end Check_Access_Aspect;
+
+   procedure Check_Access
+     (Expr : Optional_Tree; Target : Type_Sem_Ptr; From : Region_Ptr;
+      Check : out Optional_Tree)
+   is
+      Resolved : constant Optional_Tree := Resolved_Tree (Expr);
+      Access_Type : constant Sym_Ptr :=
+        (if Target = null then null else Target.Associated_Symbol);
+      Designated : Sym_Ptr;
+      Object : Optional_Tree;
+      Given : Specified;
+   begin
+      Check := Null_Optional_Tree;
+      if Access_Type = null or else Is_Null (Resolved)
+        or else Tree_Ptr_Of (Resolved).all not in Invocation.Tree
+        or else Is_Null (Invocation.Tree (Tree_Ptr_Of (Resolved).all).Prefix)
+        or else Subtree_Image
+          (Invocation.Tree (Tree_Ptr_Of (Resolved).all).Prefix) not in
+            """access_to""" | "Access_Values::""access_to"""
+        or else Is_In_Instance (From)
+      then
+         return;
+      end if;
+      Designated := Strict_Ada.Designated_Type (Access_Type);
+      if Designated = null or else Is_Definite_By_Constraint (Designated) then
+         return;
+      end if;
+      Given := Of_Designated (Access_Type, Designated);
+      if Given = Nothing
+        and then
+          (Strict_Ada.Has_Default_Discriminants (Designated)
+           or else not (Strict_Ada.Is_Array (Designated)
+                        or else Strict_Ada.Has_Discriminants (Designated)))
+      then
+         return;
+      end if;
+      Object := Lists.Nth_Element
+        (Invocation.Tree (Tree_Ptr_Of (Resolved).all).Operands, 1);
+      case Constrained_Aspect (Object, From).Value is
+         when Is_True =>
+            if Given = No then
+               Sem_Error
+                 (Subtree_Image (Object) & " is constrained, but the objects "
+                  & "that " & Sym_Name (Access_Type) & " designates are not "
+                  & "(RM 3.10.2 (27.1))", Find_Source_Pos (Object));
+            end if;
+         when Is_False =>
+            if Given /= No then
+               Sem_Error
+                 (Subtree_Image (Object) & " is not constrained, but the "
+                  & "objects that " & Sym_Name (Access_Type)
+                  & " designates are (RM 3.10.2 (27.1))",
+                  Find_Source_Pos (Object));
+            end if;
+         when Of_Formal | Of_Object =>
+            --  Only known at run time: check the value of Object'Constrained
+            if Sem_Info (Resolved) /= null
+              and then Sem_Info (Resolved).all in Call_Semantic_Info'Class
+            then
+               declare
+                  Pos : constant Source_Positions.Source_Position :=
+                    Find_Source_Pos (Object);
+
+                  function Its_Type return Optional_Tree is
+                    (Selection.Make
+                       (Prefix => Identifier.Make ("Standard", Pos),
+                        Selector => Identifier.Make ("Boolean", Pos)));
+
+                  function Wanted return Optional_Tree is
+                    (Strict_Ada.Qualified
+                       (Its_Type, Identifier.Make
+                          ((if Given = No then "#False" else "#True"), Pos),
+                        Pos));
+               begin
+                  Check := Invocation.Make
+                    (Kind => Invocation.Operation_Call,
+                     Prefix => Qualified_Name.Make
+                       (Prefix => Its_Type,
+                        Id => Identifier.Make ("""check_range""", Pos)),
+                     Operands => Lists.Make
+                       ((Property.Make
+                           (Operand => Strict_Ada.Unresolved_Copy (Object),
+                            Property_Id =>
+                              Identifier.Make ("@Constrained", Pos),
+                            Source_Pos => Pos),
+                         Wanted, Wanted)),
+                     Source_Pos => Pos);
+               end;
+            end if;
+      end case;
+   end Check_Access;
+
+   procedure Check_Access_Constraint (Sym : Sym_Ptr) is
+      Access_Type : constant Sym_Ptr := Strict_Ada.Parent (Sym);
+      Designated : constant Sym_Ptr :=
+        (if Access_Type = null then null
+         else Strict_Ada.Designated_Type (Access_Type));
+   begin
+      if Designated /= null
+        and then (Strict_Ada.Hidden (Sym, "First_1") /= null
+                  or else Strict_Ada.Hidden (Sym, "Constraint") /= null)
+        and then Of_Designated (Access_Type, Designated) = No
+      then
+         Sem_Error
+           ("a constraint is not allowed here, since the objects that "
+            & Sym_Name (Access_Type) & " designates are not constrained "
+            & "(RM 3.6.1 (5))", Find_Source_Pos (Sym.Definition));
+      end if;
+   end Check_Access_Constraint;
 
    function Aspect_Of
      (Name : Optional_Tree; From : Region_Ptr; Depth : Natural)
@@ -477,7 +789,13 @@ package body PSC.Trees.Semantics.Unconstrained is
    is
       function Of_Subtype (Sym : Sym_Ptr) return Object_Aspect is
       --  Return the aspect for a component of subtype Sym
-        (if Is_Unconstrained_Array (Sym) or else Can_Change (Sym)
+        (if Of_Type (Sym) = Yes then Pinned
+         elsif Of_Type (Sym) = No then Never
+         elsif Is_Unconstrained_Array (Sym) or else Can_Change (Sym)
+           or else
+             (Strict_Ada.Has_Discriminants (Sym)
+              and then not Strict_Ada.Is_Constrained (Sym)
+              and then not Strict_Ada.Has_Default_Discriminants (Sym))
          then Never else Always);
 
       function Of_Iterator (Iter : Iterator.Tree; From : Region_Ptr)
@@ -508,7 +826,7 @@ package body PSC.Trees.Semantics.Unconstrained is
               (Iterator.Tree (Tree_Ptr_Of (Obj.Definition).all),
                Obj.Enclosing_Region);
          elsif Obj /= null and then Is_Hidden_Formal (Obj) then
-            return (Of_Formal, Obj);
+            return (Of_Formal, Obj, Is_Pinned => False);
          elsif Obj = null or else Is_Null (Obj.Definition)
            or else Tree_Ptr_Of (Obj.Definition).all not in Obj_Decl.Tree
          then
@@ -538,6 +856,21 @@ package body PSC.Trees.Semantics.Unconstrained is
             then
                --  The actual might be constrained
                return Always;
+            elsif Is_Component (Obj) and then Not_Null (Decl.Constraint) then
+               return Always;
+            elsif Is_Definite_By_Constraint (Its_Subtype)
+              and then not Is_Class_Wide (Decl.Obj_Type)
+            then
+               return Always;
+            elsif Given_Value
+              (Decl.Constrained_Aspect, Obj.Enclosing_Region) /= Nothing
+            then
+               return
+                 (if Given_Value
+                    (Decl.Constrained_Aspect, Obj.Enclosing_Region) = Yes
+                  then Pinned else Never);
+            elsif Of_Type (Its_Subtype) /= Nothing then
+               return Of_Subtype (Its_Subtype);
             elsif Is_Component (Obj) then
                return
                  (if Not_Null (Decl.Constraint) then Always
