@@ -994,8 +994,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
    function Has_Default_Discriminants (Sym : Sym_Ptr) return Boolean is
       Init : constant Sym_Ptr := Find (Sym, "Init");
+      Extension : constant Sym_Ptr :=
+        (if Sym = null or else Find (Sym, "Constrain") /= null then null
+         else Inherits_Discriminants (Sym));
    begin
-      if Init = null or else Find (Sym, "Constrain") = null or else Is_Null (Init.Definition) then
+      if Extension /= null then
+         return Has_Default_Discriminants (Record_Parent (Extension));
+      elsif Init = null or else Find (Sym, "Constrain") = null
+        or else Is_Null (Init.Definition)
+      then
          return False;
       end if;
       declare
@@ -1055,9 +1062,12 @@ package body PSC.Trees.Semantics.Strict_Ada is
       if Convert_Operands and then Is_Derived then
          Actuals := Lists.Empty_List;
          for I in 1 .. Lists.Length (Operands) loop
-            Lists.Append (Actuals, Call
-              (Reference_To (Its_Owner, From, Pos),
-               Lists.Make ((1 => Lists.Nth_Element (Operands, I))), Pos));
+            Lists.Append (Actuals,
+              (if Suffix = "Checked" and then I = 3
+               then Lists.Nth_Element (Operands, I)  --  A Boolean value
+               else Call
+                 (Reference_To (Its_Owner, From, Pos),
+                  Lists.Make ((1 => Lists.Nth_Element (Operands, I))), Pos)));
          end loop;
       end if;
       Result := Call
@@ -1696,16 +1706,27 @@ package body PSC.Trees.Semantics.Strict_Ada is
    end Constrained_Value;
 
    function Checked_Against
-     (Object, Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr)
-      return Optional_Tree is
+     (Object, Value : Optional_Tree; Sym : Sym_Ptr; From : Region_Ptr;
+      Is_Needed, Depends_On_Object : Boolean := False) return Optional_Tree
+   is
+      Operands : Lists.List;
    begin
       if not Has_Discriminants (Sym) or else Is_Constrained (Sym)
-        or else Has_Default_Discriminants (Sym)
+        or else
+          (Has_Default_Discriminants (Sym)
+           and then not (Is_Needed or Depends_On_Object))
       then
          return Value;
       end if;
+      Operands := Lists.Make ((Object, Value));
+      if Depends_On_Object then
+         Lists.Append (Operands, Property.Make
+           (Operand => Copy_Tree (Object),
+            Property_Id => Id ("@Constrained", Find_Source_Pos (Value)),
+            Source_Pos => Find_Source_Pos (Value)));
+      end if;
       return Discriminant_Call
-        (Sym, "Checked", Lists.Make ((Object, Value)), From,
+        (Sym, "Checked", Operands, From,
          Find_Source_Pos (Value),
          Convert_Operands => True, Convert_Result => True);
    end Checked_Against;

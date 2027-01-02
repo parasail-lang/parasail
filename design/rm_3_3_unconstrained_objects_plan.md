@@ -75,7 +75,7 @@ to come with the call, as a hidden parameter (decided by the user, 2027-01-01).
 array subtype without bounds, a subtype with discriminants but no constraint, or a class-wide subtype.
 
 *The value* is that of `Constrained_Aspect` for the actual: True or False if it is known, and the caller's own
-hidden parameter for a formal (`Of_Actual`).
+hidden parameter for a formal (`Of_Formal`), or what the mark of the object says (`Of_Object`, below).
 
 *How it is passed* (decided by the user, 2027-01-01, in place of a word set before the call): each such formal has a hidden
 parameter of its own, a Boolean, which is a real parameter in the profile. There is no state outside the call, and no packing of several
@@ -87,7 +87,7 @@ hidden parameter can be used in nested subprograms like any other.
 * Overriding, a body and its declaration, and access-to-subprogram types need subtype conformance, so the nominal subtypes match statically, and both sides
   have the same hidden parameters.
 * A renaming as a declaration and a formal subprogram need only mode conformance, so one side can have a constraint and the other none. The call has to
-  follow the profile of the operation that is executed, perhaps by a wrapper.
+  follow the profile of the operation that is executed. So the code generator looks for the declaration of that operation, and no wrapper is needed.
 * An inherited operation of a derived type has the profile of the parent's operation, also if the derived type has a constraint.
 * Wrappers that the front end generates have to pass the parameter on. Entries carry it with the other parameters.
 * Operations of the library in ParaSail syntax and imported ones have no hidden parameters.
@@ -106,7 +106,8 @@ constrained, which is an error (`GNAT_Issues_RM_3_10_2_General_Access_Unconstrai
 So for these types alone, the object has a mark "constrained":
 
 * Only nonlimited types with defaults for their discriminants have it. Others pay nothing.
-* It is set by an allocator, and for an aliased variable or component with a constraint.
+* It is set by an allocator, and when a constrained object is passed to `'Access` or to an explicitly aliased formal parameter. Before this no access
+  value can designate the object, so nothing has to be done in its declaration.
 * An assignment replaces the object, and must keep the mark of the target, not copy that of the value.
 * The check of an assignment to `P.all`, `P.all'Constrained`, and the hidden parameter for the actual `P.all` read it.
 
@@ -246,16 +247,35 @@ Step 2 is the risky one. Steps 1 and 3 give a user most of the AI.
 
 ### Step 2 in detail
 
-* The hidden parameter of P is named `P@Constrained`. Users of `Of_Actual` refer to this name, also from nested subprograms.
-* It is added where the nominal subtypes are known, so in the semantic phase or in code generation, not in the parser.
-* About 340 places in the semantic phase look at the list of the inputs of an operation (69 of them in `psc-trees-semantics-static.adb`), for overload resolution,
-  conformance, overriding and so on. None of them should see the additional parameters. So the first attempt is to add them in code generation only, after the
-  other inputs: in the parameter area of the body (`Operation_Action`), and in `Emit_Call`. Both take the profile from the declaration of the operation, so a
-  direct call and its body agree by construction. Calls that are not direct (dispatching, access-to-subprogram, formal subprograms, entries) have to be tried one by one.
-* `Operation.Tree` gets a list `Hidden_Inputs` beside `Operation_Inputs`, of parameters `P@Constrained : Boolean`. They are declared in the region of the
-  parameters once the types of these are known, so their index, which is their place in the parameter area, follows that of the last input. `Call_Semantic_Info`
-  gets a list of the values. In `psc-trees-semantics-dynamic.adb` about 15 places that count or visit the inputs of a call or a body use both lists.
-* The value for an actual is an expression that the semantic phase attaches to the call, since only it knows the names.
+It came out simpler than planned: the semantic phase does not know the hidden parameters at all, and the trees have no list of them.
+
+* *Code generation* computes them from the declaration of the operation. `Unconstrained.Has_Hidden_Parameter (Op, Input)` says whether a formal
+  has one; they follow the other inputs, in the order of their formals. The call, the body, and the descriptor of the operation all ask
+  `Num_Hidden_Parameters`, so they agree by construction.
+* `Declaration_Of` finds the declaration that counts: that of the operation executed, if the call names a renaming, an inherited operation of a derived
+  type, or an instance.
+* *Protected operations and entries* go through built-in operations of the library that copy `Count@` words of parameters. The code generator computes
+  `Count@` with the hidden ones included (`Forwarded_Count`).
+* *In the semantic phase* `X'Constrained` stays an attribute if the aspect is `Of_Formal` or `Of_Object`, and `Emit_Constrained` fetches the value.
+  Otherwise it is a literal as before. An assignment to such an X uses `"slide_if"` for an array, and for discriminants
+  `T@Checked`, which has a third parameter now that says whether to check.
+* *The mark* of an object is the value `Constrained_Mark` in the field of the header for the index of a lock. An assignment keeps this
+  field of the target, and a copy does not have it, which is just what is needed. `Mark_Constrained` and `Fetch_Constrained` are two more
+  actions of `_psc_lifetime_op`, so that compiled code has them as well.
+
+**Step 2** (2027-01-01) is done. Tests: `testsuite/Ada2Y/constrained_views`. GNAT 16.2 prints the same, but for variables that a value of a general
+access type designates. What was learned:
+
+* A view conversion as an actual for an `out` parameter is a copy, and this copy has to begin with the discriminants of the actual (RM 6.4.1 (14)).
+  It had those of a default-initialized object, and assigning it back to a constrained object failed.
+* A tagged object is always constrained (RM 3.7.2 (3/3)), also if it is limited and its discriminants have defaults. Step 3 has to look at this
+  rule again for types with the aspect.
+* The interpreter itself calls `Initialize`, `Adjust`, `Finalize`, and `Read` for the components of a record or array. It passes the hidden
+  parameter, too: True, or for `Read` of a record whose discriminants have defaults, the mark.
+* Known limit: in such a `Read` for a *component* with a constraint of its own, `Item'Constrained` is False, since the type descriptor of the enclosing
+  type does not have the constraint. An assignment to Item can then give the component other discriminants. Before this step this was
+  so for every call.
+* Known limit: in `F (X).all := ...` the prefix is evaluated more than once if there is a check, as it was before for arrays.
 
 ## 6. Risks
 

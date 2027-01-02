@@ -58,6 +58,11 @@ package PSC.Trees.Semantics.Actual_Types is
    --  see Interface_Rules.  Nothing is reported if a property of the type is
    --  not known.
 
+   function Hides_Discriminants
+     (Sym : Symbols.Sym_Ptr; Place : Symbols.Region_Ptr) return Boolean;
+   --  Return True if the partial view of a type, as seen from Place, has no
+   --  discriminants, but its full view has them
+
    function Has_Unknown_Discriminants
      (Sym : Symbols.Sym_Ptr; Place : Symbols.Region_Ptr) return Boolean;
    --  Return True for "type T (<>) is private", for a formal type like that,

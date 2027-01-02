@@ -17,6 +17,7 @@
 
 with PSC.Symbols;
 with PSC.Trees.Obj_Decl;
+with PSC.Trees.Semantics.Info; use PSC.Trees.Semantics.Info;
 package PSC.Trees.Semantics.Unconstrained is
    --  Indefinite subtypes, and objects of strict Ada whose bounds,
    --  discriminants or tag can change (AI22-0148-3).
@@ -61,12 +62,61 @@ package PSC.Trees.Semantics.Unconstrained is
    --  Mark is the subtype of an allocator without a constraint or an initial
    --  value.  Complain if it is not definite, RM 4.8 (4).
 
-   type Aspect_Value is (Is_True, Is_False);
+   type Aspect_Value is (Is_True, Is_False, Of_Formal, Of_Object);
+
+   type Object_Aspect is record
+      Value  : Aspect_Value;
+      Formal : Symbols.Sym_Ptr;
+      --  A formal parameter, if Value is Of_Formal, otherwise null
+   end record;
 
    function Constrained_Aspect
-     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Aspect_Value;
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Object_Aspect;
    --  Return the aspect Constrained of the object Name, which has not been
    --  analyzed.  Is_False means that an assignment to the object can change
-   --  its bounds or discriminants.
+   --  its bounds or discriminants.  Of_Formal means that the caller decides:
+   --  the value is in the hidden parameter for Formal.  Of_Object means that
+   --  the object has a mark if it is constrained: it is designated by a value
+   --  of a general access type, and its discriminants have defaults.
+
+   function Is_Allocated
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name is a dereference of a pool-specific access type
+   --  that designates a type with defaults for its discriminants, and the
+   --  object is constrained by its initial value, RM 4.8 (6/3)
+
+   function Needs_Mark (Its_Type : Type_Sem_Ptr) return Boolean;
+   --  Return True if objects of the given type that are constrained need the
+   --  mark when an access value designates them
+
+   --  Each formal parameter of mode "in out" or "out" whose nominal subtype is
+   --  an unconstrained composite one has a hidden parameter, a Boolean that
+   --  tells whether the actual parameter is constrained.  The hidden
+   --  parameters follow the others, in the same order.  Only the code
+   --  generator knows of them: they are in no list of parameters.
+
+   function Has_Hidden_Parameter
+     (Op : Operation_Sem_Ptr; Input : Positive) return Boolean;
+   --  Return True if the formal parameter number Input of Op, not counting
+   --  the result, has a hidden one
+
+   function Num_Hidden_Parameters
+     (Op : Operation_Sem_Ptr; Before : Positive := Positive'Last)
+      return Natural;
+   --  Return the number of hidden parameters of Op, for those formal
+   --  parameters whose number is less than Before
+
+   function Is_Forwarded_Count
+     (Op : Operation_Sem_Ptr; Input : Positive) return Boolean;
+   --  Return True if the formal parameter number Input of Op is Count@.  The
+   --  built-in operation Op passes its parameters from Self@ on to another
+   --  subprogram, and Count@ tells how many these are.
+
+   function Forwarded_Count (Op : Operation_Sem_Ptr) return Natural;
+   --  Return the value to pass for Count@, which includes the hidden ones
+
+   function Hidden_Position (Formal : Symbols.Sym_Ptr) return Positive;
+   --  Return the position of the hidden parameter for Formal among all the
+   --  parameters of the subprogram, including the result
 
 end PSC.Trees.Semantics.Unconstrained;

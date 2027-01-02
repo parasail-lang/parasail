@@ -1,0 +1,84 @@
+*** called_implicitly.adb
+Get FALSE 2
+ab
+Get TRUE 2
+cd
+Get TRUE 3
+Constraint_Error
+cd
+Get FALSE 1
+Get FALSE 2
+hij
+Initialize TRUE 0
+Initialize TRUE 3
+TRUETRUE
+Finalize TRUE 3
+Finalize TRUE 0
+Exit status 0
+*** designated.adb
+TRUETRUETRUEFALSETRUETRUE
+Assignments
+Constraint_Error
+ab
+TRUE Constraint_Error
+TRUE cd
+FALSE longer
+TRUE Constraint_Error
+TRUE ef
+longeref
+TRUE Constraint_Error
+FALSE longer
+Actual parameters
+constrained: Constraint_Error
+unconstrained: "a variable"
+constrained: Constraint_Error
+constrained: "kl"
+Calls: 3
+FALSE aliased
+TRUE Constraint_Error
+A partial view without discriminants
+ 4
+ 7
+Exit status 0
+*** parameters.adb
+Direct calls
+unconstrained: "first"
+constrained: "ab"
+constrained: Constraint_Error
+Passed on
+unconstrained: "second"
+constrained: Constraint_Error
+constrained: "cd"
+constrained: Constraint_Error
+FALSETRUE 0
+TRUEFALSE 7
+Other calls
+unconstrained: "by access value"
+constrained: Constraint_Error
+unconstrained: "formal"
+constrained: Constraint_Error
+unconstrained: "renamed"
+constrained: Constraint_Error
+pair ef
+Constraint_Error for a pair
+unconstrained: "gh"
+unconstrained: "ghi"
+pair ij
+Concurrent units
+unconstrained: "protected"
+constrained: Constraint_Error
+unconstrained: "entry"
+constrained: Constraint_Error
+unconstrained: "requeued"
+constrained: Constraint_Error
+Parts of objects
+unconstrained: "component"
+constrained: Constraint_Error
+unconstrained: "element"
+unconstrained: "loop"
+unconstrained: "loop"
+Derived types
+unconstrained: "conversion"
+constrained: Constraint_Error
+conversion--
+Exit status 0

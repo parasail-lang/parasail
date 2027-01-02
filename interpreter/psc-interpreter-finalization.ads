@@ -47,6 +47,10 @@ private package PSC.Interpreter.Finalization is
    --  an allocated object is declared in a subprogram, the object is finalized
    --  when that frame is left, since Finalize can refer to it.
 
+   procedure Mark_Constrained (Value : Word_Type);
+   --  Mark the large object Value as constrained, unless it is null; see
+   --  Lifetime_Action
+
    procedure Perform
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;

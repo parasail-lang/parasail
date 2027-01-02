@@ -541,6 +541,17 @@ package body PSC.Interpreter.Streams is
       end loop;
    end Read_Discriminants;
 
+   function Is_Constrained
+     (Value : Word_Type; Desc : Non_Op_Map_Type_Ptr) return Word_Type is
+   --  Return the hidden parameter for Value'Constrained of an operation that
+   --  the user specified for T'Read.  It is False for a record whose
+   --  discriminants have defaults, unless it is marked as constrained.
+     (Boolean'Pos
+        (not Desc.Has_Default_Discriminants
+         or else
+           (not Is_Special_Large_Value (Value)
+            and then Large_Obj_Lock_Obj (Value) = Constrained_Mark)));
+
    procedure Read_Components
      (Context : in out Exec_Context; Stream : Stream_Info;
       Object : Word_Ptr; Desc : Non_Op_Map_Type_Ptr);
@@ -556,7 +567,8 @@ package body PSC.Interpreter.Streams is
          if Parent.Stream_Ops (Read_Op) /= 0 then
             declare
                Params : Param_Array :=
-                 (Stream.Access_Value, To_Address (Object));
+                 (Stream.Access_Value, To_Address (Object),
+                  Is_Constrained (Object.all, Parent));
             begin
                Call_User_Op (Context, Parent, Read_Op, Params (0)'Unchecked_Access);
             end;
@@ -599,7 +611,8 @@ package body PSC.Interpreter.Streams is
          elsif Desc.Stream_Ops (Read_Op) /= 0 then
             declare
                Params : Param_Array :=
-                 (Stream.Access_Value, To_Address (Object));
+                 (Stream.Access_Value, To_Address (Object),
+                  Is_Constrained (Object.all, Desc));
             begin
                Call_User_Op (Context, Desc, Read_Op, Params (0)'Unchecked_Access);
             end;

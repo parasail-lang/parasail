@@ -66,6 +66,7 @@ with PSC.Trees.Semantics.Debug; use PSC.Trees.Semantics.Debug;
 
 with PSC.Trees.Semantics.Strict_Ada;
 with PSC.Trees.Semantics.Static;
+with PSC.Trees.Semantics.Unconstrained;
 pragma Elaborate (PSC.Trees.Semantics.Static);
 
 with PSC.Univ_Integers;
@@ -1223,7 +1224,8 @@ package body PSC.Trees.Semantics.Dynamic is
          if Num_Outputs = 0 then
             --  No output to worry about
             return New_Conv_Desc (Op_Sem.Convention,
-              Num_Inputs =>  Lists.Length (T.Operation_Inputs),
+              Num_Inputs =>  Lists.Length (T.Operation_Inputs)
+                + Unconstrained.Num_Hidden_Parameters (Op_Sem),
               Num_Outputs => 0,
               Output_Needs_Init => False,
               Uses_Queuing => False);  --  TBD
@@ -1244,7 +1246,8 @@ package body PSC.Trees.Semantics.Dynamic is
                    Result_Param_Tree.Locking);
             begin
                return New_Conv_Desc (Op_Sem.Convention,
-                 Num_Inputs =>  Lists.Length (T.Operation_Inputs),
+                 Num_Inputs =>  Lists.Length (T.Operation_Inputs)
+                   + Unconstrained.Num_Hidden_Parameters (Op_Sem),
                  Num_Outputs => Num_Outputs,
                  Uses_Queuing => False,  --  TBD
                  Output_Needs_Init =>  --  Needs init if large or optional
@@ -9611,7 +9614,7 @@ package body PSC.Trees.Semantics.Dynamic is
    --  Return True for an operation of A2X.Core.Array_Types that returns its
    --  first parameter, perhaps with other bounds
      (Array_Operation_Name (Op_Sem) in
-        """slide""" | """slide_to""" | """check_bounds"""
+        """slide""" | """slide_to""" | """slide_if""" | """check_bounds"""
           | """check_length""");
 
    function Returned_Operand (Op_Sem : Operation_Sem_Ptr) return Natural is
@@ -10791,6 +10794,95 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Master_Is_Started := False;
    end Emit_Wait_For_Parallel;
 
+   procedure Emit_Constrained
+     (Visitor : in out Code_Gen_Visitor; Name : Optional_Tree;
+      Address : Interpreter.Object_Locator := Interpreter.Null_Object_Locator)
+   is
+   --  Load the attribute Constrained of the object Name in strict Ada, and bump
+   --  Visitor.Target_Local_Offset.  Address is a word with the address of the
+   --  object, if this has been evaluated.
+      use Interpreter;
+      use all type Unconstrained.Aspect_Value;
+      Aspect : constant Unconstrained.Object_Aspect :=
+        Unconstrained.Constrained_Aspect (Name, Visitor.Decl_Region);
+      Destination : constant Object_Locator :=
+        (Local_Area, Visitor.Target_Local_Offset, Visitor.Target_VM_Info);
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Name);
+      Dest_Name : constant Strings.U_String_Index := Visitor.Dest_Name;
+      Source, Mark : Object_Locator;
+   begin
+      if Aspect.Value = Of_Object then
+         Source := Address;
+         if Source = Null_Object_Locator then
+            Visitor.Dest_Name := Strings.Null_U_String_Index;
+            Visitor.Target_Object := Null_Object_Locator;
+            Visitor.Is_Lvalue_Context := True;
+            Emit_Code_For_Resolved_Tree (Name, Visitor);
+            Visitor.Is_Lvalue_Context := False;
+            Source :=
+              (Local_Area, Visitor.Target_Local_Offset,
+               Assign_VM_Obj_Id (Visitor));
+            Emit
+              (Visitor,
+               (Store_Address_Op,
+                Source_Pos => Pos,
+                Destination => Source,
+                Dest_Name => Strings.Null_U_String_Index,
+                Source => Visitor.Lvalue_Location,
+                Might_Be_Null => False));
+            Check_And_Set_Local_Offset
+              (Visitor, Visitor.Target_Local_Offset + 1);
+         end if;
+         --  The address is replaced by the value, so this needs a variable
+         Mark := (Local_Area, Visitor.Target_Local_Offset, No_VM_Obj_Id);
+         Declare_Variable (Visitor, Mark, Static.Boolean_Type, Pos);
+         Emit
+           (Visitor,
+            (Copy_Word_Op,
+             Source_Pos => Pos,
+             Destination => Mark,
+             Dest_Name => Strings.Null_U_String_Index,
+             Source => Source,
+             Might_Be_Null => False));
+         Emit_Lifetime (Visitor, Fetch_Constrained, Mark, Pos);
+         Emit
+           (Visitor,
+            (Copy_Word_Op,
+             Source_Pos => Pos,
+             Destination => Destination,
+             Dest_Name => Dest_Name,
+             Source => Mark,
+             Might_Be_Null => False));
+         Check_And_Set_Local_Offset (Visitor, Visitor.Target_Local_Offset + 1);
+         Visitor.Target_Local_Offset := Destination.Offset;
+      elsif Aspect.Value = Of_Formal then
+         Emit
+           (Visitor,
+            (Copy_Word_Op,
+             Source_Pos => Pos,
+             Destination => Destination,
+             Dest_Name => Visitor.Dest_Name,
+             Source => Adjust_For_Level_And_Prefix
+               (Visitor.Current_Level,
+                (Param_Area,
+                 Offset_Within_Area
+                   (Unconstrained.Hidden_Position (Aspect.Formal) - 1),
+                 No_VM_Obj_Id),
+                Param_Sem_Ptr (Aspect.Formal.Sem_Info).Info.Obj_Level),
+             Might_Be_Null => False));
+      else
+         Emit
+           (Visitor,
+            (Store_Int_Lit_Op,
+             Source_Pos => Pos,
+             Destination => Destination,
+             Dest_Name => Visitor.Dest_Name,
+             Int_Value => Boolean'Pos (Aspect.Value = Is_True)));
+      end if;
+      Check_And_Set_Local_Offset (Visitor, Visitor.Target_Local_Offset + 1);
+   end Emit_Constrained;
+
    procedure Emit_Call_Operands
      (Visitor : in out Code_Gen_Visitor;
       Call_Sem : Call_Sem_Ptr;
@@ -10808,6 +10900,9 @@ package body PSC.Trees.Semantics.Dynamic is
       use Interpreter;
       Orig_Dest_Name : constant Strings.U_String_Index := Visitor.Dest_Name;
       Copy_Area : Offset_Within_Area := First_Copy_Offset;
+
+      Param_VM_Info : constant VM_Obj_Id_Type := Visitor.Target_VM_Info;
+      First_Hidden : Offset_Within_Area;  --  Where the hidden ones start
 
       Input_VM_Info : VM_Obj_Id_Type :=
         Param_VM_Obj_Id (Visitor.Target_VM_Info, Lists.Length (Op_Outputs));
@@ -11236,7 +11331,27 @@ package body PSC.Trees.Semantics.Dynamic is
                           (not Builds_Array (Call_Sem.Op_Sem)
                            or else Returned_Operand (Call_Sem.Op_Sem) > 0),
                       Scope => Operand_Scope));
-                  Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
+                  if Call_Sem.Op_Sem /= null
+                    and then Unconstrained.Is_Forwarded_Count
+                      (Call_Sem.Op_Sem, I)
+                  then
+                     --  The hidden parameters are passed on as well
+                     Emit
+                       (Visitor,
+                        (Store_Int_Lit_Op,
+                         Source_Pos => Find_Source_Pos (Call_Sem.Definition),
+                         Destination =>
+                           (Local_Area, Visitor.Target_Local_Offset,
+                            Visitor.Target_VM_Info),
+                         Dest_Name => Strings.Null_U_String_Index,
+                         Int_Value => Word_Type
+                           (Unconstrained.Forwarded_Count
+                              (Call_Sem.Op_Sem))));
+                     Check_And_Set_Local_Offset
+                       (Visitor, Visitor.Target_Local_Offset + 1);
+                  else
+                     Emit_Code_For_Resolved_Tree (Actual_Operand, Visitor);
+                  end if;
                   Visitor.New_Results := (others => <>);
                   Visitor.Aliased_Operands := Aliased_Operands;
                   if Is_Value then
@@ -11329,6 +11444,30 @@ package body PSC.Trees.Semantics.Dynamic is
                          Source => Visitor.Lvalue_Location,
                          Might_Be_Null => Might_Be_Null));
                   end if;
+                  if Call_Sem.Op_Sem /= null
+                    and then
+                      (Is_Explicitly_Aliased (I)
+                       or else Array_Operation_Name (Call_Sem.Op_Sem) =
+                         """access_to""")
+                    and then Unconstrained.Needs_Mark
+                      (Resolved_Type (Resolved_Tree (Actual_Operand)))
+                    and then Unconstrained."="
+                      (Unconstrained.Constrained_Aspect
+                         (Actual_Operand, Visitor.Decl_Region).Value,
+                       Unconstrained.Is_True)
+                  then
+                     --  An access value might designate it
+                     Emit_Lifetime
+                       (Visitor, Mark_Constrained,
+                        (if Visitor.Target_Local_Offset >
+                           Max_Offset_For_Base_Register
+                         then Visitor.Lvalue_Location
+                         else
+                           (Phys_Base_Register
+                              (Visitor.Target_Local_Offset - 1), 0,
+                            Indir_VM_Obj_Id (Input_VM_Info))),
+                        Find_Source_Pos (Actual_Operand));
+                  end if;
                end if;
 
                --  Move to next VM reg
@@ -11341,6 +11480,26 @@ package body PSC.Trees.Semantics.Dynamic is
             Visitor.Target_Object := Null_Object_Locator;
          end;
       end loop;
+
+      if Call_Sem.Op_Sem /= null then
+         --  The hidden parameters tell which actual parameters are constrained
+         First_Hidden := Visitor.Target_Local_Offset;
+         for I in 1 .. Lists.Length (Operands) loop
+            if Unconstrained.Has_Hidden_Parameter (Call_Sem.Op_Sem, I) then
+               Visitor.Target_VM_Info := Input_VM_Info;
+               Emit_Constrained
+                 (Visitor, Lists.Nth_Element (Operands, I),
+                  Address =>
+                    (Local_Area,
+                     First_Hidden - Offset_Within_Area
+                       (Lists.Length (Operands) - I + 1),
+                     Param_VM_Obj_Id
+                       (Param_VM_Info,
+                        Lists.Length (Op_Outputs) + I - 1)));
+               Input_VM_Info.Num := Input_VM_Info.Num + 1;
+            end if;
+         end loop;
+      end if;
 
       --  Restore Dest_Name in Visitor
       Visitor.Dest_Name := Orig_Dest_Name;
@@ -11527,7 +11686,8 @@ package body PSC.Trees.Semantics.Dynamic is
         Operation.Tree (Tree_Ptr_Of (Op_Sem.Definition).all);
       New_Tcb_Offset : Offset_Within_Area;
       Num_Inputs : constant Natural :=
-        Lists.Length (Target_Operation.Operation_Inputs);
+        Lists.Length (Target_Operation.Operation_Inputs)
+          + Unconstrained.Num_Hidden_Parameters (Op_Sem);
       Num_Outputs : constant Natural :=
         Lists.Length (Target_Operation.Operation_Outputs);
       Enc_Module : constant Module_Sem_Ptr :=
@@ -11948,7 +12108,8 @@ package body PSC.Trees.Semantics.Dynamic is
                 (Tree_Ptr_Of (Op_Sem.Definition).all);
          begin
             Op_Inputs := Target_Operation.Operation_Inputs;
-            Num_Inputs := Lists.Length (Op_Inputs);
+            Num_Inputs := Lists.Length (Op_Inputs)
+              + Unconstrained.Num_Hidden_Parameters (Op_Sem);
 
             Op_Outputs := Target_Operation.Operation_Outputs;
             Num_Outputs := Lists.Length (Op_Outputs);
@@ -12470,8 +12631,7 @@ package body PSC.Trees.Semantics.Dynamic is
                             Source_Pos =>
                               Find_Source_Pos (Call_Sem.Definition),
                             Call_Target => Call_Target,
-                            Indirect_Num_In_Params =>
-                              Lists.Length (Op_Inputs),
+                            Indirect_Num_In_Params => Num_Inputs,
                             Indirect_Num_Out_Params =>
                               Lists.Length (Op_Outputs),
                             Locked_Param_Info => Call_Sem.Locked_Param_Info,
@@ -12501,8 +12661,7 @@ package body PSC.Trees.Semantics.Dynamic is
                        (New_Visitor, Num_Copied, Call_Sem.Definition,
                         First_Free => Call_Target_Offset
                           + Offset_Within_Area
-                            (Lists.Length (Op_Outputs)
-                             + Lists.Length (Op_Inputs)));
+                            (Num_Outputs + Num_Inputs));
 
                      Release_Operands
                        (New_Visitor, Num_Owned, Call_Sem.Definition);
@@ -17856,7 +18015,8 @@ package body PSC.Trees.Semantics.Dynamic is
               new Routine_Param_Info_Array (
               1 ..
               Lists.Length (T.Operation_Outputs) +
-              Lists.Length (T.Operation_Inputs));
+              Lists.Length (T.Operation_Inputs) +
+              Unconstrained.Num_Hidden_Parameters (Op_Sem));
 
             Cg_Visitor : Code_Gen_Visitor :=
               (Trees.Visitor.RW_Tree_Visitor with
@@ -17912,6 +18072,24 @@ package body PSC.Trees.Semantics.Dynamic is
             --  Fill in Location/Level/Info on parameters
             Code_Gen_List (Cg_Visitor, T.Operation_Outputs);
             Code_Gen_List (Cg_Visitor, T.Operation_Inputs);
+            for I in Lists.Length (T.Operation_Outputs)
+              + Lists.Length (T.Operation_Inputs) + 1 .. Routine_Params'Last
+            loop
+               --  The hidden parameters
+               Routine_Params (I) :=
+                 (Compiled => False,
+                  Kind => Formal_Object,
+                  Type_Info => Run_Time_Type_Info
+                    (Static.Boolean_Type,
+                     Referring_Module => Static.Find_Enclosing_Module_Interface
+                       (Cg_Visitor.Decl_Region)),
+                  Is_Operation_Output | Is_Var | Is_Passed_By_Ref
+                    | Is_Optional | Is_Of_Current_Inst_Type
+                    | Is_Declared_Ref => False,
+                  Name => Strings.String_Lookup ("@Constrained"),
+                  Type_Name => Strings.String_Lookup ("Boolean"),
+                  Decl => Null_Optional_Tree);
+            end loop;
 
             --  If has spec, fill in same info on spec in case
             --  pre/postconditions need it.
@@ -19672,6 +19850,12 @@ package body PSC.Trees.Semantics.Dynamic is
       if T.Sem_Info.all not in Operand_Semantic_Info'Class then
          Sem_Error (T, Subtree_Image (T) &
            " does not denote an object");
+      elsif T.Sem_Info.all in Computation_Semantic_Info
+        and then Sym_Name (Identifier.Tree
+          (Tree_Ptr_Of (T.Property_Id).all)) = "@Constrained"
+      then
+         --  This is for a formal parameter of strict Ada
+         Emit_Constrained (Visitor, T.Operand);
       elsif Is_Old_Value (T) then
          --  This is on entry; see Emit_Entry_Temp_Initializations
          Emit_Code_For_Resolved_Tree (T.Operand, Visitor);

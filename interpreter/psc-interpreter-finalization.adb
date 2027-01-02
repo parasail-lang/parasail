@@ -361,12 +361,15 @@ package body PSC.Interpreter.Finalization is
       Op        : Controlled_Op;
       Object    : Word_Ptr)
    is
-      Param : aliased Word_Type := To_Address (Object);
+      Params : array (0 .. 1) of aliased Word_Type :=
+        (To_Address (Object), Boolean'Pos (True));
+      --  The second one is a hidden parameter in strict Ada, for
+      --  Object'Constrained, which is True for tagged types
    begin
       if Type_Desc.Controlled_Ops (Op) /= 0 then
          Execute_Compiled_Nth_Op_Of_Type
            (Context,
-            Params      => Param'Unchecked_Access,
+            Params      => Params (0)'Unchecked_Access,
             Static_Link => To_Type_Desc (Type_Desc),
             Target_Base => Type_Area,
             Op_Index    => Type_Desc.Controlled_Ops (Op));
@@ -874,6 +877,16 @@ package body PSC.Interpreter.Finalization is
            (Object_Type.Components (1).Type_Desc));
    end Tag_Of;
 
+   procedure Mark_Constrained (Value : Word_Type) is
+   begin
+      if not Is_Special_Large_Value (Value)
+        and then not Is_Large_Null (Value)
+        and then Large_Obj_Header_Ops.Large_Obj_Lock_Obj (Value) = 0
+      then
+         Set_Large_Obj_Lock_Obj (Value, Constrained_Mark);
+      end if;
+   end Mark_Constrained;
+
    procedure Perform
      (Context : in out Exec_Context;
       Action  : Lifetime_Action;
@@ -957,6 +970,18 @@ package body PSC.Interpreter.Finalization is
             Tasking.Bind (Context.Server_Index, Frame => 0, Scope => 0);
          when Finalize_Scope =>
             Finalize_Scope (Context, Scope, Frame => Frame);
+         when Mark_Constrained =>
+            Mark_Constrained (Object.all);
+         when Fetch_Constrained =>
+            declare
+               Designated : constant Word_Type :=
+                 Fetch_Word (Fetch_Word_Ptr (Object, 0), 0);
+            begin
+               Object.all := Boolean'Pos
+                 (not Is_Special_Large_Value (Designated)
+                  and then Large_Obj_Header_Ops.Large_Obj_Lock_Obj
+                    (Designated) = Constrained_Mark);
+            end;
          when Register_Collection =>
             Push
               (Context.Server_Index,

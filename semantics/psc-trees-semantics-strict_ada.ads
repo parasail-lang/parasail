@@ -506,6 +506,11 @@ package PSC.Trees.Semantics.Strict_Ada is
    --  Return the type that the anonymous access-to-object type Access_Def
    --  designates, or null
 
+   function Designates_Constant
+     (Name : Optional_Tree; From : Symbols.Region_Ptr) return Boolean;
+   --  Return True if Name, which denotes an access value, is of an
+   --  access-to-constant type
+
    function Package_Tree (Region : Symbols.Region_Ptr) return Optional_Tree;
    --  Return the declaration of the package with the given region, or null
 
@@ -652,7 +657,10 @@ package PSC.Trees.Semantics.Strict_Ada is
 
    function Checked_Against
      (Object, Value : Optional_Tree; Sym : Symbols.Sym_Ptr;
-      From : Symbols.Region_Ptr) return Optional_Tree;
+      From : Symbols.Region_Ptr;
+      Is_Needed, Depends_On_Object : Boolean := False) return Optional_Tree;
+   --  If the discriminants of Sym have defaults, then there is no check
+   --  unless Is_Needed, or Depends_On_Object and Object'Constrained.
    --  Return Value, the source of an assignment to Object of subtype Sym,
    --  with a check that both have the same discriminants if those of Object
    --  can never change

@@ -250,7 +250,8 @@ package PSC.Interpreter is
       Register_Object, Register_Temp, Register_Global, Finalize_Scope,
       Start_Object, Register_Part, Release_Object, Register_Result,
       Adjust_Target, Note_Tag, Check_Tag,
-      Register_Collection, Note_Collection);
+      Register_Collection, Note_Collection,
+      Mark_Constrained, Fetch_Constrained);
    --  What a Lifetime_Op does with a controlled object in strict Ada:
    --  Initialize_Object calls Initialize; its components have been done.
    --  Adjust_Object and Finalize_Object include the components.
@@ -281,6 +282,12 @@ package PSC.Interpreter is
    --    finalized with the other objects of its scope (RM 7.6.1 (11)).
    --  Note_Collection comes directly before the creation of an object for the
    --    type, and says which collection it will belong to.
+   --  Mark_Constrained says that the object cannot get other discriminants.
+   --    It is used for an aliased object, if access values can also designate
+   --    objects that can, as with a general access type to a type whose
+   --    discriminants have defaults.  Allocated objects always have the mark.
+   --  Fetch_Constrained is given the address of a word with the address of an
+   --    object, and replaces the latter by True if the object has the mark.
 
    type Scope_Number is range 0 .. 2**31 - 1;
    --  Identifies a construct that finalizes local objects when it is left,
@@ -575,6 +582,11 @@ package PSC.Interpreter is
    --  Every type descriptor is assigned a unique index.
 
    type Lock_Obj_Index is range 0 .. 2 ** 15 - 1;
+
+   Constrained_Mark : constant Lock_Obj_Index := Lock_Obj_Index'Last;
+   --  This is not the index of a lock.  It marks a constrained object in
+   --  strict Ada, see Mark_Constrained.  An assignment keeps the mark of the
+   --  target, as it does for a lock, and a copy of the object has no mark.
    --  Concurrent objects have an index of a lock object
 
    Large_Obj_Header_Size : constant Offset_Within_Area := 1;

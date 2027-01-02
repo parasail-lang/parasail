@@ -20607,6 +20607,9 @@ package body PSC.Trees.Semantics.Static is
                            Param_Decl.Out_Param | Param_Decl.Ref_Out_Param
                        and then not Strict_Ada.Is_Array
                          (Strict_Ada.Type_Symbol (Value_Tree.Prefix, Region))
+                       and then not Strict_Ada.Has_Discriminants
+                         (Strict_Ada.Type_Symbol (Value_Tree.Prefix, Region))
+                         --  It has those of the actual, RM 6.4.1 (14)
                      then
                        (if Strict_Ada.Excludes_Null (Strict_Ada.Type_Symbol
                           (Value_Tree.Prefix, Region))
@@ -31466,7 +31469,53 @@ package body PSC.Trees.Semantics.Static is
          end if;
 
          if Id_Str = "@Constrained" and then Is_Strict (Visitor) then
-            --  TBD: For an "in out" parameter this depends on the actual
+            if Unconstrained.Constrained_Aspect
+              (T.Operand, Visitor.Decl_Region).Value in
+                Unconstrained.Of_Formal | Unconstrained.Of_Object
+            then
+               --  The code generator fetches the hidden parameter, or the
+               --  mark of the designated object
+               if Unconstrained."="
+                 (Unconstrained.Constrained_Aspect
+                    (T.Operand, Visitor.Decl_Region).Value,
+                  Unconstrained.Of_Object)
+               then
+                  Visitor.Context := Operand_Context;
+                  Visit_And_Resolve_Expr (T.Operand, Visitor);
+               end if;
+               declare
+                  Some_Value : Optional_Tree := Strict_Ada.Qualified
+                    (Selection.Make
+                       (Prefix =>
+                          Identifier.Make ("Standard", T.Source_Pos),
+                        Selector =>
+                          Identifier.Make ("Boolean", T.Source_Pos)),
+                     Identifier.Make ("#True", T.Source_Pos), T.Source_Pos);
+                  --  This is only used for its type
+                  Interp : constant Optional_Tree :=
+                    Property.Make (T.Operand, T.Property_Id);
+                  Interp_Sem : constant Computation_Sem_Ptr :=
+                    new Computation_Semantic_Info;
+                  Old_Sem : constant Computation_Sem_Ptr :=
+                    new Computation_Semantic_Info;
+                  Added : Boolean;
+               begin
+                  Visitor.Context := Operand_Context;
+                  Visit_And_Resolve_Expr (Some_Value, Visitor);
+                  Interp_Sem.Definition := Interp;
+                  Interp_Sem.Resolved_Type :=
+                    Resolved_Type (Resolved_Tree (Some_Value));
+                  Set_Sem_Info (Interp, Root_Sem_Ptr (Interp_Sem));
+                  Old_Sem.Definition := Optional (T'Access);
+                  Interpretations.Add_Interp
+                    (Old_Sem.Interps,
+                     U_Base_Type_Region (Interp_Sem.Resolved_Type), Interp,
+                     Interp_Added => Added);
+                  T.Sem_Info := Root_Sem_Ptr (Old_Sem);
+               end;
+               Visitor.Context := Context;
+               return;
+            end if;
             declare
                Sym : constant Sym_Ptr :=
                  Strict_Ada.Subtype_Of (T.Operand, Visitor.Decl_Region);
@@ -31479,6 +31528,10 @@ package body PSC.Trees.Semantics.Static is
                         or else not Strict_Ada.Has_Default_Discriminants (Sym)
                         or else Strict_Ada.Is_Constant_Object
                           (T.Operand, Visitor.Decl_Region)
+                        or else Unconstrained."="
+                          (Unconstrained.Constrained_Aspect
+                             (T.Operand, Visitor.Decl_Region).Value,
+                           Unconstrained.Is_True)
                       then "#True" else "#False"), T.Source_Pos),
                   T.Source_Pos);
             begin
@@ -31887,8 +31940,16 @@ package body PSC.Trees.Semantics.Static is
       function Is_Unconstrained (Target : Optional_Tree) return Boolean is
       --  Return True if an assignment can change the bounds or discriminants
         (Unconstrained."="
-           (Unconstrained.Constrained_Aspect (Target, Visitor.Decl_Region),
+           (Unconstrained.Constrained_Aspect
+              (Target, Visitor.Decl_Region).Value,
             Unconstrained.Is_False));
+
+      function Depends_On_Object (Target : Optional_Tree) return Boolean is
+      --  Return True if only Target'Constrained tells whether an assignment
+      --  can change the bounds or discriminants
+        (Unconstrained.Constrained_Aspect
+           (Target, Visitor.Decl_Region).Value in
+             Unconstrained.Of_Formal | Unconstrained.Of_Object);
 
       procedure Slide_For_Assignment is
       --  An assignment to an array keeps the bounds of the target
@@ -31957,6 +32018,19 @@ package body PSC.Trees.Semantics.Static is
             return;
          end if;
          Give_Bounds (T.RHS);
+         if Depends_On_Object (Original_LHS) then
+            T.RHS := Strict_Ada.Call
+              (Strict_Ada.Member
+                 (LHS_Type.Associated_Symbol, """slide_if""",
+                  Visitor.Decl_Region, Pos),
+               Lists.Make
+                 ((T.RHS, Copy_Tree (Original_LHS),
+                   Property.Make
+                     (Operand => Copy_Tree (Original_LHS),
+                      Property_Id => Identifier.Make ("@Constrained", Pos),
+                      Source_Pos => Pos))), Pos);
+            return;
+         end if;
          T.RHS := Strict_Ada.Call
            (Strict_Ada.Member
               (LHS_Type.Associated_Symbol, """slide_to""",
@@ -32167,9 +32241,19 @@ package body PSC.Trees.Semantics.Static is
                         then
                            T.RHS := Strict_Ada.Checked_Against
                              (Copy_Tree (Original_LHS), T.RHS,
-                              Strict_Ada.Subtype_Of
+                              (if Strict_Ada.Subtype_Of
+                                 (Original_LHS, Visitor.Decl_Region) = null
+                                 and then Depends_On_Object (Original_LHS)
+                               then Strict_Ada.Extended_Type
+                                 (Original_LHS, Visitor.Decl_Region)
+                                 --  The access type is anonymous
+                               else Strict_Ada.Subtype_Of
+                                 (Original_LHS, Visitor.Decl_Region)),
+                              Visitor.Decl_Region,
+                              Is_Needed => Unconstrained.Is_Allocated
                                 (Original_LHS, Visitor.Decl_Region),
-                              Visitor.Decl_Region);
+                              Depends_On_Object =>
+                                Depends_On_Object (Original_LHS));
                         end if;
                      end if;
                      --  Use LHS type to resolve RHS

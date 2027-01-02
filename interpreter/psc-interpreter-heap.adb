@@ -373,6 +373,13 @@ package body PSC.Interpreter.Heap is
             Stg_Rgn_Of => Null_For_Stg_Rgn (Global_Data_Stg_Rgn)));
       if not Is_Small (Desig) then
          Finalization.Register_Allocated (Context, Ptr.Value'Access);
+         if Type_Descriptor_Ops.Skip_Over_Op_Map (Desig).Type_Kind =
+             Normal_Kind
+           and then not Desig.Is_Polymorphic
+         then
+            --  RM 4.8 (6/3)
+            Finalization.Mark_Constrained (Ptr.Value);
+         end if;
       end if;
       Store_Word
         (Params, 0, To_Address (Ptr.Value'Access)

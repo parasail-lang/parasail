@@ -4430,6 +4430,9 @@ package A2X.Core.Array_Types is
       return Indexed_By is (First + (N - 1))
     function "slide_to"(A, Target : Array_Type) return Array_Type
       renames Slide_To
+    function "slide_if"(A, Target : Array_Type; Is_Constrained : Boolean)
+      return Array_Type
+      --  Like "slide_to" if Is_Constrained, else return A with its own bounds
     function "slide"(A : Array_Type; First, Last : Indexed_By)
       return Array_Type renames Slide
       --  An operation with a quoted name is found through its operands, even
@@ -4809,6 +4812,14 @@ package body A2X.Core.Array_Types is
     function Slide_To(A, Target : Array_Type) return Array_Type is
         return Slide(A, Target.Bounds.First, Target.Bounds.Last)
     end Slide_To
+
+    function "slide_if"(A, Target : Array_Type; Is_Constrained : Boolean)
+      return Array_Type is
+        if Is_Constrained then
+            return Slide(A, Target.Bounds.First, Target.Bounds.Last)
+        end if
+        return A
+    end "slide_if"
 
     procedure Finalize_Component(Comp : in out Component_Type)
       with Import, External_Name => #finalize_component;

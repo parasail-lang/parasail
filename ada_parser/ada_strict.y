@@ -6150,6 +6150,25 @@ package body Ada_Strict_Parser is
       Lists.Append (To, Func);
    end Declare_Fits;
 
+   function Needed_Param (Pos : Src_Pos) return Optional_Tree is
+   --  Return the last parameter of T@Checked.  It is False for an assignment
+   --  to a formal parameter whose actual parameter is unconstrained.
+     (Make_Parameter
+        (Id_Tree ("@N", Pos), Param_Decl.Default_Param,
+         Selection.Make
+           (Prefix => Id_Tree ("Standard", Pos),
+            Selector => Id_Tree ("Boolean", Pos)),
+         Id_Tree ("#True", Pos)));
+
+   function If_Needed (Test : Optional_Tree; Pos : Src_Pos)
+     return Optional_Tree is
+     (Binary.Make
+        (Operator => Binary.Or_Else_Op,
+         Left_Operand => Unary.Make
+           (Operator => Unary.Not_Op, Operand => Id_Tree ("@N", Pos)),
+         Right_Operand => Test,
+         Source_Pos => Pos));
+
    procedure Discriminant_Functions
      (Name : Optional_Tree; Discriminants, Components : Lists.List;
       Result : in out Lists.List;
@@ -6158,7 +6177,7 @@ package body Ada_Strict_Parser is
    --    T@Constrain (D1, D2, ...)  value with only the discriminants set
    --    T@Init_From (C)            T@Init with the discriminants of C
    --    T@Matches (C, V)           whether C and V have the same ones
-   --    T@Checked (C, V)           V, or Constraint_Error if they do not
+   --    T@Checked (C, V, Needed)   V, or Constraint_Error if they do not
    --    T@Present (D1, D2, ..., I, C) whether component I, not counting the
    --                               discriminants, is there.  It is declared
    --                               only if T has variants.
@@ -6265,16 +6284,17 @@ package body Ada_Strict_Parser is
            (Prefix => Local ("Standard"), Selector => Local ("Boolean")),
          Matches);
       Define
-        ("Checked", Lists.Make ((Param ("@C"), Param ("@V"))),
+        ("Checked",
+         Lists.Make ((Param ("@C"), Param ("@V"), Needed_Param (Pos))),
          Copy_Tree (Name),
          Conditional.Make
            (Source_Pos => Pos,
             Kind => Conditional.If_Expr,
-            Cond => Require (Invocation.Make
+            Cond => Require (If_Needed (Invocation.Make
               (Kind => Invocation.Operation_Call,
                Prefix => Hidden (Name, "Matches"),
                Operands => Lists.Make ((Local ("@C"), Local ("@V"))),
-               Source_Pos => Pos)),
+               Source_Pos => Pos), Pos)),
             Then_Part => Local ("@V"),
             Else_Part => Local ("@V")));
 
@@ -6435,21 +6455,25 @@ package body Ada_Strict_Parser is
          Define
            (Make_Operation
               (Hidden (Name, "Checked"), Operation.Function_Operation,
-               Make_Parameters
-                 (Lists.Make ((Id_Tree ("@C", Pos), Id_Tree ("@V", Pos))),
-                  Param_Decl.Default_Param, Copy_Tree (Name),
-                  Null_Optional_Tree),
+               Lists.Make
+                 ((Make_Parameter
+                     (Id_Tree ("@C", Pos), Param_Decl.Default_Param,
+                      Copy_Tree (Name), Null_Optional_Tree),
+                   Make_Parameter
+                     (Id_Tree ("@V", Pos), Param_Decl.Default_Param,
+                      Copy_Tree (Name), Null_Optional_Tree),
+                   Needed_Param (Pos))),
                Copy_Tree (Name)),
             As_Class_Aggregate ((One_Tree, Conditional.Make
               (Source_Pos => Pos,
                Kind => Conditional.If_Expr,
-               Cond => Make_Attribute
+               Cond => If_Needed (Make_Attribute
                  (Invocation.Make
                     (Kind => Invocation.General_Invocation,
                      Prefix => Copy_Tree (Parent),
                      Operands => Lists.Make
                        ((Id_Tree ("@C", Pos), Id_Tree ("@V", Pos))),
-                     Source_Pos => Pos), "Same"),
+                     Source_Pos => Pos), "Same"), Pos),
                Then_Part => Id_Tree ("@V", Pos),
                Else_Part => Id_Tree ("@V", Pos)))));
       end if;

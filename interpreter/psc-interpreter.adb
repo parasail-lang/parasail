@@ -2667,7 +2667,8 @@ package body PSC.Interpreter is
                   if Old_Lock /= 0
                     and then Large_Obj_Lock_Obj (New_Value) = 0
                   then
-                     pragma Assert (Old_Lock in 1 .. Lock_Obj_Limit);
+                     pragma Assert
+                       (Old_Lock in 1 .. Lock_Obj_Limit | Constrained_Mark);
                      Set_Large_Obj_Lock_Obj (Old_Value, 0);
                      Set_Large_Obj_Lock_Obj (New_Value, Old_Lock);
                   end if;
@@ -5064,7 +5065,9 @@ package body PSC.Interpreter is
             RHS_Lock : constant Lock_Obj_Index :=
                          Large_Obj_Lock_Obj (RHS_Value);
          begin
-            if RHS_Lock /= 0 then
+            if RHS_Lock = Constrained_Mark then
+               null;  --  It belongs to the object, not to its value
+            elsif RHS_Lock /= 0 then
                --  Move the lock to RHS_Copy
                pragma Assert (RHS_Lock in 1 .. Lock_Obj_Limit);
                Set_Large_Obj_Lock_Obj (RHS_Value, 0);
@@ -5424,7 +5427,7 @@ package body PSC.Interpreter is
             end if;
 
             --  Now release object itself and its lock
-            if Old_Value_Lock /= 0 and then
+            if Old_Value_Lock not in 0 | Constrained_Mark and then
               Old_Value_Lock /= Enclosing_Lock_Obj  --  Allow lock sharing
             then
                pragma Assert (Old_Value_Lock in 1 .. Lock_Obj_Limit);
@@ -6800,6 +6803,9 @@ package body PSC.Interpreter is
          use Thread_Manager_Data;
       begin
          --  Need to allocate a new lock obj
+         if Last_Lock_Obj + 1 = Constrained_Mark then
+            raise Storage_Error with "too many locks";
+         end if;
          Last_Lock_Obj := Last_Lock_Obj + 1;
          Lock_Obj := Last_Lock_Obj;
          Lock_Obj_Limit := Last_Lock_Obj;  --  For debugging
@@ -16834,7 +16840,8 @@ package body PSC.Interpreter is
                  + Offset_Within_Area (Type_Desc.Num_Components)
                else Large_Obj_Size (Value_To_Copy));
             pragma Assert
-              (Large_Obj_Lock_Obj (Value_To_Copy) in 0 .. Lock_Obj_Limit);
+              (Large_Obj_Lock_Obj (Value_To_Copy) in
+                 0 .. Lock_Obj_Limit | Constrained_Mark);
             New_Obj : constant Word_Type :=
               Allocate_From_Stg_Rgn (Stg_Rgn, Old_Obj_Size, Server_Index);
             Old_Type_Desc : constant Non_Op_Map_Type_Ptr :=
