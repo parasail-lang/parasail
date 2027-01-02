@@ -64,7 +64,10 @@ package body PSC.Ada_Issues is
        U ("having both Add_Named and Add_Unnamed")),
       --  Allow Indexing Aspects on Untagged Types
       (U ("AI22-0136-1"), Ada2Y,
-       U ("an indexing aspect of an untagged type"))
+       U ("an indexing aspect of an untagged type")),
+      --  Easing the use of Unconstrained Objects
+      (U ("AI22-0148-3"), ARG,
+       U ("an unconstrained object, or the aspect Constrained,"))
      );
    --  End of the table
 

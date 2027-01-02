@@ -59,6 +59,7 @@ with PSC.Trees.Semantics.Slice_Views;
 with PSC.Trees.Semantics.Static_Functions;
 with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Strict_Ada;
+with PSC.Trees.Semantics.Unconstrained;
 with PSC.Trees.Visitor;
 
 with PSC.Trees.Annotation;
@@ -28145,14 +28146,13 @@ package body PSC.Trees.Semantics.Static is
       return Result;
    end Type_Of_Interval;
 
-   procedure Set_Array_Bounds
+   procedure Add_Array_Prefix
      (Visitor : in out Sem_Second_Pass_Visitor; Sym : Sym_Ptr;
-      Value : in out Optional_Tree) is
-   --  Value is the initial value of an object of the array subtype Sym.
-   --  Make its bounds match those of Sym.
+      Value : Optional_Tree) is
+   --  Value is for an object of the array subtype Sym.  Give each aggregate
+   --  in it the name of the subtype.
       Pos : constant Source_Positions.Source_Position :=
         Find_Source_Pos (Value);
-      Low : Optional_Tree;
 
       procedure Add_Prefix (OT : Optional_Tree) is
       --  Give each aggregate the name of the subtype, for the bounds of
@@ -28208,6 +28208,19 @@ package body PSC.Trees.Semantics.Static is
          end if;
       end Add_Prefix;
    begin
+      Add_Prefix (Value);
+   end Add_Array_Prefix;
+
+   procedure Set_Array_Bounds
+     (Visitor : in out Sem_Second_Pass_Visitor; Sym : Sym_Ptr;
+      Value : in out Optional_Tree) is
+   --  Value is the initial value of an object of the array subtype Sym.
+   --  Make its bounds match those of Sym.
+      Pos : constant Source_Positions.Source_Position :=
+        Find_Source_Pos (Value);
+      Low : Optional_Tree;
+
+   begin
       if Sym = null or else not Strict_Ada.Is_Array (Sym) then
          return;
       end if;
@@ -28215,7 +28228,7 @@ package body PSC.Trees.Semantics.Static is
       if Is_Null (Low) then
          return;
       end if;
-      Add_Prefix (Value);
+      Add_Array_Prefix (Visitor, Sym, Value);
       Value := Strict_Ada.Call
         (Strict_Ada.Member (Sym, """slide""", Visitor.Decl_Region, Pos),
          Lists.Make
@@ -28851,19 +28864,10 @@ package body PSC.Trees.Semantics.Static is
                                  T.Obj_Type, Visitor.Decl_Region));
                         end;
                      elsif not T.Is_Const then
-                        if Strict_Ada.Has_Discriminants (Sym)
-                          and then not Strict_Ada.Is_Constrained (Sym)
-                          and then not Strict_Ada.Has_Default_Discriminants
-                            (Sym)
-                          and then Ada.Strings.Fixed.Index
-                            (Sym_Name (New_Obj), "@") = 0
-                        then
-                           --  RM 3.3.1 (5/2)
-                           Sem_Error
-                             ("an object of a type with discriminants needs "
-                              & "a constraint or an initial value",
-                              Find_Source_Pos (T.Obj_Type));
-                        end if;
+                        Unconstrained.Check_Variable
+                          (T, Visitor.Decl_Region,
+                           Is_Limited =>
+                             Is_Limited_Here (Obj_Sem.Resolved_Type));
                         Check_Default (New_Obj, Sym);
                         T.Obj_Value := Strict_Ada.Default_Object
                           (Strict_Ada.Default_Value
@@ -29022,6 +29026,15 @@ package body PSC.Trees.Semantics.Static is
              else Visitor.Decl_Region));
          --  The name of the parent of an extension means something else
          --  within the extension
+         if T.Sem_Info /= null and then not T.Is_Ref
+           and then Not_Null (T.Obj_Type)
+           and then Object_Sem_Ptr (T.Sem_Info).Originating_Module /= null
+         then
+            Unconstrained.Check_Component
+              (T, Visitor.Decl_Region,
+               Is_Limited => Is_Limited_Here
+                 (Object_Sem_Ptr (T.Sem_Info).Resolved_Type));
+         end if;
       end if;
       if Visitor.Mode in Analyze_Exprs and then Is_Strict (Visitor) then
          Check_Object_Freezing (T, Visitor.Decl_Region);
@@ -29606,6 +29619,8 @@ package body PSC.Trees.Semantics.Static is
         and then not Declared_Arrays.Contains (Type_Sem.Associated_Symbol)
       then
          Declared_Arrays.Append (Type_Sem.Associated_Symbol);
+         Unconstrained.Check_Array_Type
+           (Type_Sem.Associated_Symbol, Visitor.Decl_Region);
       end if;
 
       if T.Is_New_Type and then PSC.Ada_Aspects.Has_Access_Contracts
@@ -31164,6 +31179,22 @@ package body PSC.Trees.Semantics.Static is
          if Id_Str = "@Default_Object" and then Is_Strict (Visitor) then
             Interface_Rules.Check_Not_Abstract
               (T.Operand, Visitor.Decl_Region, "The type of an allocator");
+            if Tree_Ptr_Of (T.Operand).all not in Invocation.Tree then
+               declare
+                  Is_Legal : Boolean;
+                  Equiv : Optional_Tree;
+               begin
+                  Unconstrained.Check_Allocator
+                    (T.Operand, Visitor.Decl_Region, Is_Legal);
+                  if not Is_Legal then
+                     --  Avoid other messages
+                     Equiv := Identifier.Make (Null_Str, T.Source_Pos);
+                     Visit (Equiv, Visitor);
+                     T.Sem_Info := Sem_Info (Equiv);
+                     return;
+                  end if;
+               end;
+            end if;
          end if;
 
          if Id_Str in "@Default" | "@Default_Object" | "@Constraint" | "@Same"
@@ -31469,7 +31500,7 @@ package body PSC.Trees.Semantics.Static is
                     (Prefix => Identifier.Make ("Standard", T.Source_Pos),
                      Selector => Identifier.Make ("Boolean", T.Source_Pos)),
                   Identifier.Make
-                    ((if Strict_Ada.Is_Definite
+                    ((if Unconstrained.Is_Definite
                         (T.Operand, Visitor.Decl_Region)
                       then "#True" else "#False"), T.Source_Pos),
                   T.Source_Pos);
@@ -31853,6 +31884,12 @@ package body PSC.Trees.Semantics.Static is
            (Invocation.Tree (Tree_Ptr_Of (T.LHS).all).Operands, 1)
          else T.LHS);
 
+      function Is_Unconstrained (Target : Optional_Tree) return Boolean is
+      --  Return True if an assignment can change the bounds or discriminants
+        (Unconstrained."="
+           (Unconstrained.Constrained_Aspect (Target, Visitor.Decl_Region),
+            Unconstrained.Is_False));
+
       procedure Slide_For_Assignment is
       --  An assignment to an array keeps the bounds of the target
          LHS_Type : constant Type_Sem_Ptr :=
@@ -31910,6 +31947,13 @@ package body PSC.Trees.Semantics.Static is
            or else not Strict_Ada.Is_Array (LHS_Type.Associated_Symbol)
            or else Is_Private_Here (LHS_Type)
          then
+            return;
+         end if;
+         if Is_Unconstrained (Original_LHS)
+         then
+            --  The target gets the bounds of the value
+            Add_Array_Prefix
+              (Visitor, LHS_Type.Associated_Symbol, T.RHS);
             return;
          end if;
          Give_Bounds (T.RHS);
@@ -32119,11 +32163,14 @@ package body PSC.Trees.Semantics.Static is
                            Visitor.Decl_Region);
                         T.RHS := Strict_Ada.Checked_For_Object
                           (T.RHS, Original_LHS, Visitor.Decl_Region);
-                        T.RHS := Strict_Ada.Checked_Against
-                          (Copy_Tree (Original_LHS), T.RHS,
-                           Strict_Ada.Subtype_Of
-                             (Original_LHS, Visitor.Decl_Region),
-                           Visitor.Decl_Region);
+                        if not Is_Unconstrained (Original_LHS)
+                        then
+                           T.RHS := Strict_Ada.Checked_Against
+                             (Copy_Tree (Original_LHS), T.RHS,
+                              Strict_Ada.Subtype_Of
+                                (Original_LHS, Visitor.Decl_Region),
+                              Visitor.Decl_Region);
+                        end if;
                      end if;
                      --  Use LHS type to resolve RHS
                      Visit_And_Resolve_Expr
@@ -33830,9 +33877,36 @@ package body PSC.Trees.Semantics.Static is
                Prop : Property.Tree renames
                  Property.Tree (Tree_Ptr_Of (T.Prefix).all);
                Prefix_Copy : Optional_Tree := Copy_Tree (Prop.Operand);
+               Array_Sym : Sym_Ptr := null;
+               Is_Empty : Optional_Tree := Null_Optional_Tree;
+               --  Whether there is no row to ask for its bounds
             begin
                Sym := Strict_Ada.Type_Symbol
                     (Prop.Operand, Visitor.Decl_Region);
+               if Sym = null and then Num > 1 then
+                  Array_Sym := Strict_Ada.Subtype_Of
+                    (Prop.Operand, Visitor.Decl_Region);
+                  if Array_Sym /= null
+                    and then Strict_Ada.Is_Array (Array_Sym)
+                    and then Strict_Ada.Find (Array_Sym, "First_1") /= null
+                  then
+                     --  The subtype has the bounds
+                     Sym := Array_Sym;
+                  elsif Array_Sym = null then
+                     Array_Sym := Strict_Ada.Extended_Type
+                       (Prop.Operand, Visitor.Decl_Region);
+                  end if;
+                  if Array_Sym /= null
+                    and then Strict_Ada.Designated_Type (Array_Sym) /= null
+                  then
+                     Array_Sym := Strict_Ada.Designated_Type (Array_Sym);
+                  end if;
+                  if Array_Sym /= null
+                    and then not Strict_Ada.Is_Array (Array_Sym)
+                  then
+                     Array_Sym := null;
+                  end if;
+               end if;
                if Sym /= null then
                   Equiv := Attribute_Of_Subtype
                     (Visitor, Sym, Prop_Name, Num, Pos);
@@ -33841,6 +33915,25 @@ package body PSC.Trees.Semantics.Static is
                   Add_Implicit_Dereference (Prefix_Copy, Visitor.Decl_Region);
                   Equiv := Prefix_Copy;
                   for I in 2 .. Num loop
+                     if Array_Sym /= null then
+                        declare
+                           Test : constant Optional_Tree := Binary.Make
+                             (Binary.Equal_Op,
+                              Property.Make
+                                (Operand => Copy_Tree (Equiv),
+                                 Property_Id => Identifier.Make
+                                   ("@Length", Pos),
+                                 Source_Pos => Pos),
+                              Identifier.Make ("0", Pos),
+                              Source_Pos => Pos, Is_Predefined => True);
+                        begin
+                           Is_Empty :=
+                             (if Is_Null (Is_Empty) then Test
+                              else Binary.Make
+                                (Binary.Or_Else_Op, Is_Empty, Test,
+                                 Source_Pos => Pos));
+                        end;
+                     end if;
                      Equiv := Invocation.Make
                        (Kind => Invocation.Container_Indexing,
                         Prefix => Equiv,
@@ -33856,6 +33949,18 @@ package body PSC.Trees.Semantics.Static is
                     (Operand => Equiv,
                      Property_Id => Identifier.Make (Prop_Name, Pos),
                      Source_Pos => Pos);
+                  if Not_Null (Is_Empty) then
+                     --  The bounds of the rows of an empty array are not
+                     --  recorded, so say that the rows are empty, too
+                     Equiv := Conditional.Make
+                       (Source_Pos => Pos,
+                        Kind => Conditional.If_Expr,
+                        Cond => Is_Empty,
+                        Then_Part => Strict_Ada.Bound_Of_No_Row
+                          (Array_Sym, Prop_Name, Num, Visitor.Decl_Region,
+                           Pos),
+                        Else_Part => Equiv);
+                  end if;
                end if;
             end;
          elsif Prop_Name = "@Val"

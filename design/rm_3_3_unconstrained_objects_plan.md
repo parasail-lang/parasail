@@ -1,6 +1,6 @@
 # Plan: unconstrained objects (AI22-0148-3)
 
-Status: plan, revised after the answers of the user on 2027-01-01 (section 7). Nothing is implemented. Written from AI22-0148-3/04
+Status: plan, revised after the answers of the user on 2027-01-01 (section 7). Being implemented since 2027-01-01; step 1 is done. Written from AI22-0148-3/04
 (2026-12-07, ARG Approved), with the corrections in the problems file.
 
 Material in `ACATS_2Y/Tests_AI22-0148-3`: the objectives (`Unconstrained_Objects_Objectives.txt`), 18 tests, and the
@@ -71,29 +71,31 @@ object. If an unconstrained X is passed to a formal F of a constrained subtype, 
 says nothing, then `G'Constrained` is True. GNAT does this, too. So a mark in the object would be wrong, and the information has
 to come with the call, as a hidden parameter (decided by the user, 2027-01-01).
 
-*Who passes it.* Every call of an operation that has an `in out` or `out` parameter whose type is composite and has an
-unconstrained first subtype: an array type without bounds, a type with discriminants, or a class-wide type. Only the type decides,
-so that the two sides agree for overriding and renamed operations, access-to-subprogram types, and formal subprograms, whose
-subtypes and aspects can differ.
+*Who passes it.* Every call of an operation that has an `in out` or `out` parameter whose nominal subtype is an unconstrained composite one: an
+array subtype without bounds, a subtype with discriminants but no constraint, or a class-wide subtype.
 
 *The value* is that of `Constrained_Aspect` for the actual: True or False if it is known, and the caller's own
-hidden parameter for a formal (`Of_Actual`). One Boolean for each such parameter.
+hidden parameter for a formal (`Of_Actual`).
 
-*How it is passed.* Two ways, with the same meaning:
+*How it is passed* (decided by the user, 2027-01-01, in place of a word set before the call): each such formal has a hidden
+parameter of its own, a Boolean, which is a real parameter in the profile. There is no state outside the call, and no packing of several
+Booleans into a word. So nothing has to be saved for an entry call, for another thread, or when an exception comes between, and the
+hidden parameter can be used in nested subprograms like any other.
 
-| | How | For and against |
-|---|---|---|
-| a1 | real parameters in the profile, added in the semantic phase | plain, but every place that builds or compares a profile has to know them: wrappers, operation maps, entries, imported operations |
-| **a2** | one word with a bit for each parameter, set by an instruction just before the call, and read at the start of the body | no change of profiles. It is how `Note_Collection` tells `"new_object"` its collection. A call of an entry has to put the word into its queue element, since another thread executes the body |
+*The two sides have to agree* on the parameters, which is to be checked for each kind of call in step 2:
 
-I recommend (a2). Nothing may be executed between the instruction and the call, so it comes after the evaluation of the operands. A
-body that needs the word copies it into a local variable first. It needs the word only if it assigns to
-the parameter as a whole, uses `'Constrained`, or passes it on.
+* Overriding, a body and its declaration, and access-to-subprogram types need subtype conformance, so the nominal subtypes match statically, and both sides
+  have the same hidden parameters.
+* A renaming as a declaration and a formal subprogram need only mode conformance, so one side can have a constraint and the other none. The call has to
+  follow the profile of the operation that is executed, perhaps by a wrapper.
+* An inherited operation of a derived type has the profile of the parent's operation, also if the derived type has a constraint.
+* Wrappers that the front end generates have to pass the parameter on. Entries carry it with the other parameters.
+* Operations of the library in ParaSail syntax and imported ones have no hidden parameters.
 
-*If the formal has a constraint or `Constrained => True`*, its body does not look at the word.
+*If the formal has a constraint*, it has no hidden parameter. If it has `Constrained => True`, its body does not look at the parameter.
 
 *If the formal has `Constrained => False`*, a call is illegal if the actual is known to be constrained. Otherwise the body begins with a check
-that the bit is False, and raises `Constraint_Error` (P13). This covers actuals that are formal parameters or dereferences, and calls in generic
+that the hidden parameter is False, and raises `Constraint_Error` (P13). This covers actuals that are formal parameters or dereferences, and calls in generic
 bodies through a formal subprogram, with no work for the caller. The check comes before the declarations of the body, so that no handler of the body sees the exception.
 
 *A dereference* mostly needs nothing at run time, since the aspect belongs to the access type (paragraph E). The exception is `Of_Object`:
@@ -209,6 +211,52 @@ note of 2027-01-01.
 
 Step 2 is the risky one. Steps 1 and 3 give a user most of the AI.
 
+### Done
+
+**Step 1** (2027-01-01). The new package `PSC.Trees.Semantics.Unconstrained` has the rules: `Is_Definite` (it replaces that of
+`Strict_Ada`), `Has_Initial_Value`, the checks of variables, components, array types and allocators with the calls of `Log_Use`, and
+`Constrained_Aspect`, as yet only with the values `Is_True` and `Is_False`. What was learned:
+
+* `Obj_Decl.Tree` has a new flag `Starts_Empty`, since the front end replaces the missing initial value of a variable by a default, so an
+  assignment could not tell any more that there was none.
+* An assignment to an object whose aspect is `Is_False` leaves out `"slide_to"` and `T@Checked`; nothing else was needed for components, elements,
+  and the element of a loop `for E of A`.
+* Several violations of Ada 2022 were accepted silently and are errors now: a variable, component or allocator of a class-wide subtype, or one with
+  unknown discriminants, without an initial value; `new String`; an array with such components for a definite formal type.
+* `[]` for an unconstrained array had useless bounds. Now it has those of RM 4.3.3 (26.1/5), and raises `Constraint_Error` if the first value of the
+  index subtype has no predecessor. An uninitialized `S : String;` is the same expression. For `type Level is range -3 .. 3` the exception is not raised,
+  although `Level'Base'First` is -3 here: GNAT has a wider base range, and the value -4 can be represented.
+* The engine keeps an array of two dimensions as an array of rows, so an empty one doesn't know the bounds of its rows. `X'First (2)` used to fail; now it
+  takes the bounds of the subtype if there are any, else says that the rows are empty. For a function result such as `(1 .. 0 => (1 .. 5 => 0))` the length of
+  the second dimension is therefore 0, not 5.
+* `run_acats.py` runs B330001 and B32104A with `-require-status ada22`, since the AI allows some of their errors.
+* No complaint is given within an instance: the generic unit itself is checked, and so are the actual types. The run-time library depends on this, as
+  `Ada.Containers.Indefinite_Vectors` renames `Vectors`, whose body has an allocator `new Element_Type` in `Set_Length`.
+* A formal object of mode `in out` is a variable without an initial value in the sample instance of its generic unit. The flag `Is_Generic_Formal` of
+  `Obj_Decl.Tree` keeps it from being taken for an unconstrained one; whether it is constrained depends on the actual (step 5).
+* The value of a generated conditional expression can be analyzed in another region than the one where it is used. `Conditional_Action` of the code generator
+  went on with the wrong region after it, so that a function of a package with `return "";` failed. It restores the original region now.
+* Not done, and not part of the AI: in an array aggregate with more than one association, a choice that is not static is an error (RM 4.3.3 (17)).
+  `(X'First => '<', others => '-')` for an X that is not static is accepted silently.
+* Not done either: a string literal is accepted as a prefix, as in `"abcd" (1 .. 2)`, which is not a name (RM 4.1 (2/5)).
+* An index constraint with the name of a subtype, such as `C (Boolean)`, is kept as `T@Constraint`, not as `T@First_1`. Each test of whether an
+  array is constrained has to look for both.
+* C360003 fails only in Test D (tags, step 6), C331001 only in Test G (the aspect on a variable, step 3), B331001 only for
+  `Constrained => True` (step 3).
+
+### Step 2 in detail
+
+* The hidden parameter of P is named `P@Constrained`. Users of `Of_Actual` refer to this name, also from nested subprograms.
+* It is added where the nominal subtypes are known, so in the semantic phase or in code generation, not in the parser.
+* About 340 places in the semantic phase look at the list of the inputs of an operation (69 of them in `psc-trees-semantics-static.adb`), for overload resolution,
+  conformance, overriding and so on. None of them should see the additional parameters. So the first attempt is to add them in code generation only, after the
+  other inputs: in the parameter area of the body (`Operation_Action`), and in `Emit_Call`. Both take the profile from the declaration of the operation, so a
+  direct call and its body agree by construction. Calls that are not direct (dispatching, access-to-subprogram, formal subprograms, entries) have to be tried one by one.
+* `Operation.Tree` gets a list `Hidden_Inputs` beside `Operation_Inputs`, of parameters `P@Constrained : Boolean`. They are declared in the region of the
+  parameters once the types of these are known, so their index, which is their place in the parameter area, follows that of the last input. `Call_Semantic_Info`
+  gets a list of the values. In `psc-trees-semantics-dynamic.adb` about 15 places that count or visit the inputs of a call or a body use both lists.
+* The value for an actual is an expression that the semantic phase attaches to the call, since only it knows the names.
+
 ## 6. Risks
 
 * *Renamings and references into an object.* A renaming of a component, a loop `for E of S`, or a slice passed by
@@ -237,7 +285,7 @@ Answered by the user on 2027-01-01:
       nonlimited variable;
     * P13: the run-time check for an actual that is not known to be constrained (the user asked for a dynamic rule, 2027-01-01);
     * P16: an actual subtype with `Constrained => False` does not match a formal array type that says nothing.
+10. Each nominally unconstrained `in out` or `out` formal has its own hidden parameter in the profile (3.2). This replaces the earlier answer, one word
+    set just before the call, which is a global variable.
 
-Open:
-
-10. **(a1) or (a2)** for the hidden parameter in 3.2? I recommend (a2), the word that is set just before the call.
+The user said on 2027-01-01 to go ahead with the steps.

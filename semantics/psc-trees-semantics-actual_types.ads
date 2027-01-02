@@ -58,6 +58,12 @@ package PSC.Trees.Semantics.Actual_Types is
    --  see Interface_Rules.  Nothing is reported if a property of the type is
    --  not known.
 
+   function Has_Unknown_Discriminants
+     (Sym : Symbols.Sym_Ptr; Place : Symbols.Region_Ptr) return Boolean;
+   --  Return True for "type T (<>) is private", for a formal type like that,
+   --  and for one that is derived from it and has no discriminants of its
+   --  own, as seen from region Place
+
    function Place_Of (From : Symbols.Region_Ptr) return Symbols.Region_Ptr;
    --  Return the region where the instance is that declares the actual types
    --  in region From, or From itself in the sample of a generic unit

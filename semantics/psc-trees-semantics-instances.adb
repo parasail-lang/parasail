@@ -909,6 +909,9 @@ package body PSC.Trees.Semantics.Instances is
                  (if Not_Null (Param.Param_Default)
                   then Deep_Copy (Param.Param_Default)
                   else Any_Value (Param.Param_Type))));
+            Obj_Decl.Tree
+              (Tree_Ptr_Of (Lists.Nth_Element (Result, 1)).all)
+                .Is_Generic_Formal := True;
          end;
 
       elsif T in Operation.Tree then

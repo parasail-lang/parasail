@@ -617,10 +617,6 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Is_Constrained (Sym : Symbols.Sym_Ptr) return Boolean;
    --  Return True if record type Sym has no discriminants, or a constraint
 
-   function Is_Definite (Mark : Optional_Tree; From : Symbols.Region_Ptr)
-     return Boolean;
-   --  Return True if a component can be of the subtype Mark, RM 3.3 (23/3)
-
    function Has_Default_Discriminants (Sym : Symbols.Sym_Ptr)
      return Boolean;
 
@@ -668,6 +664,12 @@ package PSC.Trees.Semantics.Strict_Ada is
    function Has_Iterated_Component (Operands : Lists.List) return Boolean;
    --  Return True if one of the operands of an aggregate is like
    --  "for I in S => Value"
+
+   function Bound_Of_No_Row
+     (Sym : Symbols.Sym_Ptr; Attribute : String; Dimension : Positive;
+      From : Symbols.Region_Ptr; Pos : Position) return Optional_Tree;
+   --  Return an expression for the attribute, "@First", "@Last" or "@Length",
+   --  of the given dimension of an empty array of type Sym
 
    type Aggregate_Problem is record
       Text  : Strings.U_String := Strings.Null_U_String;

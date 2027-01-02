@@ -1,0 +1,47 @@
+*** arrays.adb
+S: 1 0 ""
+S: 1 5 "hello"
+T: 2 4 "ell"
+S: 4 4 "l"
+S: 7 8 "ab"
+S: 1 3 "cde"
+S: 1 6 "cdecde"
+S: 1 6 "cxycde"
+S: 1 6 "------"
+S: 1 0 ""
+A slice is constrained: 1 3 "abc"
+Counts:-3-4 0
+Counts:-3-2 5
+Grid: 0 0  0
+Grid: 2 3 ac
+Text: 1 8 "derived!"
+Text: 1 15 "view conversion"
+Numbers: 3
+Names: 1 2 "ab"
+Lists: 1 2 "pq"
+Repeated: 1 6 "ababab"
+Worker: 1 7 "one two"
+No empty array
+Exit status 0
+*** components.adb
+,,unknown,--,none
+George,Washington,Mt Vernon,--,abc
+George,W.,Mt Vernon,--,abc
+George,Washington,Mt Vernon,--,abc
+X,Y,unknown,--,none
+ 2 TRUE
+Code is constrained
+Data is constrained
+George,Washington!,Mount Vernon,--,abc
+George,Washington!,Mt Vernon,--,abc
+Abraham,Lincoln,Springfield,--,none
+ 0
+eleven.three.seven.
+ 0q
+r 0
+abcde
+name..more
+n12m
+longer text
+defgh
+Exit status 0

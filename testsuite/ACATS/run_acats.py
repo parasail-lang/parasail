@@ -66,6 +66,11 @@ ERROR_TAG = re.compile(
 MESSAGE = re.compile(r'^(\S+?):(\d+):(\d+):?\s+(.*)$')
 
 
+# Flags of the interpreter for tests whose errors are allowed by an Ada Issue
+# that is approved, but is not part of Ada 2022 (AI22-0148-3)
+FLAGS = {'B32104A': ['-require-status', 'ada22', '-all-ai-uses'],
+         'B330001': ['-require-status', 'ada22']}
+
 DELAYS = {'Switch_To_New_Task': '0.2', 'Clear_Ready_Queue': '0.6'}
 
 
@@ -247,7 +252,8 @@ class Runner:
             is_b = group.startswith('B')
             # There is no operation Zzz, so nothing is executed
             status, output = self.execute(
-                work, (['-all-errors'] if is_b else []) + names,
+                work, (['-all-errors'] if is_b else []) +
+                FLAGS.get(base.upper(), []) + names,
                 ['-command', 'Zzz' if is_b else name])
             end = datetime.datetime.now()
             self.save_log(base, output)

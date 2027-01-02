@@ -24,6 +24,14 @@ Exit status 0
 ==TRUE
 ccTRUE
 Exit status 0
+*** constraint_by_name.adb
+ 2 4 2 5 8 6
+S is constrained
+B is constrained
+P.all is constrained
+T (2) is constrained
+R.F is constrained
+Exit status 0
 *** controlled_components.adb
 param param 
 new g1 
@@ -31,6 +39,23 @@ g1 g2
 g1 g2 
 changed too abc one abc abc changed too abc 
 abzz
+Exit status 0
+*** empty_bounds.adb
+ 1 0
+GREEN RED
+-3-4
+ 5 4
+ce 3
+ 1c 1d 1e 1c 1d 1e
+ce 3
+ 1c 1d 1e 1c 7d 1e
+Red has no predecessor
+0 has no predecessor
+Exit status 0
+*** formal_array_object.adb
+ 5 7 2
+ 2 3 2
+ 3 6 ----
 Exit status 0
 *** iterated_components.adb
  1 4: 10 20 30 40

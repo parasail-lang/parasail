@@ -65,6 +65,7 @@ with PSC.Trees.Semantics.Stable_Properties;
 with PSC.Trees.Semantics.Static_Functions;
 with PSC.Trees.Semantics.Preelaboration;
 with PSC.Trees.Semantics.Slice_Views;
+with PSC.Trees.Semantics.Unconstrained;
 package body PSC.Trees.Semantics.Strict_Ada is
 
    use PSC.Symbols;
@@ -1740,13 +1741,17 @@ package body PSC.Trees.Semantics.Strict_Ada is
             Row : constant Sym_Ptr := Find (Sym, "Row");
             Comp_Sym : constant Sym_Ptr := Comp;
             Comp_Value : Optional_Tree;
+            Problem : Aggregate_Problem;
          begin
             if Is_Null (Low) then
                Low := Bound (Sym, "First", 1, From, Pos);
                High := Bound (Sym, "Last", 1, From, Pos);
             end if;
             if Is_Null (Low) then
-               return Null_Optional_Tree;
+               --  An unconstrained array starts as an empty one, with the
+               --  first value of the index subtype as its lower bound
+               return Array_Aggregate
+                 (Sym, Lists.Empty_List, From, Pos, Problem);
             end if;
             Comp_Value :=
               (if Row /= null
@@ -1917,6 +1922,8 @@ package body PSC.Trees.Semantics.Strict_Ada is
          and then Subtree_Image
            (Invocation.Tree (Tree_Ptr_Of (OT).all).Prefix) = """new_object""");
 
+      procedure Fail (Message : String; Where : Optional_Tree);
+
       function Value (Item : Optional_Tree; Is_Copied : Boolean := False)
         return Optional_Tree is
       --  Return the value for a component.  Is_Copied is True if a copy of a
@@ -1928,6 +1935,15 @@ package body PSC.Trees.Semantics.Strict_Ada is
          Result : Optional_Tree := OT;
       begin
          if Is_Box (OT) then
+            if Row = null and then Find (Sym, "Initial_Comp") = null
+              and then Comp /= null and then Not_Null (Comp.Definition)
+              and then not Unconstrained.Has_Initial_Value
+                (Type_Decl.Tree (Tree_Ptr_Of (Comp.Definition).all)
+                   .Type_Definition, From)
+            then
+               Fail ("a component of an indefinite subtype needs a value",
+                     Item);
+            end if;
             Result :=
               (if Row /= null
                then Default_Value
@@ -2556,12 +2572,61 @@ package body PSC.Trees.Semantics.Strict_Ada is
          end if;
       end Check_Associations;
 
+      function Empty_Array return Optional_Tree is
+      --  Return an empty array with the first value of the index subtype as
+      --  its lower bound, RM 4.3.3 (26.1/5).  This raises Constraint_Error if
+      --  that value has no predecessor.  The base range of "range -3 .. 3" is
+      --  no wider than that, but its predecessors can be represented.
+         Is_Signed : constant Boolean :=
+           not Is_Modular (Index) and then Enumeration_Root (Index) = null;
+
+         function Attribute (Name : String) return Optional_Tree is
+           (Property.Make
+              (Operand => Reference_To (Index, From, Pos),
+               Property_Id => Id ("@" & Name, Pos),
+               Source_Pos => Pos));
+
+         function Empty return Optional_Tree is
+           (Call
+              (Member (Sym, """create""", From, Pos),
+               Lists.Make
+                 ((Interval
+                     (Attribute ("First"),
+                      Call (Attribute ("Pred"),
+                            Lists.Make ((1 => Attribute ("First"))), Pos),
+                      Pos),
+                   Id ("null", Pos))), Pos));
+      begin
+         return Conditional.Make
+           (Source_Pos => Pos,
+            Kind => Conditional.If_Expr,
+            Cond => Require
+              (Binary.Make
+                 (Binary.Greater_Op,
+                  (if Is_Signed
+                   then Call (Attribute ("Pos"),
+                              Lists.Make ((1 => Attribute ("First"))), Pos)
+                   else Attribute ("First")),
+                  (if Is_Signed
+                   then Property.Make
+                     (Operand => Standard_Integer (Pos),
+                      Property_Id => Id ("@First", Pos), Source_Pos => Pos)
+                   else Attribute ("Base_First")),
+                  Source_Pos => Pos, Is_Predefined => True), From, Pos),
+            Then_Part => Empty,
+            Else_Part => Empty);
+      end Empty_Array;
+
    begin  --  Array_Aggregate
       Check_Associations;
       if Failed then
          return Null_Optional_Tree;
       elsif Num_Iterators > 0 then
          return By_Iteration;
+      elsif Lists.Is_Empty (Operands) and then Index /= null
+        and then Is_Null (Low_Bound)
+      then
+         return Empty_Array;
       end if;
 
       Result :=
@@ -2633,6 +2698,31 @@ package body PSC.Trees.Semantics.Strict_Ada is
 
       return (if Has_Bounds then Result else Null_Optional_Tree);
    end Array_Aggregate;
+
+   function Bound_Of_No_Row
+     (Sym : Sym_Ptr; Attribute : String; Dimension : Positive;
+      From : Region_Ptr; Pos : Position) return Optional_Tree is
+
+      function Index_First return Optional_Tree is
+        (Property.Make
+           (Operand => Reference_To
+              (Find (Row_Type (Sym, Dimension), "Index_1"), From, Pos),
+            Property_Id => Id ("@First", Pos),
+            Source_Pos => Pos));
+   begin
+      if Attribute = "@Length" then
+         return Id ("0", Pos);
+      elsif Attribute = "@First" then
+         return Index_First;
+      end if;
+      return Call
+        (Property.Make
+           (Operand => Reference_To
+              (Find (Row_Type (Sym, Dimension), "Index_1"), From, Pos),
+            Property_Id => Id ("@Pred", Pos),
+            Source_Pos => Pos),
+         Lists.Make ((1 => Index_First)), Pos);
+   end Bound_Of_No_Row;
 
    function In_Parentheses (OT : Optional_Tree) return Optional_Tree is
    begin
@@ -3562,19 +3652,6 @@ package body PSC.Trees.Semantics.Strict_Ada is
       end loop;
       return False;
    end Is_Class_Wide_Subtype;
-
-   function Is_Definite (Mark : Optional_Tree; From : Region_Ptr)
-     return Boolean is
-      Sym : constant Sym_Ptr := Type_Symbol (Mark, From);
-   begin
-      return Sym = null
-        or else
-          (not Is_Class_Wide (Mark)
-           and then not Is_Class_Wide_Subtype (Sym)
-           and then (not Is_Array (Sym) or else Find (Sym, "First_1") /= null)
-           and then
-             (Is_Constrained (Sym) or else Has_Default_Discriminants (Sym)));
-   end Is_Definite;
 
    function Is_Named_Number (Sym : Sym_Ptr) return Boolean is
      (Sym /= null and then Sym.Kind = Object_Sym_Kind

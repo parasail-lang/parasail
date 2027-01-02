@@ -58,6 +58,11 @@ package PSC.Trees.Obj_Decl is
       --  True if a renaming of a value has been turned into a constant
       Is_Aliased : Boolean := False;
       --  True for an object or component of strict Ada that is aliased
+      Starts_Empty : Boolean := False;
+      --  True for a variable of strict Ada that is an unconstrained array
+      --  and has no initial value; see PSC.Trees.Semantics.Unconstrained
+      Is_Generic_Formal : Boolean := False;
+      --  True for a formal object, in the sample instance of a generic unit
    end record;
 
    function Make

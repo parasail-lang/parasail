@@ -32,6 +32,7 @@ with PSC.Trees.Qualifier;
 with PSC.Trees.Semantics.Interface_Rules;
 with PSC.Trees.Semantics.Preelaboration;
 with PSC.Trees.Semantics.Strict_Ada;
+with PSC.Trees.Semantics.Unconstrained;
 package body PSC.Trees.Semantics.Actual_Types is
 
    use Symbols;
@@ -344,8 +345,6 @@ package body PSC.Trees.Semantics.Actual_Types is
 
    function Has_Unknown_Discriminants (Sym : Sym_Ptr; Place : Region_Ptr)
      return Boolean is
-   --  Return True for "type T (<>) is private", for a formal type like that,
-   --  and for one that is derived from it and has no discriminants of its own
       Next : Sym_Ptr := Sym;
       From : Region_Ptr := Place;
    begin
@@ -373,7 +372,7 @@ package body PSC.Trees.Semantics.Actual_Types is
    function Is_Definite
      (Mark : Optional_Tree; Sym : Sym_Ptr; From, Place : Region_Ptr)
       return Boolean is
-     (Strict_Ada.Is_Definite (Mark, From)
+     (Unconstrained.Is_Definite (Mark, From)
       and then not Has_Unknown_Discriminants (Sym, Place));
 
    function Discriminants_Of (Sym : Sym_Ptr) return Lists.List is

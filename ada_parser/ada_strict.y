@@ -372,7 +372,8 @@ id_list :
 object_declaration :
     id_list ':' object_qualifier object_type opt_init opt_aspects ';' {
         Check_Aspects ($6.List, An_Object);
-        Check_Object_Type ($4, Has_Value => Not_Null ($5.Tree));
+        Check_Object_Type
+          ($4, Has_Value => Not_Null ($5.Tree) or else not $3.Flag.Is_Constant);
         No_Global ($6.List);
         No_Predicate ($6.List);
         $$ := (One_List, Make_Objects
@@ -13208,7 +13209,7 @@ package body Ada_Strict_Parser is
         and then not Has_Value
         and then Is_Box_Index (Lists.Nth_Element (Obj_Type.Def_List, 1))
       then
-         Complain ("an array of an unconstrained type needs an initial value",
+         Complain ("a constant of an unconstrained type needs a value",
                    Obj_Type.Def_Pos);
       end if;
    end Check_Object_Type;

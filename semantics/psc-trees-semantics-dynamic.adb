@@ -21086,6 +21086,7 @@ package body PSC.Trees.Semantics.Dynamic is
       Cond_Targ_VM_Info  : VM_Obj_Id_Type := Orig_Targ_VM_Info;
       Cond_Needs_Temp    : Boolean := False;
       New_Results : constant New_Result_Info := Visitor.New_Results;
+      Orig_Region : constant Symbols.Region_Ptr := Visitor.Decl_Region;
    begin
       Visitor.New_Results := (others => <>);
       Comp_Sem.Level := Visitor.Current_Level;
@@ -21226,7 +21227,9 @@ package body PSC.Trees.Semantics.Dynamic is
       Visitor.Current_Code.Instrs (If_Instr).Skip_If_False :=
         Else_Instr - If_Instr;
 
-      Visitor.Decl_Region := Then_Part_Region.Enclosing_Region;
+      --  The expression might have been analyzed in another region, if it was
+      --  generated, so do not use the one that encloses Then_Part_Region
+      Visitor.Decl_Region := Orig_Region;
 
       --  TBD: Handle "end if with Name => Value"
       if Not_Null (T.End_With_Values) then

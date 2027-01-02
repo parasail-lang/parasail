@@ -8,7 +8,7 @@ aspects.adb:38:14: Error: List_1 must have exactly one discriminant for Iterator
 
 Exit status 1
 *** uses.adb
-uses.adb:7:26: Error: an object of a type with discriminants needs a constraint or an initial value
+uses.adb:7:26: Error: an object of an indefinite subtype needs a constraint or an initial value
 uses.adb:10:9: Error: "Append" is not declared in Vector
 uses.adb:11:17: Error: "Clear" is not declared in Stable
 uses.adb:12:4: Error: Assignment to an object of a limited type:

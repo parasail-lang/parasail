@@ -1,0 +1,64 @@
+*** a2xi indefinite.adb -all-errors -allow-status arg
+indefinite.adb:40:18: Error: a constant of an unconstrained type needs a value
+indefinite.adb:32:9: Error: an object of an indefinite subtype needs a constraint or an initial value
+indefinite.adb:33:9: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:34:13: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:35:9: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:36:9: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:37:9: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:38:9: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:39:9: Error: an object of an indefinite subtype needs an initial value
+indefinite.adb:43:12: Error: a component of an indefinite subtype needs a default expression
+indefinite.adb:44:12: Error: a component of an indefinite subtype needs a default expression
+indefinite.adb:45:16: Error: a component of an indefinite subtype needs a default expression
+indefinite.adb:46:12: Error: a component of an indefinite subtype needs a default expression
+indefinite.adb:53:12: Error: a component of an indefinite subtype needs a default expression
+indefinite.adb:58:12: Error: a component of an indefinite subtype needs a default expression
+indefinite.adb:65:28: Error: an allocator for an indefinite subtype needs a constraint or an initial value
+indefinite.adb:66:30: Error: an allocator for an indefinite subtype needs a constraint or an initial value
+indefinite.adb:67:32: Error: an allocator for an indefinite subtype needs an initial value
+indefinite.adb:72:39: Error: a component of an indefinite subtype needs a value
+indefinite.adb:72:18: Error: Cannot be interpreted as a literal of type Texts is new # 8 Array_Type<>:
+indefinite.adb:72:18: Info:   "slide"
+indefinite.adb:72:18: Error: use of Texts'"slide" not resolved:
+indefinite.adb:72:18: Info:   Texts'"slide"(Texts::((1, "a"),  ..  =>  .. ), Texts@First_1, Texts@Last_1)
+indefinite.adb:72:18: Info: operation name "indexing" has no interpretation
+ 21 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi indefinite_actuals.adb -all-errors -allow-status arg
+indefinite_actuals.adb:34:32: Error: the actual type for T must be definite, since T has no (<>):
+indefinite_actuals.adb:34:32: Info:   !Text
+indefinite_actuals.adb:35:32: Error: the actual type for T must be definite, since T has no (<>):
+indefinite_actuals.adb:35:32: Info:   !Texts
+indefinite_actuals.adb:36:32: Error: the actual type for T must be definite, since T has no (<>):
+indefinite_actuals.adb:36:32: Info:   !String
+indefinite_actuals.adb:21:12: Error: an object of an indefinite subtype needs an initial value
+indefinite_actuals.adb:24:15: Error: a component of an indefinite subtype needs a default expression
+indefinite_actuals.adb:28:12: Error: an object of an indefinite subtype needs an initial value
+indefinite_actuals.adb:30:23: Error: an allocator for an indefinite subtype needs a constraint or an initial value
+ 7 semantic errors found
+---- All done ----
+
+Exit status 1
+*** a2xi uses.adb
+uses.adb:5:8: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+uses.adb:5:8: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+abc 0
+Exit status 0
+*** a2xi uses.adb -all-ai-uses
+uses.adb:5:8: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+uses.adb:5:8: Info: the flag -allow-status arg turns off the warnings for features that have at least this status
+uses.adb:7:4: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+uses.adb:9:12: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+uses.adb:10:12: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+uses.adb:14:36: Warning: an unconstrained object, or the aspect Constrained, is not yet standard Ada (AI22-0148-3, status ARG)
+abc 0
+Exit status 0
+*** a2xi uses.adb -require-status ada22
+uses.adb:5:8: Error: an unconstrained object, or the aspect Constrained, (AI22-0148-3) has status ARG, but Ada22 is required
+ 1 semantic errors found
+---- All done ----
+
+Exit status 1
